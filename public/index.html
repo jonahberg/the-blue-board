@@ -3,19 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>United Airlines Operations Center — Live Flight Tracker, Schedule, Fleet & Weather | United NOC</title>
-<meta name="description" content="Real-time United Airlines operations dashboard — live flight tracking, schedule data, fleet information, weather, and analytics for all UA hubs. Fan-built, not affiliated with United Airlines.">
+<title>The Blue Board — Unofficial United Airlines Flight Tracker & Operations Dashboard</title>
+<meta name="description" content="The Blue Board — an unofficial, fan-built United Airlines operations dashboard. Real-time flight tracking, hub schedules, fleet data, weather, and analytics for all UA hubs. Not affiliated with United Airlines.">
 <meta name="keywords" content="United Airlines, flight tracker, operations center, NOC, live flights, schedule, fleet, aviation, UA">
-<meta name="author" content="United NOC Project">
+<meta name="author" content="The Blue Board">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="website">
-<meta property="og:title" content="United Airlines Operations Center — Live Flight Tracker">
-<meta property="og:description" content="Real-time dashboard tracking every United Airlines flight. Live map, schedules, fleet data, weather, and analytics for all UA hubs.">
+<meta property="og:title" content="The Blue Board — Unofficial United Airlines Flight Tracker">
+<meta property="og:description" content="Fan-built operations dashboard tracking every United Airlines flight in real time. Live map, hub schedules, fleet data, weather, and analytics. Not affiliated with United Airlines.">
 <meta property="og:url" content="https://united-noc-vercel.vercel.app">
-<meta property="og:site_name" content="United NOC">
+<meta property="og:site_name" content="The Blue Board">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="United Airlines Operations Center — Live Flight Tracker">
-<meta name="twitter:description" content="Real-time dashboard tracking every United Airlines flight. Live map, schedules, fleet, weather, and analytics.">
+<meta name="twitter:title" content="The Blue Board — Unofficial United Airlines Flight Tracker">
+<meta name="twitter:description" content="Fan-built operations dashboard tracking every UA flight in real time. Live map, hub schedules, fleet, weather, and analytics. Not affiliated with United Airlines.">
 <link rel="canonical" href="https://united-noc-vercel.vercel.app/">
 <link rel="dns-prefetch" href="https://fonts.googleapis.com">
 <link rel="dns-prefetch" href="https://unpkg.com">
@@ -26,9 +26,9 @@
 {
   "@context": "https://schema.org",
   "@type": "WebApplication",
-  "name": "United Airlines Operations Center",
-  "alternateName": "United NOC",
-  "description": "Real-time operations dashboard for United Airlines flights. Includes live flight map, airport schedules, fleet tracking, weather conditions, and operational analytics across all United hubs (ORD, DEN, IAH, EWR, SFO, IAD, LAX).",
+  "name": "The Blue Board",
+  "alternateName": "Unofficial United Airlines Operations Dashboard",
+  "description": "The Blue Board is an unofficial, fan-built operations dashboard for United Airlines flights. Includes live flight map, airport schedules, fleet tracking, weather conditions, and operational analytics across all United hubs (ORD, DEN, IAH, EWR, SFO, IAD, LAX). Not affiliated with United Airlines, Inc.",
   "url": "https://united-noc-vercel.vercel.app",
   "applicationCategory": "Transportation",
   "operatingSystem": "Web",
@@ -38,7 +38,7 @@
   "isAccessibleForFree": true,
   "browserRequirements": "Requires JavaScript",
   "softwareVersion": "1.0",
-  "sourceOrganization": {"@type": "Organization", "name": "United NOC Project", "url": "https://github.com/notjbg/united-noc"}
+  "sourceOrganization": {"@type": "Organization", "name": "The Blue Board", "url": "https://github.com/notjbg/united-noc"}
 }
 </script>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -351,11 +351,11 @@ tbody td{padding:5px 8px;white-space:nowrap}
 <div id="offline-banner">⚠ You are offline — data may be outdated. Reconnect to see live updates.</div>
 <noscript>
 <div style="background:#111827;color:#e2e8f0;padding:40px;text-align:center;font-family:monospace">
-<h1>United Airlines Operations Center</h1>
-<p>This is a real-time operations dashboard for United Airlines flights, built by aviation enthusiasts. It features live flight tracking on an interactive map, airport departure/arrival schedules for all UA hubs (ORD, DEN, IAH, EWR, SFO, IAD, LAX), fleet data for 1200+ mainline aircraft, METAR weather observations, FAA delay alerts, and operational analytics. JavaScript is required to use this dashboard.</p>
+<h1>The Blue Board — Unofficial United Airlines Dashboard</h1>
+<p>The Blue Board is an unofficial, fan-built operations dashboard for United Airlines flights. It features live flight tracking on an interactive map, airport departure/arrival schedules for all UA hubs (ORD, DEN, IAH, EWR, SFO, IAD, LAX), fleet data for 1200+ mainline aircraft, METAR weather observations, FAA delay alerts, and operational analytics. Not affiliated with United Airlines, Inc. JavaScript is required to use this dashboard.</p>
 </div>
 </noscript>
-<div class="sr-only" aria-hidden="true">United Airlines Operations Center (United NOC) is a fan-built, real-time dashboard for tracking United Airlines operations. Features: live flight map with positions updated every 30 seconds, departure and arrival schedules for all 7 UA hubs, fleet database of 1200+ aircraft with seat configs and WiFi status, METAR weather and NEXRAD radar for hub airports, FAA NAS delay monitoring, and on-time performance analytics. Not affiliated with United Airlines, Inc.</div>
+<div class="sr-only" aria-hidden="true">The Blue Board is an unofficial, fan-built operations dashboard for tracking United Airlines flights. Not affiliated with United Airlines, Inc. Features: live flight map with positions updated every 30 seconds, departure and arrival schedules for all 7 UA hubs (ORD, DEN, IAH, EWR, SFO, IAD, LAX), fleet database of 1200+ aircraft with seat configs and WiFi status, METAR weather and NEXRAD radar for hub airports, FAA NAS delay monitoring, and on-time performance analytics.</div>
 <!-- TICKER -->
 <div class="ticker-wrap">
   <span class="ticker-label">▌ALERTS</span>
@@ -364,7 +364,7 @@ tbody td{padding:5px 8px;white-space:nowrap}
 
 <!-- HEADER -->
 <div id="header">
-  <h1><span class="ua">UNITED</span> NETWORK OPERATIONS CENTER</h1>
+  <h1><span class="ua">THE BLUE BOARD</span> <span style="font-size:9px;color:var(--ua-muted);font-weight:300;letter-spacing:0.5px">UNOFFICIAL UNITED AIRLINES DASHBOARD</span></h1>
   <div id="header-right">
     <span><span class="status-dot live" id="status-dot"></span><span id="status-text">LIVE</span></span>
     <span id="countdown">--:--</span>
@@ -2370,9 +2370,9 @@ function hideDisclaimer() {
 <!-- DISCLAIMER MODAL -->
 <div id="disclaimer-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:10000;align-items:center;justify-content:center;padding:20px" onclick="if(event.target===this)hideDisclaimer()">
   <div style="background:var(--ua-panel);border:1px solid var(--ua-border);border-radius:8px;max-width:600px;width:100%;padding:24px;max-height:80vh;overflow-y:auto">
-    <h2 style="color:var(--ua-blue);font-size:14px;margin-bottom:16px;text-transform:uppercase;letter-spacing:1px">⚖️ Disclaimer & Attribution</h2>
+    <h2 style="color:var(--ua-blue);font-size:14px;margin-bottom:16px;text-transform:uppercase;letter-spacing:1px">⚖️ About The Blue Board</h2>
     <div style="font-size:11px;line-height:1.7;color:var(--ua-text)">
-      <p style="margin-bottom:12px"><strong style="color:var(--ua-yellow)">This project is not affiliated with, endorsed by, or connected to United Airlines, Inc.</strong> "United Airlines" and the United logo are trademarks of United Airlines, Inc. This is an independent, fan-built project by aviation enthusiasts.</p>
+      <p style="margin-bottom:12px"><strong style="color:var(--ua-yellow)">The Blue Board is an unofficial, fan-built project and is not affiliated with, endorsed by, or connected to United Airlines, Inc.</strong> "United Airlines" and the United logo are trademarks of United Airlines, Inc. Built by aviation enthusiasts for aviation enthusiasts.</p>
       <p style="margin-bottom:12px"><strong>Data Sources & Attribution:</strong></p>
       <ul style="margin:0 0 12px 20px;color:var(--ua-muted)">
         <li><a href="https://www.flightradar24.com" target="_blank" style="color:var(--ua-accent)">Flightradar24</a> — Live flight positions and schedule data</li>
@@ -2389,7 +2389,7 @@ function hideDisclaimer() {
 
 <!-- SITE FOOTER -->
 <div style="background:var(--ua-panel);border-top:1px solid var(--ua-border);padding:8px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:9px;color:var(--ua-muted)">
-  <div>Not affiliated with United Airlines, Inc. · Data may be delayed · For informational purposes only · <a href="#" onclick="showDisclaimer();return false" style="color:var(--ua-accent);text-decoration:none">Disclaimer & Attribution</a></div>
+  <div>The Blue Board · Unofficial · Not affiliated with United Airlines, Inc. · Data may be delayed · <a href="#" onclick="showDisclaimer();return false" style="color:var(--ua-accent);text-decoration:none">About & Disclaimer</a></div>
   <div>Data: <a href="https://www.flightradar24.com" target="_blank" style="color:var(--ua-muted);text-decoration:none">FR24</a> · <a href="https://aviationweather.gov" target="_blank" style="color:var(--ua-muted);text-decoration:none">AWC</a> · <a href="https://nasstatus.faa.gov" target="_blank" style="color:var(--ua-muted);text-decoration:none">FAA</a></div>
 </div>
 
