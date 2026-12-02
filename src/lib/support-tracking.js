@@ -22,6 +22,11 @@ export const SUPPORT_CLICK_EVENT = 'support_click';
  * `support_open` with `{from: 'mobile-header'}`, so the funnel reads open → link tap: the links
  * inside are `support_click`s labelled by amount (`mobile-header-17`), and a `mobile-header`
  * `support_click` no longer exists.
+ *
+ * Since Dec 2 2026 the desktop header's "Help cover a day" does the same from `md` up: it opens
+ * the amounts in a panel under it, `support_open` with `{from: 'desktop-header'}`, and its links
+ * are `desktop-header-5` … `desktop-header-other`. A `desktop-header` `support_click` no longer
+ * exists either (Nov 22 to Dec 2 the old link took about 8 of them, and no payment).
  */
 export const SUPPORT_OPEN_EVENT = 'support_open';
 
