@@ -175,7 +175,7 @@ asset prefix.
 | [Starlink Tracker](https://unitedstarlinktracker.com) | Starlink-equipped aircraft, per-flight Starlink checks and predictions | Roster every 4 hours; flight checks on demand | [@martinamps](https://github.com/martinamps/ua-starlink-tracker) |
 | [Iowa State NEXRAD](https://mesonet.agron.iastate.edu) | Radar imagery | ~5min | Direct tile server |
 | [Supabase](https://supabase.com) | Waitlist, schedule snapshots, tail sightings, watch alerts | Real-time | Postgres with RLS |
-| [Anthropic Claude](https://anthropic.com) | AI delay explanations | On-demand | Claude Haiku 4.5 via Vercel AI Gateway, cached 5min |
+| [Anthropic Claude](https://anthropic.com) | AI delay explanations | On-demand | Claude Haiku 5.5 via Vercel AI Gateway, cached 5min |
 | [Resend](https://resend.com) | Email delivery | On-demand | Welcome emails, update emails, payment alerts to the owner |
 
 ---
