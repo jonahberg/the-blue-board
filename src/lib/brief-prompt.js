@@ -8,9 +8,9 @@ import { publicFact } from './brief-facts.js';
 
 /**
  * The gateway catalog id (https://ai-gateway.vercel.sh/v1/models lists `anthropic/claude-haiku-5.5`).
- * api/delay-explain.ts sends a bare Anthropic id (`claude-haiku-4-5`) through the same endpoint;
- * the gateway's own Anthropic-SDK examples use the catalog form, so this does. BRIEF_MODEL_ID
- * overrides it without a deploy.
+ * The gateway's own Anthropic-SDK examples use the catalog form, so this does. BRIEF_MODEL_ID
+ * overrides it without a deploy. "Ask the board" (ask-prompt.js) and the delay explanation
+ * (delay-explain-reply.js) send this same constant, so changing it moves all three features.
  */
 export const BRIEF_DEFAULT_MODEL_ID = 'anthropic/claude-haiku-5.5';
 
