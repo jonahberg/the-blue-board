@@ -16,7 +16,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { HELP_COVER_LABEL } from '@/lib/cover-a-day.js';
-import { supportUrl } from '@/lib/support-link.js';
 import { SUPPORT_CLICK_EVENT, installSupportClickTracking } from '@/lib/support-tracking.js';
 
 vi.mock('../src/app/state/feed', () => ({
@@ -30,6 +29,7 @@ vi.mock('../src/app/state/watch', () => ({
 const { Header } = await import('../src/app/shell/Header');
 const { UiProvider } = await import('../src/app/state/ui');
 const { PrefsProvider } = await import('../src/app/state/prefs');
+const { resetSupportSheet } = await import('../src/app/state/support-sheet');
 
 function renderHeader() {
   return render(
@@ -46,6 +46,8 @@ function renderHeader() {
 afterEach(() => {
   cleanup();
   watch.watched = [];
+  // A click on the desktop control opens the "Cover a day" panel in the module store.
+  resetSupportSheet();
 });
 
 // Nov 2026: the phone header is 44 px, so its controls are 36 px surfaces whose `after:` box
@@ -111,66 +113,65 @@ describe('Header search button', () => {
 });
 
 // Nov 22 2026: desktop (two thirds of visitors) had no visible way to give before the
-// five-minute strip. From `md:` up the header carries a labelled link, words from 1081 px,
-// icon + tooltip below that (measured: the words ran into the wordmark at 1024 px).
-describe('Header desktop support link', () => {
+// five-minute strip. From `md:` up the header carries a labelled control, words from 1081 px,
+// icon + tooltip below that (measured: the words ran into the wordmark at 1024 px). Until Dec 2
+// 2026 it was a link to the any-amount Stripe page (`desktop-header`: about 8 clicks from Nov 22
+// to Dec 2, no payment); it is now a button that opens the "Cover a day" panel, the amounts first
+// (tests/support-panel.test.tsx). Its look, words, breakpoint and tooltip are unchanged.
+describe('Header desktop support control', () => {
   const BANNED = /\bdonat(?:e|es|ed|ion|ions|ing)\b|support the project|server costs?|\bconsider\b|chip in|coffee/i;
-  const desktopLink = () => document.querySelector<HTMLAnchorElement>('a[data-support="desktop-header"]')!;
+  const desktopControl = () => screen.getByRole('button', { name: HELP_COVER_LABEL });
 
-  it('is the any-amount link labelled desktop-header, named by its own words', () => {
+  it('is a button that opens a dialog, named by its own words, with no address and no label', () => {
     renderHeader();
-    const link = screen.getByRole('link', { name: HELP_COVER_LABEL });
-    expect(link).toBe(desktopLink());
-    expect(link.getAttribute('href')).toBe(supportUrl('desktop-header'));
-    const params = new URL(link.getAttribute('href')!).searchParams;
-    expect(params.get('utm_content')).toBe('desktop-header');
-    expect(params.get('client_reference_id')).toBe('desktop-header');
-    expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('rel')).toContain('noopener');
+    const control = desktopControl();
+    expect(control.tagName).toBe('BUTTON');
+    expect(control.getAttribute('type')).toBe('button');
+    expect(control.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(control.getAttribute('aria-expanded')).toBe('false');
+    expect(control.hasAttribute('href')).toBe(false);
+    expect(control.hasAttribute('data-support')).toBe(false);
+    // No link goes straight to Stripe from the header any more, and nothing carries the bare label.
+    expect(screen.queryByRole('link', { name: HELP_COVER_LABEL })).toBeNull();
+    expect(document.querySelector('[data-support="desktop-header"]')).toBeNull();
     // No aria-label over the visible words (WCAG 2.5.3); the words are the shared constant.
-    expect(link.getAttribute('aria-label')).toBeNull();
-    expect(link.textContent).toBe(HELP_COVER_LABEL);
-    expect(link.textContent).not.toMatch(BANNED);
-    expect(link.querySelector('svg')?.getAttribute('class')).toContain('lucide-hand-heart');
-    expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(control.getAttribute('aria-label')).toBeNull();
+    expect(control.textContent).toBe(HELP_COVER_LABEL);
+    expect(control.textContent).not.toMatch(BANNED);
+    expect(control.querySelector('svg')?.getAttribute('class')).toContain('lucide-hand-heart');
+    expect(control.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('shows from md: up, where the phone icon is hidden, with the header controls\' 44px touch box', () => {
     renderHeader();
-    const classes = desktopLink().className.split(/\s+/);
+    const classes = desktopControl().className.split(/\s+/);
     expect(classes).toContain('hidden');
     expect(classes).toContain('md:inline-flex');
     expect(classes).toEqual(expect.arrayContaining(HIT_BOX_44));
     expect(classes).toContain('pointer-fine:md:after:hidden');
     // Quiet like its neighbours: a ghost control in muted text, never a filled button.
-    expect(desktopLink().getAttribute('data-variant')).toBe('ghost');
+    expect(desktopControl().getAttribute('data-variant')).toBe('ghost');
     expect(classes).toContain('text-muted-foreground');
+    expect(classes).toEqual(expect.arrayContaining(['px-0', 'text-xs', 'min-[1081px]:gap-1.5', 'min-[1081px]:px-2']));
     // Below 1081 px the words are sr-only (still the name), never display:none.
-    const label = desktopLink().querySelector('span')!.className.split(/\s+/);
+    const label = desktopControl().querySelector('span')!.className.split(/\s+/);
     expect(label).toContain('max-[1081px]:sr-only');
     expect(label.some((c) => /^([\w-]+:|max-\[\d+px\]:|min-\[\d+px\]:)?hidden$/.test(c))).toBe(false);
     // The phone icon is its own control, hidden from md: up. Since Nov 22 2026 it is a button
     // that opens the "Cover a day" sheet (tests/support-sheet.test.tsx), so no element carries
     // the bare `mobile-header` label any more.
     const phone = screen.getByRole('button', { name: 'Cover a day of The Blue Board' });
-    expect(phone).not.toBe(desktopLink());
+    expect(phone).not.toBe(desktopControl());
     expect(phone.className.split(/\s+/)).toContain('md:hidden');
     expect(document.querySelector('[data-support="mobile-header"]')).toBeNull();
   });
 
-  it('is counted as a support_click from desktop-header', () => {
+  it('is not a support link, so a click on it is no support_click', () => {
     renderHeader();
     const send = vi.fn();
     installSupportClickTracking(document, send);
-    // jsdom cannot navigate; stop the default after the capture-phase listener has counted it.
-    const stop = (e: Event) => e.preventDefault();
-    document.addEventListener('click', stop);
-    try {
-      fireEvent.click(desktopLink());
-    } finally {
-      document.removeEventListener('click', stop);
-    }
-    expect(send).toHaveBeenCalledWith(SUPPORT_CLICK_EVENT, { from: 'desktop-header' });
+    fireEvent.click(desktopControl());
+    expect(send).not.toHaveBeenCalledWith(SUPPORT_CLICK_EVENT, expect.anything());
   });
 
   it('says its words in a tooltip only while they are not on screen', async () => {
@@ -182,7 +183,7 @@ describe('Header desktop support link', () => {
     } as unknown as typeof ResizeObserver;
     renderHeader();
     // jsdom has no matchMedia, so this is the narrow case: focus opens the tooltip.
-    fireEvent.focus(desktopLink());
+    fireEvent.focus(desktopControl());
     expect((await screen.findByRole('tooltip')).textContent).toBe(HELP_COVER_LABEL);
     cleanup();
 
@@ -194,7 +195,7 @@ describe('Header desktop support link', () => {
     }));
     try {
       renderHeader();
-      fireEvent.focus(desktopLink());
+      fireEvent.focus(desktopControl());
       expect(screen.queryByRole('tooltip')).toBeNull();
     } finally {
       vi.unstubAllGlobals();

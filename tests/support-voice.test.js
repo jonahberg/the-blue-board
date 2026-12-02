@@ -227,8 +227,9 @@ const donationContexts = DIRS.flatMap(sourceFiles).flatMap((path) => {
 describe('the source around every element that carries data-support', () => {
   it('finds the donation links on the dashboard, the content pages and the flight page', () => {
     const files = new Set(donationContexts.map((c) => c.where.split(':')[0]));
+    // The header carries no link of its own since Dec 2 2026: both its support controls open the
+    // amounts below.
     for (const file of [
-      'src/app/shell/Header.tsx',
       'src/app/features/SupportStrip.tsx',
       'src/app/features/BmacToast.tsx',
       'src/app/features/CoverADay.tsx',
