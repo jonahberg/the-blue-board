@@ -211,7 +211,9 @@ describe('donation links in the repo', () => {
         labels.push(label);
       }
     }
-    expect(labels.length).toBeGreaterThanOrEqual(9);
+    // Eight since Dec 2 2026: the desktop header's `desktop-header` link became a button that opens
+    // the amounts (labelled per amount by `supportLadder`, which this scan does not read).
+    expect(labels.length).toBeGreaterThanOrEqual(8);
     expect(new Set(labels).size, 'two placements share a label').toBe(labels.length);
   });
 });
