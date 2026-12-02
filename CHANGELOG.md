@@ -4,6 +4,17 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.34.2] - 2026-12-02
+
+**"Why might this flight be late?" now runs on Claude Haiku 5.5, the model the brief and "Ask the board" already use.**
+
+### Changed
+- **The delay explanation moved from Claude Haiku 4.5 to Claude Haiku 5.5.** It was the last feature on the older model. All three AI features now read one model setting, so the next model change moves them together. The wording of the prompt is unchanged. The request now switches the model's thinking off (Haiku 5.5 thinks by default, and thinking would use up the short length limit before any answer was written) and the length limit went from 160 to 210 tokens, because Haiku 5.5 counts the same text as about 30% more tokens.
+
+### Fixed
+- **A cut-off explanation no longer ends mid-sentence.** If an answer runs into the length limit, the dialog shows its complete sentences only.
+- **An answer with no text is no longer shown as "Unable to generate analysis." and kept for five minutes.** The dialog shows the usual "temporarily unavailable" line, and the next click asks again. The same goes for a request the model declines.
+
 ## [1.34.1] - 2026-11-27
 
 **On Thanksgiving the brief called a light holiday schedule "Watch", then "Far fewer flights"; both are fixed.**

@@ -2,6 +2,13 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { createRateLimiter } from './_rate-limit.js';
 import { CacheStore } from './_cache.js';
+import {
+  DELAY_EXPLAIN_MAX_TOKENS,
+  DELAY_EXPLAIN_MODEL_EFFORT,
+  DELAY_EXPLAIN_MODEL_ID,
+  DELAY_EXPLAIN_THINKING,
+  readDelayExplainReply,
+} from '../src/lib/delay-explain-reply.js';
 
 const isRateLimited = createRateLimiter('delay-explain', 20);
 
@@ -64,9 +71,9 @@ export function __resetDelayExplainForTests(): void {
   client = null;
 }
 
-// Per-request input spend cap. Output is already bounded by max_tokens (160); this bounds input so a
-// crafted-but-origin-valid POST can't inflate prompt tokens. Each field is already truncated by
-// sanitize(); this is a belt-and-suspenders ceiling on the assembled prompt.
+// Per-request input spend cap. Output is already bounded by DELAY_EXPLAIN_MAX_TOKENS; this bounds
+// input so a crafted-but-origin-valid POST can't inflate prompt tokens. Each field is already
+// truncated by sanitize(); this is a belt-and-suspenders ceiling on the assembled prompt.
 const MAX_PROMPT_CHARS = 2400;
 
 interface DelayContext {
@@ -198,12 +205,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     try {
       message = await getClient().messages.create(
         {
-          model: 'claude-haiku-4-5',
-          // Output contract (Nov 2026): a verdict sentence, then at most two sentences of evidence.
-          // A LOW flight is one ~25-word sentence, so ~70 words (~100 tokens) is the longest
-          // answer the contract allows; 160 is a backstop with room for three full sentences,
-          // because a mid-sentence cut would render verbatim in the dialog.
-          max_tokens: 160,
+          model: DELAY_EXPLAIN_MODEL_ID,
+          max_tokens: DELAY_EXPLAIN_MAX_TOKENS,
+          // Thinking off and the effort level: src/lib/delay-explain-reply.js says why.
+          thinking: DELAY_EXPLAIN_THINKING,
+          output_config: { effort: DELAY_EXPLAIN_MODEL_EFFORT },
       system: `You are a senior flight operations analyst briefing for The Blue Board, a third-party United Airlines flight tracker. You are NOT United Airlines — never say "we" or "our" when referring to the airline.
 
 CRITICAL RULE: You may ONLY discuss data that is explicitly provided in the user message below. Do NOT invent, assume, or speculate about information that is not present. Specifically:
@@ -239,7 +245,18 @@ Evidence you may use — ONLY where that data is provided:
       clearTimeout(anthropicTimer);
     }
 
-    const text = message.content[0]?.type === 'text' ? message.content[0].text : 'Unable to generate analysis.';
+    // A refusal or an empty reply is not an explanation. Serve the calm message, and neither cache
+    // it nor open the circuit: it is about this one request, not an outage. (Before Dec 2026 a
+    // reply with no text was cached for five minutes as "Unable to generate analysis.")
+    const reply = readDelayExplainReply(message);
+    if (!reply.ok) {
+      console.warn(`Delay explain: no usable reply (${reply.reason})`);
+      return res.status(200).json({ explanation: AI_UNAVAILABLE_MSG, unavailable: true });
+    }
+    if (reply.truncated) {
+      console.warn('Delay explain: reply reached max_tokens; kept its complete sentences');
+    }
+    const text = reply.text;
 
     // Cache the result
     cache.set(key, text);
