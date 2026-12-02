@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { computeScheduleRowRisk, findBoardRiskForFlight } from '../src/lib/board-risk.js';
+import { computeScheduleRowRisk, findBoardRiskEntryForFlight, findBoardRiskForFlight } from '../src/lib/board-risk.js';
 
 // Anchored to the real clock: `computeDelayRiskModel` reads `Date.now()` for its
 // time-of-day and lead-time signals, so a fixture pinned to a fixed calendar date would
@@ -140,5 +140,37 @@ describe('findBoardRiskForFlight', () => {
   it('falls back to parsing hub and direction out of the key', () => {
     const keyOnly = { 'ORD-departures-0': { meta: null, rows: [row()] } };
     expect(findBoardRiskForFlight('UA328', keyOnly, NOW_SEC, ROUGH)).not.toBeNull();
+  });
+});
+
+describe('findBoardRiskEntryForFlight (the row behind the score, for the AI explanation)', () => {
+  it('returns the board’s score with the row it scored and the board it is on', () => {
+    const scored = row();
+    const boards = { 'ORD-departures-0': { hub: 'ORD', dir: 'departures', meta: null, rows: [scored] } };
+    const entry = findBoardRiskEntryForFlight('UA328', boards, NOW_SEC, ROUGH);
+    expect(entry).toMatchObject({ row: scored, hub: 'ORD', dir: 'departures' });
+    expect(entry.risk).toEqual(findBoardRiskForFlight('UA328', boards, NOW_SEC, ROUGH));
+    expect(Object.keys(entry).sort()).toEqual(['dir', 'hub', 'risk', 'row']);
+  });
+
+  it('picks the same instance findBoardRiskForFlight does: the one nearest now', () => {
+    const today = row();
+    const tomorrow = row({ time: { scheduled: { departure: NOW_SEC + 26 * 3600 }, estimated: {}, real: {} } });
+    const boards = {
+      'ORD-departures-1': { hub: 'ORD', dir: 'departures', meta: null, rows: [tomorrow] },
+      'ORD-departures-0': { hub: 'ORD', dir: 'departures', meta: null, rows: [today] },
+    };
+    expect(findBoardRiskEntryForFlight('UA328', boards, NOW_SEC, ROUGH).row).toBe(today);
+  });
+
+  it('reads hub and direction from the key when the board does not carry them', () => {
+    const entry = findBoardRiskEntryForFlight('UA328', { 'DEN-arrivals-0': { meta: null, rows: [row()] } }, NOW_SEC, ROUGH);
+    expect(entry).toMatchObject({ hub: 'DEN', dir: 'arrivals' });
+  });
+
+  it('is null wherever findBoardRiskForFlight is', () => {
+    expect(findBoardRiskEntryForFlight('', {}, NOW_SEC, ROUGH)).toBeNull();
+    expect(findBoardRiskEntryForFlight('UA9999', { 'ORD-departures-0': { rows: [row()] } }, NOW_SEC, ROUGH)).toBeNull();
+    expect(findBoardRiskEntryForFlight('UA328', null, NOW_SEC, ROUGH)).toBeNull();
   });
 });

@@ -86,8 +86,9 @@ describe('computeDelayRiskModel', () => {
     });
 
     expect(result.score).toBeGreaterThanOrEqual(25);
-    expect(result.factors.some(f => f.includes('Ground delay program'))).toBe(true);
-    expect(result.factors.some(f => f.includes('120m'))).toBe(true);
+    // The label leads with the average (Dec 2026); the points still come from the 120-minute maximum.
+    expect(result.factors).toContain('Ground delay program at LGA (avg 95m)');
+    expect(result.components.find(c => c.id === 'origin-faa-gdp').points).toBe(24);
   });
 
   it('handles string avgDelay from XML fallback', () => {
@@ -406,5 +407,93 @@ describe('computeDelayRiskModel', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+// Dec 2026: the FAA factor labels lead with the typical figure. A program the FAA listed as
+// "avg 43 min, max 9 h 47 min" read "(up to 587m)", and the AI explanation repeated it as "up to
+// about 10 hours". Only the words changed: every case below checks the points are as before.
+describe('FAA factor labels lead with the typical figure', () => {
+  const scoreWith = (originFaa, destinationFaa) =>
+    computeDelayRiskModel({
+      nowMs: Date.parse('2026-03-18T17:00:00Z'),
+      scheduledTime: '2026-03-18T18:00:00Z',
+      originHub: 'DEN',
+      destinationHub: 'PHX',
+      timeZone: 'America/Denver',
+      originFaa,
+      destinationFaa,
+    });
+  const component = (result, id) => result.components.find((c) => c.id === id);
+
+  it('a ground delay program with an average reads "(avg Nm)", scored on its maximum as before', () => {
+    const phx = {
+      groundDelay: true,
+      avgDelay: 43,
+      maxDelay: 587,
+      programs: [{ type: 'ground_delay', avgDelay: 43, maxDelay: 587 }],
+    };
+    const gdp = component(scoreWith(null, phx), 'destination-faa-gdp');
+    expect(gdp.factor).toBe('Ground delay program at PHX (avg 43m)');
+    expect(gdp.points).toBe(20); // 12 for a destination program + 8 for a window of 90 min or more
+  });
+
+  it('a ground delay program with only a maximum still reads "(up to Nm)"', () => {
+    const gdp = component(scoreWith({ groundDelay: true, avgDelay: null, maxDelay: 120 }), 'origin-faa-gdp');
+    expect(gdp.factor).toBe('Ground delay program at DEN (up to 120m)');
+    expect(gdp.points).toBe(24);
+  });
+
+  it("a program's own average is used, not the airport's worst across its programs", () => {
+    // The airport-level avgDelay (60) is the departure delay's; the program lists none of its own.
+    const den = {
+      groundDelay: true,
+      departureDelay: true,
+      avgDelay: 60,
+      minDelay: 16,
+      maxDelay: 75,
+      programs: [
+        { type: 'ground_delay', avgDelay: null, maxDelay: 75 },
+        { type: 'departure_delay', avgDelay: 60, minDelay: 16, maxDelay: 30 },
+      ],
+    };
+    const gdp = component(scoreWith(den), 'origin-faa-gdp');
+    expect(gdp.factor).toBe('Ground delay program at DEN (up to 75m)');
+    expect(gdp.points).toBe(20);
+  });
+
+  it('departure delays with a minimum and a maximum read as the range', () => {
+    const den = {
+      departureDelay: true,
+      minDelay: 16,
+      maxDelay: 30,
+      programs: [{ type: 'departure_delay', minDelay: 16, maxDelay: 30 }],
+    };
+    const dep = component(scoreWith(den), 'origin-faa-dep');
+    expect(dep.factor).toBe('Departure delays at DEN (16-30m)');
+    expect(dep.points).toBe(10);
+  });
+
+  it('departure delays with only a maximum still read "(up to Nm)"', () => {
+    const dep = component(scoreWith({ departureDelay: true, maxDelay: 45 }), 'origin-faa-dep');
+    expect(dep.factor).toBe('Departure delays at DEN (up to 45m)');
+    expect(dep.points).toBe(13);
+  });
+
+  it('arrival delays read as the range from the flat fields when there is no program list', () => {
+    const arr = component(scoreWith(null, { arrivalDelay: true, minDelay: 31, maxDelay: 45 }), 'destination-faa-arr');
+    expect(arr.factor).toBe('Arrival delays at PHX (31-45m)');
+    expect(arr.points).toBe(8);
+  });
+
+  it('a range whose ends are equal or reversed falls back to "(up to Nm)"', () => {
+    const same = component(scoreWith(null, { arrivalDelay: true, minDelay: 30, maxDelay: 30 }), 'destination-faa-arr');
+    expect(same.factor).toBe('Arrival delays at PHX (up to 30m)');
+  });
+
+  it('a label with no figures has no brackets', () => {
+    const gdp = component(scoreWith({ groundDelay: true }), 'origin-faa-gdp');
+    expect(gdp.factor).toBe('Ground delay program at DEN');
+    expect(gdp.points).toBe(16);
   });
 });

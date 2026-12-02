@@ -517,6 +517,112 @@ describe('delayExplainContext', () => {
     expect(context.riskFactors).toEqual(['Ground stop at ORD']);
     expect(context.destWeather).toEqual({ level: 'normal' });
   });
+
+  // Dec 2026: `facts`, what the server renders the model's fact sheet from, built from the row's
+  // four times and exactly what the risk engine was given for the row.
+  const NOW_MS = Date.parse('2026-09-13T15:00:00Z'); // 10:00 in Chicago
+  const DEP = NOW_MS / 1000 + 2 * 3600;
+  const engineInputs = {
+    ident: 'UA123',
+    riskContext: { origCode: 'ORD', destCode: 'DEN', depHub: 'ORD', arrHub: 'DEN' },
+    statusText: 'Delayed',
+    risk: {
+      label: 'HIGH',
+      score: 58,
+      factors: ['Ground stop at ORD', 'Late evening'],
+      components: [
+        { id: 'origin-faa-gs', points: 30, factor: 'Ground stop at ORD' },
+        { id: 'actual-delay', points: 15, factor: '20min delay' },
+        { id: 'time-of-day', points: 0, factor: '' },
+      ],
+    },
+    hubOtp: { ORD: 57, DEN: 81 },
+    weatherOpsByHub: { ORD: { level: 'caution', fltCat: 'MVFR', reasons: ['gusts 31kt'] }, DEN: { level: 'normal', fltCat: 'VFR', reasons: [] } },
+    iropsHubRates: { ORD: { cancellations: 12, total: 400, cancellationRate: 3, delayed60Rate: 8 } },
+    scheduledDep: DEP,
+    rowTime: {
+      scheduled: { departure: DEP, arrival: DEP + 2.5 * 3600 },
+      estimated: { departure: DEP + 20 * 60, arrival: DEP + 2.5 * 3600 + 15 * 60 },
+      real: {},
+    },
+    faaIndex: {
+      ORD: { groundStop: true, programs: [{ type: 'ground_stop', reason: 'thunderstorms', endTime: '2026-09-13T17:30:00Z', probabilityOfExtension: 'HIGH' }] },
+      DEN: { departureDelay: true, programs: [{ type: 'departure_delay', reason: 'volume', minDelay: 16, maxDelay: 30 }] },
+      SFO: { groundDelay: true, programs: [{ type: 'ground_delay', avgDelay: 99 }] },
+    },
+    faaAvailable: true,
+    plannedTmis: [{ type: 'terminal', event: 'AFTER 2300 -DEN GROUND STOP POSSIBLE', affectedAirports: ['DEN'] }],
+    nowMs: NOW_MS,
+  };
+
+  it('builds `facts` from the row’s four times and the engine’s inputs, keeping every legacy field', () => {
+    const context = delayExplainContext(engineInputs);
+    const { facts } = context;
+    expect(facts).toMatchObject({ v: 1, origin: 'ORD', destination: 'DEN', live: true });
+    expect(facts.times).toEqual({ schedDep: DEP, schedArr: DEP + 9000, estDep: DEP + 1200, estArr: DEP + 9900 });
+    expect(facts.risk).toEqual({
+      label: 'HIGH',
+      score: 58,
+      parts: [
+        { id: 'origin-faa-gs', points: 30, text: 'Ground stop at ORD' },
+        { id: 'actual-delay', points: 15, text: '20min delay' },
+      ],
+    });
+    expect(facts.faa.available).toBe(true);
+    expect(facts.faa.origin.programs[0]).toMatchObject({ type: 'ground_stop', reason: 'thunderstorms', ext: 'HIGH' });
+    expect(facts.faa.destination.programs[0]).toMatchObject({ type: 'departure_delay', min: 16, max: 30 });
+    expect(facts.planned).toEqual([{ airport: 'DEN', kind: 'stop', rel: 'after', hhmm: '2300' }]);
+    expect(facts.weather.origin).toEqual({ level: 'caution', cat: 'MVFR', reasons: ['gusts 31kt'] });
+    expect(facts.ops.origin).toEqual({ otp: 57, cancelled: 12, total: 400, cancelRate: 3, delayed60Rate: 8 });
+    expect(facts.ops.destination).toEqual({ otp: 81, cancelled: null, total: null, cancelRate: null, delayed60Rate: null });
+    // Nothing a board row does not have.
+    expect(facts).not.toHaveProperty('inbound');
+    expect(facts).not.toHaveProperty('connection');
+    // The strings an older server reads are all still there.
+    expect(context).toMatchObject({ flight: 'UA123', route: 'ORD→DEN', status: 'Delayed', riskScore: 58, hub: 'ORD', otp: 57 });
+  });
+
+  it('looks every input up by the airports the engine was given: on an arrivals board, the origin and the hub', () => {
+    const { facts } = delayExplainContext({
+      ...engineInputs,
+      riskContext: { origCode: 'SFO', destCode: 'ORD', depHub: 'SFO', arrHub: 'ORD' },
+    });
+    expect(facts.origin).toBe('SFO');
+    expect(facts.faa.origin.programs[0]).toMatchObject({ type: 'ground_delay', avg: 99 });
+    expect(facts.faa.destination.programs[0]).toMatchObject({ type: 'ground_stop' });
+    expect(facts.ops.destination.otp).toBe(57);
+  });
+
+  it('builds `facts` once, when first read, and a spread or JSON copy carries it as a plain value', () => {
+    const context = delayExplainContext(engineInputs);
+    const descriptor = Object.getOwnPropertyDescriptor(context, 'facts');
+    expect(typeof descriptor.get).toBe('function');
+    expect(descriptor.enumerable).toBe(true);
+    const first = context.facts;
+    expect(context.facts).toBe(first);
+    // DelayExplainDialog spreads the context into buildDelayExplainBody.
+    const copy = { ...context };
+    expect(Object.getOwnPropertyDescriptor(copy, 'facts').value).toBe(first);
+    expect(JSON.parse(JSON.stringify(context)).facts).toEqual(first);
+  });
+
+  it('says the FAA feed was read only when the caller says so', () => {
+    const { faaAvailable: _known, ...unknown } = engineInputs;
+    expect(delayExplainContext(unknown).facts.faa.available).toBe(false);
+    expect(delayExplainContext({ ...engineInputs, faaAvailable: false }).facts.faa.available).toBe(false);
+  });
+
+  it('leaves today’s conditions out of a later day’s flight, as the engine does', () => {
+    const tomorrow = DEP + 24 * 3600;
+    const { facts } = delayExplainContext({
+      ...engineInputs,
+      scheduledDep: tomorrow,
+      rowTime: { scheduled: { departure: tomorrow, arrival: tomorrow + 9000 }, estimated: {} },
+    });
+    expect(facts.live).toBe(false);
+    expect(facts).not.toHaveProperty('faa');
+    expect(facts).not.toHaveProperty('weather');
+  });
 });
 
 describe('otpSeverity', () => {
@@ -602,6 +708,32 @@ describe('buildScheduleRow', () => {
     const operated = buildScheduleRow(flight, { ...ctx, risk });
     expect(operated.delay.kind).toBe('delta');
     expect(operated.delay.context).toBeUndefined();
+  });
+
+  it('hands the explain payload the row’s times and the engine’s FAA inputs as `facts`', () => {
+    const risk = { label: 'HIGH', score: 60, factors: [], components: [{ id: 'origin-faa-gs', points: 30, factor: 'Ground stop at ORD' }] };
+    const time = { scheduled: { departure: NOON_UTC, arrival: NOON_UTC + 6 * 3600 }, estimated: { arrival: NOON_UTC + 6 * 3600 + 1800 } };
+    const upcoming = buildScheduleRow(
+      { ...flight, time },
+      {
+        ...ctx,
+        status: { key: 'scheduled', text: 'Scheduled', cls: 'scheduled' },
+        risk,
+        faaIndex: { ORD: { groundStop: true, programs: [{ type: 'ground_stop', reason: 'weather' }] } },
+        faaAvailable: true,
+        plannedTmis: [],
+        nowMs: (NOON_UTC - 3600) * 1000,
+      },
+    );
+    const { facts } = upcoming.delay.context;
+    expect(facts.times).toEqual({ schedDep: NOON_UTC, schedArr: NOON_UTC + 6 * 3600, estDep: null, estArr: NOON_UTC + 6 * 3600 + 1800 });
+    expect(facts.faa.available).toBe(true);
+    expect(facts.faa.origin.programs).toEqual([expect.objectContaining({ type: 'ground_stop', reason: 'weather' })]);
+    expect(facts.faa.destination).toBeNull();
+
+    // A caller that does not say the FAA feed loaded gets "could not read it", never "nothing listed".
+    const unsure = buildScheduleRow({ ...flight, time }, { ...ctx, status: { key: 'scheduled', text: 'Scheduled', cls: 'scheduled' }, risk });
+    expect(unsure.delay.context.facts.faa.available).toBe(false);
   });
 
   it('names a special-livery tail', () => {
