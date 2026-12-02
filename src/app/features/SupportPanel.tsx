@@ -87,7 +87,9 @@ export function SupportPanelContent() {
     <PopoverContent
       side="bottom"
       align="end"
-      sideOffset={6}
+      // Measured Dec 2 2026 with a mouse at 768, 1024, 1081 and 1440 px: the control is 32 px tall
+      // and ends 8 px above the 48 px header's foot, so the panel's top meets the header's edge.
+      sideOffset={8}
       collisionPadding={8}
       aria-labelledby={TITLE_ID}
       aria-describedby={CORE_ID}
