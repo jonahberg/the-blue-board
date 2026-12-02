@@ -15,9 +15,10 @@
 // (`emails.send(payload, { idempotencyKey })`, sent as the Idempotency-Key header). A redelivery
 // inside Resend's 24-hour window sends nothing new, and an alert is not lost when the row was stored
 // but Stripe never saw the 200 and retried. Resend answers a reused key with 409
-// `concurrent_idempotent_requests` (the first send is still in flight) or `invalid_idempotent_request`
-// (the key already sent different content); both mean this checkout's alert is taken care of, so
-// they log as skipped, not failed.
+// `concurrent_idempotent_requests` (a request with that key is still in flight) or
+// `invalid_idempotent_request` (the key was already used with different content). Neither is a
+// fault in this send, so both log as skipped with Resend's name for it, not as failed; whether an
+// email actually went out is what the other request's own `sent` line says.
 //
 // NEVER IN THE WAY. The webhook queues this after its store and answers without waiting
 // (waitUntil). The send is bounded to ALERT_SEND_BUDGET_MS and to the function's own deadline, then
@@ -46,8 +47,8 @@ export const ALERT_SEND_BUDGET_MS = 4000;
 export const DEFAULT_ALERT_TO = 'hello@theblueboard.co';
 export const ALERT_FROM = 'The Blue Board payments <payments@theblueboard.co>';
 
-/** Resend's answers to a reused idempotency key: the alert for this checkout is already handled. */
-const ALREADY_HANDLED = new Set(['concurrent_idempotent_requests', 'invalid_idempotent_request']);
+/** Resend's answers to a reused idempotency key (another request with this checkout's key). */
+const REUSED_KEY = new Set(['concurrent_idempotent_requests', 'invalid_idempotent_request']);
 const TIMED_OUT = Symbol('payment-alert timed out');
 const REASON_MAX = 200;
 
@@ -119,7 +120,7 @@ export async function sendPaymentAlert(
     if (!result || typeof result !== 'object') return failed(sessionId, 'no response from Resend');
     if (result.error) {
       const name = reasonOf(result.error.name);
-      if (ALREADY_HANDLED.has(name)) return skipped(sessionId, `already sent for this checkout: ${name}`);
+      if (REUSED_KEY.has(name)) return skipped(sessionId, `duplicate idempotency key: ${name}`);
       const status = result.error.statusCode ?? 'no status';
       return failed(sessionId, `${name} ${status}: ${reasonOf(result.error.message)}`);
     }

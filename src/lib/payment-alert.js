@@ -22,9 +22,10 @@ export const ALERT_TIME_ZONE = 'America/Los_Angeles';
 /**
  * Stripe's zero-decimal and three-decimal currencies (docs.stripe.com/currencies). Every other
  * currency's amounts are in hundredths. This is Stripe's list on purpose, not ISO 4217 minor units:
- * Stripe sends ISK, HUF and TWD as two-decimal amounts although ISO gives ISK none.
+ * Stripe's "special cases" send ISK and UGX as two-decimal amounts (always ending 00) although ISO
+ * gives them none, and HUF and TWD as two-decimal too.
  */
-const ZERO_DECIMAL = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
+const ZERO_DECIMAL = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
 const THREE_DECIMAL = new Set(['BHD', 'JOD', 'KWD', 'OMR', 'TND']);
 
 /** Digits after the point in a Stripe amount of this currency. */
