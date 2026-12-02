@@ -15,7 +15,10 @@
  *
  * `useDeepUsePause()` is the manners the one remaining modal ask, the email dialog, keeps:
  * wait for a pause, never open over another dialog, sheet or popover, never into a hidden tab
- * (`donatePromptMayOpen`). The support strip does not need it: it sits below the board.
+ * (`donatePromptMayOpen`). The support strip does not need it: it sits below the board. Since
+ * Dec 2 2026 the two strips (support and email) do wait for one thing: they never arrive while the
+ * desktop header's "Cover a day" panel is open (`useHeldWhileSupportPanelOpen`,
+ * state/support-sheet.ts). The panel is a `role="dialog"`, so the email dialog already waits for it.
  *
  * Since Nov 22 2026 the support strip alone may come sooner (`useSupportStripMoment`, rules in
  * src/lib/support-moment.js): two seconds after the second flight's panel is closed (two or more

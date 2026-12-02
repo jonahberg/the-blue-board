@@ -176,7 +176,7 @@ asset prefix.
 | [Iowa State NEXRAD](https://mesonet.agron.iastate.edu) | Radar imagery | ~5min | Direct tile server |
 | [Supabase](https://supabase.com) | Waitlist, schedule snapshots, tail sightings, watch alerts | Real-time | Postgres with RLS |
 | [Anthropic Claude](https://anthropic.com) | AI delay explanations | On-demand | Claude Haiku 5.5 via Vercel AI Gateway, cached 5min |
-| [Resend](https://resend.com) | Email delivery | On-demand | Welcome emails, update emails |
+| [Resend](https://resend.com) | Email delivery | On-demand | Welcome emails, update emails, payment alerts to the owner |
 
 ---
 
@@ -191,7 +191,7 @@ asset prefix.
 - **Fonts:** [Geist Sans + Geist Mono](https://vercel.com/font) via `@fontsource-variable`, bundled into `_astro/` — no font CDN
 - **Hosting:** [Vercel](https://vercel.com) (serverless functions + edge CDN + routing middleware)
 - **Database:** [Supabase](https://supabase.com) (waitlist, schedule snapshots, tail sightings, watch subscriptions, provider spend)
-- **Email:** [Resend](https://resend.com) (waitlist welcome emails, update broadcasts)
+- **Email:** [Resend](https://resend.com) (waitlist welcome emails, update broadcasts, payment alerts to the owner)
 - **AI:** [Anthropic Claude](https://anthropic.com) via the Vercel AI Gateway (delay explanations)
 - **Runtime:** [Bun](https://bun.sh) (package manager + script runner)
 - **Testing:** [Vitest](https://vitest.dev) + [Playwright](https://playwright.dev) (`bun run test`, never bare `bun test`)

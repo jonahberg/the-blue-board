@@ -10,6 +10,9 @@
  *     parsed-and-re-serialized body would not verify.
  *  3. What is stored (an allowlist: no email, no customer, no card), what is refused, and that
  *     it is idempotent on redelivery and monotonic on refunds — against an in-memory table.
+ *  4. The owner's payment alert (Dec 2026, api/_payment-alert.ts): when it goes out, that it
+ *     never changes the store or the response, and that it carries none of the payer's details.
+ *     Resend is mocked and waitUntil's tasks are captured, so nothing reaches the network.
  */
 
 import { createHmac } from 'node:crypto';
@@ -59,10 +62,33 @@ vi.mock('../api/_supabase.js', () => ({
   }),
 }));
 
+// The payment alert runs after the response via waitUntil: capture each task so a test can await it.
+const background = vi.hoisted(() => ({ tasks: [] }));
+vi.mock('@vercel/functions', () => ({
+  waitUntil: vi.fn((promise) => {
+    background.tasks.push(promise);
+  }),
+}));
+async function flushBackground() {
+  while (background.tasks.length) await Promise.all(background.tasks.splice(0));
+}
+
+const resend = vi.hoisted(() => {
+  const send = vi.fn();
+  const ctor = vi.fn(function () {
+    return { emails: { send } };
+  });
+  return { send, ctor };
+});
+vi.mock('resend', () => ({ Resend: resend.ctor }));
+
+const { waitUntil } = await import('@vercel/functions');
+
 const {
   default: handler,
   BodyError,
   DEFAULT_NAME_FIELD_KEY,
+  FUNCTION_DEADLINE_MS,
   SIGNATURE_TOLERANCE_SEC,
   displayNameFromSession,
   handleStripeEvent,
@@ -171,11 +197,22 @@ beforeEach(() => {
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', SECRET);
   vi.stubEnv('VERCEL_ENV', 'production');
   vi.stubEnv('STRIPE_NAME_FIELD_KEY', '');
+  // No Resend key by default: the alert skips, and nothing could reach the network anyway.
+  vi.stubEnv('RESEND_API_KEY', '');
+  vi.stubEnv('SUPPORT_ALERT', '');
+  vi.stubEnv('SUPPORT_ALERT_TO', '');
+  background.tasks.length = 0;
+  waitUntil.mockClear();
+  resend.ctor.mockClear();
+  resend.send.mockReset();
+  resend.send.mockResolvedValue({ data: { id: 're_msg_1' }, error: null, headers: null });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -392,7 +429,7 @@ describe('the handler', () => {
   it('logs nothing from the payload', async () => {
     db.fail = { code: 'XX000', message: 'boom' };
     await post(sessionEvent());
-    const logged = JSON.stringify([...console.error.mock.calls, ...console.warn.mock.calls]);
+    const logged = JSON.stringify([...console.error.mock.calls, ...console.warn.mock.calls, ...console.log.mock.calls]);
     expect(logged).not.toContain('dana@example.com');
     expect(logged).not.toContain('Dana');
   });
@@ -453,6 +490,215 @@ describe('the handler', () => {
   it('acknowledges a refund for a payment it never stored, and ignores test-mode refunds in production', async () => {
     expect((await post(refundEvent({ amountRefunded: 100, refunded: false, paymentIntent: 'pi_Unknown' }))).body).toEqual({ received: true, refunded: 0 });
     expect((await post(refundEvent({ amountRefunded: 100, refunded: false, livemode: false }))).body.ignored).toBe('test-mode');
+  });
+});
+
+describe('the payment alert', () => {
+  const sends = () => resend.send.mock.calls;
+  const lines = () => [...console.log.mock.calls, ...console.warn.mock.calls, ...console.error.mock.calls].map((args) => args.join(' '));
+  const alertLines = () => lines().filter((line) => line.startsWith('payment-alert:'));
+  const STORED = { received: true, stored: true };
+
+  beforeEach(() => {
+    vi.stubEnv('RESEND_API_KEY', 're_test_key');
+  });
+
+  it('a paid session: the same 200, then exactly one email with the session\'s idempotency key', async () => {
+    const res = await post(sessionEvent());
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(STORED);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+    await flushBackground();
+    expect(resend.ctor).toHaveBeenCalledWith('re_test_key');
+    expect(resend.send).toHaveBeenCalledTimes(1);
+    const [payload, options] = sends()[0];
+    expect(payload.from).toBe('The Blue Board payments <payments@theblueboard.co>');
+    expect(payload.to).toEqual(['hello@theblueboard.co']);
+    expect(payload.subject).toBe('The Blue Board: $17.00 received (deep use prompt)');
+    expect(payload.text).toBe(
+      [
+        '$17.00 USD received through Stripe.',
+        '',
+        'Where: deep-use-prompt (the support strip)',
+        'Monthly: no (one-time)',
+        'Name to show: "Dana R."',
+        'Paid: Nov 9, 10:46 AM PT',
+        '',
+        'Open it in Stripe: https://dashboard.stripe.com/payments/pi_3Cover',
+      ].join('\n'),
+    );
+    expect(payload.html).toContain('<a href="https://dashboard.stripe.com/payments/pi_3Cover">Open it in Stripe</a>');
+    expect(options.idempotencyKey).toBe('supporter-payment/cs_live_a1B2c3');
+    expect(alertLines()).toEqual(['payment-alert: sent session=cs_live_a1B2c3 amount=1700 usd placement=deep-use-prompt resend_id=re_msg_1']);
+  });
+
+  it('a redelivered event: one row, and the alert again with the SAME key and content (Resend sends it once)', async () => {
+    const event = sessionEvent();
+    await post(event);
+    const again = await post(event);
+    expect(again.statusCode).toBe(200);
+    expect(again.body).toEqual(STORED);
+    await flushBackground();
+    expect(db.rows).toHaveLength(1);
+    expect(resend.send).toHaveBeenCalledTimes(2);
+    expect(sends()[1][0]).toEqual(sends()[0][0]);
+    expect(sends()[1][1].idempotencyKey).toBe(sends()[0][1].idempotencyKey);
+  });
+
+  it('a duplicate the database reports as 23505 is accepted, so it alerts too', async () => {
+    db.fail = { code: '23505', message: 'duplicate key value violates unique constraint' };
+    expect((await post(sessionEvent())).body).toEqual(STORED);
+    await flushBackground();
+    expect(sends()[0][1].idempotencyKey).toBe('supporter-payment/cs_live_a1B2c3');
+  });
+
+  it('never for an unpaid session, a skipped event, a refund, a test-mode event in production, a failed store or a bad signature', async () => {
+    db.rows.push({ session_id: 'cs_live_old', payment_intent_id: 'pi_3Cover', refunded: false, amount_refunded_cents: 0 });
+    expect((await post(sessionEvent({ payment_status: 'unpaid' }))).body.ignored).toBe('unpaid');
+    expect((await post(sessionEvent({ payment_link: null }))).body.ignored).toBe('not-a-payment-link');
+    expect((await post({ ...sessionEvent(), type: 'customer.created' })).body.ignored).toBe('event-type');
+    expect((await post(sessionEvent({ livemode: false }))).body.ignored).toBe('test-mode');
+    expect((await post(refundEvent({ amountRefunded: 1700, refunded: true }))).body).toEqual({ received: true, refunded: 1 });
+    const raw = rawBodyOf(sessionEvent());
+    const forged = createRes();
+    await handler(makeReq(raw, { 'stripe-signature': sign(raw, { secret: 'whsec_nope' }) }), forged);
+    expect(forged.statusCode).toBe(400);
+    db.fail = { code: '42P01', message: 'relation "supporter_payments" does not exist' };
+    expect((await post(sessionEvent())).statusCode).toBe(500);
+    await flushBackground();
+    expect(waitUntil).not.toHaveBeenCalled();
+    expect(resend.send).not.toHaveBeenCalled();
+    expect(alertLines()).toEqual([]);
+  });
+
+  it('without RESEND_API_KEY: a skipped line and the same 200', async () => {
+    vi.stubEnv('RESEND_API_KEY', '');
+    const res = await post(sessionEvent());
+    await flushBackground();
+    expect([res.statusCode, res.body]).toEqual([200, STORED]);
+    expect(db.rows).toHaveLength(1);
+    expect(resend.ctor).not.toHaveBeenCalled();
+    expect(alertLines()).toEqual(['payment-alert: skipped (no RESEND_API_KEY) session=cs_live_a1B2c3']);
+  });
+
+  it('SUPPORT_ALERT=0: a skipped line, nothing sent', async () => {
+    vi.stubEnv('SUPPORT_ALERT', '0');
+    const res = await post(sessionEvent());
+    await flushBackground();
+    expect([res.statusCode, res.body]).toEqual([200, STORED]);
+    expect(resend.send).not.toHaveBeenCalled();
+    expect(alertLines()).toEqual(['payment-alert: skipped (SUPPORT_ALERT is off) session=cs_live_a1B2c3']);
+  });
+
+  it('SUPPORT_ALERT_TO overrides the recipient', async () => {
+    vi.stubEnv('SUPPORT_ALERT_TO', 'owner@example.test');
+    await post(sessionEvent());
+    await flushBackground();
+    expect(sends()[0][0].to).toEqual(['owner@example.test']);
+  });
+
+  it('a Resend error: a failed line (a warning, not an error), the row stored, the same 200', async () => {
+    resend.send.mockResolvedValue({ data: null, error: { name: 'rate_limit_exceeded', statusCode: 429, message: 'Too many requests' }, headers: null });
+    const res = await post(sessionEvent());
+    await flushBackground();
+    expect([res.statusCode, res.body]).toEqual([200, STORED]);
+    expect(db.rows).toHaveLength(1);
+    expect(console.warn.mock.calls.map((args) => args.join(' '))).toEqual([
+      'payment-alert: failed (rate_limit_exceeded 429: Too many requests) session=cs_live_a1B2c3',
+    ]);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('a throwing send, a throwing Resend constructor, a throwing waitUntil: the same 200 every time', async () => {
+    resend.send.mockRejectedValueOnce(new Error('socket hang up'));
+    const first = await post(sessionEvent({ sessionId: 'cs_live_one' }));
+    await flushBackground();
+    resend.ctor.mockImplementationOnce(function () {
+      throw new Error('constructor blew up');
+    });
+    const second = await post(sessionEvent({ sessionId: 'cs_live_two' }));
+    await flushBackground();
+    waitUntil.mockImplementationOnce(() => {
+      throw new Error('no request context');
+    });
+    const third = await post(sessionEvent({ sessionId: 'cs_live_three' }));
+    // waitUntil threw, so nothing captured the task: it runs on in-process and still sends.
+    await vi.waitFor(() => expect(resend.send).toHaveBeenCalledTimes(2));
+    for (const res of [first, second, third]) expect([res.statusCode, res.body]).toEqual([200, STORED]);
+    expect(db.rows).toHaveLength(3);
+    await vi.waitFor(() => expect(alertLines()).toHaveLength(3));
+    expect(alertLines().sort()).toEqual(
+      [
+        'payment-alert: failed (threw: socket hang up) session=cs_live_one',
+        'payment-alert: failed (threw: constructor blew up) session=cs_live_two',
+        'payment-alert: sent session=cs_live_three amount=1700 usd placement=deep-use-prompt resend_id=re_msg_1',
+      ].sort(),
+    );
+  });
+
+  it('a send that never answers: the handler answers 200 at once, and the alert gives up at 4 s', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    resend.send.mockImplementation(() => new Promise(() => {}));
+    const res = await post(sessionEvent());
+    // Answered without advancing the clock: the response never waits for the send.
+    expect([res.statusCode, res.body]).toEqual([200, STORED]);
+    expect(background.tasks).toHaveLength(1);
+    let outcome = null;
+    const task = background.tasks[0].then((result) => {
+      outcome = result;
+    });
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(outcome).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await task;
+    expect(outcome).toEqual({ outcome: 'failed', reason: 'timed out after 4000ms' });
+    expect(alertLines()).toEqual(['payment-alert: failed (timed out after 4000ms) session=cs_live_a1B2c3']);
+  });
+
+  it('PRIVACY: none of the payer\'s email, billing name, address, phone or card reaches the email or a log line', async () => {
+    const event = sessionEvent({
+      customer: 'cus_Secret',
+      customer_email: 'payer.private@example.com',
+      customer_details: {
+        email: 'payer.private@example.com',
+        name: 'Dana Realname',
+        phone: '+15550100777',
+        address: { line1: '1 Hidden Lane', city: 'Secretville', postal_code: '60601', country: 'US' },
+      },
+      payment_method_details: { card: { brand: 'visa', last4: '4979', fingerprint: 'fpSecretPrint', exp_month: 7, exp_year: 2031 } },
+      collected_information: { shipping_details: { name: 'Shipping Realname', address: { line1: '9 Covert Road' } } },
+    });
+    await post(event);
+    await flushBackground();
+    const [payload] = sends()[0];
+    const email = [payload.subject, payload.text, payload.html].join('\n');
+    const logged = lines().join('\n');
+    const secrets = [
+      'payer.private@example.com', 'Dana Realname', '+15550100777', '1 Hidden Lane', 'Secretville', '60601',
+      'cus_Secret', '4979', 'fpSecretPrint', 'Shipping Realname', '9 Covert Road', 'checkout.session', 'plink_1Support', event.id,
+    ];
+    for (const secret of secrets) {
+      expect(email, secret).not.toContain(secret);
+      expect(logged, secret).not.toContain(secret);
+    }
+    // The name they asked to show is in the email; no name of any kind is in the logs, nor the recipient.
+    expect(email).toContain('Name to show: "Dana R."');
+    expect(logged).not.toContain('Dana');
+    expect(logged).not.toContain('hello@theblueboard.co');
+  });
+
+  it('escapes HTML in the display name in the html part', async () => {
+    await post(sessionEvent({ custom_fields: [{ key: 'displayname', type: 'text', text: { value: '<script>x</script> & Co' } }] }));
+    await flushBackground();
+    const [payload] = sends()[0];
+    expect(payload.html).toContain('Name to show: &quot;&lt;script&gt;x&lt;/script&gt; &amp; Co&quot;');
+    expect(payload.html).not.toContain('<script>');
+    expect(payload.text).toContain('Name to show: "<script>x</script> & Co"');
+  });
+
+  it('bounds the send inside this function\'s maxDuration in vercel.json', () => {
+    const config = JSON.parse(readFileSync(join(process.cwd(), 'vercel.json'), 'utf8'));
+    expect(config.functions['api/stripe-webhook.ts'].maxDuration * 1000).toBe(FUNCTION_DEADLINE_MS);
   });
 });
 

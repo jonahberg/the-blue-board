@@ -43,6 +43,7 @@ import { shouldShowWaitlistStrip } from '@/lib/waitlist-gate.js';
 import { deepUseAskThisVisit, useDeepUseTrigger } from '../state/deep-use';
 import { setWaitlistSource, useEngagement } from '../state/engagement';
 import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
+import { useHeldWhileSupportPanelOpen } from '../state/support-sheet';
 import { useUi } from '../state/ui';
 
 export { T2_SETTLE_MS } from '../state/deep-use';
@@ -56,15 +57,18 @@ export default function WaitlistStrip() {
 
   // Re-read on every render: closing the dialog writes the dismissal and submitting flips
   // `submitted`, and either has to take the strip away with it.
-  const visible =
+  // It never arrives while the desktop "Cover a day" panel is open (Dec 2 2026,
+  // state/support-sheet.ts): it waits for the panel to close, as the support strip does.
+  const visible = useHeldWhileSupportPanelOpen(
     !dismissed &&
-    engagement.ready &&
-    triggered &&
-    deepUseAskThisVisit() === 'waitlist' &&
-    shouldShowWaitlistStrip(safeLocalStorage(), {
-      triggered,
-      submitted: engagement.submitted,
-    });
+      engagement.ready &&
+      triggered &&
+      deepUseAskThisVisit() === 'waitlist' &&
+      shouldShowWaitlistStrip(safeLocalStorage(), {
+        triggered,
+        submitted: engagement.submitted,
+      }),
+  );
 
   const shownTracked = useRef(false);
   useEffect(() => {
