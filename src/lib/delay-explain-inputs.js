@@ -49,6 +49,7 @@ export function scheduleRowExplainFacts({
   hubOtp,
   inbound,
   connection,
+  otherLeg,
 }) {
   const { origCode, destCode, depHub, arrHub } = riskContext || {};
   const scheduled = rowTime?.scheduled || {};
@@ -79,7 +80,29 @@ export function scheduleRowExplainFacts({
     destinationOtp: hubOtp?.[arrHub],
     inbound,
     connection,
+    otherLeg,
   });
+}
+
+// The parts of a My Flights score that come from the flight-times payload's own clock: the posted
+// delay, the hour it leaves, and how soon its aircraft could be turned around.
+const OTHER_LEG_PART_IDS = new Set(['actual-delay', 'time-of-day', 'inbound-turn', 'inbound-cruise', 'inbound-origin-weather']);
+
+/**
+ * The leg a flight-times payload describes, when it is not the leg the card is about: `null` when
+ * the payload names no airports or the same ones.
+ *
+ * @param {string} origCode  the card's origin.
+ * @param {string} destCode  the card's destination.
+ * @param {any} td  the flight-times payload.
+ * @returns {{origin: string, destination: string}|null}
+ */
+export function myFlightOtherLeg(origCode, destCode, td) {
+  const upper = (v) => String(v || '').trim().toUpperCase();
+  const origin = upper(td?.origin?.iata);
+  const destination = upper(td?.destination?.iata);
+  if (!origin || !destination || !upper(origCode) || !upper(destCode)) return null;
+  return origin === upper(origCode) && destination === upper(destCode) ? null : { origin, destination };
 }
 
 /**
@@ -153,6 +176,24 @@ export function myFlightExplainFacts({
       ...shared,
       riskContext: getScheduleRiskContext(boardEntry.row, boardEntry.hub, boardEntry.dir),
       rowTime: boardEntry.row.time,
+    });
+  }
+  // One flight number, several legs a day: the card keeps the route the visitor watched
+  // (my-flights.js resolveMyFlightRoute), while the times poll follows the leg in the air
+  // (useFlightTimes.ts). When the payload names other airports, its times, its status and the parts
+  // of the score that came from them describe that other leg. They are left out, and the sheet says
+  // which leg the site's times are for.
+  const otherLeg = myFlightOtherLeg(origCode, destCode, td);
+  if (otherLeg) {
+    return scheduleRowExplainFacts({
+      ...shared,
+      risk: risk ? { ...risk, components: (risk.components || []).filter((c) => !OTHER_LEG_PART_IDS.has(c?.id)) } : risk,
+      riskContext: { origCode, destCode, depHub: origCode, arrHub: destCode },
+      rowTime: {},
+      scheduledTime: '',
+      // The connection was timed from the payload too (connection-pairing.js): the other leg's.
+      connection: undefined,
+      otherLeg,
     });
   }
   const dep = td?.departure?.gate || {};
