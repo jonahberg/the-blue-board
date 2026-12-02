@@ -24,42 +24,37 @@
  */
 
 import { useRef } from 'react';
+import type { ReactNode } from 'react';
 
-import { Button } from '@/components/ui/button';
 import { focusContentOnOpen } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
-import { NAME_LINE, SUPPORT_SHEET_TITLE, supportSheetCopy } from '@/lib/cover-a-day.js';
 import { closeSupportSheet, supportSheetOpener, useSupportSheet } from '../state/support-sheet';
 import type { SupportSheetFrom } from '../state/support-sheet';
-import { useSupportStatus } from '../state/support-status';
-import type { SupportStatus } from '../state/support-status';
-import { useUi } from '../state/ui';
+import { SupportAmounts } from './SupportAmounts';
 
-const UNKNOWN: SupportStatus = { configured: false };
+/** The sheet's title: its dialog's name, clear of the ✕ in the corner. */
+function Title({ children }: { children: ReactNode }) {
+  return <SheetTitle className="pr-12">{children}</SheetTitle>;
+}
+
+/** The core line: its dialog's description. */
+function Core({ children }: { children: ReactNode }) {
+  return <SheetDescription className="mt-1 text-foreground">{children}</SheetDescription>;
+}
 
 export default function SupportSheet() {
   const from = useSupportSheet();
-  const { setDisclaimerOpen } = useUi();
   // The placement outlives the open state through the closing animation, so the links keep
   // their labels while they slide away.
   const last = useRef<SupportSheetFrom>('mobile-header');
   if (from) last.current = from;
   const placement = last.current;
 
-  const loaded = useSupportStatus(from !== null);
-  const copy = supportSheetCopy(loaded ?? UNKNOWN, placement);
-
   const returnFocus = (event: Event) => {
     const control = supportSheetOpener();
     if (!control) return;
     event.preventDefault();
     control.focus();
-  };
-
-  const openAbout = () => {
-    // Close, then open, as the More sheet's About row does.
-    closeSupportSheet();
-    setDisclaimerOpen(true);
   };
 
   return (
@@ -72,47 +67,7 @@ export default function SupportSheet() {
         className="max-h-[85dvh] gap-0 overflow-y-auto rounded-t-xl"
       >
         <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <SheetTitle className="pr-12">{SUPPORT_SHEET_TITLE}</SheetTitle>
-          <SheetDescription className="mt-1 text-foreground">{copy.core}</SheetDescription>
-          {loaded === null || copy.today ? <p className="mt-2 min-h-5 font-semibold">{copy.today}</p> : null}
-
-          {copy.ladder ? (
-            <div className="mt-3 flex flex-wrap items-center gap-2" data-support-ladder>
-              {copy.ladder.amounts.map((step) => (
-                <Button key={step.amount} asChild variant={step.primary ? 'default' : 'outline'} className="min-h-11 px-3">
-                  <a href={step.href} target="_blank" rel="noopener noreferrer" data-support={step.placement}>
-                    {step.text}
-                  </a>
-                </Button>
-              ))}
-              <a
-                href={copy.ladder.other.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-support={copy.ladder.other.placement}
-                className="inline-flex min-h-11 items-center px-1 text-primary underline underline-offset-2"
-              >
-                {copy.ladder.other.text}
-              </a>
-            </div>
-          ) : copy.help ? (
-            <Button asChild className="mt-3 min-h-11">
-              <a href={copy.help.href} target="_blank" rel="noopener noreferrer" data-support={copy.help.placement}>
-                {copy.help.text}
-              </a>
-            </Button>
-          ) : null}
-
-          <p className="mt-3 text-xs text-muted-foreground">{NAME_LINE}</p>
-          {copy.about ? (
-            <button
-              type="button"
-              onClick={openAbout}
-              className="inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-2"
-            >
-              {copy.about}
-            </button>
-          ) : null}
+          <SupportAmounts placement={placement} Title={Title} Core={Core} />
         </div>
       </SheetContent>
     </Sheet>

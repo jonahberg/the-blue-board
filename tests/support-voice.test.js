@@ -232,7 +232,8 @@ describe('the source around every element that carries data-support', () => {
       'src/app/features/SupportStrip.tsx',
       'src/app/features/BmacToast.tsx',
       'src/app/features/CoverADay.tsx',
-      'src/app/features/SupportSheet.tsx',
+      // The "Cover a day" amounts, shared by the phone sheet and the desktop panel (Dec 2 2026).
+      'src/app/features/SupportAmounts.tsx',
       'src/app/features/DisclaimerDialog.tsx',
       'src/app/features/LegalPopover.tsx',
       'src/components/site/SupportNote.astro',
