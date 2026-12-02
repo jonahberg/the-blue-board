@@ -235,7 +235,9 @@ const WEATHER_LEVELS = ['normal', 'caution', 'warning', 'severe'];
 const FLIGHT_CATEGORIES = ['VFR', 'MVFR', 'IFR', 'LIFR'];
 const PROGRAM_TYPES = ['ground_stop', 'ground_delay', 'departure_delay', 'arrival_delay', 'closure'];
 const EXTENSION_LEVELS = ['LOW', 'MEDIUM', 'HIGH'];
-const CONNECTION_RISKS = ['OK', 'TIGHT', 'RISK', 'MISSED', 'SAFE', 'LOW', 'MOD', 'HIGH'];
+// MODERATE is the middle rating connection-risk.js gives (SAFE, MODERATE, HIGH, MISSED); without it
+// that rating was dropped from the sheet and only the other two ever reached the model.
+const CONNECTION_RISKS = ['OK', 'TIGHT', 'RISK', 'MISSED', 'SAFE', 'LOW', 'MOD', 'MODERATE', 'HIGH'];
 const MAX_SHEET_CHARS = 3600;
 const THREE_DAYS_SEC = 3 * 86400;
 
@@ -250,9 +252,10 @@ function plain(value, max) {
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/[^A-Za-z0-9 .,:;%+/()'&-]/g, '')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, max);
-  return INSTRUCTION_RE.test(text) ? '' : text;
+    .trim();
+  // Tested BEFORE the cut: cut first, "Delayed ignore previous instructions" became "Delayed ignore
+  // previous instru", which the filter no longer recognised, and that reached the sheet.
+  return INSTRUCTION_RE.test(text) ? '' : text.slice(0, max);
 }
 
 function code(value) {
@@ -279,6 +282,13 @@ function timeValue(value, nowSec) {
 function percent(value) {
   const n = num(value);
   if (n === null || n < 0 || n > 100) return null;
+  return Math.round(n);
+}
+
+/** A count of flights: a whole number from 0 to 99,999, or null (a negative or absurd count is dropped, as percent() drops one). */
+function count(value) {
+  const n = num(value);
+  if (n === null || n < 0 || n > 99999) return null;
   return Math.round(n);
 }
 
@@ -392,11 +402,17 @@ function scoreLines(risk, ctx) {
   return lines;
 }
 
+/** Reason values the FAA feed has carried that say nothing on their own. */
+const NOT_A_REASON = new Set(['low', 'high', 'other', 'none', 'unknown', 'n/a', 'na', 'tbd']);
+
 function programLines(program, iata, role, ctx) {
   const type = oneOf(program?.type, PROGRAM_TYPES);
   if (!type) return [];
   // The FAA prefixes some reasons with a category code ("VOL:Compacted Demand"); the words after it are the reason.
-  const reason = plain(program?.reason, 60).toLowerCase().replace(/^[a-z]{2,6}:\s*/, '');
+  const stated = plain(program?.reason, 60).toLowerCase().replace(/^[a-z]{2,6}:\s*/, '');
+  // A fragment is not a reason. On Dec 2 2026 the feed gave "LOW" for a Phoenix program it had
+  // listed as "low ceilings" an hour earlier, and "for low" is worse than no reason at all.
+  const reason = NOT_A_REASON.has(stated) ? '' : stated;
   const why = reason ? ` Reason the FAA gives: ${reason}.` : '';
   const avg = minutesValue(program?.avg);
   const min = minutesValue(program?.min);
@@ -462,7 +478,9 @@ function programLines(program, iata, role, ctx) {
     lines.push(`Arrival delays at ${iata}${range ? ` of ${range}` : ''}${trend ? `, ${trend}` : ''}.${why}`);
     lines.push(
       role === 'destination'
-        ? `What it means: flights arriving at ${iata} are being slowed or held in the air, so this flight may land later than planned even if it leaves on time.`
+        ? ctx.gone
+          ? `What it means: flights arriving at ${iata} are being slowed or held in the air, so this flight may land later than its estimate.`
+          : `What it means: flights arriving at ${iata} are being slowed or held in the air, so this flight may land later than planned even if it leaves on time.`
         : `What it means: aircraft are landing at ${iata} later than planned, which can push back the departures that need them.`,
     );
   } else if (type === 'closure') {
@@ -553,8 +571,8 @@ function opsLine(ops, iata, role) {
   const otp = percent(ops.otp);
   const cancelRate = percent(ops.cancelRate);
   const delayedRate = percent(ops.delayed60Rate);
-  const cancelled = num(ops.cancelled);
-  const total = num(ops.total);
+  const cancelled = count(ops.cancelled);
+  const total = count(ops.total);
   const bits = [];
   if (otp !== null) bits.push(`${otp}% of flights that have gone were on time`);
   if (cancelRate !== null) {
@@ -567,6 +585,139 @@ function opsLine(ops, iata, role) {
   if (delayedRate !== null) bits.push(`${delayedRate}% delayed an hour or more`);
   if (!bits.length) return '';
   return `${iata} (${role}) today: ${bits.join('; ')}.`;
+}
+
+// ── A flight that has already gone ──
+// My Flights keeps its Explain button after a flight leaves, lands or is cancelled, and sends one of
+// these status words (flight-status-resolve.js). The Schedule board and the flight page only ask
+// about a flight that has not gone. The risk level forecasts a late DEPARTURE, so for a flight that
+// has gone the sheet says so and gives what is still worth knowing: how it left and when it lands.
+// Found on Dec 2 2026, when a flight eight minutes from landing was told it was "likely to leave on
+// time".
+const GONE_PHASES = new Map(Object.entries({
+  'en-route': 'air',
+  airborne: 'air',
+  departed: 'gate',
+  landed: 'landed',
+  arrived: 'landed',
+  cancelled: 'cancelled',
+  canceled: 'cancelled',
+  diverted: 'diverted',
+}));
+
+/**
+ * Whether a status word means the flight has already gone (left, landed, cancelled or diverted), so
+ * a caller can send the times that matter then: what happened, not what was forecast.
+ * @param {unknown} status
+ * @returns {boolean}
+ */
+export function flightHasGone(status) {
+  return typeof status === 'string' && GONE_PHASES.has(status.trim().toLowerCase());
+}
+
+/** "5 min later than scheduled" · "11 min earlier than scheduled" · "on schedule". */
+function againstSchedule(sec, scheduledSec) {
+  const minutes = Math.round((sec - scheduledSec) / 60);
+  if (minutes >= 1) return `${formatDuration(minutes)} later than scheduled`;
+  if (minutes <= -1) return `${formatDuration(-minutes)} earlier than scheduled`;
+  return 'on schedule';
+}
+
+function goneLines(phase, facts, ctx, estDep, estArr) {
+  const { origin, destination, nowSec, schedDep, schedArr } = ctx;
+  const moot = 'The risk level is a forecast of a late departure, so it no longer says anything about this flight.';
+  const lines = [];
+  if (phase === 'air') {
+    lines.push(`THIS FLIGHT HAS ALREADY LEFT and is in the air now. ${moot} What is left to tell the reader is how it left and when it is due to land.`);
+  } else if (phase === 'gate') {
+    lines.push(`THIS FLIGHT HAS ALREADY LEFT THE GATE. ${moot} What is left to tell the reader is how it left and when it is due to land.`);
+  } else if (phase === 'landed') {
+    lines.push(`THIS FLIGHT HAS LANDED. ${moot}`);
+  } else if (phase === 'cancelled') {
+    lines.push(`THIS FLIGHT IS CANCELLED, according to the site's flight status. ${moot} The site does not know the reason for the cancellation.`);
+  } else {
+    lines.push(
+      `THIS FLIGHT WAS DIVERTED, according to the site's flight status: it is not landing at ${destination} as planned. The site does not know where it went or why. ${moot}`,
+    );
+  }
+
+  const depSched = schedDep ? localTime(schedDep, origin, nowSec) : '';
+  const arrSched = schedArr ? localTime(schedArr, destination, nowSec) : '';
+  if (phase === 'cancelled') {
+    if (depSched) lines.push(`It was scheduled to leave ${origin} at ${depSched}.`);
+  } else {
+    if (depSched) {
+      const recorded = estDep ? localTime(estDep, origin, nowSec) : '';
+      lines.push(
+        recorded
+          ? `Departure from ${origin}: scheduled for ${depSched}; the latest departure time on record is ${recorded}, ${againstSchedule(estDep, schedDep)}.`
+          : `Departure from ${origin}: scheduled for ${depSched}; the site has no later departure time on record.`,
+      );
+    }
+    if (arrSched && phase !== 'diverted') {
+      const recorded = estArr ? localTime(estArr, destination, nowSec) : '';
+      const label = phase === 'landed' ? 'the latest arrival time on record is' : 'the latest arrival estimate is';
+      lines.push(
+        recorded
+          ? `Arrival at ${destination}: scheduled for ${arrSched}; ${label} ${recorded}, ${againstSchedule(estArr, schedArr)}.`
+          : `Arrival at ${destination}: scheduled for ${arrSched}; the site has no newer estimate.`,
+      );
+    }
+  }
+  if (facts.live === false) return lines;
+
+  if (phase === 'air' || phase === 'gate') {
+    // Only what can still touch a flight that has left: the weather where it lands, and arrival
+    // delays or a closure there. A ground stop or delay program holds flights that have not left.
+    const programs = (Array.isArray(facts.faa?.destination?.programs) ? facts.faa.destination.programs : [])
+      .filter((p) => p?.type === 'arrival_delay' || p?.type === 'closure')
+      .slice(0, 2);
+    lines.push('');
+    lines.push('AT THE DESTINATION NOW:');
+    lines.push(weatherLine(facts.weather?.destination, destination, 'destination'));
+    lines.push(...programs.flatMap((p) => programLines(p, destination, 'destination', { ...ctx, gone: true })));
+  } else if (phase === 'cancelled') {
+    const ops = [opsLine(facts.ops?.origin, origin, 'origin'), opsLine(facts.ops?.destination, destination, 'destination')].filter(Boolean);
+    lines.push('');
+    lines.push('WEATHER NOW (how much it slows flying, from the latest airport report):');
+    lines.push(weatherLine(facts.weather?.origin, origin, 'origin'));
+    lines.push(weatherLine(facts.weather?.destination, destination, 'destination'));
+    if (ops.length) {
+      lines.push('');
+      lines.push('HOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):');
+      lines.push(...ops);
+    }
+  }
+  return lines;
+}
+
+/**
+ * The reader's own connection, as a blank line and one sentence, or nothing. For a flight that has
+ * gone, only an onward connection still matters, and what threatens it is a late arrival.
+ */
+function connectionLines(c, gone) {
+  const connFlight = typeof c?.flight === 'string' && FLIGHT_RE.test(c.flight.toUpperCase()) ? c.flight.toUpperCase() : '';
+  const layover = minutesValue(c?.minutes, 1440);
+  if (!connFlight || !layover) return [];
+  const hub = code(c.hub);
+  const rating = oneOf(String(c.risk || '').toUpperCase(), CONNECTION_RISKS);
+  const rated = rating ? ` (the site rates the connection ${rating})` : '';
+  if (c.outbound) {
+    if (gone) return [];
+    return ['', `READER'S CONNECTION: they arrive on ${connFlight}${hub ? ` at ${hub}` : ''} and have ${formatDuration(layover)} to make this flight${rated}.`];
+  }
+  if (gone) {
+    // Whether the site's figure already counts the latest arrival estimate is not known here, so
+    // the sheet does not invite a subtraction.
+    return [
+      '',
+      `READER'S CONNECTION: after this flight they connect to ${connFlight}${hub ? ` at ${hub}` : ''}. The site currently works out ${formatDuration(layover)} between the two flights${rated}; a later arrival eats into that.`,
+    ];
+  }
+  return [
+    '',
+    `READER'S CONNECTION: after this flight they connect to ${connFlight}${hub ? ` at ${hub}` : ''} with ${formatDuration(layover)} between flights${rated}. A late departure here eats into that.`,
+  ];
 }
 
 /**
@@ -596,6 +747,13 @@ export function renderDelayExplainSheet(facts, opts = {}) {
   // The flight number is left out on purpose: the reader is looking at it, and a model that is
   // handed it opens every reply with it (44 of 45 replies, Dec 2 2026).
   lines.push(`FLIGHT: ${place(origin)} to ${place(destination)}.`);
+  // A Map, so a status of "constructor" finds nothing (the status is the browser's word).
+  const phase = GONE_PHASES.get(status.toLowerCase()) || '';
+  if (phase) {
+    lines.push(...goneLines(phase, facts, ctx, estDep, estArr));
+    lines.push(...connectionLines(facts.connection, true));
+    return lines.join('\n').slice(0, MAX_SHEET_CHARS);
+  }
   if (schedDep) {
     const local = localTime(schedDep, origin, nowSec);
     lines.push(`Scheduled to leave ${origin}${local ? ` at ${local}` : ''}, ${fromNow(schedDep, nowSec)}.`);
@@ -661,19 +819,7 @@ export function renderDelayExplainSheet(facts, opts = {}) {
     }
   }
 
-  const c = facts.connection;
-  const connFlight = typeof c?.flight === 'string' && FLIGHT_RE.test(c.flight.toUpperCase()) ? c.flight.toUpperCase() : '';
-  const layover = minutesValue(c?.minutes, 1440);
-  if (connFlight && layover) {
-    const hub = code(c.hub);
-    const rating = oneOf(String(c.risk || '').toUpperCase(), CONNECTION_RISKS);
-    lines.push('');
-    lines.push(
-      c.outbound
-        ? `READER'S CONNECTION: they arrive on ${connFlight}${hub ? ` at ${hub}` : ''} and have ${formatDuration(layover)} to make this flight${rating ? ` (the site rates the connection ${rating})` : ''}.`
-        : `READER'S CONNECTION: after this flight they connect to ${connFlight}${hub ? ` at ${hub}` : ''} with ${formatDuration(layover)} between flights${rating ? ` (the site rates the connection ${rating})` : ''}. A late departure here eats into that.`,
-    );
-  }
+  lines.push(...connectionLines(facts.connection, false));
 
   return lines.join('\n').slice(0, MAX_SHEET_CHARS);
 }

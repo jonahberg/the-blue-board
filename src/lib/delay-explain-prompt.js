@@ -6,9 +6,13 @@
 //   - It was tuned against sheets rendered from that day's live boards (26 flights, 3 replies
 //     each), read one by one and scored for facts the sheet does not hold, the wrong side of an
 //     FAA action, an average confused with a maximum, a time in the wrong city, and length.
+//   - The paragraph about a flight that has already gone, and its sample answer, came from the
+//     first request a real My Flights card sent: a flight eight minutes from landing was told it
+//     was "likely to leave on time". Eight such sheets (in the air, landed, cancelled, diverted)
+//     were then measured four times each, and the 26 were run again to see nothing else moved.
 //   - It explains WHY for each instruction and carries no capitals-and-warnings. Haiku 5.5
 //     follows a calm instruction; the old prompt's "CRITICAL RULE" blocks bought nothing.
-//   - The four sample answers set the length better than any word count did. A sample must never
+//   - The five sample answers set the length better than any word count did. A sample must never
 //     state a relation that can be false for another flight: a sample that said a program "is
 //     scheduled to run past this flight's landing time" was copied onto a flight that landed
 //     after the program ended.
@@ -28,6 +32,7 @@ A fact sheet the site's code builds from live data for this one flight. It is ev
 - When the sheet has no reading for something, or does not mention it, leave it out, unless the missing reading is the reason the answer is uncertain. A missing reading is not good news. Do not estimate a delay length the sheet does not give.
 
 Choosing what to say
+Some readers ask about a flight that has already gone. When the sheet opens by saying the flight has left, has landed, is cancelled or was diverted, say that first; then, if the sheet has them, how it left against its schedule and when it is now due to land. Its departure is no longer a forecast, so say nothing about its risk level or its chances of leaving on time. For every other flight:
 1. A delay already posted for this flight comes first, with its size. If the sheet says it comes only from an arrival estimate with no new departure time, say so plainly: the flight is showing an arrival that much later, no new departure time has been posted, so the size is not confirmed.
 2. Otherwise lead with the biggest thing raising the risk for this flight today (the sheet lists them biggest first). For a ground delay program, give the average hold; the longest hold is an outlier and is better left out. A program or a stop is a risk to this flight, not a certainty, unless a delay is posted.
 3. A "possible" FAA plan for later is worth one clause when the flight would land or leave after the time given, and nothing otherwise.
@@ -45,12 +50,14 @@ How to write it
 - Write about the flight and the airports. The reader never sees the fact sheet, so do not mention it, "the data", "factors", weights or "the score".
 - Leave out travel advice (check with the airline, allow extra time). The page carries that note already.
 
-Four answers of the right length and shape, for situations unlike the one you will get. They show the form; the wording should come from the facts in front of you.
+Five answers of the right length and shape, for situations unlike the one you will get. They show the form; the wording should come from the facts in front of you.
 
 Likely to leave on time: nothing is slowing Houston or Portland right now, and Houston has run 91% on time today.
 
 A fair chance of leaving late. Boston is under an FAA ground delay program for wind, which holds Boston-bound flights at their departure gates for 35 minutes on average. No hold has been posted for this flight yet.
 
 Running about 50 minutes late: the new departure time is 6:10 PM. Chicago is otherwise moving normally, with 88% of flights on time, so the cause looks specific to this flight.
+
+Already in the air: it left Seattle 20 minutes behind schedule and is now due into Dallas at 5:40 PM, 10 minutes late.
 
 Too early to say much: this flight leaves tomorrow morning, and today's conditions are not a forecast for it. Nothing is posted against it.`;

@@ -26,7 +26,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { cityFor } from '@/lib/airports.js';
-import { findBoardRiskForFlight } from '@/lib/board-risk.js';
+import { findBoardRiskEntryForFlight } from '@/lib/board-risk.js';
 import {
   buildConnectionIndex,
   computeConnectionRisk,
@@ -34,6 +34,8 @@ import {
   findWatchedConnections,
 } from '@/lib/connection-pairing.js';
 import { formatDelayExplainFAAStatus } from '@/lib/delay-explain-context.js';
+import { myFlightExplainFacts } from '@/lib/delay-explain-inputs.js';
+import { faaFeedCurrent } from '@/lib/faa-freshness.js';
 import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { HUB_COORDINATES, HUB_RISK_PROFILES, computeDelayRiskModel } from '@/lib/delay-risk.js';
 import { resolveFlightStatus } from '@/lib/flight-status-resolve.js';
@@ -66,12 +68,18 @@ import { useFlightTimes } from './myflight/useFlightTimes';
 
 const HUB_CODES = HUB_ORDER as string[];
 
+/** A board's score for a watched flight, with the row it scored (board-risk.js findBoardRiskEntryForFlight). */
+type BoardRiskEntry = { risk: RiskModel; row: object; hub: string; dir: string };
+
 export default function MyFlightsView() {
   const watch = useWatch();
   const { tab, select, focusOn, setTab, openAircraft, openDelayExplain, announce } = useUi();
   const { flights } = useFeed();
   const { fleetByReg, starlink } = useFleet();
-  const { weatherOpsByHub, faaIndex, nas } = useWeather();
+  const weather = useWeather();
+  const { weatherOpsByHub, faaIndex, nas } = weather;
+  // The FAA feed has loaded and is current: only then is "nothing listed" a fact for the AI read.
+  const faaAvailable = faaFeedCurrent(weather);
   const { hubRates } = useIrops();
   const { byHub: hubOtp } = useHubHealth();
   const { boards, nowSec } = useSchedule();
@@ -175,12 +183,16 @@ export default function MyFlightsView() {
           td.success !== false &&
           (td.departure?.gate?.scheduled || td.departure?.gate?.estimated),
       );
+      // One clock for the score and for the explanation's facts built from the same inputs.
+      const nowMs = Date.now();
       let risk: RiskModel | null = null;
       let riskNA = false;
+      // Set when the board scored this flight, so the explanation is told what that score saw.
+      let boardEntry: BoardRiskEntry | null = null;
       if (hasRiskInputs) {
         risk = computeDelayRiskModel({
           currentFlightNumber: entry.flight,
-          nowMs: Date.now(),
+          nowMs,
           scheduledTime: td?.departure?.gate?.scheduled || td?.departure?.gate?.estimated || '',
           comparisonTime: td?.departure?.gate?.estimated || td?.departure?.gate?.actual || '',
           originHub: origCode,
@@ -210,13 +222,14 @@ export default function MyFlightsView() {
           }),
         }) as unknown as RiskModel;
       } else {
-        risk = findBoardRiskForFlight(entry.flight, boards, nowSec(), {
+        boardEntry = findBoardRiskEntryForFlight(entry.flight, boards, nowSec(), {
           faaIndex,
           weatherOpsByHub,
           hubOtp,
           iropsHubRates: hubRates,
           nas,
-        }) as RiskModel | null;
+        }) as BoardRiskEntry | null;
+        risk = boardEntry ? boardEntry.risk : null;
         if (!risk) riskNA = true;
       }
 
@@ -240,6 +253,25 @@ export default function MyFlightsView() {
             faaStatus: formatDelayExplainFAAStatus(origCode, destCode, faaIndex) as string,
             connection: connEntry ? (connectionContextStr(connEntry) as string) : '',
             inbound: inboundStr,
+            // What the server builds the model's fact sheet from: the inputs this card's score
+            // was computed from (delay-explain-inputs.js), plus the inbound aircraft and connection.
+            facts: myFlightExplainFacts({
+              origCode,
+              destCode,
+              td,
+              status: resolvedStatus || 'scheduled',
+              risk,
+              boardEntry,
+              nowMs,
+              faaAvailable,
+              faaIndex,
+              plannedTmis: nas?.planned || null,
+              weatherOpsByHub,
+              iropsHubRates: hubRates,
+              hubOtp,
+              inbound,
+              connection: connEntry ?? null,
+            }),
           }
         : null;
 
@@ -274,6 +306,7 @@ export default function MyFlightsView() {
     fleetByReg,
     starlink,
     faaIndex,
+    faaAvailable,
     weatherOpsByHub,
     hubOtp,
     hubRates,

@@ -89,7 +89,7 @@ Open work, checked against the code on 2026-11-10. Each entry names the file it 
   `sql/009`, per instance when Supabase fails); the FR24 official API
   (`OFFICIAL_FR24_DAILY_CALL_CAP`, default 200 calls a UTC day, per instance, checked only by
   `api/schedule.ts`). Not capped by spend: delay explain (`api/delay-explain.ts`, an AI Gateway
-  call bounded per request and per IP: 210 output tokens, 20 requests a minute, a 5-minute cache,
+  call bounded per request and per IP: 260 output tokens, 20 requests a minute, a 5-minute cache,
   a 5-minute pause after a gateway 402) and the official FR24 calls from `/api/fr24-flight`,
   `/api/flight-times` and `/api/aircraft-history` (rate limits and the shared 402 block only). Alerted: only AeroDataBox, at 80% of its budget,
   through the warm cron's pipeline alert (`api/cron/warm-schedules.ts` → `api/_alert.ts`, when

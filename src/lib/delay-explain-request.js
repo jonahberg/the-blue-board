@@ -10,6 +10,10 @@
 // and IROPS pre-formatted. The rebuilt Schedule board passes live objects instead. Both
 // are accepted here rather than forcing either caller to flatten first, because the
 // server contract is a set of strings and this is the one place that knows it.
+//
+// Since Dec 2026 the body also carries `facts`, the VALUES the server renders into the fact
+// sheet the model reads (delay-explain-facts.js). The strings stay for older servers and for
+// the handler's fallback.
 
 import { RISK_BANDS, liveConditionsApply } from './delay-risk.js';
 import { HUB_TZ } from './hubTz.js';
@@ -159,6 +163,11 @@ export function buildDelayExplainBody(ctx) {
     connection: context.connection,
   };
   if (Number.isFinite(score)) body.riskScore = score;
+  // The values behind the explanation (delay-explain-facts.js buildDelayExplainFacts), which the
+  // server turns into the fact sheet the model reads. Every field above stays: an older deployed
+  // function, and the handler's own fallback when the facts are unusable, still read them.
+  const facts = context.facts;
+  if (facts && typeof facts === 'object' && !Array.isArray(facts)) body.facts = facts;
   return body;
 }
 

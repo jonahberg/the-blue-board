@@ -4,6 +4,16 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.36.0] - 2026-12-02
+
+**"Why might this flight be late?" is now handed the facts with the arithmetic already done, and the risk factors lead with the average delay.**
+
+### Changed
+- **The delay explanation is given values, not ready-made phrases.** Until now the page sent short phrases such as "Ground delay program at PHX (up to 587m)" and left the AI to work out what they meant. On December 2 that turned a program whose average hold was 43 minutes into "up to about 10 hours", and described a ground delay program at the destination as a wait on arrival, when it holds flights at their departure gates. The page now sends the values behind the risk score, and the site's server writes them out as a plain-English sheet with the arithmetic done. The explanation now gets the FAA's average hold, the reason it gives and when the program is scheduled to end; times on each airport's local clock; the size of a posted delay and where it comes from (a new departure time, or only a later arrival estimate); and what each FAA action means for this flight: whether it would hold this flight at its gate, and whether the flight leaves or lands inside the program's hours. A reason the FAA feed gives only as a fragment ("LOW", for a program it had listed as "low ceilings" an hour earlier) is left out. The AI's instructions were rewritten for that sheet. The length limit went from 210 to 260 tokens: across about 300 replies to the new sheet the longest was 184 tokens. A page opened before this release keeps getting the old explanation until it is reloaded.
+- **The FAA risk factors lead with the average.** In the contributing factors under the explanation and on the flight page, a ground delay program reads "Ground delay program at PHX (avg 43m)" where it read "(up to 587m)", and departure and arrival delays read as the FAA's range, "(16-30m)", when it gives one. The risk score is unchanged.
+- **A flight that has already gone is told so.** My Flights keeps its "Explain Delay Risk" button after a flight leaves. For a flight that is in the air, has landed, is cancelled or was diverted, the explanation now opens with that, then gives how it left against its schedule and when it is due to land. The risk level forecasts a late departure, so it is left out. Before this, the first real request from a My Flights card, for a flight eight minutes from landing, came back "likely to leave on time".
+- **Measured on 26 flights from the December 2 boards, 78 replies before the change and 78 after:** replies stating a number that was not in what they were given went from 12 to 1 (the one wrote "62 minutes" where the sheet says "1 h 2 min"), replies quoting a raw minute count over two hours ("587 minutes") from 21 to 0, and replies opening with the flight number from 72 to 0. Replies run a little longer: 59 words on average, up from 56. Eight more cases for a flight that has gone were run four times each; none of the 32 replies forecast a departure.
+
 ## [1.35.1] - 2026-12-02
 
 **"Why might this flight be late?" now runs on Claude Haiku 5.5, the model the brief and "Ask the board" already use.**
