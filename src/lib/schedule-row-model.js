@@ -24,6 +24,7 @@
 
 import { iataForAirportName, isPlaceholderAirportName } from './airport-codes.js';
 import { boardTimeEvidence } from './board-delay.js';
+import { scheduleRowExplainFacts } from './delay-explain-inputs.js';
 import { formatDelayMinutes } from './delay-format.js';
 import { ICAO_TO_FLEET_TYPE } from './equipment-swaps.js';
 import { faaDelayContextParts } from './faa-context.js';
@@ -484,11 +485,35 @@ export function delayCell({ statusKey, presumed, schedTimeSec, actualTimeSec, ha
 /**
  * The `data-*` payload the delay-explain dialog reads, assembled from board context.
  *
+ * `facts` (Dec 2026) is what the server now builds the model's fact sheet from: the row's four
+ * times and every input the risk engine was given for this row (delay-explain-inputs.js), so the
+ * explanation is told what the score was told. The string fields stay for the server's fallback.
+ *
+ * @param {Object} input
+ * @param {Object} [input.rowTime]  the row's `time` ({scheduled, estimated}, epoch seconds).
+ * @param {Record<string, any>} [input.faaIndex]  as the engine was given it.
+ * @param {boolean} [input.faaAvailable]  the FAA feed has loaded and is current.
+ * @param {Array|null} [input.plannedTmis]  `nas.planned`, as the engine was given it.
+ * @param {number} [input.nowMs]  the clock the engine scored the row at.
  * @returns {Record<string, unknown>}
  */
-export function delayExplainContext({ ident, riskContext, statusText, risk, hubOtp, weatherOpsByHub, iropsHubRates, scheduledDep }) {
+export function delayExplainContext({
+  ident,
+  riskContext,
+  statusText,
+  risk,
+  hubOtp,
+  weatherOpsByHub,
+  iropsHubRates,
+  scheduledDep,
+  rowTime,
+  faaIndex,
+  faaAvailable = false,
+  plannedTmis = null,
+  nowMs = Date.now(),
+}) {
   const { origCode, destCode, depHub, arrHub } = riskContext || {};
-  return {
+  const context = {
     flight: ident,
     route: `${origCode || ''}→${destCode || ''}`,
     status: statusText,
@@ -504,6 +529,34 @@ export function delayExplainContext({ ident, riskContext, statusText, risk, hubO
     destWeather: weatherOpsByHub?.[arrHub],
     irops: iropsHubRates?.[depHub],
   };
+  // Built the first time it is read (the dialog opening), not for every risk row on every board
+  // recompute: the later-day check (liveConditionsApply) costs about 50 µs a row in Intl date
+  // calls, some 35 ms on a 700-row board, for a dialog that opens for one row. The inputs are the
+  // ones captured here, so the facts still describe what the score was given. Enumerable, so a
+  // spread (`{...context}`) or JSON copies it as a plain value.
+  let facts;
+  Object.defineProperty(context, 'facts', {
+    enumerable: true,
+    configurable: true,
+    get() {
+      if (facts === undefined) {
+        facts = scheduleRowExplainFacts({
+          riskContext,
+          rowTime: rowTime || (scheduledDep ? { scheduled: { departure: scheduledDep } } : undefined),
+          risk,
+          nowMs,
+          faaAvailable,
+          faaIndex,
+          plannedTmis,
+          weatherOpsByHub,
+          iropsHubRates,
+          hubOtp,
+        });
+      }
+      return facts;
+    },
+  });
+  return context;
 }
 
 /**
@@ -607,6 +660,13 @@ export function buildScheduleRow(flight, ctx) {
     hubOtp = {},
     weatherOpsByHub = {},
     iropsHubRates = {},
+    // What the risk engine was given for this row besides the three above, for the AI
+    // explanation's facts (delayExplainContext). `faaAvailable` is false unless the caller knows
+    // the FAA feed has loaded and is current.
+    faaIndex = {},
+    faaAvailable = false,
+    plannedTmis = null,
+    nowMs = Date.now(),
     effectiveTime = 0,
   } = ctx;
 
@@ -694,11 +754,16 @@ export function buildScheduleRow(flight, ctx) {
               ident,
               riskContext,
               scheduledDep: flight?.time?.scheduled?.departure,
+              rowTime: flight?.time,
               statusText: status.text,
               risk,
               hubOtp,
               weatherOpsByHub,
               iropsHubRates,
+              faaIndex,
+              faaAvailable,
+              plannedTmis,
+              nowMs,
             }),
           }
         : delay,

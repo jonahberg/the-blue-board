@@ -172,6 +172,21 @@ function collectWeatherSignals(state, airportCode, weather, role) {
   }
 }
 
+/**
+ * The figures for one kind of FAA action: that program's own entry when the record lists programs
+ * (the airport-level avgDelay/minDelay/maxDelay are the worst across ALL its programs, so a ground
+ * delay program would otherwise borrow a departure delay's average), else the flat fields.
+ */
+function faaProgramFigures(faa, type) {
+  const program = Array.isArray(faa.programs) ? faa.programs.find((p) => p && p.type === type) : null;
+  const source = program || faa;
+  return {
+    avg: parseDelayNumber(source.avgDelay),
+    min: parseDelayNumber(source.minDelay),
+    max: parseDelayNumber(source.maxDelay),
+  };
+}
+
 function collectFaaSignals(state, airportCode, faa, role) {
   if (!airportCode || !faa) return;
 
@@ -181,6 +196,14 @@ function collectFaaSignals(state, airportCode, faa, role) {
     parseDelayNumber(faa.minDelay),
     parseDelayNumber(faa.maxDelay)
   );
+  // The label a reader sees leads with the typical figure, never the worst one (Dec 2 2026): a
+  // program the FAA listed as "avg 43 min, max 9 h 47 min" read "(up to 587m)". Only the words
+  // changed; the points below still come from severityWindow.
+  const upTo = severityWindow ? ` (up to ${severityWindow}m)` : '';
+  const rangeLabel = (type) => {
+    const { min, max } = faaProgramFigures(faa, type);
+    return min && max && min < max ? ` (${min}-${max}m)` : upTo;
+  };
 
   if (faa.closure) {
     addPoints(state, `${role}-faa-closure`, role === 'origin' ? 35 : 25, `Airport closed at ${airportCode}`);
@@ -198,7 +221,8 @@ function collectFaaSignals(state, airportCode, faa, role) {
     let points = role === 'origin' ? 16 : 12;
     if (severityWindow >= 90) points += 8;
     else if (severityWindow >= 45) points += 4;
-    const detail = severityWindow ? ` (up to ${severityWindow}m)` : '';
+    const { avg } = faaProgramFigures(faa, 'ground_delay');
+    const detail = avg ? ` (avg ${avg}m)` : upTo;
     addPoints(state, `${role}-faa-gdp`, points, `Ground delay program at ${airportCode}${detail}`);
     return;
   }
@@ -206,15 +230,13 @@ function collectFaaSignals(state, airportCode, faa, role) {
     let points = role === 'origin' ? 10 : 6;
     if (severityWindow >= 90) points += 5;
     else if (severityWindow >= 45) points += 3;
-    const detail = severityWindow ? ` (up to ${severityWindow}m)` : '';
-    addPoints(state, `${role}-faa-dep`, points, `Departure delays at ${airportCode}${detail}`);
+    addPoints(state, `${role}-faa-dep`, points, `Departure delays at ${airportCode}${rangeLabel('departure_delay')}`);
     return;
   }
   if (faa.arrivalDelay) {
     let points = role === 'origin' ? 6 : 8;
     if (severityWindow >= 90) points += 3;
-    const detail = severityWindow ? ` (up to ${severityWindow}m)` : '';
-    addPoints(state, `${role}-faa-arr`, points, `Arrival delays at ${airportCode}${detail}`);
+    addPoints(state, `${role}-faa-arr`, points, `Arrival delays at ${airportCode}${rangeLabel('arrival_delay')}`);
   }
 
   // Arrival rate signal — reduced capacity means higher delay risk

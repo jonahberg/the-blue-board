@@ -7,6 +7,7 @@ import {
   DELAY_EXPLAIN_MODEL_EFFORT,
   DELAY_EXPLAIN_MODEL_ID,
   DELAY_EXPLAIN_THINKING,
+  numbersNotInSource,
   readDelayExplainReply,
   trimToLastSentence,
 } from '../src/lib/delay-explain-reply.js';
@@ -19,7 +20,7 @@ describe('delay-explain model settings', () => {
   });
 
   it('keeps thinking off at an effort level that allows it', () => {
-    // Haiku 5.5 thinks by default and thinking counts against max_tokens; with it on, a 210-token
+    // Haiku 5.5 thinks by default and thinking counts against max_tokens; with it on, the whole
     // cap can be spent before any text is written. `disabled` is a 400 at effort xhigh or max.
     expect(DELAY_EXPLAIN_THINKING).toEqual({ type: 'disabled' });
     expect(['low', 'medium', 'high']).toContain(DELAY_EXPLAIN_MODEL_EFFORT);
@@ -29,6 +30,37 @@ describe('delay-explain model settings', () => {
     // ~70 words is the longest answer the contract allows: about 130 Haiku 5.5 tokens.
     expect(DELAY_EXPLAIN_MAX_TOKENS).toBeGreaterThanOrEqual(160);
     expect(DELAY_EXPLAIN_MAX_TOKENS).toBeLessThanOrEqual(260);
+  });
+
+  it('leaves room above the longest reply measured on the fact sheet (184 tokens, Dec 2 2026)', () => {
+    expect(DELAY_EXPLAIN_MAX_TOKENS).toBe(260);
+    expect(DELAY_EXPLAIN_MAX_TOKENS).toBeGreaterThan(184);
+  });
+});
+
+describe('numbersNotInSource (the log-only number check)', () => {
+  const SHEET = 'Ground delay program; the average hold is 43 min, the longest 9 h 47 min. Scheduled to leave at 4:20 PM Denver time. 94% on time; 2.5 inches.';
+
+  it('lists the numbers in a reply that the sheet does not hold, sorted, without repeats', () => {
+    expect(numbersNotInSource('Expect about 50 minutes, maybe 10 hours, maybe 50.', SHEET)).toEqual(['10', '50']);
+    expect(numbersNotInSource('Holds average 43 min; 94% on time; leaves 4:20 PM.', SHEET)).toEqual([]);
+  });
+
+  it('compares whole digit runs: "5" is not found inside "587", nor "58" inside "587"', () => {
+    expect(numbersNotInSource('5 and 58 and 587', 'up to 587m')).toEqual(['5', '58']);
+  });
+
+  it('keeps a decimal whole', () => {
+    expect(numbersNotInSource('2.5 inches', SHEET)).toEqual([]);
+    expect(numbersNotInSource('1.5 hours', SHEET)).toEqual(['1.5']);
+    // A full stop at the end of a sentence is not a decimal point.
+    expect(numbersNotInSource('It leaves at 4.', 'leaves 4:20')).toEqual([]);
+  });
+
+  it('is empty for a reply with no numbers, and survives missing input', () => {
+    expect(numbersNotInSource('Likely on time.', SHEET)).toEqual([]);
+    expect(numbersNotInSource(undefined, undefined)).toEqual([]);
+    expect(numbersNotInSource('12', null)).toEqual(['12']);
   });
 });
 

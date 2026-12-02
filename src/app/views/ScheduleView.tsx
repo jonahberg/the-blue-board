@@ -32,6 +32,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getTypicalFleetStats } from '@/lib/equipment-swaps.js';
+import { faaFeedCurrent } from '@/lib/faa-freshness.js';
 import { getHubDayLabel, getStartOfHubDay } from '@/lib/hubTz.js';
 import {
   boardAsOfMs,
@@ -196,6 +197,7 @@ export default function ScheduleView() {
     expressByReg: fleet.expressByReg,
     special: fleet.special,
     faaIndex: weather?.faaIndex ?? {},
+    faaAvailable: faaFeedCurrent(weather),
     weatherOpsByHub: weather?.weatherOpsByHub ?? {},
     nas: weather?.nas ?? null,
     hubOtp: hubHealth.byHub,

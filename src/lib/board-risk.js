@@ -79,6 +79,22 @@ export function computeScheduleRowRisk(row, hub, dir, nowSec, deps) {
  * @returns {Object|null} null when the flight is on no loaded board.
  */
 export function findBoardRiskForFlight(flightNum, boards, nowSec, deps) {
+  const entry = findBoardRiskEntryForFlight(flightNum, boards, nowSec, deps);
+  return entry ? entry.risk : null;
+}
+
+/**
+ * `findBoardRiskForFlight`, with the board row that was scored and the board it is on, so a caller
+ * can tell the AI explanation what that score was given (delay-explain-inputs.js
+ * myFlightExplainFacts): the row's times, its airports, and whether today's conditions applied.
+ *
+ * @param {string} flightNum
+ * @param {Record<string, {rows?: Object[], hub?: string, dir?: string, meta?: Object|null}>|null|undefined} boards
+ * @param {number} nowSec
+ * @param {Object} deps  as `computeScheduleRowRisk`.
+ * @returns {{risk: Object, row: Object, hub: string, dir: 'departures'|'arrivals'}|null}
+ */
+export function findBoardRiskEntryForFlight(flightNum, boards, nowSec, deps) {
   if (!flightNum) return null;
   // Today's and tomorrow's boards both carry the same flight number. The first board in the
   // store used to win, so a card could show TOMORROW's instance's risk; the instance whose
@@ -106,8 +122,8 @@ export function findBoardRiskForFlight(flightNum, boards, nowSec, deps) {
       if (!risk) continue;
       const dep = Number(row.time?.scheduled?.departure || row.time?.scheduled?.arrival) || 0;
       const distance = Math.abs(dep - nowSec);
-      if (!best || distance < best.distance) best = { risk, distance };
+      if (!best || distance < best.distance) best = { risk, row, hub: boardHub, dir: boardDir, distance };
     }
   }
-  return best ? best.risk : null;
+  return best ? { risk: best.risk, row: best.row, hub: best.hub, dir: best.dir } : null;
 }

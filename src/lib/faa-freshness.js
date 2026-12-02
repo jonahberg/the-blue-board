@@ -147,6 +147,32 @@ export function currentFaaAirports(airports, asOfMs, nowMs) {
   return withoutExpiredPrograms(airports, asOfMs, nowMs).airports;
 }
 
+/**
+ * currentFaaAirports(), or null when the FAA picture is UNKNOWN: the body is not an answer, or the
+ * answer is stale. For the flight page's AI read: delay-prediction.js buildPredictionContext() reads
+ * null as "no FAA answer" (`available.faa` false), so the explanation says the FAA status could not
+ * be read instead of "nothing listed right now". The score is the same either way: no programs.
+ * @param {unknown} airports
+ * @param {number} asOfMs
+ * @param {number} nowMs
+ * @returns {Array<object>|null}
+ */
+export function currentFaaAirportsOrNull(airports, asOfMs, nowMs) {
+  if (!Array.isArray(airports) || !Number.isFinite(asOfMs) || nowMs - asOfMs > FAA_STALE_AFTER_MS) return null;
+  return currentFaaAirports(airports, asOfMs, nowMs);
+}
+
+/**
+ * The dashboard's FAA picture is KNOWN now: an answer has arrived and is not stale. Only then does
+ * an airport with nothing in `faaIndex` mean nothing is listed for it (the AI explanation's fact
+ * sheet says so); before the first answer, or once the held one is stale, the status is unknown.
+ * @param {{faaAsOf?: number|null, faaStale?: boolean}|null|undefined} weather  the weather store.
+ * @returns {boolean}
+ */
+export function faaFeedCurrent(weather) {
+  return Boolean(weather) && Number.isFinite(weather.faaAsOf) && weather.faaStale !== true;
+}
+
 /** "14:05Z" — the clock the Weather tab already uses (radar title, hub reading ages). */
 export function zuluClock(ms) {
   const d = new Date(ms);

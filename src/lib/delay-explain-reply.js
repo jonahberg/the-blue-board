@@ -1,7 +1,8 @@
 // ═══ AI DELAY EXPLANATION: THE MODEL SETTINGS, AND HOW A REPLY IS READ ═══
 // The parts of POST /api/delay-explain's model call that can be tested without the SDK: which model
-// it asks, how much it may write, and what counts as a usable answer. The prompt itself stays in
-// api/delay-explain.ts.
+// it asks, how much it may write, and what counts as a usable answer. The prompt for the fact sheet
+// is src/lib/delay-explain-prompt.js; the legacy prompt (for browsers still on an older build)
+// stays in api/delay-explain.ts.
 
 import { BRIEF_DEFAULT_MODEL_ID } from './brief-prompt.js';
 
@@ -13,24 +14,24 @@ import { BRIEF_DEFAULT_MODEL_ID } from './brief-prompt.js';
 export const DELAY_EXPLAIN_MODEL_ID = BRIEF_DEFAULT_MODEL_ID;
 
 /**
- * Output contract (Nov 2026): a verdict sentence, then at most two sentences of evidence. A LOW
- * flight is one ~25-word sentence, so ~70 words is the longest answer the contract allows: about
- * 100 tokens as Haiku 4.5 counted them and about 130 as Haiku 5.5 does (its tokenizer counts the
- * same text as roughly 30% more tokens). 210 is a backstop with room for three full sentences. It
- * was 160 on Haiku 4.5. Thinking is off (see DELAY_EXPLAIN_THINKING), so this is the whole budget.
+ * A backstop, not a target: the prompt asks for at most three sentences and about 50 words. Across
+ * about 300 replies to the fact sheet (src/lib/delay-explain-facts.js) measured on Dec 2 2026 the
+ * longest was 184 output tokens, close enough to the old cap of 210 that a slightly longer answer
+ * would have been cut, so the cap is 260. It was 160 on Haiku 4.5 and 210 on Haiku 5.5 with the old
+ * prompt. Thinking is off (see DELAY_EXPLAIN_THINKING), so this is the whole budget.
  */
-export const DELAY_EXPLAIN_MAX_TOKENS = 210;
+export const DELAY_EXPLAIN_MAX_TOKENS = 260;
 
 /**
  * Haiku 5.5 thinks by default, and thinking counts against max_tokens: left on, it could spend the
- * whole cap before writing a word and the dialog would show nothing. This is a short single-shot
- * rewrite of facts already in the prompt, and it ran without thinking on Haiku 4.5, so thinking
- * stays off, as in "Ask the board" (ask-prompt.js). `disabled` is accepted at effort `high` or
- * below.
+ * whole cap before writing a word and the dialog would show nothing. `disabled` is accepted at
+ * effort `high` or below. Four settings were measured on the fact sheet on Dec 2 2026, thinking on
+ * and higher effort among them (src/lib/delay-explain-prompt.js); none wrote a better explanation
+ * than thinking off at effort low, so that is what the request sends.
  */
 export const DELAY_EXPLAIN_THINKING = Object.freeze({ type: 'disabled' });
 
-/** The level the brief and "Ask the board" run at. Not measured for this prompt on its own. */
+/** Low: no other setting measured on Dec 2 2026 did better (see DELAY_EXPLAIN_THINKING). */
 export const DELAY_EXPLAIN_MODEL_EFFORT = 'low';
 
 /**
@@ -70,4 +71,25 @@ export function readDelayExplainReply(message) {
   }
   const whole = trimToLastSentence(text);
   return whole ? { ok: true, text: whole, truncated: true } : { ok: false, reason: 'model_truncated' };
+}
+
+const NUMBER_RE = /\d+(?:\.\d+)?/g;
+
+/**
+ * The numbers in a reply that its source does not hold: every run of digits in `text` (with its
+ * decimal part, "28.5") that is not also a whole run of digits in `source`, sorted and without
+ * repeats. Whole runs only, so "5" is not found in "587". The handler logs these for the fact-sheet
+ * path; a number the model worked out itself is where the old request went wrong ("up to about 10
+ * hours" from a 43-minute average, Dec 2 2026). Log only: it never changes the reply.
+ * @param {string} text
+ * @param {string} source
+ * @returns {string[]}
+ */
+export function numbersNotInSource(text, source) {
+  const known = new Set(String(source ?? '').match(NUMBER_RE) || []);
+  const missing = new Set();
+  for (const found of String(text ?? '').match(NUMBER_RE) || []) {
+    if (!known.has(found)) missing.add(found);
+  }
+  return [...missing].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
 }
