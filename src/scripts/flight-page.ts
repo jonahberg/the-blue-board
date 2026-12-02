@@ -511,7 +511,7 @@ if (root) {
     readAsk.disabled = true;
     if (label) label.textContent = 'Asking…';
     try {
-      const [{ buildFlightRead, readInputUrls, riskLine }, { currentFaaAirports, faaAnswerAsOf }] = await Promise.all([
+      const [{ buildFlightRead, readInputUrls, riskLine }, { currentFaaAirportsOrNull, faaAnswerAsOf }] = await Promise.all([
         import('../lib/flight-page-read.js'),
         import('../lib/faa-freshness.js'),
       ]);
@@ -519,7 +519,8 @@ if (root) {
       const settle = (url: string) => getJson(url).catch(() => null);
       // /api/faa may serve its last good answer up to 30 min old (X-BB-FAA-Stale). The dashboard's
       // rule applies here too: an old answer's programs are not current, so they never reach the
-      // score or the model (src/lib/faa-freshness.js).
+      // score or the model (src/lib/faa-freshness.js). An old answer is no answer (null), so the
+      // explanation says the FAA status could not be read rather than that nothing is listed.
       const settleFaa = async () => {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -528,7 +529,7 @@ if (root) {
           if (!res.ok) return null;
           const now = Date.now();
           const asOf = faaAnswerAsOf(now, res.headers.get('X-BB-FAA-Stale'), res.headers.get('Age'));
-          return currentFaaAirports(await res.json(), asOf, now);
+          return currentFaaAirportsOrNull(await res.json(), asOf, now);
         } catch {
           return null;
         } finally {

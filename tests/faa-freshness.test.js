@@ -5,7 +5,9 @@ import {
   FAA_PROGRAM_END_GRACE_MS,
   FAA_STALE_AFTER_MS,
   currentFaaAirports,
+  currentFaaAirportsOrNull,
   currentFaaPicture,
+  faaFeedCurrent,
   faaAnswerAsOf,
   FAA_UNKNOWN_SINCE_STEP_MS,
   faaStatusAsOfLine,
@@ -179,6 +181,33 @@ describe('currentFaaAirports (the flight page\'s read takes the same rule)', () 
     const live = ewrGroundStop(new Date(NOW + 3600_000).toISOString());
     expect(currentFaaAirports([live], NOW - FAA_STALE_AFTER_MS - MIN, NOW)).toEqual([]);
     expect(currentFaaAirports(null, NOW, NOW)).toEqual([]);
+  });
+});
+
+// Dec 2026: the AI explanation says "nothing listed" only when the FAA picture is KNOWN.
+describe('currentFaaAirportsOrNull (the flight page: unknown is not "no programs")', () => {
+  it('is the current answer when there is one', () => {
+    const live = ewrGroundStop(new Date(NOW + 3600_000).toISOString());
+    expect(currentFaaAirportsOrNull([live], NOW - 5 * MIN, NOW)).toEqual([live]);
+    expect(currentFaaAirportsOrNull([], NOW, NOW)).toEqual([]);
+  });
+
+  it('is null for a stale answer, a body that is not a list, or an unknown age', () => {
+    const live = ewrGroundStop(new Date(NOW + 3600_000).toISOString());
+    expect(currentFaaAirportsOrNull([live], NOW - FAA_STALE_AFTER_MS - MIN, NOW)).toBeNull();
+    expect(currentFaaAirportsOrNull({ error: 'Upstream service unavailable' }, NOW, NOW)).toBeNull();
+    expect(currentFaaAirportsOrNull(null, NOW, NOW)).toBeNull();
+    expect(currentFaaAirportsOrNull([live], Number.NaN, NOW)).toBeNull();
+  });
+});
+
+describe('faaFeedCurrent (the dashboard: has the FAA feed loaded, and is it current?)', () => {
+  it('is true only once an answer has arrived and while it is not stale', () => {
+    expect(faaFeedCurrent({ faaAsOf: NOW, faaStale: false })).toBe(true);
+    expect(faaFeedCurrent({ faaAsOf: null, faaStale: false })).toBe(false); // before the first answer
+    expect(faaFeedCurrent({ faaAsOf: NOW - FAA_STALE_AFTER_MS - MIN, faaStale: true })).toBe(false);
+    expect(faaFeedCurrent(null)).toBe(false);
+    expect(faaFeedCurrent(undefined)).toBe(false);
   });
 });
 

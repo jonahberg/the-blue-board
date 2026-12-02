@@ -204,6 +204,24 @@ describe('buildDelayExplainBody', () => {
     expect(() => buildDelayExplainBody(null)).not.toThrow();
     expect(buildDelayExplainBody({}).factors).toEqual([]);
   });
+
+  // Dec 2026: the values the server builds the model's fact sheet from ride along as `facts`.
+  it('passes `facts` through, and keeps every legacy field exactly as before', () => {
+    const facts = { v: 1, origin: 'ORD', destination: 'DEN', times: { schedDep: 1796253600 }, live: true, risk: { label: 'HIGH', score: 62, parts: [] } };
+    const context = { ...base, riskScore: 62, factors: ['a'], otp: 71, weather: { level: 'caution', reasons: [] } };
+    const without = buildDelayExplainBody(context);
+    const withFacts = buildDelayExplainBody({ ...context, facts });
+    expect(withFacts.facts).toBe(facts);
+    const { facts: _sent, ...legacy } = withFacts;
+    expect(legacy).toEqual(without);
+    expect('facts' in without).toBe(false);
+  });
+
+  it('sends no `facts` that are not an object', () => {
+    for (const facts of [null, undefined, 'facts', 7, ['v', 1]]) {
+      expect('facts' in buildDelayExplainBody({ ...base, facts })).toBe(false);
+    }
+  });
 });
 
 describe('scheduledDepartureLocal + the later-day gate (Oct 7 2026, UA934)', () => {

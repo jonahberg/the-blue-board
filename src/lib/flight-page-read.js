@@ -66,6 +66,14 @@ export function buildFlightRead(row, { hub, dir, ident, nowMs, bodies }) {
     weatherOpsByHub: deps.weatherOpsByHub,
     iropsHubRates: deps.iropsHubRates,
     scheduledDep: row?.time?.scheduled?.departure,
+    // The rest of what computeScheduleRowRisk gave the engine, for the explanation's facts. The
+    // FAA feed counts as loaded only when /api/faa answered with a current list (the page passes
+    // null for a failed or stale answer, faa-freshness.js currentFaaAirportsOrNull).
+    rowTime: row?.time,
+    faaIndex: deps.faaIndex,
+    faaAvailable: deps.available.faa,
+    plannedTmis: deps.plannedTmis,
+    nowMs,
   });
   const body = buildDelayExplainBody({
     ...context,

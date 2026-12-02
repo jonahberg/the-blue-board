@@ -247,6 +247,12 @@ export type BoardModelInput = {
   expressByReg?: Record<string, ExpressAircraft>;
   special: Map<string, { name: string }>;
   faaIndex: FaaIndex;
+  /**
+   * The FAA feed has loaded and its answer is current (weather store: `faaAsOf !== null &&
+   * !faaStale`). Only then may the AI explanation read an empty `faaIndex` entry as "nothing
+   * listed"; otherwise it says the FAA status could not be read. Absent means false.
+   */
+  faaAvailable?: boolean;
   weatherOpsByHub: Record<string, WeatherOps>;
   nas: NasData | null;
   hubOtp: Record<string, number>;
@@ -303,6 +309,7 @@ export function useBoardModel(input: BoardModelInput): BoardModel {
     expressByReg,
     special,
     faaIndex,
+    faaAvailable = false,
     weatherOpsByHub,
     nas,
     hubOtp,
@@ -314,6 +321,8 @@ export function useBoardModel(input: BoardModelInput): BoardModel {
   const hubTz = (HUB_TZ as Record<string, string>)[hub] || 'America/Chicago';
 
   return useMemo(() => {
+    // One clock for the risk engine and for the AI explanation's facts built from the same inputs.
+    const nowMs = Date.now();
     const classifyOpts = {
       hubDisruptionMinutes:
         Number.isFinite(Number(meta?.hubDisruptionMinutes)) && Number(meta?.hubDisruptionMinutes) > 0
@@ -405,7 +414,7 @@ export function useBoardModel(input: BoardModelInput): BoardModel {
       };
       const result = computeDelayRiskModel({
         currentFlightNumber: flight.identification?.number?.default || '',
-        nowMs: Date.now(),
+        nowMs,
         scheduledTime,
         comparisonTime,
         delayBaseTime,
@@ -562,6 +571,11 @@ export function useBoardModel(input: BoardModelInput): BoardModel {
         hubOtp,
         weatherOpsByHub,
         iropsHubRates,
+        // The rest of what the engine was given (computeRisk above), for the explanation's facts.
+        faaIndex,
+        faaAvailable,
+        plannedTmis: nas?.planned || null,
+        nowMs,
         effectiveTime: effectiveRowTime({
           scheduled: isDep
             ? (row as FlightShape).time?.scheduled?.departure
@@ -634,6 +648,7 @@ export function useBoardModel(input: BoardModelInput): BoardModel {
     expressByReg,
     special,
     faaIndex,
+    faaAvailable,
     weatherOpsByHub,
     nas,
     hubOtp,

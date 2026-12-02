@@ -1,4 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const { mockCreate, MockAnthropic } = vi.hoisted(() => {
   const mockCreate = vi.fn();
@@ -12,6 +14,7 @@ vi.mock('@anthropic-ai/sdk', () => ({ default: MockAnthropic }));
 
 import handler, { __resetDelayExplainForTests } from '../api/delay-explain.js';
 import { __resetRateLimitersForTests } from '../api/_rate-limit.js';
+import { DELAY_EXPLAIN_SYSTEM_PROMPT } from '../src/lib/delay-explain-prompt.js';
 
 function createRes() {
   return {
@@ -546,5 +549,185 @@ describe('delay-explain API', () => {
     await handler(makeReq({ body: { flight: 'UA403REQB' } }), res2);
     expect(res2.statusCode).toBe(200);
     expect(res2.body.explanation).toBe('fresh after 403');
+  });
+});
+
+// ── v1.36.0: the fact sheet ──────────────────────────────────────────────────────────────────
+// A body with usable `facts` is answered from the server-rendered sheet under the new prompt; any
+// other body (an older browser, or facts the server cannot use) gets the legacy request unchanged.
+
+describe('delay-explain API: the fact-sheet path', () => {
+  const FIXTURES = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/delay-explain-sheets.json'), 'utf8'));
+  const R1 = FIXTURES.cases.find((c) => c.id === 'R1-dest-gdp-near');
+  const S2 = FIXTURES.cases.find((c) => c.id === 'S2-dest-ground-stop');
+
+  /** What a current browser posts: every legacy field, and the facts. */
+  function factsBody(c, extra = {}) {
+    return {
+      flight: 'UA1234',
+      route: `${c.facts.origin}→${c.facts.destination}`,
+      status: c.status,
+      riskLabel: c.facts.risk.label,
+      riskScore: c.facts.risk.score,
+      factors: ['Ground delay program at PHX (avg 43m)'],
+      hub: c.facts.origin,
+      hubTime: '03:04 PM local',
+      facts: c.facts,
+      ...extra,
+    };
+  }
+
+  const post = async (body) => {
+    const res = createRes();
+    await handler(makeReq({ body }), res);
+    return res;
+  };
+  const lastCall = () => mockCreate.mock.calls[mockCreate.mock.calls.length - 1][0];
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    mockCreate.mockReset();
+    __resetRateLimitersForTests();
+    __resetDelayExplainForTests();
+    process.env.AI_GATEWAY_API_KEY = 'test-key';
+    mockCreate.mockResolvedValue({ content: [{ type: 'text', text: 'A fair chance of leaving late.' }] });
+    // The sheet reads the clock (times until departure, today vs tomorrow): pin Date to the
+    // fixtures' moment, leaving timers real.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(R1.nowMs);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('sends the new system prompt and the rendered sheet as the user message', async () => {
+    const res = await post(factsBody(R1));
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ explanation: 'A fair chance of leaving late.', cached: false });
+    const call = lastCall();
+    expect(call.system).toBe(DELAY_EXPLAIN_SYSTEM_PROMPT);
+    expect(call.messages).toEqual([{ role: 'user', content: R1.sheet }]);
+    // The same model settings as the legacy path.
+    expect(call.max_tokens).toBe(260);
+    expect(call.thinking).toEqual({ type: 'disabled' });
+    expect(call.output_config).toEqual({ effort: 'low' });
+  });
+
+  it('a body string is read the same way', async () => {
+    await post(JSON.stringify(factsBody(S2)));
+    expect(lastCall().messages[0].content).toBe(S2.sheet);
+  });
+
+  it('a body without facts, or with facts it cannot use, gets the legacy prompt and message unchanged', async () => {
+    const legacy = { ...factsBody(R1) };
+    delete legacy.facts;
+    await post(legacy);
+    const reference = lastCall();
+    expect(reference.system).not.toBe(DELAY_EXPLAIN_SYSTEM_PROMPT);
+    expect(reference.system).toMatch(/^You are a senior flight operations analyst/);
+    expect(reference.messages[0].content).toMatch(/^Flight: UA1234 \(DEN→PHX\)\nStatus: Expected\n/);
+
+    const unusable = {
+      'a string': 'facts',
+      'an array': [R1.facts],
+      'null': null,
+      'a number': 42,
+      'a wrong version': { ...R1.facts, v: 2 },
+      'a bad airport code': { ...R1.facts, origin: 'DENVER' },
+      'no airports': { v: 1 },
+      'facts over 6,000 characters of JSON': { ...R1.facts, pad: 'x'.repeat(6000) },
+    };
+    for (const [label, facts] of Object.entries(unusable)) {
+      __resetDelayExplainForTests();
+      await post({ ...legacy, facts });
+      const call = lastCall();
+      expect(call.system, label).toBe(reference.system);
+      expect(call.messages, label).toEqual(reference.messages);
+    }
+    expect(JSON.stringify({ ...R1.facts, pad: 'x'.repeat(6000) }).length).toBeGreaterThan(6000);
+  });
+
+  it('facts just under the size limit still take the new path', async () => {
+    const pad = 'x'.repeat(5990 - JSON.stringify(R1.facts).length);
+    const facts = { ...R1.facts, pad };
+    expect(JSON.stringify(facts).length).toBeLessThanOrEqual(6000);
+    await post(factsBody(R1, { facts }));
+    expect(lastCall().messages[0].content).toBe(R1.sheet);
+  });
+
+  it('caches on the facts and the status only, so the minute-by-minute hub clock does not defeat it', async () => {
+    const first = await post(factsBody(R1, { hubTime: '03:04 PM local' }));
+    const second = await post(factsBody(R1, { hubTime: '03:05 PM local', factors: ['something else'] }));
+    expect(first.body.cached).toBe(false);
+    expect(second.body).toEqual({ explanation: 'A fair chance of leaving late.', cached: true });
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+
+    // A different status is a different sheet.
+    await post(factsBody(R1, { status: 'Delayed' }));
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('two different sets of facts never share an answer', async () => {
+    mockCreate.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Answer for R1.' }] });
+    mockCreate.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Answer for S2.' }] });
+    const r1 = await post(factsBody(R1));
+    const s2 = await post(factsBody(S2, { flight: 'UA1234', route: 'DEN→PHX' }));
+    expect(r1.body.explanation).toBe('Answer for R1.');
+    expect(s2.body.explanation).toBe('Answer for S2.');
+    // One value apart is apart too.
+    mockCreate.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Answer for R1, 21 points.' }] });
+    const parts = R1.facts.risk.parts.map((p, i) => (i === 0 ? { ...p, points: 21 } : p));
+    const moved = await post(factsBody(R1, { facts: { ...R1.facts, risk: { ...R1.facts.risk, parts } } }));
+    expect(moved.body.explanation).toBe('Answer for R1, 21 points.');
+    expect(mockCreate).toHaveBeenCalledTimes(3);
+  });
+
+  it('a fact-sheet request and a legacy request for the same flight never share an entry', async () => {
+    mockCreate.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Legacy answer.' }] });
+    mockCreate.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Sheet answer.' }] });
+    const legacy = { ...factsBody(R1) };
+    delete legacy.facts;
+    expect((await post(legacy)).body.explanation).toBe('Legacy answer.');
+    expect((await post(factsBody(R1))).body.explanation).toBe('Sheet answer.');
+    // ...and each is then served from its own entry.
+    expect((await post(legacy)).body).toEqual({ explanation: 'Legacy answer.', cached: true });
+    expect((await post(factsBody(R1))).body).toEqual({ explanation: 'Sheet answer.', cached: true });
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('warns about a number the sheet does not hold, and serves the reply untouched', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const text = 'Expect a late departure of up to about 10 hours. The average hold at Phoenix is 43 min.';
+    mockCreate.mockResolvedValueOnce({ content: [{ type: 'text', text }] });
+    const res = await post(factsBody(R1));
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ explanation: text, cached: false });
+    const calls = warnSpy.mock.calls.filter((c) => String(c[0]).includes('number the sheet does not'));
+    expect(calls).toEqual([['Delay explain: reply has a number the sheet does not', { numbers: ['10'] }]]);
+    // Neither the reply nor the sheet is logged.
+    const logged = JSON.stringify(warnSpy.mock.calls);
+    expect(logged).not.toContain('Phoenix');
+    expect(logged).not.toContain('FLIGHT:');
+    // The cached copy is the same text.
+    expect((await post(factsBody(R1))).body).toEqual({ explanation: text, cached: true });
+  });
+
+  it('says nothing when every number is in the sheet, and never checks the legacy path', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockCreate.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Phoenix is holding flights 43 min on average.' }] });
+    await post(factsBody(R1));
+    mockCreate.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Expect 99 minutes.' }] });
+    const legacy = { ...factsBody(R1) };
+    delete legacy.facts;
+    await post(legacy);
+    expect(warnSpy.mock.calls.filter((c) => String(c[0]).includes('number the sheet does not'))).toEqual([]);
+  });
+
+  it('a reply cut off at max_tokens keeps its complete sentences on this path too', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockCreate.mockResolvedValueOnce({ stop_reason: 'max_tokens', content: [{ type: 'text', text: 'A fair chance of leaving late. Phoenix is' }] });
+    const res = await post(factsBody(R1));
+    expect(res.body.explanation).toBe('A fair chance of leaving late.');
   });
 });

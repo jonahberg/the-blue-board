@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shapeJourney, journeyDelayClass, buildJourneyContextStr, resolveJourneyStatuses } from '../src/lib/journey.js';
+import { shapeJourney, journeyDelayClass, buildJourneyContextStr, landedInboundLeg, resolveJourneyStatuses } from '../src/lib/journey.js';
 
 const seg = (flightNumber, origin, destination, delayMin = 0, status = 'Landed') =>
   ({ flightNumber, origin, destination, delayMin, status });
@@ -148,5 +148,29 @@ describe('resolveJourneyStatuses (D8)', () => {
 
   it('passes null through (history not loaded yet)', () => {
     expect(resolveJourneyStatuses(null, [], NOW)).toBeNull();
+  });
+});
+
+describe('landedInboundLeg', () => {
+  const leg = (flightNumber, origin, destination, status) => ({ flightNumber, origin, destination, delayMin: null, status });
+  const shaped = (prior, origin = 'DEN') => ({ prior, current: { flightNumber: 'UA373', origin, destination: 'ORD' } });
+
+  it('is the most recent earlier leg, when it ended where this flight leaves from and has landed', () => {
+    expect(landedInboundLeg(shaped([leg('UA100', 'SFO', 'IAH', 'landed'), leg('UA1978', 'IAH', 'DEN', 'Landed')]))).toEqual({ flightNumber: 'UA1978', origin: 'IAH' });
+    expect(landedInboundLeg(shaped([leg('UA1978', 'IAH', 'DEN', 'arrived')]))).toEqual({ flightNumber: 'UA1978', origin: 'IAH' });
+  });
+
+  it('is null when that leg is still flying, has no known status, or ended somewhere else', () => {
+    expect(landedInboundLeg(shaped([leg('UA1978', 'IAH', 'DEN', 'en-route')]))).toBeNull();
+    expect(landedInboundLeg(shaped([leg('UA1978', 'IAH', 'DEN', 'unknown')]))).toBeNull();
+    expect(landedInboundLeg(shaped([leg('UA1978', 'IAH', 'SFO', 'landed')]))).toBeNull();
+    // Only the last leg counts: an earlier one that landed here says nothing about now.
+    expect(landedInboundLeg(shaped([leg('UA1978', 'IAH', 'DEN', 'landed'), leg('UA44', 'DEN', 'SFO', 'landed')]))).toBeNull();
+  });
+
+  it('is null with nothing to read', () => {
+    expect(landedInboundLeg(null)).toBeNull();
+    expect(landedInboundLeg(shaped([]))).toBeNull();
+    expect(landedInboundLeg(shaped([leg('UA1978', 'IAH', 'DEN', 'landed')], ''))).toBeNull();
   });
 });
