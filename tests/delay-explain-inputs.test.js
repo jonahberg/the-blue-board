@@ -66,8 +66,25 @@ describe('myFlightExplainFacts (My Flights)', () => {
 
     const sheet = renderDelayExplainSheet(facts, { status: 'Delayed', nowMs: NOW_MS });
     expect(sheet).toContain('AIRCRAFT: the plane for this flight is arriving as UA1187 from Houston (IAH) and is in the air now.');
-    expect(sheet).toContain("READER'S CONNECTION: after this flight they connect to UA596 at DEN with 52 min between flights (the site rates the connection MODERATE).");
-    expect(sheet).toContain('POSTED DELAY: the new departure estimate is 12:40 PM Chicago time, 40 min later than scheduled. The new arrival estimate is 2:05 PM Denver time.');
+    expect(sheet).toContain(
+      "READER'S CONNECTION: after this flight they connect to UA596 at DEN with 52 min between flights, which the site rates as tight but workable if nothing else slips. That figure already counts the arrival estimate above; only landing later than that shortens it.",
+    );
+    expect(sheet).toContain(
+      'POSTED DELAY: the new departure estimate is 12:40 PM Chicago time, 40 min later than scheduled. The new arrival estimate is 2:05 PM Denver time, 35 min later than scheduled.',
+    );
+  });
+
+  it('with no aircraft in the air, the leg that has landed at the origin says the plane is already there', () => {
+    const landedLeg = { flightNumber: 'UA1978', origin: 'IAH' };
+    const facts = myFlightExplainFacts({ origCode: 'ORD', destCode: 'DEN', td, risk: RISK, nowMs: NOW_MS, ...INPUTS, inbound: null, inboundLanded: landedLeg });
+    expect(facts.inbound).toEqual({ flight: 'UA1978', from: 'IAH', airborne: false, landed: true });
+    expect(renderDelayExplainSheet(facts, { status: 'Delayed', nowMs: NOW_MS })).toContain(
+      'AIRCRAFT: the plane assigned to this flight has already landed at ORD (it came in as UA1978 from Houston (IAH)), so a late inbound aircraft is not a risk right now.',
+    );
+    // An aircraft the live feed sees in the air wins: that is the one this flight is waiting for.
+    const both = myFlightExplainFacts({ origCode: 'ORD', destCode: 'DEN', td, risk: RISK, nowMs: NOW_MS, ...INPUTS, inbound, inboundLanded: landedLeg });
+    expect(both.inbound).toEqual({ flight: 'UA1187', from: 'IAH', airborne: true });
+    expect(myFlightExplainFacts({ origCode: 'ORD', destCode: 'DEN', td, risk: RISK, nowMs: NOW_MS, ...INPUTS }).inbound).toBeUndefined();
   });
 
   it('the outbound leg of a connection reads as the flight they arrive on', () => {
@@ -77,7 +94,7 @@ describe('myFlightExplainFacts (My Flights)', () => {
     });
     expect(facts.connection).toMatchObject({ outbound: true, flight: 'UA200', hub: 'DEN' });
     expect(renderDelayExplainSheet(facts, { status: '', nowMs: NOW_MS })).toContain(
-      "READER'S CONNECTION: they arrive on UA200 at DEN and have 52 min to make this flight (the site rates the connection HIGH).",
+      "READER'S CONNECTION: they arrive on UA200 at DEN and have 52 min to make this flight, which the site rates as very tight, with a high risk of missing it.",
     );
   });
 

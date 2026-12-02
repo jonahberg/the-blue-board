@@ -41,7 +41,7 @@ import { HUB_COORDINATES, HUB_RISK_PROFILES, computeDelayRiskModel } from '@/lib
 import { resolveFlightStatus } from '@/lib/flight-status-resolve.js';
 import { HUB_ORDER } from '@/lib/hub-health.js';
 import { HUB_TZ } from '@/lib/hubTz.js';
-import { buildJourneyContextStr, resolveJourneyStatuses, shapeJourney } from '@/lib/journey.js';
+import { buildJourneyContextStr, landedInboundLeg, resolveJourneyStatuses, shapeJourney } from '@/lib/journey.js';
 import {
   buildInboundRiskContext,
   findInboundAircraft,
@@ -161,9 +161,10 @@ export default function MyFlightsView() {
 
       // A journey summary is richer AI context than a bare "inbound is airborne" line,
       // so it wins when we have one.
-      const journeyContext = reg && segments && segments.length > 0
-        ? (buildJourneyContextStr(reg, shapeJourney(segments, entry.flight, origCode, destCode)) as string)
-        : '';
+      const shapedJourney = reg && segments && segments.length > 0
+        ? shapeJourney(segments, entry.flight, origCode, destCode)
+        : null;
+      const journeyContext = shapedJourney ? (buildJourneyContextStr(reg, shapedJourney) as string) : '';
       const inbound = findInboundAircraft(
         flights,
         reg,
@@ -270,6 +271,7 @@ export default function MyFlightsView() {
               iropsHubRates: hubRates,
               hubOtp,
               inbound,
+              inboundLanded: landedInboundLeg(shapedJourney) as { flightNumber: string; origin: string } | null,
               connection: connEntry ?? null,
             }),
           }

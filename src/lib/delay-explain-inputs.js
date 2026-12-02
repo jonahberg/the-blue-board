@@ -108,6 +108,7 @@ export function scheduleRowExplainFacts({
  * @param {Record<string, any>} [input.iropsHubRates]
  * @param {Record<string, number>} [input.hubOtp]
  * @param {{flightIATA?: string, origin?: string}|null} [input.inbound]  my-flights.js findInboundAircraft().
+ * @param {{flightNumber?: string, origin?: string}|null} [input.inboundLanded]  journey.js landedInboundLeg().
  * @param {Object|null} [input.connection]  connection-pairing.js buildConnectionIndex() entry.
  * @returns {Object}
  */
@@ -126,6 +127,7 @@ export function myFlightExplainFacts({
   iropsHubRates,
   hubOtp,
   inbound = null,
+  inboundLanded = null,
   connection = null,
 }) {
   const shared = {
@@ -137,8 +139,13 @@ export function myFlightExplainFacts({
     weatherOpsByHub,
     iropsHubRates,
     hubOtp,
-    // findInboundAircraft only returns an aircraft that is in the air.
-    inbound: inbound?.flightIATA ? { flight: inbound.flightIATA, from: inbound.origin, airborne: true } : undefined,
+    // findInboundAircraft only returns an aircraft that is in the air. With none, the leg that
+    // brought the plane to this origin and has landed (journey.js landedInboundLeg) says it is here.
+    inbound: inbound?.flightIATA
+      ? { flight: inbound.flightIATA, from: inbound.origin, airborne: true }
+      : inboundLanded?.flightNumber
+        ? { flight: inboundLanded.flightNumber, from: inboundLanded.origin, airborne: false, landed: true }
+        : undefined,
     connection: connection || undefined,
   };
   if (boardEntry?.row) {
