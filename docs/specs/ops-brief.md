@@ -441,8 +441,9 @@ count-only `flight_history` reads on the rare run when far fewer flights are fly
 | `ENHANCED_RADAR_DAILY_USD_CAP` | `12` | radio spend per UTC day; `0` = no calls |
 | `ENHANCED_RADAR_MONTHLY_USD_CAP` | `100` | radio spend per UTC calendar month; `0` = no calls |
 
-**Model id.** `api/delay-explain.ts` sends the bare Anthropic id `claude-haiku-4-5` through the
-gateway's Anthropic-compatible endpoint; the gateway's docs and model catalog use `provider/model`
+**Model id.** Until Dec 2026 `api/delay-explain.ts` sent the bare Anthropic id `claude-haiku-4-5`
+through the gateway's Anthropic-compatible endpoint (it now sends this constant, see
+`src/lib/delay-explain-reply.js`); the gateway's docs and model catalog use `provider/model`
 (`anthropic/claude-haiku-5.5`, verified in `GET https://ai-gateway.vercel.sh/v1/models` on Nov 10
 2026). The constant is the catalog form. Neither form has been sent live for Haiku 5.5 from this code;
 `BRIEF_MODEL_ID=claude-haiku-5-5` is the fallback if the catalog form is rejected. Two other parts of

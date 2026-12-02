@@ -216,8 +216,18 @@ describe('delay-explain API', () => {
     const res = createRes();
     await handler(makeReq({ body: { flight: 'UA1677', route: 'ORD→LGA', riskLabel: 'LOW', riskScore: 9, factors: ['Evening - cascade risk', 'ORD volume baseline'] } }), res);
     const call = mockCreate.mock.calls[0][0];
-    // Unchanged: the model, and the grounding block, line for line.
-    expect(call.model).toBe('claude-haiku-4-5');
+    // The model (Claude Haiku 5.5 since Dec 2026, by its gateway catalog id) with thinking off:
+    // Haiku 5.5 thinks by default and thinking counts against max_tokens, so with it on the cap
+    // below could be spent before a word is written.
+    expect(call.model).toBe('anthropic/claude-haiku-5.5');
+    expect(call.thinking).toEqual({ type: 'disabled' });
+    expect(call.output_config).toEqual({ effort: 'low' });
+    // Haiku 5.5 rejects sampling parameters and a prefilled assistant turn with a 400.
+    expect(call).not.toHaveProperty('temperature');
+    expect(call).not.toHaveProperty('top_p');
+    expect(call).not.toHaveProperty('top_k');
+    expect(call.messages.map((m) => m.role)).toEqual(['user']);
+    // Unchanged: the grounding block, line for line.
     for (const rule of [
       'CRITICAL RULE: You may ONLY discuss data that is explicitly provided in the user message below.',
       'If no "Aircraft journey" line is provided, do NOT discuss inbound aircraft, turnaround times, rotations, or crew legality.',
@@ -243,9 +253,79 @@ describe('delay-explain API', () => {
     // The padding the old contract asked for is gone.
     expect(call.system).not.toMatch(/2-4 sentences/);
     expect(call.system).not.toMatch(/typically means operationally/);
-    // A backstop, not a target: three full sentences fit, a 90-word essay does not.
-    expect(call.max_tokens).toBeGreaterThanOrEqual(120);
-    expect(call.max_tokens).toBeLessThanOrEqual(200);
+    // A backstop, not a target: three full sentences fit. The bounds are in Haiku 5.5 tokens,
+    // which run about 30% more per word than Haiku 4.5's (the old bounds were 120 to 200).
+    expect(call.max_tokens).toBeGreaterThanOrEqual(160);
+    expect(call.max_tokens).toBeLessThanOrEqual(260);
+  });
+
+  // --- Reading the reply (Haiku 5.5, Dec 2026) ---
+
+  it('reads the explanation by block type when the reply does not begin with text', async () => {
+    mockCreate.mockResolvedValueOnce({
+      stop_reason: 'end_turn',
+      content: [
+        { type: 'thinking', thinking: '', signature: 'sig' },
+        { type: 'text', text: 'Moderate risk: a ground delay at EWR.' },
+      ],
+    });
+    const res = createRes();
+    await handler(makeReq(), res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.explanation).toBe('Moderate risk: a ground delay at EWR.');
+    expect(res.body.unavailable).toBeUndefined();
+  });
+
+  it('serves the calm message for a refusal, does not cache it, and leaves the circuit closed', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = { flight: 'UA55REFUSAL', route: 'ORD-LAX' };
+    mockCreate.mockResolvedValueOnce({ stop_reason: 'refusal', content: [] });
+    const res1 = createRes();
+    await handler(makeReq({ body: ctx }), res1);
+    expect(res1.statusCode).toBe(200);
+    expect(res1.body.unavailable).toBe(true);
+    expect(res1.body.explanation).toMatch(/temporarily unavailable/i);
+    expect(warnSpy.mock.calls.map((c) => String(c[0])).join('\n')).toMatch(/no usable reply \(model_refusal\)/);
+    expect(warnSpy.mock.calls.map((c) => String(c[0])).join('\n')).not.toMatch(/circuit open/);
+
+    // The same question again reaches the model: the refusal was not cached, the circuit is closed.
+    mockCreate.mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'fresh after refusal' }] });
+    const res2 = createRes();
+    await handler(makeReq({ body: ctx }), res2);
+    expect(res2.body.explanation).toBe('fresh after refusal');
+    expect(res2.body.cached).toBe(false);
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('serves the calm message for a reply with no text and does not cache it', async () => {
+    // Before Dec 2026 this was cached for five minutes as "Unable to generate analysis."
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = { flight: 'UA55EMPTY', route: 'ORD-LAX' };
+    mockCreate.mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '', signature: 'sig' }] });
+    const res1 = createRes();
+    await handler(makeReq({ body: ctx }), res1);
+    expect(res1.statusCode).toBe(200);
+    expect(res1.body.unavailable).toBe(true);
+    expect(res1.body.explanation).not.toMatch(/Unable to generate analysis/);
+
+    mockCreate.mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'fresh after empty' }] });
+    const res2 = createRes();
+    await handler(makeReq({ body: ctx }), res2);
+    expect(res2.body.explanation).toBe('fresh after empty');
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows only the complete sentences of a reply cut off at max_tokens', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockCreate.mockResolvedValueOnce({
+      stop_reason: 'max_tokens',
+      content: [{ type: 'text', text: 'High risk. The inbound aircraft is 50 minutes late and' }],
+    });
+    const res = createRes();
+    await handler(makeReq(), res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.explanation).toBe('High risk.');
+    expect(res.body.unavailable).toBeUndefined();
   });
 
   it('does not serve today’s explanation for tomorrow’s same-numbered flight', async () => {
