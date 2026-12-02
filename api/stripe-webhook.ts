@@ -26,18 +26,31 @@
 // STORED: event id, session id, payment intent id, Payment Link id, amount (cents), currency, paid
 // time (the event's `created`), live/test, placement (the link's `client_reference_id`, src/lib/support-link.js),
 // recurring, refund state, and the display name from the Payment Link's custom text field
-// (STRIPE_NAME_FIELD_KEY, default `displayname`). NEVER stored or logged: the email address, the
-// customer, card or billing details, or the payload itself.
+// (STRIPE_NAME_FIELD_KEY, default `displayname`). NEVER stored, logged or emailed: the email
+// address, the customer, card or billing details, or the payload itself.
 //
 // IN PRODUCTION (VERCEL_ENV=production) a test-mode event is acknowledged and ignored. Idempotent:
 // one row per session (`on conflict (session_id) do nothing`), so a redelivery inserts nothing, and a
 // refund only ever raises the refunded amount. A failed write answers 500 so Stripe retries (it
 // does for up to three days), which is also what happens before sql/023 is applied.
+//
+// PAYMENT ALERT (api/_payment-alert.ts, words in src/lib/payment-alert.js). Each paid session this
+// accepts for storage (a new row, or a redelivery of one already stored) also queues one short
+// email to the owner through Resend: to SUPPORT_ALERT_TO, else hello@theblueboard.co; off with
+// SUPPORT_ALERT=0; nothing without RESEND_API_KEY. It is built ONLY from the stored row above
+// (amount, currency, paid time, live/test, placement, monthly or not, display name, ids) plus one
+// link to the payment in the Stripe dashboard, so it can carry nothing the table cannot. Resend
+// gets the idempotency key `supporter-payment/<session id>`, so a redelivery does not send twice
+// within Resend's 24 hours. Never sent for an unpaid or skipped session, a refund, a test-mode event
+// in production, or a failed store. It runs after the response (waitUntil), bounded to 4 s and to
+// this function's deadline, and nothing it does (a missing key, an error, a throw, a hang) changes
+// the store or the response. One log line per alert: `payment-alert: sent | skipped | failed`.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getSupabase } from './_supabase.js';
+import { queuePaymentAlert } from './_payment-alert.js';
 import { PLACEMENT_LABEL_RE } from '../src/lib/support-link.js';
 import { collapseWhitespace } from '../src/lib/supporter-name.js';
 
@@ -45,6 +58,12 @@ export const SIGNATURE_TOLERANCE_SEC = 5 * 60;
 /** Stripe events are a few KB; anything this large is not one. */
 export const MAX_BODY_BYTES = 256 * 1024;
 export const BODY_TIMEOUT_MS = 5000;
+/**
+ * This function's maxDuration in vercel.json (10 s), counted from the start of the request. The
+ * payment alert runs after the response under waitUntil, which dies at maxDuration, so its send is
+ * cut to end before this (api/_bounded.ts). tests/stripe-webhook.test.js pins it to vercel.json.
+ */
+export const FUNCTION_DEADLINE_MS = 10_000;
 export const DEFAULT_NAME_FIELD_KEY = 'displayname';
 export const SUPPORTER_TABLE = 'supporter_payments';
 
@@ -225,7 +244,8 @@ export function supporterRowFromEvent(event: any): { row: SupporterRow } | { ski
   };
 }
 
-type Outcome = { status: number; body: Record<string, unknown> };
+/** `alert`: the stored row, when the owner's payment alert should go out. Never part of the body. */
+type Outcome = { status: number; body: Record<string, unknown>; alert?: SupporterRow };
 
 const ok = (extra: Record<string, unknown> = {}): Outcome => ({ status: 200, body: { received: true, ...extra } });
 
@@ -241,7 +261,8 @@ async function storeSession(event: any): Promise<Outcome> {
     console.error(`stripe-webhook: storing ${event.type} failed:`, error.code || '', error.message || error);
     return { status: 500, body: { error: 'Store failed' } };
   }
-  return ok({ stored: true });
+  // A new row or a redelivery: both alert, under one idempotency key per session.
+  return { ...ok({ stored: true }), alert: built.row };
 }
 
 async function storeRefund(event: any): Promise<Outcome> {
@@ -276,6 +297,7 @@ export async function handleStripeEvent(event: any, { production = process.env.V
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const deadlineMs = Date.now() + FUNCTION_DEADLINE_MS;
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -315,6 +337,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // getSupabase() throws when the project is not configured; Stripe should retry, not drop it.
     console.error('stripe-webhook: handling failed:', e?.message || e);
     outcome = { status: 500, body: { error: 'Store failed' } };
+  }
+  // Outside the try above, whose catch would turn a throw into a 500: the alert never changes the
+  // answer. queuePaymentAlert does not throw or wait; this guard is for a future change that might.
+  if (outcome.status === 200 && outcome.alert) {
+    try {
+      queuePaymentAlert(outcome.alert, { deadlineMs });
+    } catch {
+      /* see queuePaymentAlert */
+    }
   }
   return res.status(outcome.status).json(outcome.body);
 }
