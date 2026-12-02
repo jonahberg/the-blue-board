@@ -56,6 +56,23 @@ const isLanded = (status) => {
 };
 
 /**
+ * The leg that brought the aircraft to this flight's origin, when it has landed there: the plane is
+ * on the ground where this flight leaves from. For the AI explanation's fact sheet
+ * (delay-explain-inputs.js), which says so; the per-leg delays the old journey text carried never
+ * exist in production, so "it has landed here" is the one fact the chain holds.
+ *
+ * @param {{prior: Segment[], current: {origin: string}}|null|undefined} shaped  from shapeJourney().
+ * @returns {{flightNumber: string, origin: string}|null}
+ */
+export function landedInboundLeg(shaped) {
+  const prior = shaped?.prior || [];
+  const last = prior[prior.length - 1];
+  const here = shaped?.current?.origin;
+  if (!last || !here || last.destination !== here || !isLanded(last.status)) return null;
+  return { flightNumber: last.flightNumber, origin: last.origin };
+}
+
+/**
  * Plain-text journey summary for the AI delay-explanation context (`data-inbound`).
  *
  * Ends with an averaging line only when at least one prior segment actually ran late.

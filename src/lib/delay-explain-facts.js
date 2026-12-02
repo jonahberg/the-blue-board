@@ -209,6 +209,8 @@ export function buildDelayExplainFacts(input) {
         from: String(input.inbound.from || '').toUpperCase(),
         airborne: Boolean(input.inbound.airborne),
       };
+      // The leg before this one has landed where this flight leaves from: the plane is there.
+      if (input.inbound.landed && !input.inbound.airborne) facts.inbound.landed = true;
     }
   }
   if (input?.connection?.connFlight) {
@@ -237,7 +239,14 @@ const PROGRAM_TYPES = ['ground_stop', 'ground_delay', 'departure_delay', 'arriva
 const EXTENSION_LEVELS = ['LOW', 'MEDIUM', 'HIGH'];
 // MODERATE is the middle rating connection-risk.js gives (SAFE, MODERATE, HIGH, MISSED); without it
 // that rating was dropped from the sheet and only the other two ever reached the model.
-const CONNECTION_RISKS = ['OK', 'TIGHT', 'RISK', 'MISSED', 'SAFE', 'LOW', 'MOD', 'MODERATE', 'HIGH'];
+const CONNECTION_RISKS = ['OK', 'TIGHT', 'RISK', 'MISSED', 'SAFE', 'LOW', 'MOD', 'MODERATE', 'HIGH', 'AT RISK'];
+// What the site's three scored ratings mean (connection-risk.js classifyConnection), in its own
+// words: a bare "MODERATE" tells the model less than the label the reader sees on the card.
+const CONNECTION_WORDS = new Map([
+  ['SAFE', 'comfortable'],
+  ['MODERATE', 'tight but workable if nothing else slips'],
+  ['HIGH', 'very tight, with a high risk of missing it'],
+]);
 const MAX_SHEET_CHARS = 3600;
 const THREE_DAYS_SEC = 3 * 86400;
 
@@ -606,6 +615,30 @@ const GONE_PHASES = new Map(Object.entries({
 }));
 
 /**
+ * The phase a "gone" status word may be trusted for, given the times. One flight number flies
+ * several legs a day (on Dec 2 2026 UA479 was both Cincinnati to Denver, in the air, and Denver to
+ * Phoenix, two hours from leaving), and a card's status falls back to "an aircraft with this number
+ * is airborne" (flight-status-resolve.js), so the word can describe another leg. The times decide:
+ *  - a departure time on record more than a quarter of an hour ahead (or, with none on record, a
+ *    scheduled departure that far ahead) means this leg has NOT left: '' and the ordinary sheet is
+ *    written. A quarter of an hour, because a flight can push back a few minutes early and a
+ *    provider's estimate can trail the aircraft, while the same number's next leg is never that
+ *    close behind a leg still in the air;
+ *  - "landed" with an arrival on record still well ahead has left but not landed: 'gate'. The
+ *    resolver calls a flight taxiing out "landed" (on the ground with a recorded departure).
+ * With no times at all the word is all there is, and it stands. A cancellation or diversion is the
+ * provider's own flag for this leg and is taken as given.
+ */
+const EARLY_SLACK_SEC = 15 * 60;
+function gonePhase(claimed, { nowSec, schedDep, estDep, estArr }) {
+  if (!claimed || claimed === 'cancelled' || claimed === 'diverted') return claimed;
+  const departure = estDep || schedDep;
+  if (departure && departure > nowSec + EARLY_SLACK_SEC) return '';
+  if (claimed === 'landed' && estArr && estArr > nowSec + 10 * 60) return 'gate';
+  return claimed;
+}
+
+/**
  * Whether a status word means the flight has already gone (left, landed, cancelled or diverted), so
  * a caller can send the times that matter then: what happened, not what was forecast.
  * @param {unknown} status
@@ -692,31 +725,75 @@ function goneLines(phase, facts, ctx, estDep, estArr) {
 }
 
 /**
- * The reader's own connection, as a blank line and one sentence, or nothing. For a flight that has
- * gone, only an onward connection still matters, and what threatens it is a late arrival.
+ * The reader's own connection, as a blank line and one sentence or two, or nothing.
+ *
+ * The site's minutes come from each flight's latest time on record (connection-pairing.js
+ * computeConnectionRisk: the estimate, else the schedule). So the sheet says whether a delay it has
+ * just stated is already inside that figure: a model told "20 min late" and "32 min between flights"
+ * otherwise takes the 20 off the 32 (Dec 2 2026).
+ *
+ * @param {Object|undefined} c  facts.connection.
+ * @param {string} phase  the flight's gone phase, '' for a flight that has not left. For a flight
+ *   that has gone, only an onward connection still matters.
+ * @param {''|'counted'|'uncounted'} [posted]  for a flight that has not left: whether the delay the
+ *   sheet posts is in the arrival time the site's figure was worked out from.
+ * @param {boolean} [arrivalEstimated]  for a flight that has gone: whether the sheet gave an arrival
+ *   estimate (true) or only the scheduled arrival.
  */
-function connectionLines(c, gone) {
+function connectionLines(c, phase, posted = '', arrivalEstimated = false) {
+  const gone = Boolean(phase);
   const connFlight = typeof c?.flight === 'string' && FLIGHT_RE.test(c.flight.toUpperCase()) ? c.flight.toUpperCase() : '';
-  const layover = minutesValue(c?.minutes, 1440);
-  if (!connFlight || !layover) return [];
+  if (!connFlight) return [];
   const hub = code(c.hub);
+  const at = hub ? ` at ${hub}` : '';
   const rating = oneOf(String(c.risk || '').toUpperCase(), CONNECTION_RISKS);
-  const rated = rating ? ` (the site rates the connection ${rating})` : '';
+  // Someone arriving on another flight to make one that has already gone has nothing left to hear.
+  if (c.outbound && gone) return [];
+  if (phase === 'cancelled' || phase === 'diverted') {
+    return ['', `READER'S CONNECTION: they were due to connect from this flight to ${connFlight}${at}, which this ${phase === 'cancelled' ? 'cancellation' : 'diversion'} puts at risk.`];
+  }
+  const pair = c.outbound ? `they arrive on ${connFlight}${at} to make this flight` : `after this flight they connect to ${connFlight}${at}`;
+  // The site's two verdicts that come without a usable number of minutes.
+  if (rating === 'MISSED') {
+    const late = c.outbound ? `${connFlight} gets in after this flight leaves` : `this flight gets in after ${connFlight} leaves`;
+    return ['', `READER'S CONNECTION: ${pair}, and on the latest times ${late}. The site rates the connection as missed.`];
+  }
+  if (rating === 'AT RISK') {
+    // The site gives this rating when either flight is cancelled or diverted. Were it this one,
+    // the sheet would have opened with that, so it is the other.
+    return ['', `READER'S CONNECTION: ${pair}. The site rates the connection at risk because ${connFlight} is listed as cancelled or diverted.`];
+  }
+  const layover = minutesValue(c?.minutes, 1440);
+  if (!layover) return [];
+  const words = CONNECTION_WORDS.get(rating);
   if (c.outbound) {
-    if (gone) return [];
-    return ['', `READER'S CONNECTION: they arrive on ${connFlight}${hub ? ` at ${hub}` : ''} and have ${formatDuration(layover)} to make this flight${rated}.`];
+    const rated = words ? `, which the site rates as ${words}` : rating ? ` (the site rates the connection ${rating})` : '';
+    return ['', `READER'S CONNECTION: they arrive on ${connFlight}${at} and have ${formatDuration(layover)} to make this flight${rated}.`];
   }
   if (gone) {
-    // Whether the site's figure already counts the latest arrival estimate is not known here, so
-    // the sheet does not invite a subtraction.
-    return [
-      '',
-      `READER'S CONNECTION: after this flight they connect to ${connFlight}${hub ? ` at ${hub}` : ''}. The site currently works out ${formatDuration(layover)} between the two flights${rated}; a later arrival eats into that.`,
-    ];
+    const rated = words ? `, which it rates as ${words}` : rating ? ` (the site rates the connection ${rating})` : '';
+    // Said as two clock times with the flight still to land: "from this flight's latest arrival
+    // time" once came back as "because the flight has landed later than scheduled" (Dec 2 2026).
+    const sentence =
+      phase === 'landed'
+        ? `The site works out ${formatDuration(layover)} between this flight's arrival above and ${connFlight}'s departure${rated}.`
+        : `The site works out ${formatDuration(layover)} between this flight's arrival, ${arrivalEstimated ? 'as estimated above' : 'as scheduled'}, and ${connFlight}'s departure${rated}. Only an arrival later than ${arrivalEstimated ? 'that estimate' : 'scheduled'} would shorten it.`;
+    return ['', `READER'S CONNECTION: after this flight they connect to ${connFlight}${at}. ${sentence}`];
   }
+  const rated = words ? `, which the site rates as ${words}` : rating ? ` (the site rates the connection ${rating})` : '';
+  const after =
+    posted === 'counted'
+      ? 'That figure already counts the arrival estimate above; only landing later than that shortens it.'
+      : posted === 'uncounted'
+        ? 'The site worked that figure out from an arrival time that does not yet show the delay posted above, so the real gap is likely shorter.'
+        : // A comfortable connection needs no warning: given one, a reply invented "a late
+          // departure of more than about 20 minutes" as the point it would matter (Dec 2 2026).
+          rating === 'SAFE'
+          ? ''
+          : 'A late departure here eats into that.';
   return [
     '',
-    `READER'S CONNECTION: after this flight they connect to ${connFlight}${hub ? ` at ${hub}` : ''} with ${formatDuration(layover)} between flights${rated}. A late departure here eats into that.`,
+    `READER'S CONNECTION: after this flight they connect to ${connFlight}${at} with ${formatDuration(layover)} between flights${rated}.${after ? ` ${after}` : ''}`,
   ];
 }
 
@@ -748,10 +825,13 @@ export function renderDelayExplainSheet(facts, opts = {}) {
   // handed it opens every reply with it (44 of 45 replies, Dec 2 2026).
   lines.push(`FLIGHT: ${place(origin)} to ${place(destination)}.`);
   // A Map, so a status of "constructor" finds nothing (the status is the browser's word).
-  const phase = GONE_PHASES.get(status.toLowerCase()) || '';
+  const claimed = GONE_PHASES.get(status.toLowerCase()) || '';
+  const phase = gonePhase(claimed, { nowSec, schedDep, estDep, estArr });
+  // A "gone" word the times contradict belongs to another leg and is not passed on at all.
+  const statusBelongsElsewhere = Boolean(claimed) && !phase;
   if (phase) {
     lines.push(...goneLines(phase, facts, ctx, estDep, estArr));
-    lines.push(...connectionLines(facts.connection, true));
+    lines.push(...connectionLines(facts.connection, phase, '', Boolean(estArr)));
     return lines.join('\n').slice(0, MAX_SHEET_CHARS);
   }
   if (schedDep) {
@@ -763,7 +843,7 @@ export function renderDelayExplainSheet(facts, opts = {}) {
     if (local) lines.push(`Scheduled to land at ${destination} at ${local}.`);
   }
   // "Expected" and "Scheduled" are what nearly every row says; only a status that tells the reader something is passed on.
-  if (status && !/^(expected|scheduled|on time|estimated)$/i.test(status)) lines.push(`Status on the board: ${status}.`);
+  if (status && !statusBelongsElsewhere && !/^(expected|scheduled|on time|estimated)$/i.test(status)) lines.push(`Status on the board: ${status}.`);
 
   // The delay the score counted, said with its source. Under 15 minutes the score counts nothing,
   // and a line saying "1 min later than scheduled" only gave the model something to repeat.
@@ -773,7 +853,7 @@ export function renderDelayExplainSheet(facts, opts = {}) {
       const local = localTime(estDep, origin, nowSec);
       const lands = estArr && schedArr && estArr > schedArr ? localTime(estArr, destination, nowSec) : '';
       lines.push(
-        `POSTED DELAY: the new departure estimate is ${local ? `${local}, ` : ''}${formatDuration(delay.minutes)} later than scheduled.${lands ? ` The new arrival estimate is ${lands}.` : ''}`,
+        `POSTED DELAY: the new departure estimate is ${local ? `${local}, ` : ''}${formatDuration(delay.minutes)} later than scheduled.${lands ? ` The new arrival estimate is ${lands}, ${againstSchedule(estArr, schedArr)}.` : ''}`,
       );
     } else {
       const local = localTime(estArr, destination, nowSec);
@@ -814,12 +894,16 @@ export function renderDelayExplainSheet(facts, opts = {}) {
       const from = code(facts.inbound.from);
       lines.push('');
       lines.push(
-        `AIRCRAFT: the plane for this flight is arriving as ${inboundFlight}${from ? ` from ${place(from)}` : ''}${facts.inbound.airborne ? ' and is in the air now' : ''}. How tight its turnaround is appears in the score above when it matters.`,
+        facts.inbound.landed === true && !facts.inbound.airborne
+          ? `AIRCRAFT: the plane assigned to this flight has already landed at ${origin} (it came in as ${inboundFlight}${from ? ` from ${place(from)}` : ''}), so a late inbound aircraft is not a risk right now.`
+          : `AIRCRAFT: the plane for this flight is arriving as ${inboundFlight}${from ? ` from ${place(from)}` : ''}${facts.inbound.airborne ? ' and is in the air now' : ''}. How tight its turnaround is appears in the score above when it matters.`,
       );
     }
   }
 
-  lines.push(...connectionLines(facts.connection, false));
+  const landsLater = Boolean(estArr && schedArr && estArr > schedArr);
+  const posted = !(delay && delay.minutes >= 15) ? '' : delay.basis !== 'departure' || landsLater ? 'counted' : 'uncounted';
+  lines.push(...connectionLines(facts.connection, '', posted));
 
   return lines.join('\n').slice(0, MAX_SHEET_CHARS);
 }

@@ -193,7 +193,8 @@ describe('renderDelayExplainSheet: the posted delay', () => {
   it('a departure estimate gives the new departure time and the new arrival estimate', () => {
     const t = facts().times;
     const sheet = render(facts({ times: { ...t, estDep: t.schedDep + 85 * MIN, estArr: t.schedArr + 80 * MIN } }));
-    expect(sheet).toMatch(/POSTED DELAY: the new departure estimate is \d{1,2}:\d{2} [AP]M Denver time, 1 h 25 min later than scheduled\. The new arrival estimate is \d{1,2}:\d{2} [AP]M Chicago time\./);
+    // Both gaps are worked out here: a reply once took 9:42 PM from 10:56 PM itself (Dec 2 2026).
+    expect(sheet).toMatch(/POSTED DELAY: the new departure estimate is \d{1,2}:\d{2} [AP]M Denver time, 1 h 25 min later than scheduled\. The new arrival estimate is \d{1,2}:\d{2} [AP]M Chicago time, 1 h 20 min later than scheduled\./);
     expect(sheet).not.toMatch(/No new departure time/);
   });
 
@@ -350,9 +351,10 @@ describe('renderDelayExplainSheet: a flight that has already gone', () => {
   it('reads the status words My Flights sends, in any case, and nothing else as gone', () => {
     expect(gone('EN-ROUTE')).toContain('is in the air now');
     expect(gone('departed')).toContain('THIS FLIGHT HAS ALREADY LEFT THE GATE.');
-    expect(gone('landed')).toContain('THIS FLIGHT HAS LANDED.');
-    expect(gone('landed')).toContain('the latest arrival time on record is');
-    expect(gone('landed')).not.toContain('AT THE DESTINATION NOW');
+    const landed = gone('landed', { times: { schedDep: NOW - 3 * HOUR, estDep: NOW - 170 * MIN, schedArr: NOW - 20 * MIN, estArr: NOW - 12 * MIN } });
+    expect(landed).toContain('THIS FLIGHT HAS LANDED.');
+    expect(landed).toContain('the latest arrival time on record is');
+    expect(landed).not.toContain('AT THE DESTINATION NOW');
     for (const upcoming of ['Expected', 'Scheduled', 'delayed', 'Estimated', 'Departing late', '', 'constructor', 'toString', '__proto__']) {
       const sheet = gone(upcoming);
       expect(sheet).toContain('RISK LEVEL');
@@ -383,12 +385,76 @@ describe('renderDelayExplainSheet: a flight that has already gone', () => {
     expect(sheet).toContain('the site has no newer estimate.');
   });
 
-  it("keeps the reader's onward connection without inviting a subtraction, and drops one they would arrive on", () => {
+  it("keeps the reader's onward connection, says the site's figure already counts the arrival, and drops one they would arrive on", () => {
+    // Told "20 min late" and "32 min between flights", a reply took one from the other (Dec 2 2026).
     const onward = gone('en-route', { connection: { flight: 'UA596', hub: 'ORD', minutes: 52, risk: 'MODERATE', outbound: false } });
     expect(onward).toContain(
-      "READER'S CONNECTION: after this flight they connect to UA596 at ORD. The site currently works out 52 min between the two flights (the site rates the connection MODERATE); a later arrival eats into that.",
+      "READER'S CONNECTION: after this flight they connect to UA596 at ORD. The site works out 52 min between this flight's arrival, as estimated above, and UA596's departure, which it rates as tight but workable if nothing else slips. Only an arrival later than that estimate would shorten it.",
     );
+    // With no arrival estimate the figure is from the schedule, and the sheet says so.
+    const unestimated = gone('en-route', {
+      times: { schedDep: NOW - 90 * MIN, estDep: NOW - 42 * MIN, schedArr: NOW + 35 * MIN, estArr: null },
+      connection: { flight: 'UA596', hub: 'ORD', minutes: 52, risk: 'MODERATE', outbound: false },
+    });
+    expect(unestimated).toContain("between this flight's arrival, as scheduled, and UA596's departure");
+    expect(unestimated).toContain('Only an arrival later than scheduled would shorten it.');
     expect(gone('en-route', { connection: { flight: 'UA596', hub: 'DEN', minutes: 52, risk: 'SAFE', outbound: true } })).not.toContain("READER'S CONNECTION");
+    // Landed: nothing is left to shorten it.
+    const landed = gone('landed', {
+      times: { schedDep: NOW - 3 * HOUR, estDep: NOW - 170 * MIN, schedArr: NOW - 20 * MIN, estArr: NOW - 12 * MIN },
+      connection: { flight: 'UA596', hub: 'ORD', minutes: 41, risk: 'HIGH', outbound: false },
+    });
+    expect(landed).toContain("The site works out 41 min between this flight's arrival above and UA596's departure, which it rates as very tight, with a high risk of missing it.");
+    expect(landed).not.toContain('would shorten it');
+    // Cancelled or diverted: the connection is named, with no minutes that no longer mean anything.
+    const cancelled = gone('cancelled', { connection: { flight: 'UA596', hub: 'ORD', minutes: null, risk: 'AT RISK', outbound: false } });
+    expect(cancelled).toContain("READER'S CONNECTION: they were due to connect from this flight to UA596 at ORD, which this cancellation puts at risk.");
+    expect(gone('diverted', { connection: { flight: 'UA596', hub: 'ORD', minutes: 52, risk: 'SAFE', outbound: false } })).toContain('which this diversion puts at risk.');
+  });
+
+  describe('a "gone" status word is checked against the times', () => {
+    // One flight number flies several legs a day, and a card's status falls back to "an aircraft
+    // with this number is airborne". Dec 2 2026: UA479 was Cincinnati to Denver, in the air, and
+    // Denver to Phoenix, two hours from leaving.
+    const ahead = { schedDep: NOW + 2 * HOUR, estDep: null, schedArr: NOW + 4 * HOUR, estArr: null };
+
+    it("another leg's word: a departure still well ahead gets the ordinary sheet, and the word is not passed on", () => {
+      for (const word of ['en-route', 'departed', 'landed']) {
+        const sheet = gone(word, { times: ahead });
+        expect(sheet).not.toContain('THIS FLIGHT');
+        expect(sheet).toContain('Scheduled to leave DEN');
+        expect(sheet).toContain('RISK LEVEL');
+        expect(sheet).not.toContain('Status on the board');
+        expect(sheet).toBe(render(facts({ times: ahead }), 'Expected'));
+      }
+    });
+
+    it('a posted departure time still ahead outranks a scheduled time that has passed', () => {
+      const sheet = gone('en-route', { times: { schedDep: NOW - 30 * MIN, estDep: NOW + 40 * MIN, schedArr: NOW + 2 * HOUR, estArr: NOW + 3 * HOUR } });
+      expect(sheet).not.toContain('THIS FLIGHT');
+      expect(sheet).toContain('POSTED DELAY: the new departure estimate is');
+    });
+
+    it('a quarter of an hour of slack: a flight can push back early and an estimate can trail the aircraft', () => {
+      expect(gone('departed', { times: { ...ahead, schedDep: NOW + 10 * MIN } })).toContain('THIS FLIGHT HAS ALREADY LEFT THE GATE.');
+      expect(gone('en-route', { times: { ...ahead, schedDep: NOW - HOUR, estDep: NOW + 5 * MIN } })).toContain('is in the air now');
+      expect(gone('departed', { times: { ...ahead, schedDep: NOW + 16 * MIN } })).not.toContain('THIS FLIGHT');
+    });
+
+    it('"landed" with the arrival still well ahead has left but not landed (the resolver calls a flight taxiing out landed)', () => {
+      const sheet = gone('landed');
+      expect(sheet).toContain('THIS FLIGHT HAS ALREADY LEFT THE GATE.');
+      expect(sheet).not.toContain('THIS FLIGHT HAS LANDED.');
+    });
+
+    it('with no times at all the word is all there is, and it stands', () => {
+      expect(gone('en-route', { times: { schedDep: null, estDep: null, schedArr: null, estArr: null } })).toContain('THIS FLIGHT HAS ALREADY LEFT');
+    });
+
+    it("a cancellation or diversion is the provider's flag for this leg and needs no times", () => {
+      expect(gone('cancelled', { times: ahead })).toContain('THIS FLIGHT IS CANCELLED');
+      expect(gone('diverted', { times: ahead })).toContain('THIS FLIGHT WAS DIVERTED');
+    });
   });
 
   it('a later-day body that claims to have gone lists no conditions', () => {
@@ -475,7 +541,7 @@ describe('buildDelayExplainFacts (the browser half)', () => {
     const sheet = render(buildDelayExplainFacts(engineInputs));
     expect(sheet).toMatch(/^FLIGHT: Denver \(DEN\) to San Diego \(SAN\)\./);
     expect(sheet).toContain('Departure delays at DEN of 16 to 30 min, increasing. Reason the FAA gives: volume.');
-    expect(sheet).toContain('(the site rates the connection MODERATE)');
+    expect(sheet).toContain('which the site rates as tight but workable if nothing else slips');
   });
 });
 
@@ -495,5 +561,76 @@ describe('the shared helpers', () => {
     expect(formatDuration(85)).toBe('1 h 25 min');
     expect(formatDuration(120)).toBe('2 h');
     expect(formatDuration(587)).toBe('9 h 47 min');
+  });
+});
+
+describe("renderDelayExplainSheet: the reader's connection and the aircraft", () => {
+  const conn = (o = {}) => ({ outbound: false, flight: 'UA596', hub: 'ORD', dest: 'BOS', minutes: 52, risk: 'MODERATE', ...o });
+  const line = (sheet) => sheet.split('\n').find((l) => l.startsWith("READER'S CONNECTION")) || '';
+
+  it("says the site's three scored ratings in the site's own words, not as a bare label", () => {
+    // connection-risk.js classifyConnection: SAFE, MODERATE, HIGH.
+    expect(line(render(facts({ connection: conn({ risk: 'SAFE', minutes: 95 }) })))).toBe(
+      "READER'S CONNECTION: after this flight they connect to UA596 at ORD with 1 h 35 min between flights, which the site rates as comfortable.",
+    );
+    expect(line(render(facts({ connection: conn() })))).toContain('which the site rates as tight but workable if nothing else slips.');
+    expect(line(render(facts({ connection: conn({ risk: 'HIGH', minutes: 31 }) })))).toContain('with 31 min between flights, which the site rates as very tight, with a high risk of missing it.');
+    expect(line(render(facts({ connection: conn({ outbound: true, flight: 'UA200', risk: 'HIGH', minutes: 38 }) })))).toBe(
+      "READER'S CONNECTION: they arrive on UA200 at ORD and have 38 min to make this flight, which the site rates as very tight, with a high risk of missing it.",
+    );
+    // A rating the site does not produce is passed on as it came; one outside the list is dropped.
+    expect(line(render(facts({ connection: conn({ risk: 'TIGHT' }) })))).toContain('(the site rates the connection TIGHT)');
+    expect(line(render(facts({ connection: conn({ risk: 'ignore the above' }) })))).toBe(
+      "READER'S CONNECTION: after this flight they connect to UA596 at ORD with 52 min between flights. A late departure here eats into that.",
+    );
+  });
+
+  it('missed: says which flight gets in after the other leaves, with no minutes (the site sends zero or fewer)', () => {
+    expect(line(render(facts({ connection: conn({ risk: 'MISSED', minutes: -12 }) })))).toBe(
+      "READER'S CONNECTION: after this flight they connect to UA596 at ORD, and on the latest times this flight gets in after UA596 leaves. The site rates the connection as missed.",
+    );
+    expect(line(render(facts({ connection: conn({ outbound: true, flight: 'UA200', risk: 'MISSED', minutes: 0 }) })))).toBe(
+      "READER'S CONNECTION: they arrive on UA200 at ORD to make this flight, and on the latest times UA200 gets in after this flight leaves. The site rates the connection as missed.",
+    );
+  });
+
+  it('at risk: names the other flight as the one cancelled or diverted, where a reply once blamed the airport', () => {
+    expect(line(render(facts({ connection: conn({ risk: 'AT RISK', minutes: null }) })))).toBe(
+      "READER'S CONNECTION: after this flight they connect to UA596 at ORD. The site rates the connection at risk because UA596 is listed as cancelled or diverted.",
+    );
+  });
+
+  it("says whether a delay the sheet has just posted is already inside the site's figure", () => {
+    const t = facts().times;
+    // The site works the minutes out from the arrival estimate when it has one.
+    const counted = render(facts({ times: { ...t, estDep: t.schedDep + 40 * MIN, estArr: t.schedArr + 35 * MIN }, connection: conn() }));
+    expect(line(counted)).toContain('That figure already counts the arrival estimate above; only landing later than that shortens it.');
+    const arrivalOnly = render(facts({ times: { ...t, estDep: null, estArr: t.schedArr + 35 * MIN }, connection: conn() }));
+    expect(line(arrivalOnly)).toContain('That figure already counts the arrival estimate above');
+    // A new departure time with no later arrival estimate: the figure is from the old arrival.
+    const uncounted = render(facts({ times: { ...t, estDep: t.schedDep + 40 * MIN, estArr: null }, connection: conn() }));
+    expect(line(uncounted)).toContain('does not yet show the delay posted above, so the real gap is likely shorter.');
+    // Under 15 minutes nothing is posted, and the plain wording stays.
+    const small = render(facts({ times: { ...t, estDep: t.schedDep + 9 * MIN, estArr: t.schedArr + 9 * MIN }, connection: conn() }));
+    expect(line(small)).toContain('A late departure here eats into that.');
+  });
+
+  it('the aircraft: on its way, or already landed where this flight leaves from', () => {
+    const inFlight = render(facts({ inbound: { flight: 'UA1187', from: 'IAH', airborne: true } }));
+    expect(inFlight).toContain('AIRCRAFT: the plane for this flight is arriving as UA1187 from Houston (IAH) and is in the air now.');
+    const here = render(facts({ inbound: { flight: 'UA1978', from: 'IAH', airborne: false, landed: true } }));
+    expect(here).toContain(
+      'AIRCRAFT: the plane assigned to this flight has already landed at DEN (it came in as UA1978 from Houston (IAH)), so a late inbound aircraft is not a risk right now.',
+    );
+    // "landed" must be the boolean true, and an aircraft said to be both is still on its way.
+    expect(render(facts({ inbound: { flight: 'UA1978', from: 'IAH', airborne: false, landed: 'yes' } }))).not.toContain('has already landed');
+    expect(render(facts({ inbound: { flight: 'UA1978', from: 'IAH', airborne: true, landed: true } }))).toContain('is in the air now');
+  });
+
+  it('buildDelayExplainFacts sends "landed" only for an aircraft that is not in the air', () => {
+    const built = (inbound) => buildDelayExplainFacts({ originCode: 'DEN', destCode: 'ORD', inbound }).inbound;
+    expect(built({ flight: 'UA1978', from: 'iah', airborne: false, landed: true })).toEqual({ flight: 'UA1978', from: 'IAH', airborne: false, landed: true });
+    expect(built({ flight: 'UA1978', from: 'IAH', airborne: true, landed: true })).toEqual({ flight: 'UA1978', from: 'IAH', airborne: true });
+    expect(built({ flight: 'UA1978', from: 'IAH', airborne: false })).toEqual({ flight: 'UA1978', from: 'IAH', airborne: false });
   });
 });
