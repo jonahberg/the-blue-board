@@ -1,0 +1,1218 @@
+{
+ "note": "Fact sheets rendered from the Dec 2 2026 boards (R* real rows, S*/F* one input changed, T* moved to tomorrow). `sheet` is what renderDelayExplainSheet(facts, {status, nowMs}) returned when the prompt was tuned; a change to the renderer that changes a sheet should be re-measured against the model, not just re-snapshotted.",
+ "cases": [
+  {
+   "id": "R1-dest-gdp-near",
+   "kind": "real",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "DEN",
+    "destination": "PHX",
+    "times": {
+     "schedDep": 1796253600,
+     "schedArr": 1796260920,
+     "estDep": 1796253600,
+     "estArr": 1796263740
+    },
+    "live": true,
+    "risk": {
+     "label": "MOD",
+     "score": 28,
+     "parts": [
+      {
+       "id": "destination-faa-gdp",
+       "points": 20,
+       "text": "Ground delay program at PHX (up to 587m)"
+      },
+      {
+       "id": "time-of-day",
+       "points": 5,
+       "text": "Evening - cascade risk"
+      },
+      {
+       "id": "hub-profile",
+       "points": 3,
+       "text": ""
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": null,
+     "destination": {
+      "programs": [
+       {
+        "type": "ground_delay",
+        "reason": "low ceilings",
+        "avg": 43,
+        "min": null,
+        "max": 587,
+        "end": 1796273940,
+        "trend": "",
+        "ext": ""
+       }
+      ],
+      "closed": false,
+      "deicing": false
+     }
+    },
+    "planned": [],
+    "weather": {
+     "origin": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     },
+     "destination": null
+    },
+    "ops": {
+     "origin": {
+      "otp": 94,
+      "cancelled": 11,
+      "total": 480,
+      "cancelRate": 2,
+      "delayed60Rate": 1
+     },
+     "destination": null
+    }
+   },
+   "sheet": "FLIGHT: Denver (DEN) to Phoenix (PHX).\nScheduled to leave DEN at 4:20 PM Denver time, in 1 h 15 min.\nScheduled to land at PHX at 6:22 PM Phoenix time.\nNo delay is posted for this flight.\n\nRISK LEVEL: moderate (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [20] Ground delay program at PHX\n\nFAA, origin DEN: no ground stop, delay program or delay listed right now.\nFAA, destination PHX:\nGround delay program in effect now for flights arriving at PHX. Reason the FAA gives: low ceilings.\nWhat it does: flights bound for PHX are held at their departure gates before takeoff; the average hold is 43 min, and the longest single hold the FAA lists is 9 h 47 min (an outlier, not the typical case). For this flight the wait would be at DEN, as a late departure.\nScheduled to end at 9:59 PM Phoenix time, in 6 h 54 min; these are often extended or ended early.\nThis flight is scheduled to land at 6:22 PM Phoenix time, inside the hours the program is scheduled to cover.\nThe FAA feed lists the program, not which flights it has held.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nDEN (origin): nothing that slows flying.\nPHX (destination): the site has no weather reading for this airport.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nDEN (origin) today: 94% of flights that have gone were on time; 2% cancelled (11 of 480); 1% delayed an hour or more."
+  },
+  {
+   "id": "R3-arrival-only-644",
+   "kind": "real",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "EWR",
+    "destination": "MIA",
+    "times": {
+     "schedDep": 1796255820,
+     "schedArr": 1796267700,
+     "estDep": null,
+     "estArr": 1796306340
+    },
+    "live": true,
+    "risk": {
+     "label": "HIGH",
+     "score": 61,
+     "parts": [
+      {
+       "id": "actual-delay",
+       "points": 50,
+       "text": "Already 644min delayed"
+      },
+      {
+       "id": "hub-profile",
+       "points": 6,
+       "text": "EWR congestion baseline"
+      },
+      {
+       "id": "time-of-day",
+       "points": 5,
+       "text": "Evening - cascade risk"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": null,
+     "destination": null
+    },
+    "planned": [],
+    "weather": {
+     "origin": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     },
+     "destination": null
+    },
+    "ops": {
+     "origin": {
+      "otp": 86,
+      "cancelled": 1,
+      "total": 367,
+      "cancelRate": 0,
+      "delayed60Rate": 5
+     },
+     "destination": null
+    }
+   },
+   "sheet": "FLIGHT: Newark (EWR) to Miami (MIA).\nScheduled to leave EWR at 6:57 PM Newark time, in 1 h 52 min.\nScheduled to land at MIA at 10:15 PM Miami time.\nPOSTED DELAY: the arrival estimate (8:59 AM tomorrow (Thu, Dec 3) Miami time) is 10 h 44 min later than scheduled. No new departure time has been posted, so this is the only sign of the delay and when the flight will actually leave is not known.\n\nRISK LEVEL: high (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [50] the delay already posted for this flight\n\nFAA, origin EWR: no ground stop, delay program or delay listed right now.\nFAA, destination MIA: no ground stop, delay program or delay listed right now.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nEWR (origin): nothing that slows flying.\nMIA (destination): the site has no weather reading for this airport.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nEWR (origin) today: 86% of flights that have gone were on time; 0% cancelled (1 of 367); 5% delayed an hour or more."
+  },
+  {
+   "id": "R5-departure-est-85",
+   "kind": "real",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "ORD",
+    "destination": "RIC",
+    "times": {
+     "schedDep": 1796257200,
+     "schedArr": 1796265720,
+     "estDep": 1796262300,
+     "estArr": 1796270160
+    },
+    "live": true,
+    "risk": {
+     "label": "MOD",
+     "score": 49,
+     "parts": [
+      {
+       "id": "actual-delay",
+       "points": 40,
+       "text": "Already 85min delayed"
+      },
+      {
+       "id": "time-of-day",
+       "points": 5,
+       "text": "Evening - cascade risk"
+      },
+      {
+       "id": "hub-profile",
+       "points": 4,
+       "text": "ORD volume baseline"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": null,
+     "destination": null
+    },
+    "planned": [],
+    "weather": {
+     "origin": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     },
+     "destination": null
+    },
+    "ops": {
+     "origin": {
+      "otp": 85,
+      "cancelled": 9,
+      "total": 607,
+      "cancelRate": 1,
+      "delayed60Rate": 4
+     },
+     "destination": null
+    }
+   },
+   "sheet": "FLIGHT: Chicago O'Hare (ORD) to Richmond (RIC).\nScheduled to leave ORD at 6:20 PM Chicago time, in 2 h 15 min.\nScheduled to land at RIC at 9:42 PM Richmond time.\nPOSTED DELAY: the new departure estimate is 7:45 PM Chicago time, 1 h 25 min later than scheduled. The new arrival estimate is 10:56 PM Richmond time.\n\nRISK LEVEL: moderate (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [40] the delay already posted for this flight\n\nFAA, origin ORD: no ground stop, delay program or delay listed right now.\nFAA, destination RIC: no ground stop, delay program or delay listed right now.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nORD (origin): nothing that slows flying.\nRIC (destination): the site has no weather reading for this airport.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nORD (origin) today: 85% of flights that have gone were on time; 1% cancelled (9 of 607); 4% delayed an hour or more."
+  },
+  {
+   "id": "R6-dest-depdelay-planned",
+   "kind": "real",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "DEN",
+    "destination": "SAN",
+    "times": {
+     "schedDep": 1796263800,
+     "schedArr": 1796272860,
+     "estDep": 1796263800,
+     "estArr": 1796272860
+    },
+    "live": true,
+    "risk": {
+     "label": "LOW",
+     "score": 20,
+     "parts": [
+      {
+       "id": "time-of-day",
+       "points": 8,
+       "text": "Late evening - high cascade risk"
+      },
+      {
+       "id": "destination-faa-dep",
+       "points": 6,
+       "text": "Departure delays at SAN (up to 30m)"
+      },
+      {
+       "id": "hub-profile",
+       "points": 3,
+       "text": ""
+      },
+      {
+       "id": "destination-planned-gs",
+       "points": 3,
+       "text": "Planned ground stop at SAN (later)"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": null,
+     "destination": {
+      "programs": [
+       {
+        "type": "departure_delay",
+        "reason": "VOL:Compacted Demand",
+        "avg": 15,
+        "min": 16,
+        "max": 30,
+        "end": null,
+        "trend": "Increasing",
+        "ext": ""
+       }
+      ],
+      "closed": false,
+      "deicing": false
+     }
+    },
+    "planned": [
+     {
+      "airport": "SAN",
+      "kind": "stop_or_program",
+      "rel": "after",
+      "hhmm": "0100"
+     }
+    ],
+    "weather": {
+     "origin": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     },
+     "destination": null
+    },
+    "ops": {
+     "origin": {
+      "otp": 94,
+      "cancelled": 11,
+      "total": 480,
+      "cancelRate": 2,
+      "delayed60Rate": 1
+     },
+     "destination": null
+    }
+   },
+   "sheet": "FLIGHT: Denver (DEN) to San Diego (SAN).\nScheduled to leave DEN at 7:10 PM Denver time, in 4 h 5 min.\nScheduled to land at SAN at 8:41 PM San Diego time.\nNo delay is posted for this flight.\n\nRISK LEVEL: low (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [6] Departure delays at SAN\n- [3] Planned ground stop at SAN (later)\n\nFAA, origin DEN: no ground stop, delay program or delay listed right now.\nFAA, destination SAN:\nDeparture delays at SAN of 16 to 30 min, increasing. Reason the FAA gives: compacted demand.\nWhat it means: flights LEAVING SAN are waiting to take off. For a flight arriving at SAN the effect is small: at most a wait for a gate after landing.\nFAA plan for later: a ground stop or delay program at SAN is listed as POSSIBLE after 5:00 PM San Diego time (6:00 PM Denver time) (in 2 h 55 min). It is not in effect, and it may never be issued. If one is issued, flights to SAN that have not taken off are held at the airports they leave from. This flight is scheduled to leave DEN 1 h 10 min AFTER that time, so one issued by then could hold it at DEN.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nDEN (origin): nothing that slows flying.\nSAN (destination): the site has no weather reading for this airport.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nDEN (origin) today: 94% of flights that have gone were on time; 2% cancelled (11 of 480); 1% delayed an hour or more."
+  },
+  {
+   "id": "R8-low-plain",
+   "kind": "real",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "IAH",
+    "destination": "IAD",
+    "times": {
+     "schedDep": 1796251500,
+     "schedArr": 1796262540,
+     "estDep": 1796251500,
+     "estArr": 1796262180
+    },
+    "live": true,
+    "risk": {
+     "label": "LOW",
+     "score": 11,
+     "parts": [
+      {
+       "id": "time-of-day",
+       "points": 5,
+       "text": "Evening - cascade risk"
+      },
+      {
+       "id": "hub-profile",
+       "points": 3,
+       "text": ""
+      },
+      {
+       "id": "origin-irops-cancel",
+       "points": 3,
+       "text": "IAH some cancellations"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": null,
+     "destination": null
+    },
+    "planned": [],
+    "weather": {
+     "origin": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     },
+     "destination": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     }
+    },
+    "ops": {
+     "origin": {
+      "otp": 92,
+      "cancelled": 16,
+      "total": 487,
+      "cancelRate": 3,
+      "delayed60Rate": 3
+     },
+     "destination": {
+      "otp": 86,
+      "cancelled": 6,
+      "total": 228,
+      "cancelRate": 3,
+      "delayed60Rate": 1
+     }
+    }
+   },
+   "sheet": "FLIGHT: Houston (IAH) to Washington Dulles (IAD).\nScheduled to leave IAH at 4:45 PM Houston time, in 40 min.\nScheduled to land at IAD at 8:49 PM Washington time.\nNo delay is posted for this flight.\n\nRISK LEVEL: low (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [3] IAH some cancellations\n\nFAA, origin IAH: no ground stop, delay program or delay listed right now.\nFAA, destination IAD: no ground stop, delay program or delay listed right now.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nIAH (origin): nothing that slows flying.\nIAD (destination): nothing that slows flying.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nIAH (origin) today: 92% of flights that have gone were on time; 3% cancelled (16 of 487); 3% delayed an hour or more.\nIAD (destination) today: 86% of flights that have gone were on time; 3% cancelled (6 of 228); 1% delayed an hour or more."
+  },
+  {
+   "id": "R10-dest-gdp-far",
+   "kind": "real",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "ORD",
+    "destination": "PHX",
+    "times": {
+     "schedDep": 1796265000,
+     "schedArr": 1796279640,
+     "estDep": null,
+     "estArr": 1796279700
+    },
+    "live": true,
+    "risk": {
+     "label": "MOD",
+     "score": 32,
+     "parts": [
+      {
+       "id": "destination-faa-gdp",
+       "points": 20,
+       "text": "Ground delay program at PHX (up to 587m)"
+      },
+      {
+       "id": "time-of-day",
+       "points": 8,
+       "text": "Late evening - high cascade risk"
+      },
+      {
+       "id": "hub-profile",
+       "points": 4,
+       "text": "ORD volume baseline"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": null,
+     "destination": {
+      "programs": [
+       {
+        "type": "ground_delay",
+        "reason": "low ceilings",
+        "avg": 43,
+        "min": null,
+        "max": 587,
+        "end": 1796273940,
+        "trend": "",
+        "ext": ""
+       }
+      ],
+      "closed": false,
+      "deicing": false
+     }
+    },
+    "planned": [],
+    "weather": {
+     "origin": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     },
+     "destination": null
+    },
+    "ops": {
+     "origin": {
+      "otp": 85,
+      "cancelled": 9,
+      "total": 607,
+      "cancelRate": 1,
+      "delayed60Rate": 4
+     },
+     "destination": null
+    }
+   },
+   "sheet": "FLIGHT: Chicago O'Hare (ORD) to Phoenix (PHX).\nScheduled to leave ORD at 8:30 PM Chicago time, in 4 h 25 min.\nScheduled to land at PHX at 11:34 PM Phoenix time.\nNo delay is posted for this flight.\n\nRISK LEVEL: moderate (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [20] Ground delay program at PHX\n\nFAA, origin ORD: no ground stop, delay program or delay listed right now.\nFAA, destination PHX:\nGround delay program in effect now for flights arriving at PHX. Reason the FAA gives: low ceilings.\nWhat it does: flights bound for PHX are held at their departure gates before takeoff; the average hold is 43 min, and the longest single hold the FAA lists is 9 h 47 min (an outlier, not the typical case). For this flight the wait would be at ORD, as a late departure.\nScheduled to end at 9:59 PM Phoenix time (10:59 PM Chicago time), in 6 h 54 min; these are often extended or ended early.\nThis flight is scheduled to land at 11:34 PM Phoenix time, AFTER the program's scheduled end. A program holds flights due to land during its hours, so as scheduled it would not hold this one; it matters here only if it is extended.\nThe FAA feed lists the program, not which flights it has held.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nORD (origin): nothing that slows flying.\nPHX (destination): the site has no weather reading for this airport.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nORD (origin) today: 85% of flights that have gone were on time; 1% cancelled (9 of 607); 4% delayed an hour or more."
+  },
+  {
+   "id": "R11-arrivals-board-row",
+   "kind": "real",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "CID",
+    "destination": "DEN",
+    "times": {
+     "schedDep": 1796250600,
+     "schedArr": 1796258880,
+     "estDep": 1796250600,
+     "estArr": 1796258520
+    },
+    "live": true,
+    "risk": {
+     "label": "LOW",
+     "score": 5,
+     "parts": [
+      {
+       "id": "time-of-day",
+       "points": 5,
+       "text": "Evening - cascade risk"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": null,
+     "destination": null
+    },
+    "planned": [],
+    "weather": {
+     "origin": null,
+     "destination": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     }
+    },
+    "ops": {
+     "origin": null,
+     "destination": {
+      "otp": 94,
+      "cancelled": 11,
+      "total": 480,
+      "cancelRate": 2,
+      "delayed60Rate": 1
+     }
+    }
+   },
+   "sheet": "FLIGHT: CID to Denver (DEN).\nScheduled to leave CID at 4:30 PM CID time, in 25 min.\nScheduled to land at DEN at 5:48 PM Denver time.\nNo delay is posted for this flight.\n\nRISK LEVEL: low (the site's levels are low, moderate, high, very high). The reader already sees the level.\nNothing is raising it for this flight today.\n\nFAA, origin CID: no ground stop, delay program or delay listed right now.\nFAA, destination DEN: no ground stop, delay program or delay listed right now.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nCID (origin): the site has no weather reading for this airport.\nDEN (destination): nothing that slows flying.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nDEN (destination) today: 94% of flights that have gone were on time; 2% cancelled (11 of 480); 1% delayed an hour or more."
+  },
+  {
+   "id": "T1-tomorrow-morning",
+   "kind": "shifted",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "EWR",
+    "destination": "SFO",
+    "times": {
+     "schedDep": 1796313900,
+     "schedArr": 1796338080,
+     "estDep": null,
+     "estArr": null
+    },
+    "live": false,
+    "risk": {
+     "label": "LOW",
+     "score": 6,
+     "parts": [
+      {
+       "id": "hub-profile",
+       "points": 6,
+       "text": "EWR congestion baseline"
+      }
+     ]
+    }
+   },
+   "sheet": "FLIGHT: Newark (EWR) to San Francisco (SFO).\nScheduled to leave EWR at 11:05 AM tomorrow (Thu, Dec 3) Newark time, in 18 h.\nScheduled to land at SFO at 2:48 PM tomorrow (Thu, Dec 3) San Francisco time.\nNo delay is posted for this flight.\n\nRISK LEVEL: low (the site's levels are low, moderate, high, very high). The reader already sees the level.\nNothing is raising it for this flight today.\n\nLATER-DAY FLIGHT: this flight has not started its day yet. Today's FAA actions, weather, airport figures and aircraft positions describe today's operation and are not a forecast for it, so they are not listed and the score does not count them."
+  },
+  {
+   "id": "S1-origin-ground-stop",
+   "kind": "synthetic",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "EWR",
+    "destination": "ORD",
+    "times": {
+     "schedDep": 1796253000,
+     "schedArr": 1796263560,
+     "estDep": null,
+     "estArr": 1796263020
+    },
+    "live": true,
+    "risk": {
+     "label": "V.HIGH",
+     "score": 93,
+     "parts": [
+      {
+       "id": "origin-faa-gs",
+       "points": 30,
+       "text": "Ground stop at EWR"
+      },
+      {
+       "id": "origin-irops-cancel",
+       "points": 12,
+       "text": "EWR 18% cancellation rate"
+      },
+      {
+       "id": "origin-weather-ts",
+       "points": 8,
+       "text": "EWR thunderstorms"
+      },
+      {
+       "id": "origin-otp",
+       "points": 8,
+       "text": "EWR OTP 48%"
+      },
+      {
+       "id": "origin-weather-ifr",
+       "points": 7,
+       "text": "EWR IFR - runway config restrictions"
+      },
+      {
+       "id": "hub-profile",
+       "points": 6,
+       "text": "EWR congestion baseline"
+      },
+      {
+       "id": "origin-faa-gs-ext",
+       "points": 5,
+       "text": "GS extension likely at EWR"
+      },
+      {
+       "id": "origin-weather-level",
+       "points": 5,
+       "text": ""
+      },
+      {
+       "id": "time-of-day",
+       "points": 5,
+       "text": "Evening - cascade risk"
+      },
+      {
+       "id": "origin-irops-delay",
+       "points": 4,
+       "text": "EWR high 60min+ delay rate"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": {
+      "programs": [
+       {
+        "type": "ground_stop",
+        "reason": "thunderstorms",
+        "avg": null,
+        "min": null,
+        "max": null,
+        "end": 1796252079,
+        "trend": "",
+        "ext": "HIGH"
+       }
+      ],
+      "closed": false,
+      "deicing": false
+     },
+     "destination": null
+    },
+    "planned": [],
+    "weather": {
+     "origin": {
+      "level": "warning",
+      "cat": "IFR",
+      "reasons": [
+       "instrument conditions",
+       "gusts 32kt",
+       "thunderstorms",
+       "heavy precipitation"
+      ]
+     },
+     "destination": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     }
+    },
+    "ops": {
+     "origin": {
+      "otp": 48,
+      "cancelled": 66,
+      "total": 367,
+      "cancelRate": 18,
+      "delayed60Rate": 22
+     },
+     "destination": {
+      "otp": 85,
+      "cancelled": 9,
+      "total": 607,
+      "cancelRate": 1,
+      "delayed60Rate": 4
+     }
+    }
+   },
+   "sheet": "FLIGHT: Newark (EWR) to Chicago O'Hare (ORD).\nScheduled to leave EWR at 6:10 PM Newark time, in 1 h 5 min.\nScheduled to land at ORD at 8:06 PM Chicago time.\nNo delay is posted for this flight.\n\nRISK LEVEL: very high (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [30] Ground stop at EWR\n- [12] EWR 18% cancellation rate\n- [8] EWR thunderstorms\n- [8] EWR OTP 48%\n- [7] EWR IFR - runway config restrictions\n- [5] GS extension likely at EWR\n- [5] EWR weather overall\n- [4] EWR high 60min+ delay rate\n\nFAA, origin EWR:\nGround stop in effect now for flights bound for EWR. Reason the FAA gives: thunderstorms.\nWhat it does: flights to EWR are held at the airports they come from. Departures from EWR are not held by the stop itself, but they usually run late during one, because aircraft arrive late and the same conditions slow the airport.\nScheduled to end at 5:54 PM Newark time, in 50 min; these are often extended or ended early.\nThe FAA rates the chance it is extended as HIGH.\nThis flight is scheduled to leave 15 min AFTER the stop's scheduled end, so it is clear of the stop only if the stop ends on time.\nFAA, destination ORD: no ground stop, delay program or delay listed right now.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nEWR (origin): warning level: instrument conditions, gusts 32kt, thunderstorms, heavy precipitation (flight category IFR).\nORD (destination): nothing that slows flying.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nEWR (origin) today: 48% of flights that have gone were on time; 18% cancelled (66 of 367); 22% delayed an hour or more.\nORD (destination) today: 85% of flights that have gone were on time; 1% cancelled (9 of 607); 4% delayed an hour or more."
+  },
+  {
+   "id": "S2-dest-ground-stop",
+   "kind": "synthetic",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "SFO",
+    "destination": "ORD",
+    "times": {
+     "schedDep": 1796252400,
+     "schedArr": 1796267460,
+     "estDep": 1796252400,
+     "estArr": 1796266680
+    },
+    "live": true,
+    "risk": {
+     "label": "MOD",
+     "score": 29,
+     "parts": [
+      {
+       "id": "destination-faa-gs",
+       "points": 20,
+       "text": "Ground stop at ORD"
+      },
+      {
+       "id": "hub-profile",
+       "points": 4,
+       "text": "SFO fog/runway risk"
+      },
+      {
+       "id": "destination-faa-gs-ext",
+       "points": 3,
+       "text": "GS extension possible at ORD"
+      },
+      {
+       "id": "time-of-day",
+       "points": 2,
+       "text": "Afternoon - moderate cascade"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": null,
+     "destination": {
+      "programs": [
+       {
+        "type": "ground_stop",
+        "reason": "snow and ice",
+        "avg": null,
+        "min": null,
+        "max": null,
+        "end": 1796251479,
+        "trend": "",
+        "ext": "MEDIUM"
+       }
+      ],
+      "closed": false,
+      "deicing": false
+     }
+    },
+    "planned": [],
+    "weather": {
+     "origin": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     },
+     "destination": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     }
+    },
+    "ops": {
+     "origin": {
+      "otp": 93,
+      "cancelled": 0,
+      "total": 271,
+      "cancelRate": 0,
+      "delayed60Rate": 2
+     },
+     "destination": {
+      "otp": 85,
+      "cancelled": 9,
+      "total": 607,
+      "cancelRate": 1,
+      "delayed60Rate": 4
+     }
+    }
+   },
+   "sheet": "FLIGHT: San Francisco (SFO) to Chicago O'Hare (ORD).\nScheduled to leave SFO at 3:00 PM San Francisco time, in 55 min.\nScheduled to land at ORD at 9:11 PM Chicago time.\nNo delay is posted for this flight.\n\nRISK LEVEL: moderate (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [20] Ground stop at ORD\n- [3] GS extension possible at ORD\n\nFAA, origin SFO: no ground stop, delay program or delay listed right now.\nFAA, destination ORD:\nGround stop in effect now for flights bound for ORD. Reason the FAA gives: snow and ice.\nWhat it does: flights to ORD that have not taken off are held on the ground where they are. This flight cannot leave SFO for ORD until the stop is lifted or it is released.\nScheduled to end at 4:44 PM Chicago time (2:44 PM San Francisco time), in 40 min; these are often extended or ended early.\nThe FAA rates the chance it is extended as MEDIUM.\nThis flight is scheduled to leave 15 min AFTER the stop's scheduled end, so it is clear of the stop only if the stop ends on time.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nSFO (origin): nothing that slows flying.\nORD (destination): nothing that slows flying.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nSFO (origin) today: 93% of flights that have gone were on time; 0% cancelled (0 of 271); 2% delayed an hour or more.\nORD (destination) today: 85% of flights that have gone were on time; 1% cancelled (9 of 607); 4% delayed an hour or more."
+  },
+  {
+   "id": "S3-origin-depdelay-deice-posted20",
+   "kind": "synthetic",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "ORD",
+    "destination": "SFO",
+    "times": {
+     "schedDep": 1796257380,
+     "schedArr": 1796276820,
+     "estDep": 1796258580,
+     "estArr": 1796276820
+    },
+    "live": true,
+    "risk": {
+     "label": "HIGH",
+     "score": 61,
+     "parts": [
+      {
+       "id": "actual-delay",
+       "points": 15,
+       "text": "20min delay"
+      },
+      {
+       "id": "origin-faa-dep",
+       "points": 13,
+       "text": "Departure delays at ORD (up to 45m)"
+      },
+      {
+       "id": "origin-weather-deice",
+       "points": 10,
+       "text": "Extended de-icing queue (-6C)"
+      },
+      {
+       "id": "origin-weather-level",
+       "points": 5,
+       "text": ""
+      },
+      {
+       "id": "origin-weather-ifr",
+       "points": 5,
+       "text": "ORD IFR conditions"
+      },
+      {
+       "id": "time-of-day",
+       "points": 5,
+       "text": "Evening - cascade risk"
+      },
+      {
+       "id": "origin-weather-snow",
+       "points": 4,
+       "text": "ORD snow"
+      },
+      {
+       "id": "hub-profile",
+       "points": 4,
+       "text": "ORD volume baseline"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": {
+      "programs": [
+       {
+        "type": "departure_delay",
+        "reason": "snow and ice",
+        "avg": 38,
+        "min": 31,
+        "max": 45,
+        "end": null,
+        "trend": "Increasing",
+        "ext": ""
+       }
+      ],
+      "closed": false,
+      "deicing": true
+     },
+     "destination": null
+    },
+    "planned": [],
+    "weather": {
+     "origin": {
+      "level": "warning",
+      "cat": "IFR",
+      "reasons": [
+       "instrument conditions",
+       "snow"
+      ]
+     },
+     "destination": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     }
+    },
+    "ops": {
+     "origin": {
+      "otp": 85,
+      "cancelled": 9,
+      "total": 607,
+      "cancelRate": 1,
+      "delayed60Rate": 4
+     },
+     "destination": {
+      "otp": 93,
+      "cancelled": 0,
+      "total": 271,
+      "cancelRate": 0,
+      "delayed60Rate": 2
+     }
+    }
+   },
+   "sheet": "FLIGHT: Chicago O'Hare (ORD) to San Francisco (SFO).\nScheduled to leave ORD at 6:23 PM Chicago time, in 2 h 18 min.\nScheduled to land at SFO at 9:47 PM San Francisco time.\nPOSTED DELAY: the new departure estimate is 6:43 PM Chicago time, 20 min later than scheduled.\n\nRISK LEVEL: high (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [15] the delay already posted for this flight\n- [13] Departure delays at ORD\n- [10] Extended de-icing queue (-6C)\n- [5] ORD weather overall\n- [5] ORD IFR conditions\n- [4] ORD snow\n\nFAA, origin ORD:\nDeparture delays at ORD of 31 to 45 min, increasing. Reason the FAA gives: snow and ice.\nWhat it means: flights leaving ORD are waiting about that long to get airborne, at the gate or on the taxiway. That applies to this flight.\nDe-icing is in progress at ORD, which adds time before takeoff for flights leaving it.\nFAA, destination SFO: no ground stop, delay program or delay listed right now.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nORD (origin): warning level: instrument conditions, snow (flight category IFR).\nSFO (destination): nothing that slows flying.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nORD (origin) today: 85% of flights that have gone were on time; 1% cancelled (9 of 607); 4% delayed an hour or more.\nSFO (destination) today: 93% of flights that have gone were on time; 0% cancelled (0 of 271); 2% delayed an hour or more."
+  },
+  {
+   "id": "S5-myflights-inbound-connection",
+   "kind": "synthetic",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "DEN",
+    "destination": "ORD",
+    "times": {
+     "schedDep": 1796251800,
+     "schedArr": 1796261280,
+     "estDep": 1796251800,
+     "estArr": 1796260260
+    },
+    "live": true,
+    "risk": {
+     "label": "MOD",
+     "score": 25,
+     "parts": [
+      {
+       "id": "inbound-turn",
+       "points": 20,
+       "text": "Inbound aircraft - very tight turnaround (9m buffer)"
+      },
+      {
+       "id": "hub-profile",
+       "points": 3,
+       "text": ""
+      },
+      {
+       "id": "time-of-day",
+       "points": 2,
+       "text": "Afternoon - moderate cascade"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": null,
+     "destination": null
+    },
+    "planned": [],
+    "weather": {
+     "origin": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     },
+     "destination": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     }
+    },
+    "ops": {
+     "origin": {
+      "otp": 94,
+      "cancelled": 11,
+      "total": 480,
+      "cancelRate": 2,
+      "delayed60Rate": 1
+     },
+     "destination": {
+      "otp": 85,
+      "cancelled": 9,
+      "total": 607,
+      "cancelRate": 1,
+      "delayed60Rate": 4
+     }
+    },
+    "inbound": {
+     "flight": "UA1187",
+     "from": "IAH",
+     "airborne": true
+    },
+    "connection": {
+     "outbound": false,
+     "flight": "UA596",
+     "hub": "ORD",
+     "dest": "BOS",
+     "minutes": 52,
+     "risk": "RISK"
+    }
+   },
+   "sheet": "FLIGHT: Denver (DEN) to Chicago O'Hare (ORD).\nScheduled to leave DEN at 3:50 PM Denver time, in 45 min.\nScheduled to land at ORD at 7:28 PM Chicago time.\nNo delay is posted for this flight.\n\nRISK LEVEL: moderate (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [20] the aircraft for this flight is still on its way in; even with the quickest turnaround it would be ready only 9 min before departure time\n\nFAA, origin DEN: no ground stop, delay program or delay listed right now.\nFAA, destination ORD: no ground stop, delay program or delay listed right now.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nDEN (origin): nothing that slows flying.\nORD (destination): nothing that slows flying.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nDEN (origin) today: 94% of flights that have gone were on time; 2% cancelled (11 of 480); 1% delayed an hour or more.\nORD (destination) today: 85% of flights that have gone were on time; 1% cancelled (9 of 607); 4% delayed an hour or more.\n\nAIRCRAFT: the plane for this flight is arriving as UA1187 from Houston (IAH) and is in the air now. How tight its turnaround is appears in the score above when it matters.\n\nREADER'S CONNECTION: after this flight they connect to UA596 at ORD with 52 min between flights (the site rates the connection RISK). A late departure here eats into that."
+  },
+  {
+   "id": "S6-sparse-no-feeds",
+   "kind": "synthetic",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "IAH",
+    "destination": "LAS",
+    "times": {
+     "schedDep": 1796251500,
+     "schedArr": 1796264040,
+     "estDep": 1796251500,
+     "estArr": 1796264220
+    },
+    "live": true,
+    "risk": {
+     "label": "LOW",
+     "score": 8,
+     "parts": [
+      {
+       "id": "time-of-day",
+       "points": 5,
+       "text": "Evening - cascade risk"
+      },
+      {
+       "id": "hub-profile",
+       "points": 3,
+       "text": ""
+      }
+     ]
+    },
+    "faa": {
+     "available": false,
+     "origin": null,
+     "destination": null
+    },
+    "planned": [],
+    "weather": {
+     "origin": null,
+     "destination": null
+    },
+    "ops": {
+     "origin": null,
+     "destination": null
+    }
+   },
+   "sheet": "FLIGHT: Houston (IAH) to Las Vegas (LAS).\nScheduled to leave IAH at 4:45 PM Houston time, in 40 min.\nScheduled to land at LAS at 6:14 PM Las Vegas time.\nNo delay is posted for this flight.\n\nRISK LEVEL: low (the site's levels are low, moderate, high, very high). The reader already sees the level.\nNothing is raising it for this flight today.\n\nFAA: the site could not read the FAA status feed just now, so nothing is known about ground stops or delay programs.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nIAH (origin): the site has no weather reading for this airport.\nLAS (destination): the site has no weather reading for this airport."
+  },
+  {
+   "id": "S7-dest-arrival-delays-ifr",
+   "kind": "synthetic",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "ORD",
+    "destination": "EWR",
+    "times": {
+     "schedDep": 1796254200,
+     "schedArr": 1796262780,
+     "estDep": 1796254200,
+     "estArr": 1796262240
+    },
+    "live": true,
+    "risk": {
+     "label": "MOD",
+     "score": 27,
+     "parts": [
+      {
+       "id": "destination-faa-arr",
+       "points": 8,
+       "text": "Arrival delays at EWR (up to 60m)"
+      },
+      {
+       "id": "time-of-day",
+       "points": 5,
+       "text": "Evening - cascade risk"
+      },
+      {
+       "id": "destination-weather-ifr",
+       "points": 4,
+       "text": "EWR IFR - runway config restrictions"
+      },
+      {
+       "id": "hub-profile",
+       "points": 4,
+       "text": "ORD volume baseline"
+      },
+      {
+       "id": "destination-weather-level",
+       "points": 3,
+       "text": "EWR weather: instrument conditions, gusts 41kt, precipitation"
+      },
+      {
+       "id": "destination-weather-gust",
+       "points": 3,
+       "text": "EWR gusts 41kt"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": null,
+     "destination": {
+      "programs": [
+       {
+        "type": "arrival_delay",
+        "reason": "wind",
+        "avg": 50,
+        "min": 46,
+        "max": 60,
+        "end": null,
+        "trend": "Steady",
+        "ext": ""
+       }
+      ],
+      "closed": false,
+      "deicing": false
+     }
+    },
+    "planned": [],
+    "weather": {
+     "origin": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     },
+     "destination": {
+      "level": "warning",
+      "cat": "IFR",
+      "reasons": [
+       "instrument conditions",
+       "gusts 41kt",
+       "precipitation"
+      ]
+     }
+    },
+    "ops": {
+     "origin": {
+      "otp": 85,
+      "cancelled": 9,
+      "total": 607,
+      "cancelRate": 1,
+      "delayed60Rate": 4
+     },
+     "destination": {
+      "otp": 86,
+      "cancelled": 1,
+      "total": 367,
+      "cancelRate": 0,
+      "delayed60Rate": 5
+     }
+    }
+   },
+   "sheet": "FLIGHT: Chicago O'Hare (ORD) to Newark (EWR).\nScheduled to leave ORD at 5:30 PM Chicago time, in 1 h 25 min.\nScheduled to land at EWR at 8:53 PM Newark time.\nNo delay is posted for this flight.\n\nRISK LEVEL: moderate (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [8] Arrival delays at EWR\n- [4] EWR IFR - runway config restrictions\n- [3] EWR weather: instrument conditions, gusts 41kt, precipitation\n- [3] EWR gusts 41kt\n\nFAA, origin ORD: no ground stop, delay program or delay listed right now.\nFAA, destination EWR:\nArrival delays at EWR of 46 to 60 min, steady. Reason the FAA gives: wind.\nWhat it means: flights arriving at EWR are being slowed or held in the air, so this flight may land later than planned even if it leaves on time.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nORD (origin): nothing that slows flying.\nEWR (destination): warning level: instrument conditions, gusts 41kt, precipitation (flight category IFR).\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nORD (origin) today: 85% of flights that have gone were on time; 1% cancelled (9 of 607); 4% delayed an hour or more.\nEWR (destination) today: 86% of flights that have gone were on time; 0% cancelled (1 of 367); 5% delayed an hour or more."
+  },
+  {
+   "id": "F3-gdp-origin",
+   "kind": "synthetic",
+   "nowMs": 1796249078976,
+   "status": "Expected",
+   "facts": {
+    "v": 1,
+    "origin": "IAH",
+    "destination": "IAD",
+    "times": {
+     "schedDep": 1796251500,
+     "schedArr": 1796262540,
+     "estDep": 1796251500,
+     "estArr": 1796262180
+    },
+    "live": true,
+    "risk": {
+     "label": "MOD",
+     "score": 35,
+     "parts": [
+      {
+       "id": "origin-faa-gdp",
+       "points": 24,
+       "text": "Ground delay program at IAH (up to 141m)"
+      },
+      {
+       "id": "time-of-day",
+       "points": 5,
+       "text": "Evening - cascade risk"
+      },
+      {
+       "id": "hub-profile",
+       "points": 3,
+       "text": ""
+      },
+      {
+       "id": "origin-irops-cancel",
+       "points": 3,
+       "text": "IAH some cancellations"
+      }
+     ]
+    },
+    "faa": {
+     "available": true,
+     "origin": {
+      "programs": [
+       {
+        "type": "ground_delay",
+        "reason": "thunderstorms",
+        "avg": 62,
+        "min": null,
+        "max": 141,
+        "end": 1796261079,
+        "trend": "",
+        "ext": ""
+       }
+      ],
+      "closed": false,
+      "deicing": false
+     },
+     "destination": null
+    },
+    "planned": [],
+    "weather": {
+     "origin": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     },
+     "destination": {
+      "level": "normal",
+      "cat": "VFR",
+      "reasons": []
+     }
+    },
+    "ops": {
+     "origin": {
+      "otp": 92,
+      "cancelled": 16,
+      "total": 487,
+      "cancelRate": 3,
+      "delayed60Rate": 3
+     },
+     "destination": {
+      "otp": 86,
+      "cancelled": 6,
+      "total": 228,
+      "cancelRate": 3,
+      "delayed60Rate": 1
+     }
+    }
+   },
+   "sheet": "FLIGHT: Houston (IAH) to Washington Dulles (IAD).\nScheduled to leave IAH at 4:45 PM Houston time, in 40 min.\nScheduled to land at IAD at 8:49 PM Washington time.\nNo delay is posted for this flight.\n\nRISK LEVEL: moderate (the site's levels are low, moderate, high, very high). The reader already sees the level.\nWhat is raising it for this flight today, biggest first (weight in brackets):\n- [24] Ground delay program at IAH\n- [3] IAH some cancellations\n\nFAA, origin IAH:\nGround delay program in effect now for flights arriving at IAH. Reason the FAA gives: thunderstorms.\nWhat it does: flights bound for IAH are held at the airports they come from; the average hold is 1 h 2 min, and the longest single hold the FAA lists is 2 h 21 min (an outlier, not the typical case). It does not hold departures from IAH, but aircraft and crews arrive late, which pushes departures back.\nScheduled to end at 7:24 PM Houston time, in 3 h 20 min; these are often extended or ended early.\nThe FAA feed lists the program, not which flights it has held.\nFAA, destination IAD: no ground stop, delay program or delay listed right now.\n\nWEATHER NOW (how much it slows flying, from the latest airport report):\nIAH (origin): nothing that slows flying.\nIAD (destination): nothing that slows flying.\n\nHOW THE AIRPORT IS RUNNING (United flights; cancelled counts include flights the site infers were cancelled):\nIAH (origin) today: 92% of flights that have gone were on time; 3% cancelled (16 of 487); 3% delayed an hour or more.\nIAD (destination) today: 86% of flights that have gone were on time; 3% cancelled (6 of 228); 1% delayed an hour or more."
+  }
+ ]
+}
