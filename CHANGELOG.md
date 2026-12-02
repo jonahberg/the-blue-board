@@ -4,6 +4,17 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.35.0] - 2026-12-02
+
+**On a computer, "Help cover a day" shows the amounts before the payment page; and the site now tells its owner when a payment arrives.**
+
+### Changed
+- **On a computer, "Help cover a day" in the header shows the amounts first.** It went straight to the payment page where you type your own amount: from November 22 to December 2 it was clicked about 8 times and nobody paid, while the phone's amounts panel took a payment on November 30. It now opens a small panel under the button with what the phone's panel shows: the line about why the site is free, whether today is covered yet (when the site can tell), and $5, $10, $17, $100 and "Other amount", each its own payment link; the $17 names the day it would cover ("Cover today · $17") when that is known, and then a link to this month's days in About. Click the button again, press Escape or click anywhere else to close it.
+- **The "cover a day" line and the email line under the board wait while that panel is open,** and so does the email sign-up dialog. Each arrives once the panel closes; one already showing stays where it is.
+
+### Added
+- **The site emails its owner when a payment arrives.** Until now a payment could go unnoticed until its payout landed. The note holds the amount, where on the site the click came from, whether it is monthly, the name the payer asked to show (if any), the time in Pacific Time and a link to the payment in Stripe. It never holds the payer's email address, billing name, address or card. It is sent after Stripe has been answered, so it cannot delay or change how a payment is recorded, and a payment Stripe delivers twice within a day is emailed once. `SUPPORT_ALERT_TO` sends it somewhere other than the site's contact address and `SUPPORT_ALERT=0` turns it off; neither is needed.
+
 ## [1.34.1] - 2026-11-27
 
 **On Thanksgiving the brief called a light holiday schedule "Watch", then "Far fewer flights"; both are fixed.**

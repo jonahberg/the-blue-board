@@ -9,17 +9,19 @@
  */
 
 import { CircleHelp, Eye, HandHeart, House, Search } from 'lucide-react';
+import { useRef } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { HELP_COVER_LABEL } from '@/lib/cover-a-day.js';
-import { supportUrl } from '@/lib/support-link.js';
 import { cn } from '@/lib/utils';
+import { QUIET_FOCUS_ATTR, SupportPanelContent } from '../features/SupportPanel';
 import { useFeed } from '../state/feed';
 import { useMediaQuery, useNow } from '../state/hooks';
 import { usePrefs } from '../state/prefs';
-import { openSupportSheet } from '../state/support-sheet';
+import { closeSupportSheet, openSupportSheet, useSupportSheet } from '../state/support-sheet';
 import { useUi } from '../state/ui';
 import { useWatch } from '../state/watch';
 import { TOUCH_CONTROL } from './touch-target';
@@ -38,7 +40,7 @@ function utcClock(now: number): string {
  */
 const CONTROL = cn(TOUCH_CONTROL, 'z-10');
 
-/** Where the desktop support link's words show: the `min-[1081px]:` classes on it, as a query. */
+/** Where the desktop support control's words show: the `min-[1081px]:` classes on it, as a query. */
 const LABEL_SHOWN = '(min-width: 1081px)';
 
 export function Header({
@@ -56,6 +58,8 @@ export function Header({
   const watch = useWatch();
   const now = useNow(1000);
   const labelShown = useMediaQuery(LABEL_SHOWN);
+  const panelOpen = useSupportSheet() === 'desktop-header';
+  const panelControl = useRef<HTMLButtonElement>(null);
 
   // The chip counts EVERY row in the feed, the way the shipped header did — the stat bar
   // below the map is where "airborne" (which excludes aircraft on the ground) is reported.
@@ -190,40 +194,53 @@ export function Header({
         </Tooltip>
 
         {/* From `md:` up (Nov 2026). Desktop had no visible way to give on first load: the strip
-            waits for five minutes of use and ⓘ → About is a menu. So this is a plain link to the
-            any-amount Stripe link, as quiet as its ghost neighbours, with its words showing from
-            1081 px. Below that the words are `sr-only` (still the link's name, never `hidden`)
-            and the tooltip says them. Measured in the widest state (stale feed, four-digit count,
-            a watch count, "Paused"), the words ran 43 px into the wordmark at 1024 px and cleared
-            it by 14 px at 1081 (the width where the stat strip under the map comes back). The
-            tooltip stays shut while the words show (LABEL_SHOWN mirrors the classes), so they
-            are not read twice. Counted as `desktop-header` by the delegated support_click
-            listener (src/lib/support-tracking.js). */}
-        <Tooltip open={labelShown ? false : undefined}>
-          <TooltipTrigger asChild>
-            <Button
-              asChild
-              variant="ghost"
-              className={cn(
-                CONTROL,
-                'hidden px-0 text-xs text-muted-foreground md:inline-flex min-[1081px]:gap-1.5 min-[1081px]:px-2',
-              )}
-            >
-              <a
-                href={supportUrl('desktop-header')}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-support="desktop-header"
-              >
-                <HandHeart aria-hidden="true" />
-                <span className="max-[1081px]:sr-only">{HELP_COVER_LABEL}</span>
-              </a>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{HELP_COVER_LABEL}</TooltipContent>
-        </Tooltip>
+            waits for five minutes of use and ⓘ → About is a menu. So the header carries this quiet
+            control, a ghost like its neighbours, with its words showing from 1081 px. Below that
+            the words are `sr-only` (still the control's name, never `hidden`) and the tooltip says
+            them. Measured in the widest state (stale feed, four-digit count, a watch count,
+            "Paused"), the words ran 43 px into the wordmark at 1024 px and cleared it by 14 px at
+            1081 (the width where the stat strip under the map comes back). The tooltip stays shut
+            while the words show (LABEL_SHOWN mirrors the classes), so they are not read twice, while
+            the panel is open, and for the focus the panel hands back when it closes.
 
-        {/* Phones only (below `md:`; the labelled link above takes over from `md:`). The ⓘ menu
+            Since Dec 2 2026 it is a button that opens the "Cover a day" panel under it, the amounts
+            first (features/SupportPanel.tsx), not a link to the any-amount Stripe page: from Nov 22
+            to Dec 2 that link took about 8 clicks and no payment, while the phone's amounts sheet
+            took a payment on Nov 30. A click on it is counted as `support_open` with
+            `from: 'desktop-header'` (state/support-sheet.ts), not as a `support_click`; the panel's
+            links are the `support_click`s, labelled `desktop-header-<amount>` and
+            `desktop-header-other` (src/lib/support-tracking.js). */}
+        <Popover
+          open={panelOpen}
+          onOpenChange={(open) => (open ? openSupportSheet('desktop-header', panelControl.current) : closeSupportSheet())}
+        >
+          <Tooltip open={labelShown || panelOpen ? false : undefined}>
+            <TooltipTrigger asChild>
+              <PopoverTrigger asChild>
+                <Button
+                  ref={panelControl}
+                  // The panel handing focus back on close (QUIET_FOCUS_ATTR): stop the tooltip's own
+                  // focus handler, which runs after this one and skips a prevented event.
+                  onFocus={(event) => {
+                    if (event.currentTarget.hasAttribute(QUIET_FOCUS_ATTR)) event.preventDefault();
+                  }}
+                  variant="ghost"
+                  className={cn(
+                    CONTROL,
+                    'hidden px-0 text-xs text-muted-foreground md:inline-flex min-[1081px]:gap-1.5 min-[1081px]:px-2',
+                  )}
+                >
+                  <HandHeart aria-hidden="true" />
+                  <span className="max-[1081px]:sr-only">{HELP_COVER_LABEL}</span>
+                </Button>
+              </PopoverTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{HELP_COVER_LABEL}</TooltipContent>
+          </Tooltip>
+          <SupportPanelContent />
+        </Popover>
+
+        {/* Phones only (below `md:`; the labelled control above takes over from `md:`). The ⓘ menu
             sits in the attribution strip, hidden below `md:`, and the phone header has no room
             for a fifth control (13 px spare at 360 px) — so below `md:` this slot is the support
             icon and "What is this dashboard?" moves into the More sheet. Since Nov 22 2026 the
