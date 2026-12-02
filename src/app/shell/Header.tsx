@@ -17,7 +17,7 @@ import { Popover, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { HELP_COVER_LABEL } from '@/lib/cover-a-day.js';
 import { cn } from '@/lib/utils';
-import { SupportPanelContent } from '../features/SupportPanel';
+import { QUIET_FOCUS_ATTR, SupportPanelContent } from '../features/SupportPanel';
 import { useFeed } from '../state/feed';
 import { useMediaQuery, useNow } from '../state/hooks';
 import { usePrefs } from '../state/prefs';
@@ -200,8 +200,8 @@ export function Header({
             them. Measured in the widest state (stale feed, four-digit count, a watch count,
             "Paused"), the words ran 43 px into the wordmark at 1024 px and cleared it by 14 px at
             1081 (the width where the stat strip under the map comes back). The tooltip stays shut
-            while the words show (LABEL_SHOWN mirrors the classes), so they are not read twice, and
-            while the panel is open.
+            while the words show (LABEL_SHOWN mirrors the classes), so they are not read twice, while
+            the panel is open, and for the focus the panel hands back when it closes.
 
             Since Dec 2 2026 it is a button that opens the "Cover a day" panel under it, the amounts
             first (features/SupportPanel.tsx), not a link to the any-amount Stripe page: from Nov 22
@@ -219,6 +219,11 @@ export function Header({
               <PopoverTrigger asChild>
                 <Button
                   ref={panelControl}
+                  // The panel handing focus back on close (QUIET_FOCUS_ATTR): stop the tooltip's own
+                  // focus handler, which runs after this one and skips a prevented event.
+                  onFocus={(event) => {
+                    if (event.currentTarget.hasAttribute(QUIET_FOCUS_ATTR)) event.preventDefault();
+                  }}
                   variant="ghost"
                   className={cn(
                     CONTROL,

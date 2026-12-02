@@ -334,7 +334,7 @@ describe('SupportPanel — the desktop header opens the amounts', () => {
     expect(about.contains(document.activeElement)).toBe(true);
   });
 
-  it('keeps the tooltip shut while the panel is open', async () => {
+  it('keeps the tooltip shut while the panel is open, and for the focus it hands back on close', async () => {
     mount();
     // jsdom has no matchMedia, so the words are "hidden": focus would open the tooltip.
     await openPanel();
@@ -342,6 +342,19 @@ describe('SupportPanel — the desktop header opens the amounts', () => {
     fireEvent.pointerMove(control());
     await flush();
     expect(screen.queryByRole('tooltip')).toBeNull();
+
+    // A click elsewhere hands focus back to the control; at the icon-only widths its tooltip
+    // popped up there. It no longer does, and the control carries no leftover mark.
+    await clickOutside(screen.getByTestId('board'));
+    expect(document.activeElement).toBe(control());
+    await flush();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(control().hasAttribute('data-quiet-focus')).toBe(false);
+
+    // The visitor's own focus still opens it, as before.
+    act(() => control().blur());
+    act(() => control().focus());
+    expect((await screen.findByRole('tooltip')).textContent).toBe(HELP_COVER_LABEL);
   });
 
   it('closes when the window narrows below md, where its control is hidden', async () => {
