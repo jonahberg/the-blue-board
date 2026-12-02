@@ -89,8 +89,9 @@ describe('money', () => {
     expect(formatMoney(1700, 'eur')).toBe('EUR 17.00');
     expect(formatMoney(1700, 'jpy')).toBe('JPY 1,700');
     expect(formatMoney(12345, 'kwd')).toBe('KWD 12.345');
-    // Stripe sends ISK as a two-decimal amount although ISO 4217 gives it none.
+    // Stripe's special cases: ISK and UGX travel as two-decimal amounts although ISO 4217 gives them none.
     expect(formatMoney(50000, 'isk')).toBe('ISK 500.00');
+    expect(formatMoney(50000, 'ugx')).toBe('UGX 500.00');
     expect([minorUnitDigits('usd'), minorUnitDigits('JPY'), minorUnitDigits('bhd')]).toEqual([2, 0, 3]);
   });
 
@@ -284,12 +285,15 @@ describe('sendPaymentAlert', () => {
     expect(console.log).not.toHaveBeenCalled();
   });
 
-  it('logs Resend\'s answers to a reused idempotency key as skipped: that checkout\'s alert is handled', async () => {
+  it('logs Resend\'s answers to a reused idempotency key as skipped, in Resend\'s words', async () => {
     for (const name of ['concurrent_idempotent_requests', 'invalid_idempotent_request']) {
       resend.send.mockResolvedValueOnce({ data: null, error: { name, statusCode: 409, message: 'x' }, headers: null });
-      expect(await sendPaymentAlert(row())).toEqual({ outcome: 'skipped', reason: `already sent for this checkout: ${name}` });
+      expect(await sendPaymentAlert(row())).toEqual({ outcome: 'skipped', reason: `duplicate idempotency key: ${name}` });
     }
-    expect(console.warn).not.toHaveBeenCalled();
+    expect(logLines()).toEqual([
+      'payment-alert: skipped (duplicate idempotency key: concurrent_idempotent_requests) session=cs_live_a1B2c3',
+      'payment-alert: skipped (duplicate idempotency key: invalid_idempotent_request) session=cs_live_a1B2c3',
+    ]);
   });
 
   it('never rejects: a rejected send, a throwing constructor', async () => {
