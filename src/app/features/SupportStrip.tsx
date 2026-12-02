@@ -40,6 +40,10 @@
  * selection and adds one per new flight opened (the same flight twice in one page load is one).
  * The same page-load count is the second-flight moment above.
  *
+ * It never arrives while the desktop header's "Cover a day" panel is open (Dec 2 2026): the visitor
+ * is already reading the amounts there. A moment that comes then waits for the panel to close, and
+ * `shown` is counted when the strip actually appears. A strip already on screen stays.
+ *
  * No live region: a strip arriving below the board is not news (DESIGN.md's inventory).
  * `data-no-engagement` keeps its buttons from advancing the click counter that summoned it.
  */
@@ -55,6 +59,7 @@ import { track } from '@/lib/track.js';
 import { readFlightCount, recordFlightOpen } from '@/lib/usage-count.js';
 import { deepUseAskThisVisit, useSupportStripMoment } from '../state/deep-use';
 import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
+import { useHeldWhileSupportPanelOpen } from '../state/support-sheet';
 import { useSupportStatus } from '../state/support-status';
 import { useUi } from '../state/ui';
 
@@ -92,7 +97,10 @@ export default function SupportStrip() {
   // `trigger` first: the latch is decided when a moment fires, never before.
   const asking = trigger !== null && !answered && supportStripMayShow({ ask: deepUseAskThisVisit(), trigger });
   const status = useSupportStatus(asking);
-  const copy = asking && status ? supportStripCopy(status, { flightsThisMonth: readFlightCount(safeLocalStorage()) }) : null;
+  const ready = asking && status ? supportStripCopy(status, { flightsThisMonth: readFlightCount(safeLocalStorage()) }) : null;
+  // Never arrives while the desktop "Cover a day" panel is open; it comes when the panel closes
+  // (Dec 2 2026, state/support-sheet.ts). No `shown` is counted while it waits.
+  const copy = useHeldWhileSupportPanelOpen(ready !== null) ? ready : null;
 
   const shownTracked = useRef(false);
   useEffect(() => {
