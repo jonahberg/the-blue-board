@@ -161,6 +161,8 @@ function plannedFacts(plannedTmis, codes) {
  * @param {number|string} [input.originOtp]
  * @param {number|string} [input.destinationOtp]
  * @param {{flight?: string, from?: string, airborne?: boolean}} [input.inbound]  My Flights only.
+ * @param {{origin?: string, destination?: string}} [input.otherLeg]  My Flights only: the leg the
+ *   flight-times payload describes, when it is not the card's.
  * @param {{isOutbound?: boolean, connFlight?: string, hub?: string, dest?: string, minutes?: number, risk?: string}} [input.connection]
  * @returns {Object}
  */
@@ -212,6 +214,14 @@ export function buildDelayExplainFacts(input) {
       // The leg before this one has landed where this flight leaves from: the plane is there.
       if (input.inbound.landed && !input.inbound.airborne) facts.inbound.landed = true;
     }
+  }
+  // My Flights only: the flight-times payload names a different leg than the card (one flight
+  // number, several legs a day). Its times are that leg's and are not sent.
+  const otherOrigin = String(input?.otherLeg?.origin || '').toUpperCase();
+  const otherDestination = String(input?.otherLeg?.destination || '').toUpperCase();
+  if (otherOrigin && otherDestination) {
+    facts.otherLeg = { origin: otherOrigin, destination: otherDestination };
+    facts.times = { schedDep: null, schedArr: null, estDep: null, estArr: null };
   }
   if (input?.connection?.connFlight) {
     const c = input.connection;
@@ -618,24 +628,26 @@ const GONE_PHASES = new Map(Object.entries({
  * The phase a "gone" status word may be trusted for, given the times. One flight number flies
  * several legs a day (on Dec 2 2026 UA479 was both Cincinnati to Denver, in the air, and Denver to
  * Phoenix, two hours from leaving), and a card's status falls back to "an aircraft with this number
- * is airborne" (flight-status-resolve.js), so the word can describe another leg. The times decide:
- *  - a departure time on record more than a quarter of an hour ahead (or, with none on record, a
- *    scheduled departure that far ahead) means this leg has NOT left: '' and the ordinary sheet is
- *    written. A quarter of an hour, because a flight can push back a few minutes early and a
- *    provider's estimate can trail the aircraft, while the same number's next leg is never that
- *    close behind a leg still in the air;
- *  - "landed" with an arrival on record still well ahead has left but not landed: 'gate'. The
- *    resolver calls a flight taxiing out "landed" (on the ground with a recorded departure).
- * With no times at all the word is all there is, and it stands. A cancellation or diversion is the
- * provider's own flag for this leg and is taken as given.
+ * is airborne" (flight-status-resolve.js), so the word can describe another leg. A time has to
+ * agree with it:
+ *  - a departure time on record no more than a quarter of an hour ahead (with none on record, the
+ *    scheduled departure) says this leg has left. A quarter of an hour, because a flight can push
+ *    back a few minutes early and a provider's estimate can trail the aircraft, while the same
+ *    number's next leg is never that close behind a leg still in the air;
+ *  - "landed" also stands on an arrival time that has passed, and with the arrival still well
+ *    ahead it has left but not landed: 'gate'. The resolver calls a flight taxiing out "landed"
+ *    (on the ground with a recorded departure).
+ * With no time that agrees the answer is '' and the ordinary sheet is written. A cancellation or
+ * diversion is the provider's own flag for this leg and is taken as given.
  */
 const EARLY_SLACK_SEC = 15 * 60;
 function gonePhase(claimed, { nowSec, schedDep, estDep, estArr }) {
   if (!claimed || claimed === 'cancelled' || claimed === 'diverted') return claimed;
   const departure = estDep || schedDep;
-  if (departure && departure > nowSec + EARLY_SLACK_SEC) return '';
-  if (claimed === 'landed' && estArr && estArr > nowSec + 10 * 60) return 'gate';
-  return claimed;
+  const arrived = Boolean(estArr && estArr <= nowSec + 10 * 60);
+  if (claimed === 'landed' && arrived) return 'landed';
+  if (!departure || departure > nowSec + EARLY_SLACK_SEC) return '';
+  return claimed === 'landed' ? 'gate' : claimed;
 }
 
 /**
@@ -735,8 +747,10 @@ function goneLines(phase, facts, ctx, estDep, estArr) {
  * @param {Object|undefined} c  facts.connection.
  * @param {string} phase  the flight's gone phase, '' for a flight that has not left. For a flight
  *   that has gone, only an onward connection still matters.
- * @param {''|'counted'|'uncounted'} [posted]  for a flight that has not left: whether the delay the
- *   sheet posts is in the arrival time the site's figure was worked out from.
+ * @param {''|'counted'|'unmoved'|'uncounted'} [posted]  for a flight that has not left and has a
+ *   delay posted: the site's figure came from a later arrival estimate (counted), from an arrival
+ *   estimate that is no later than scheduled (unmoved), or from the schedule because there is no
+ *   arrival estimate (uncounted).
  * @param {boolean} [arrivalEstimated]  for a flight that has gone: whether the sheet gave an arrival
  *   estimate (true) or only the scheduled arrival.
  */
@@ -784,8 +798,10 @@ function connectionLines(c, phase, posted = '', arrivalEstimated = false) {
   const after =
     posted === 'counted'
       ? 'That figure already counts the arrival estimate above; only landing later than that shortens it.'
-      : posted === 'uncounted'
-        ? 'The site worked that figure out from an arrival time that does not yet show the delay posted above, so the real gap is likely shorter.'
+      : posted === 'unmoved'
+        ? "The site worked that figure out from this flight's arrival estimate, which is still no later than scheduled."
+        : posted === 'uncounted'
+        ? 'The site worked that figure out from the scheduled arrival, which does not yet show the delay posted above, so the real gap is likely shorter.'
         : // A comfortable connection needs no warning: given one, a reply invented "a late
           // departure of more than about 20 minutes" as the point it would matter (Dec 2 2026).
           rating === 'SAFE'
@@ -811,14 +827,18 @@ export function renderDelayExplainSheet(facts, opts = {}) {
   const destination = code(facts.destination);
   if (!origin || !destination) return null;
   const nowSec = Math.round((opts.nowMs || Date.now()) / 1000);
-  const t = facts.times || {};
+  // The site's times for this flight number are for another leg (My Flights, a multi-leg number):
+  // nothing timed is known about this one, and the status word is the other leg's too.
+  const other = { origin: code(facts.otherLeg?.origin), destination: code(facts.otherLeg?.destination) };
+  const otherLeg = Boolean(other.origin && other.destination && (other.origin !== origin || other.destination !== destination));
+  const t = otherLeg ? {} : facts.times || {};
   const schedDep = timeValue(t.schedDep, nowSec);
   const schedArr = timeValue(t.schedArr, nowSec);
   const estDep = timeValue(t.estDep, nowSec);
   const estArr = timeValue(t.estArr, nowSec);
   const ctx = { origin, destination, nowSec, schedDep, schedArr };
   const live = facts.live !== false;
-  const status = plain(opts.status, 30);
+  const status = otherLeg ? '' : plain(opts.status, 30);
 
   const lines = [];
   // The flight number is left out on purpose: the reader is looking at it, and a model that is
@@ -861,6 +881,10 @@ export function renderDelayExplainSheet(facts, opts = {}) {
         `POSTED DELAY: the arrival estimate${local ? ` (${local})` : ''} is ${formatDuration(delay.minutes)} later than scheduled. No new departure time has been posted, so this is the only sign of the delay and when the flight will actually leave is not known.`,
       );
     }
+  } else if (otherLeg) {
+    lines.push(
+      `NO TIMES FOR THIS LEG: this flight number flies more than one leg today, and the site's live times are for another one right now (${place(other.origin)} to ${place(other.destination)}). So the site has no departure time, status or posted delay for the ${origin} to ${destination} leg at the moment. What follows is how the two airports are doing.`,
+    );
   } else {
     lines.push('No delay is posted for this flight.');
   }
@@ -902,7 +926,7 @@ export function renderDelayExplainSheet(facts, opts = {}) {
   }
 
   const landsLater = Boolean(estArr && schedArr && estArr > schedArr);
-  const posted = !(delay && delay.minutes >= 15) ? '' : delay.basis !== 'departure' || landsLater ? 'counted' : 'uncounted';
+  const posted = !(delay && delay.minutes >= 15) ? '' : delay.basis !== 'departure' || landsLater ? 'counted' : estArr ? 'unmoved' : 'uncounted';
   lines.push(...connectionLines(facts.connection, '', posted));
 
   return lines.join('\n').slice(0, MAX_SHEET_CHARS);

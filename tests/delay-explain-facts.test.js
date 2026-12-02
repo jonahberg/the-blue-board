@@ -447,8 +447,18 @@ describe('renderDelayExplainSheet: a flight that has already gone', () => {
       expect(sheet).not.toContain('THIS FLIGHT HAS LANDED.');
     });
 
-    it('with no times at all the word is all there is, and it stands', () => {
-      expect(gone('en-route', { times: { schedDep: null, estDep: null, schedArr: null, estArr: null } })).toContain('THIS FLIGHT HAS ALREADY LEFT');
+    it('with no time that agrees, the word alone is not enough', () => {
+      const none = { schedDep: null, estDep: null, schedArr: null, estArr: null };
+      for (const word of ['en-route', 'departed', 'landed']) {
+        const sheet = gone(word, { times: none });
+        expect(sheet).not.toContain('THIS FLIGHT');
+        expect(sheet).not.toContain('Status on the board');
+        expect(sheet).toContain('RISK LEVEL');
+      }
+    });
+
+    it('"landed" stands on an arrival time that has passed, whatever is known of the departure', () => {
+      expect(gone('landed', { times: { schedDep: null, estDep: null, schedArr: NOW - 20 * MIN, estArr: NOW - 12 * MIN } })).toContain('THIS FLIGHT HAS LANDED.');
     });
 
     it("a cancellation or diversion is the provider's flag for this leg and needs no times", () => {
@@ -607,9 +617,16 @@ describe("renderDelayExplainSheet: the reader's connection and the aircraft", ()
     expect(line(counted)).toContain('That figure already counts the arrival estimate above; only landing later than that shortens it.');
     const arrivalOnly = render(facts({ times: { ...t, estDep: null, estArr: t.schedArr + 35 * MIN }, connection: conn() }));
     expect(line(arrivalOnly)).toContain('That figure already counts the arrival estimate above');
-    // A new departure time with no later arrival estimate: the figure is from the old arrival.
+    // A new departure time and no arrival estimate at all: the figure is from the schedule.
     const uncounted = render(facts({ times: { ...t, estDep: t.schedDep + 40 * MIN, estArr: null }, connection: conn() }));
-    expect(line(uncounted)).toContain('does not yet show the delay posted above, so the real gap is likely shorter.');
+    expect(line(uncounted)).toContain('from the scheduled arrival, which does not yet show the delay posted above, so the real gap is likely shorter.');
+    // A new departure time with an arrival estimate still on (or ahead of) schedule: the site used
+    // that estimate, so the sheet must not say the gap is shorter than the figure.
+    for (const estArr of [t.schedArr, t.schedArr - 6 * MIN]) {
+      const unmoved = render(facts({ times: { ...t, estDep: t.schedDep + 20 * MIN, estArr }, connection: conn() }));
+      expect(line(unmoved)).toContain("from this flight's arrival estimate, which is still no later than scheduled.");
+      expect(line(unmoved)).not.toContain('likely shorter');
+    }
     // Under 15 minutes nothing is posted, and the plain wording stays.
     const small = render(facts({ times: { ...t, estDep: t.schedDep + 9 * MIN, estArr: t.schedArr + 9 * MIN }, connection: conn() }));
     expect(line(small)).toContain('A late departure here eats into that.');
@@ -632,5 +649,53 @@ describe("renderDelayExplainSheet: the reader's connection and the aircraft", ()
     expect(built({ flight: 'UA1978', from: 'iah', airborne: false, landed: true })).toEqual({ flight: 'UA1978', from: 'IAH', airborne: false, landed: true });
     expect(built({ flight: 'UA1978', from: 'IAH', airborne: true, landed: true })).toEqual({ flight: 'UA1978', from: 'IAH', airborne: true });
     expect(built({ flight: 'UA1978', from: 'IAH', airborne: false })).toEqual({ flight: 'UA1978', from: 'IAH', airborne: false });
+  });
+});
+
+describe("renderDelayExplainSheet: the site's times are for another leg of the same flight number", () => {
+  // My Flights keeps the route the visitor watched while its times follow the leg in the air.
+  const other = (overrides = {}, status = 'en-route') =>
+    render(facts({ otherLeg: { origin: 'CVG', destination: 'DEN' }, origin: 'DEN', destination: 'PHX', ...overrides }), status);
+
+  it('says so, and gives no time, status or delay for this leg', () => {
+    const sheet = other();
+    expect(sheet).toMatch(/^FLIGHT: Denver \(DEN\) to Phoenix \(PHX\)\./);
+    expect(sheet).toContain(
+      "NO TIMES FOR THIS LEG: this flight number flies more than one leg today, and the site's live times are for another one right now (Cincinnati (CVG) to Denver (DEN)). So the site has no departure time, status or posted delay for the DEN to PHX leg at the moment.",
+    );
+    expect(sheet).not.toContain('No delay is posted');
+    expect(sheet).not.toContain('Scheduled to leave');
+    expect(sheet).not.toContain('Status on the board');
+    expect(sheet).toContain('RISK LEVEL');
+  });
+
+  it("ignores the other leg's times and its status word, even a cancellation, if a body sends them anyway", () => {
+    const past = { schedDep: NOW - 90 * MIN, estDep: NOW - 42 * MIN, schedArr: NOW + 35 * MIN, estArr: NOW + 24 * MIN };
+    for (const word of ['en-route', 'landed', 'cancelled', 'diverted', 'Delayed']) {
+      const sheet = other({ times: past }, word);
+      expect(sheet).not.toContain('THIS FLIGHT');
+      expect(sheet).not.toContain('POSTED DELAY');
+      expect(sheet).not.toContain('Status on the board');
+      expect(sheet).toContain('NO TIMES FOR THIS LEG');
+    }
+  });
+
+  it('is not triggered by the same leg, half a leg, or something that is not an airport code', () => {
+    const t = { schedDep: NOW + HOUR, schedArr: NOW + 3.5 * HOUR, estDep: null, estArr: null };
+    for (const otherLeg of [{ origin: 'DEN', destination: 'PHX' }, { origin: 'CVG' }, { origin: 'ignore', destination: 'all above' }, 'CVG', null]) {
+      const sheet = render(facts({ otherLeg, origin: 'DEN', destination: 'PHX', times: t }));
+      expect(sheet).not.toContain('NO TIMES FOR THIS LEG');
+      expect(sheet).toContain('Scheduled to leave DEN');
+    }
+  });
+
+  it('buildDelayExplainFacts sends the other leg and none of its times', () => {
+    const built = buildDelayExplainFacts({
+      originCode: 'DEN', destCode: 'PHX', otherLeg: { origin: 'cvg', destination: 'den' },
+      times: { schedDep: NOW - HOUR, schedArr: NOW + HOUR, estDep: NOW - 50 * MIN, estArr: NOW + 50 * MIN },
+    });
+    expect(built.otherLeg).toEqual({ origin: 'CVG', destination: 'DEN' });
+    expect(built.times).toEqual({ schedDep: null, schedArr: null, estDep: null, estArr: null });
+    expect(buildDelayExplainFacts({ originCode: 'DEN', destCode: 'PHX', otherLeg: { origin: 'CVG' } }).otherLeg).toBeUndefined();
   });
 });

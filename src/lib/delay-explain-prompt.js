@@ -12,7 +12,8 @@
 //     were then measured four times each, and the 26 were run again to see nothing else moved.
 //   - 'The sheet calls them "the reader"; you never do' is there because one reply came back as a
 //     note to itself: "Since the reader has a connection, add that the gap is comfortable".
-//     Fourteen sheets for connections and the aircraft were then run 51 times.
+//     Sixteen sheets for connections, the aircraft and a multi-leg flight number were then run
+//     three times each.
 //   - It explains WHY for each instruction and carries no capitals-and-warnings. Haiku 5.5
 //     follows a calm instruction; the old prompt's "CRITICAL RULE" blocks bought nothing.
 //   - The five sample answers set the length better than any word count did. A sample must never

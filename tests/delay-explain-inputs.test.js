@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { computeScheduleRowRisk } from '../src/lib/board-risk.js';
 import { renderDelayExplainSheet } from '../src/lib/delay-explain-facts.js';
-import { myFlightExplainFacts, scheduleRowExplainFacts } from '../src/lib/delay-explain-inputs.js';
+import { myFlightExplainFacts, scheduleRowExplainFacts, myFlightOtherLeg } from '../src/lib/delay-explain-inputs.js';
 import { computeDelayRiskModel } from '../src/lib/delay-risk.js';
 import { buildFlightRead } from '../src/lib/flight-page-read.js';
 
@@ -85,6 +85,54 @@ describe('myFlightExplainFacts (My Flights)', () => {
     const both = myFlightExplainFacts({ origCode: 'ORD', destCode: 'DEN', td, risk: RISK, nowMs: NOW_MS, ...INPUTS, inbound, inboundLanded: landedLeg });
     expect(both.inbound).toEqual({ flight: 'UA1187', from: 'IAH', airborne: true });
     expect(myFlightExplainFacts({ origCode: 'ORD', destCode: 'DEN', td, risk: RISK, nowMs: NOW_MS, ...INPUTS }).inbound).toBeUndefined();
+  });
+
+  describe('a multi-leg flight number whose times are for another leg', () => {
+    // The card keeps the watched route; the times poll follows the leg in the air.
+    const otherTd = { ...td, origin: { iata: 'CVG' }, destination: { iata: 'ORD' } };
+    const scored = { ...RISK, components: [
+      { id: 'actual-delay', points: 30, factor: '40min delay' },
+      { id: 'inbound-turn', points: 12, factor: 'Inbound UA1187 lands 14:10 (9m buffer)' },
+      { id: 'time-of-day', points: 6, factor: 'Evening - cascade risk' },
+      { id: 'origin-faa-gdp', points: 25, factor: 'Ground delay program at ORD (avg 55m)' },
+    ] };
+
+    it('myFlightOtherLeg: the payload names other airports', () => {
+      expect(myFlightOtherLeg('ORD', 'DEN', otherTd)).toEqual({ origin: 'CVG', destination: 'ORD' });
+      expect(myFlightOtherLeg('ord', 'den', { origin: { iata: 'ORD' }, destination: { iata: 'DEN' } })).toBeNull();
+      // A payload that names no airports, or only one, says nothing about which leg it is.
+      expect(myFlightOtherLeg('ORD', 'DEN', td)).toBeNull();
+      expect(myFlightOtherLeg('ORD', 'DEN', { origin: { iata: 'CVG' } })).toBeNull();
+      expect(myFlightOtherLeg('', '', otherTd)).toBeNull();
+      expect(myFlightOtherLeg('ORD', 'DEN', null)).toBeNull();
+    });
+
+    it("leaves out that leg's times, the parts of the score that came from them, and the connection timed from them", () => {
+      const facts = myFlightExplainFacts({
+        origCode: 'ORD', destCode: 'DEN', td: otherTd, status: 'en-route', risk: scored, nowMs: NOW_MS, ...INPUTS, inbound, connection: connEntry,
+      });
+      expect(facts).toMatchObject({ origin: 'ORD', destination: 'DEN', live: true, otherLeg: { origin: 'CVG', destination: 'ORD' } });
+      expect(facts.times).toEqual({ schedDep: null, schedArr: null, estDep: null, estArr: null });
+      expect(facts.risk.parts.map((p) => p.id)).toEqual(['origin-faa-gdp']);
+      expect(facts.connection).toBeUndefined();
+      // The airports are still this card's, so their conditions still are.
+      expect(facts.faa.origin.programs[0]).toMatchObject({ type: 'ground_delay' });
+
+      const sheet = renderDelayExplainSheet(facts, { status: 'en-route', nowMs: NOW_MS });
+      expect(sheet).toContain("the site's live times are for another one right now (Cincinnati (CVG) to Chicago O'Hare (ORD))");
+      expect(sheet).not.toContain('THIS FLIGHT');
+      expect(sheet).not.toContain('POSTED DELAY');
+      expect(sheet).not.toContain('the delay already posted for this flight');
+      expect(sheet).not.toContain("READER'S CONNECTION");
+    });
+
+    it('the same leg is untouched', () => {
+      const same = { ...td, origin: { iata: 'ORD' }, destination: { iata: 'DEN' } };
+      const facts = myFlightExplainFacts({ origCode: 'ORD', destCode: 'DEN', td: same, risk: scored, nowMs: NOW_MS, ...INPUTS });
+      expect(facts.otherLeg).toBeUndefined();
+      expect(facts.times.schedDep).toBe(NOW + 2 * HOUR);
+      expect(facts.risk.parts.map((p) => p.id)).toContain('actual-delay');
+    });
   });
 
   it('the outbound leg of a connection reads as the flight they arrive on', () => {
