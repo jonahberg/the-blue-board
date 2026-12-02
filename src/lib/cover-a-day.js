@@ -442,8 +442,10 @@ export const OTHER_AMOUNT_LABEL = 'Other amount';
 export const ABOUT_INTRO_LINE = `${CORE_LINE_FLYERS} It costs about $${MONTHLY_COST_USD} a month to run, about ${COST} a day.`;
 
 /**
- * The phone's "Cover a day" sheet (Nov 22 2026, `features/SupportSheet.tsx`): its title (the About
- * section's own heading), and the words of its way to this month's calendar, which lives in About.
+ * The "Cover a day" amounts' title (the About section's own heading), and the words of their way to
+ * this month's calendar, which lives in About: the phone's sheet (Nov 22 2026,
+ * `features/SupportSheet.tsx`) and, from `md`, the desktop header's panel (Dec 2 2026,
+ * `features/SupportPanel.tsx`), which share one body (`features/SupportAmounts.tsx`).
  */
 export const SUPPORT_SHEET_TITLE = 'Cover a day';
 export const SUPPORT_SHEET_ABOUT_LABEL = "See this month's days in About";
@@ -560,8 +562,11 @@ export function aboutLadder(status, { links } = {}) {
 }
 
 /**
- * The phone's "Cover a day" sheet (Nov 22 2026), opened only by a tap: the phone header's icon
- * (`mobile-header`) or the More sheet's row (`mobile-more`). In the site's existing words:
+ * The "Cover a day" amounts, opened only by the visitor's own tap or click: on a phone the bottom
+ * sheet (Nov 22 2026), from the phone header's icon (`mobile-header`) or the More sheet's row
+ * (`mobile-more`); from `md` the panel under the desktop header's "Help cover a day" (Dec 2 2026,
+ * `desktop-header`, which until then linked straight to the any-amount page). In the site's
+ * existing words:
  *   - `core`: the one reason;
  *   - `today`: the line of truth about today ("No one has covered today yet." / "Today is covered by
  *     Dana R."), or null when the status cannot vouch for it;
@@ -576,7 +581,7 @@ export function aboutLadder(status, { links } = {}) {
  * It is shown in every state, including the ones where the strip stays down: the visitor asked.
  *
  * @param {object|null|undefined} status from `parseSupportStatus`
- * @param {string} placement `mobile-header` or `mobile-more`
+ * @param {string} placement `mobile-header`, `mobile-more` or `desktop-header`
  * @param {{links?: Record<number, string|null>}} [opts] test seam for the fixed links
  */
 export function supportSheetCopy(status, placement, { links } = {}) {
