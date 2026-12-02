@@ -441,16 +441,18 @@ count-only `flight_history` reads on the rare run when far fewer flights are fly
 | `ENHANCED_RADAR_DAILY_USD_CAP` | `12` | radio spend per UTC day; `0` = no calls |
 | `ENHANCED_RADAR_MONTHLY_USD_CAP` | `100` | radio spend per UTC calendar month; `0` = no calls |
 
-**Model id.** Until Dec 2026 `api/delay-explain.ts` sent the bare Anthropic id `claude-haiku-4-5`
-through the gateway's Anthropic-compatible endpoint (it now sends this constant, see
-`src/lib/delay-explain-reply.js`); the gateway's docs and model catalog use `provider/model`
+**Model id.** The gateway's docs and model catalog use `provider/model`
 (`anthropic/claude-haiku-5.5`, verified in `GET https://ai-gateway.vercel.sh/v1/models` on Nov 10
-2026). The constant is the catalog form. Neither form has been sent live for Haiku 5.5 from this code;
-`BRIEF_MODEL_ID=claude-haiku-5-5` is the fallback if the catalog form is rejected. Two other parts of
-the request were not sent live either: the nullable `traveler_note` (`anyOf: [object, null]`; the
-gateway's structured-output page lists only string/number/boolean/array/object/enum) and
-`output_config.effort`. A rejection of any of the three surfaces in the eval as `model_rejected`
-with the gateway's message on the detail line, and in production as that template reason.
+2026), and the constant is the catalog form. The delay explanation (`api/delay-explain.ts`,
+`src/lib/delay-explain-reply.js`) has sent the same constant since Dec 2026; before that it sent the
+bare Anthropic id `claude-haiku-4-5` through the same endpoint. When this spec was written three
+parts of the request had not been sent live: the catalog form of the id, the nullable
+`traveler_note` (`anyOf: [object, null]`; the gateway's structured-output page lists only
+string/number/boolean/array/object/enum) and `output_config.effort`. The gateway accepts all three:
+on Dec 2 2026 `ops_briefs` held 110 model-written briefs from the previous 48 hours, each stamped
+`anthropic/claude-haiku-5.5`. `BRIEF_MODEL_ID=claude-haiku-5-5` remains the fallback if the catalog
+form is ever rejected. A rejection of any of the three surfaces in the eval as `model_rejected` with
+the gateway's message on the detail line, and in production as that template reason.
 
 ## Failure modes
 
