@@ -185,9 +185,14 @@ describe('renderDelayExplainSheet: the browser is not trusted', () => {
 describe('renderDelayExplainSheet: the posted delay', () => {
   it('an arrival-only estimate says no new departure time is posted', () => {
     const t = facts().times;
-    const sheet = render(facts({ times: { ...t, estDep: null, estArr: t.schedArr + 40 * MIN } }));
+    // The score's part for it (Dec 2026: "Arrival estimate 40min late", capped at 30) is named
+    // neutrally; the POSTED DELAY line says where the figure comes from.
+    const risk = { label: 'MOD', score: 30, parts: [{ id: 'actual-delay', points: 30, text: 'Arrival estimate 40min late' }] };
+    const sheet = render(facts({ risk, times: { ...t, estDep: null, estArr: t.schedArr + 40 * MIN } }));
     expect(sheet).toMatch(/POSTED DELAY: the arrival estimate \(.*Chicago time\) is 40 min later than scheduled\. No new departure time has been posted/);
     expect(sheet).not.toMatch(/new departure estimate/);
+    expect(sheet).toContain('- [30] the delay already posted for this flight');
+    expect(sheet).not.toMatch(/Already \d+ ?min delayed/);
   });
 
   it('a departure estimate gives the new departure time and the new arrival estimate', () => {
@@ -213,6 +218,30 @@ describe('renderDelayExplainSheet: the posted delay', () => {
 });
 
 describe('renderDelayExplainSheet: FAA actions against this flight', () => {
+  it("the window parts' labels reach the sheet as the bare program name; the FAA lines give the window", () => {
+    for (const tail of ['ends just before this flight lands', 'ends before this flight lands', 'avg 43m']) {
+      const sheet = render(facts({ risk: { label: 'LOW', score: 10, parts: [{ id: 'destination-faa-gdp', points: 4, text: `Ground delay program at ORD (${tail})` }] } }));
+      expect(sheet, tail).toContain('- [4] Ground delay program at ORD\n');
+      expect(sheet, tail).not.toContain(tail);
+    }
+  });
+
+  // Dec 2 2026: the feed's listed start is not read. It gave Phoenix's program a start of 19:00Z while
+  // flights due to land there earlier were already being held; telling one "not held" is the harm.
+  it("a program's listed start is not read: in effect now, and a landing before that start is covered", () => {
+    const f = buildDelayExplainFacts({
+      originCode: 'DEN',
+      destCode: 'PHX',
+      times: { schedDep: NOW + HOUR, schedArr: NOW + 2 * HOUR },
+      faaAvailable: true,
+      destinationFaa: { groundDelay: true, programs: [{ type: 'ground_delay', avgDelay: 43, startTime: (NOW + 4 * HOUR) * 1000, endTime: (NOW + 10 * HOUR) * 1000 }] },
+    });
+    expect(f.faa.destination.programs[0]).not.toHaveProperty('start');
+    const sheet = render(f);
+    expect(sheet).toContain('Ground delay program in effect now for flights arriving at PHX.');
+    expect(sheet).toContain('inside the hours the program is scheduled to cover.');
+  });
+
   it('a destination ground delay program covers a landing before its end, and not one after', () => {
     const t = facts().times;
     const inside = render(facts({ faa: destinationFaa(program({ end: t.schedArr + HOUR })) }));

@@ -1,3 +1,6 @@
+import { programWindowRelation } from './faa-program-window.js';
+import { withoutRoutineClosures } from './ops-health.js';
+
 export const HUB_RISK_PROFILES = {
   EWR: { base: 6, name: 'EWR congestion baseline' },
   ORD: { base: 4, name: 'ORD volume baseline' },
@@ -187,7 +190,112 @@ function faaProgramFigures(faa, type) {
   };
 }
 
-function collectFaaSignals(state, airportCode, faa, role) {
+/** The largest of one FAA action's own figures (faaProgramFigures: the flat fields when it has no entry). */
+function faaProgramSeverity(faa, type) {
+  const { avg, min, max } = faaProgramFigures(faa, type);
+  return Math.max(avg, min, max);
+}
+
+/**
+ * One FAA action's entry, from the same list the delay explanation's facts read
+ * (delay-explain-facts.js faaPrograms): `programs`, else the legacy `delays`. The two must find the
+ * same program end, or the score and the explanation could disagree about whether it covers a flight.
+ */
+function faaProgramEntry(faa, type) {
+  const list = Array.isArray(faa.programs) && faa.programs.length ? faa.programs : Array.isArray(faa.delays) ? faa.delays : [];
+  return list.find((p) => p && p.type === type) || null;
+}
+
+/** Epoch seconds, or null (toMillis reads seconds, milliseconds, ISO strings and Dates). */
+function toEpochSeconds(value) {
+  const ms = toMillis(value);
+  return ms && ms > 0 ? Math.floor(ms / 1000) : null;
+}
+
+const PROGRAM_TIME_MAX_DISTANCE_MS = 3 * 86400e3;
+
+/**
+ * A program's end in epoch seconds, or null when it is unreadable or more than three days from now.
+ * The explanation's sheet drops such a time too (delay-explain-facts.js timeValue); without the same
+ * rule an FAA clock time such as "2345", which Date.parse reads as the year 2345, would be a program
+ * end here and no end there.
+ */
+function programTimeSec(value, nowMs) {
+  const ms = toMillis(value);
+  if (!ms || ms <= 0 || Math.abs(ms - nowMs) > PROGRAM_TIME_MAX_DISTANCE_MS) return null;
+  return Math.floor(ms / 1000);
+}
+
+/**
+ * The `-faa-gdp` part. A ground delay program "at X" holds flights due to LAND at X at their departure
+ * gates until its scheduled end; it does not hold departures from X.
+ *
+ * Measured Dec 2 2026 on the prediction log (hub departures, Nov 10 to Dec 1 2026, against real gate
+ * departures; 17% of ordinary flights left 30+ min late). For a destination program, flights due to land
+ * before its scheduled end, by the program's OWN average hold: under 45 min about 25% left 30+ late; 45
+ * to 89 min, 58% to 79%; 90 min and over, 82% to 88% (more than three quarters of those 60+ late).
+ * Flights due to land more than an hour after the scheduled end: 16% to 20%, the baseline. Until then the
+ * part was 12 to 20 points whatever the window, with its steps taken from the airport's worst listed
+ * figure (PHX on Dec 2: 587 min, on a program averaging 43).
+ *
+ * Only the program's END is read, never its listed START (Dec 2 2026). The feed gave the Phoenix
+ * program a start of 19:00Z, yet flights due to land at PHX before 19:00Z left 48, 66, 71 and 117 min
+ * late from four origins, and the ops briefs carried the same program with real figures from 13:30Z: the
+ * start moved with a revision of a program already holding flights, and one snapshot cannot tell a
+ * revision from a first start. Telling a held flight it is not held is the harmful way to be wrong, and
+ * the log measured "lands before the scheduled end" only. The origin side has no window rule at all.
+ *
+ * The figure is the program's own average, else (none listed) the airport's worst flat figure, as
+ * before. An unknown arrival time or end always takes the plain weights (12 or 16, +4 at 45, +8 at
+ * 90), never the 4-point case.
+ *
+ * @param {object} state
+ * @param {string} airportCode
+ * @param {object} faa
+ * @param {'origin'|'destination'} role
+ * @param {number} fallbackFigure  the largest of the airport's flat avg, min and max.
+ * @param {string} upTo  the "(up to Nm)" label tail for a program with no average.
+ * @param {{at?: number|null, nowMs: number}} timing  `at`: this flight's scheduled arrival, epoch
+ *   seconds, null when unknown (read on the destination side only).
+ */
+function collectGroundDelaySignal(state, airportCode, faa, role, fallbackFigure, upTo, { at = null, nowMs }) {
+  const id = `${role}-faa-gdp`;
+  const name = `Ground delay program at ${airportCode}`;
+  const { avg } = faaProgramFigures(faa, 'ground_delay');
+  const figure = avg || fallbackFigure;
+  const plain = (base) => base + (figure >= 90 ? 8 : figure >= 45 ? 4 : 0);
+  const typical = `${name}${avg ? ` (avg ${avg}m)` : upTo}`;
+
+  if (role === 'origin') {
+    addPoints(state, id, plain(16), typical);
+    return;
+  }
+  const entry = faaProgramEntry(faa, 'ground_delay');
+  const { relation, minutesAfterEnd } = programWindowRelation({ end: programTimeSec(entry?.endTime, nowMs), at });
+  if (relation === 'after-end') {
+    if (minutesAfterEnd > 60) addPoints(state, id, 4, `${name} (ends before this flight lands)`);
+    else addPoints(state, id, plain(12), `${name} (ends just before this flight lands)`);
+  } else if (relation === 'inside' && avg >= 90) {
+    addPoints(state, id, 50, typical);
+  } else if (relation === 'inside' && avg >= 45) {
+    addPoints(state, id, 38, typical);
+  } else if (relation === 'inside' && avg > 0) {
+    addPoints(state, id, 12, typical);
+  } else {
+    // An unknown arrival time or end, or a program the flight lands inside that lists no average.
+    addPoints(state, id, plain(12), typical);
+  }
+}
+
+/**
+ * @param {object} state
+ * @param {string} airportCode
+ * @param {object} faa
+ * @param {'origin'|'destination'} role
+ * @param {{at?: number|null, nowMs: number}} timing  see collectGroundDelaySignal (`at` is the
+ *   destination's scheduled arrival; the origin passes none).
+ */
+function collectFaaSignals(state, airportCode, faa, role, timing) {
   if (!airportCode || !faa) return;
 
   // parseDelayNumber handles both numeric (from JSON) and string (from XML fallback) inputs
@@ -197,8 +305,8 @@ function collectFaaSignals(state, airportCode, faa, role) {
     parseDelayNumber(faa.maxDelay)
   );
   // The label a reader sees leads with the typical figure, never the worst one (Dec 2 2026): a
-  // program the FAA listed as "avg 43 min, max 9 h 47 min" read "(up to 587m)". Only the words
-  // changed; the points below still come from severityWindow.
+  // program the FAA listed as "avg 43 min, max 9 h 47 min" read "(up to 587m)". severityWindow is
+  // also the fallback figure for a ground delay program that lists no average of its own.
   const upTo = severityWindow ? ` (up to ${severityWindow}m)` : '';
   const rangeLabel = (type) => {
     const { min, max } = faaProgramFigures(faa, type);
@@ -210,7 +318,13 @@ function collectFaaSignals(state, airportCode, faa, role) {
     return;
   }
   if (faa.groundStop) {
-    addPoints(state, `${role}-faa-gs`, role === 'origin' ? 30 : 20, `Ground stop at ${airportCode}`);
+    // A ground stop "at X" holds flights BOUND FOR X at their gates; departures from X are hit only
+    // through late inbound aircraft. Measured Dec 2 2026 on the prediction log (hub departures, Nov 10
+    // to Dec 1, against real gate departures; 17% of ordinary flights left 30+ min late): with a
+    // destination ground stop among the top three parts 58% left 30+ min late (149 flights, 19 days,
+    // 19 airports), with an origin one 41% (442 flights, 12 days, 4 airports), yet the origin one
+    // scored higher (30 against 20). The log could not size an end-time rule, so there is none.
+    addPoints(state, `${role}-faa-gs`, role === 'origin' ? 25 : 35, `Ground stop at ${airportCode}`);
     // Probability of extension signal (ground stops only)
     const ext = faa.probabilityOfExtension || (faa.programs && faa.programs.find(p => p.type === 'ground_stop')?.probabilityOfExtension);
     if (ext === 'HIGH') addPoints(state, `${role}-faa-gs-ext`, 5, `GS extension likely at ${airportCode}`);
@@ -218,32 +332,33 @@ function collectFaaSignals(state, airportCode, faa, role) {
     return;
   }
   if (faa.groundDelay) {
-    let points = role === 'origin' ? 16 : 12;
-    if (severityWindow >= 90) points += 8;
-    else if (severityWindow >= 45) points += 4;
-    const { avg } = faaProgramFigures(faa, 'ground_delay');
-    const detail = avg ? ` (avg ${avg}m)` : upTo;
-    addPoints(state, `${role}-faa-gdp`, points, `Ground delay program at ${airportCode}${detail}`);
+    collectGroundDelaySignal(state, airportCode, faa, role, severityWindow, upTo, timing);
     return;
   }
-  if (faa.departureDelay) {
-    let points = role === 'origin' ? 10 : 6;
-    if (severityWindow >= 90) points += 5;
-    else if (severityWindow >= 45) points += 3;
+  // Departure delays at the DESTINATION score nothing: they slow flights leaving it, not this flight
+  // landing there. Measured Dec 2 2026 on the prediction log: 21% of those flights left 30+ min late
+  // against the 17% baseline (435 flights, 25 airports). They no longer stop the arrival-delay check
+  // below either; a destination with both used to score only its departure delays.
+  // The step bumps on departure and arrival delays read that action's own figures (Dec 2 2026), the
+  // flat fields only when the record lists no entry for it: the flat fields are the airport's worst
+  // across ALL its programs, so departure delays at PHX were stepped on its ground delay program's 587.
+  if (faa.departureDelay && role === 'origin') {
+    const figure = faaProgramSeverity(faa, 'departure_delay');
+    let points = 10;
+    if (figure >= 90) points += 5;
+    else if (figure >= 45) points += 3;
     addPoints(state, `${role}-faa-dep`, points, `Departure delays at ${airportCode}${rangeLabel('departure_delay')}`);
     return;
   }
   if (faa.arrivalDelay) {
     let points = role === 'origin' ? 6 : 8;
-    if (severityWindow >= 90) points += 3;
+    if (faaProgramSeverity(faa, 'arrival_delay') >= 90) points += 3;
     addPoints(state, `${role}-faa-arr`, points, `Arrival delays at ${airportCode}${rangeLabel('arrival_delay')}`);
   }
 
-  // Arrival rate signal — reduced capacity means higher delay risk
-  const arrivalRate = faa.runwayConfig?.arrivalRate;
-  if (typeof arrivalRate === 'number' && arrivalRate > 0 && arrivalRate < 25) {
-    addPoints(state, `${role}-faa-rate`, role === 'origin' ? 4 : 2, `Reduced arrival rate at ${airportCode} (${arrivalRate}/hr)`);
-  }
+  // The "reduced arrival rate" part (an arrival rate under 25 an hour) was removed Dec 2 2026: on the
+  // prediction log 163 of its 165 firings were San Diego, whose normal rate is 24 an hour, and those
+  // flights ran at the baseline; the origin version never fired. `runwayConfig` stays in the feed.
 }
 
 function collectPlannedTmiSignals(state, airportCode, plannedTmis, role) {
@@ -424,20 +539,24 @@ function finalize(state) {
  * a delay like it.
  *
  * @param {object} flight  a provider schedule row.
- * @returns {{scheduledTime: number|string, comparisonTime: number|string, delayBaseTime: number|string}}
+ * @returns {{scheduledTime: number|string, comparisonTime: number|string, delayBaseTime: number|string,
+ *   scheduledArrivalTime: number|string, delayBasis: 'departure'|'arrival'|''}}
  *   `scheduledTime` stays the departure (time-of-day and inbound read it); `delayBaseTime` is
- *   the scheduled time `comparisonTime` is measured against. Empty strings when absent.
+ *   the scheduled time `comparisonTime` is measured against, and `delayBasis` names that event.
+ *   `scheduledArrivalTime` is the row's scheduled arrival (a destination ground delay program's
+ *   window is read against it). Empty strings when absent.
  */
 export function riskTimesForRow(flight) {
   const t = flight?.time || {};
   const schedDep = t.scheduled?.departure || '';
   const schedArr = t.scheduled?.arrival || '';
   const scheduledTime = schedDep || schedArr;
+  const base = { scheduledTime, scheduledArrivalTime: schedArr };
   const dep = t.real?.departure || t.estimated?.departure || '';
-  if (schedDep && dep) return { scheduledTime, comparisonTime: dep, delayBaseTime: schedDep };
+  if (schedDep && dep) return { ...base, comparisonTime: dep, delayBaseTime: schedDep, delayBasis: 'departure' };
   const arr = t.real?.arrival || t.estimated?.arrival || '';
-  if (schedArr && arr) return { scheduledTime, comparisonTime: arr, delayBaseTime: schedArr };
-  return { scheduledTime, comparisonTime: '', delayBaseTime: '' };
+  if (schedArr && arr) return { ...base, comparisonTime: arr, delayBaseTime: schedArr, delayBasis: 'arrival' };
+  return { ...base, comparisonTime: '', delayBaseTime: '', delayBasis: '' };
 }
 
 /** How far ahead a departure on a later hub-local day may still be scored on live conditions. */
@@ -473,6 +592,21 @@ export function liveConditionsApply(scheduledTime, nowMs, timeZone) {
   return hubDayKey(scheduledMs, timeZone) <= hubDayKey(nowMs, timeZone);
 }
 
+/**
+ * The delay-risk score for one flight, 0 to 100, with the parts that made it.
+ *
+ * Every input is optional. The time inputs, as riskTimesForRow gives them for a schedule row:
+ *  - `scheduledTime`: the scheduled departure (else the scheduled arrival);
+ *  - `comparisonTime` / `delayBaseTime`: a posted time and the scheduled time of the same event;
+ *  - `delayBasis`: 'departure' or 'arrival', which event that posted delay was measured on;
+ *  - `scheduledArrivalTime`: the scheduled arrival, read against a destination ground delay
+ *    program's scheduled end (its listed start is never read; see collectGroundDelaySignal);
+ *  - `timesDescribeOtherLeg`: true when the times belong to another leg of the same flight number
+ *    (a My Flights card, delay-explain-inputs.js myFlightRiskTimes). No program end is then read
+ *    against them.
+ *
+ * @param {Record<string, any>} input
+ */
 export function computeDelayRiskModel(input) {
   const state = createState();
   const nowMs = input.nowMs || Date.now();
@@ -482,7 +616,15 @@ export function computeDelayRiskModel(input) {
   const delayBaseMs = toMillis(input.delayBaseTime) || scheduledMs;
   const comparisonMs = toMillis(input.comparisonTime);
 
-  if (delayBaseMs && comparisonMs && comparisonMs > delayBaseMs) {
+  if (delayBaseMs && comparisonMs && comparisonMs > delayBaseMs && input.delayBasis === 'arrival') {
+    // A delay measured on the ARRIVAL estimate (no departure estimate yet) is not a posted departure
+    // delay: it is labelled as what it is and capped at 30. A judgment call, not a measurement (Dec 2
+    // 2026): the prediction log does not record the basis, and on Dec 2 2026 four of eleven posted
+    // delays were arrival-only, one of them a 644-minute figure that vanished 30 minutes later.
+    const delayMin = Math.max(0, Math.round((comparisonMs - delayBaseMs) / 60000));
+    if (delayMin >= 30) addPoints(state, 'actual-delay', 30, `Arrival estimate ${delayMin}min late`);
+    else if (delayMin >= 15) addPoints(state, 'actual-delay', 15, `Arrival estimate ${delayMin}min late`);
+  } else if (delayBaseMs && comparisonMs && comparisonMs > delayBaseMs) {
     const delayMin = Math.max(0, Math.round((comparisonMs - delayBaseMs) / 60000));
     if (delayMin >= 120) addPoints(state, 'actual-delay', 50, `Already ${delayMin}min delayed`);
     else if (delayMin >= 60) addPoints(state, 'actual-delay', 40, `Already ${delayMin}min delayed`);
@@ -501,8 +643,21 @@ export function computeDelayRiskModel(input) {
     return finalize(state);
   }
 
-  collectFaaSignals(state, input.originHub, input.originFaa, 'origin');
-  collectFaaSignals(state, input.destinationHub, input.destinationFaa, 'destination');
+  // Whether this flight lands before or after the destination's ground delay program ends
+  // (faa-program-window.js), by its scheduled arrival.
+  const ownTimes = input.timesDescribeOtherLeg !== true;
+  // Routine FAA closure notices (closed to general aviation, nightly windows, a single runway) are
+  // screened out here with the same screen the hub strip, the network status, the ticker and the brief
+  // use (ops-health.js withoutRoutineClosures, Dec 2 2026); the closure weights are unchanged. On the
+  // prediction log (Nov 10 to Dec 1 2026) 241 destination-closure predictions scored about 40 and ran
+  // at the baseline: 18% left 30+ min late, against 17% for ordinary flights.
+  const originFaa = withoutRoutineClosures(input.originFaa);
+  const destinationFaa = withoutRoutineClosures(input.destinationFaa);
+  collectFaaSignals(state, input.originHub, originFaa, 'origin', { nowMs });
+  collectFaaSignals(state, input.destinationHub, destinationFaa, 'destination', {
+    nowMs,
+    at: ownTimes ? toEpochSeconds(input.scheduledArrivalTime) : null,
+  });
   collectWeatherSignals(state, input.originHub, input.originWeather, 'origin');
   collectWeatherSignals(state, input.destinationHub, input.destinationWeather, 'destination');
   collectOtpSignal(state, input.originHub, input.originOtp);
@@ -529,7 +684,7 @@ export function computeDelayRiskModel(input) {
     collectPlannedTmiSignals(state, input.destinationHub, input.plannedTmis, 'destination');
   }
 
-  collectCompoundSignal(state, input);
+  collectCompoundSignal(state, { ...input, originFaa, destinationFaa });
 
   return finalize(state);
 }

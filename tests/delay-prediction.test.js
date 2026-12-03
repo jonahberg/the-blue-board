@@ -61,11 +61,11 @@ const archived = (flight, ageMin = 20) =>
 function boardScore(flight, ctx) {
   const depHub = 'EWR';
   const arrHub = flight.airport.destination.code.iata;
-  const { scheduledTime, comparisonTime, delayBaseTime } = riskTimesForRow(flight);
+  const { scheduledTime, comparisonTime, delayBaseTime, scheduledArrivalTime, delayBasis } = riskTimesForRow(flight);
   return computeDelayRiskModel({
     currentFlightNumber: flight.identification.number.default,
     nowMs: NOW_MS,
-    scheduledTime, comparisonTime, delayBaseTime,
+    scheduledTime, comparisonTime, delayBaseTime, scheduledArrivalTime, delayBasis,
     originHub: depHub, destinationHub: arrHub,
     originFaa: ctx.faaIndex[depHub], destinationFaa: ctx.faaIndex[arrHub],
     originWeather: ctx.weatherOpsByHub[depHub], destinationWeather: ctx.weatherOpsByHub[arrHub],
@@ -117,6 +117,75 @@ describe('predictLeg — the board\'s score, reproduced from the archive row', (
     expect(record.factors.split(',')).toEqual(board.components.slice(0, 3).map((c) => c.id));
     expect(record.factors).toContain('origin-faa-gs'); // EWR ground stop in the FAA fixture
     expect(Object.keys(record).sort()).toEqual([...PREDICTION_COLUMNS].sort());
+  });
+
+  it("reads a destination ground delay program's window against the row's scheduled arrival, as the board does", () => {
+    // ORD's program ends two hours before this flight is due to land (Dec 2026: such a flight runs at
+    // the baseline, and the part is 4 points).
+    const flight = boardRow({ d: 'ORD', lateMin: 0, status: EXPECTED });
+    const lands = flight.time.scheduled.arrival;
+    const iso = (sec) => new Date(sec * 1000).toISOString();
+    const faa = [{
+      airportCode: 'ORD',
+      groundDelay: true,
+      avgDelay: 95,
+      programs: [{ type: 'ground_delay', avgDelay: 95, endTime: iso(lands - 2 * H) }],
+      delays: [],
+    }];
+    const ctx = buildPredictionContext({ faa, metar: metarBody(), nas: nasBody, irops: iropsBody });
+    const board = boardScore(flight, ctx);
+    expect(board.components.find((c) => c.id === 'destination-faa-gdp')).toMatchObject({ points: 4 });
+    expect(predictLeg(archived(flight), ctx, { nowMs: NOW_MS }).score).toBe(board.score);
+  });
+
+  // The server copy reads a destination program's end against the archive row's own scheduled arrival:
+  // flight_history stores `sched_dep` / `sched_arr` in epoch MINUTES, and boardRowFromHistory turns them
+  // back into the row times riskTimesForRow reads (scheduledArrivalTime).
+  describe('a destination ground delay program, from a flight_history row', () => {
+    const NOW_MIN = NOW_MS / 60000;
+    const SCHED_DEP = NOW_MIN + 135;
+    const SCHED_ARR = SCHED_DEP + 150;
+    const historyRow = (over = {}) => ({
+      flight_no: 'UA1200', service_date: '2026-11-10', origin: 'EWR', dest: 'ORD',
+      sched_dep: SCHED_DEP, sched_arr: SCHED_ARR,
+      dep_at: null, dep_basis: null, arr_at: null, arr_basis: null, airborne_at: null,
+      status: 'expected', outcome: 'unknown', final: false, last_seen: NOW_MIN - 20,
+      ...over,
+    });
+    /** ORD's program: own average 62 min, ending at `endMin` (epoch minutes). */
+    const ordProgram = (endMin) => [{
+      airportCode: 'ORD',
+      groundDelay: true,
+      avgDelay: 62,
+      maxDelay: 300,
+      programs: [{ type: 'ground_delay', avgDelay: 62, maxDelay: 300, endTime: new Date(endMin * 60000).toISOString() }],
+      delays: [],
+    }];
+    /** The points the program adds to the logged score: with it, less without it (same row, same feeds). */
+    const gdpPoints = (row, endMin) => {
+      const withIt = predictLeg(row, buildPredictionContext({ faa: ordProgram(endMin) }), { nowMs: NOW_MS });
+      const without = predictLeg(row, buildPredictionContext({ faa: [] }), { nowMs: NOW_MS });
+      expect(withIt.factors).toContain('destination-faa-gdp');
+      return withIt.score - without.score;
+    };
+
+    it('due to land inside its hours: 38 for a 62-minute average', () => {
+      expect(gdpPoints(historyRow(), SCHED_ARR + 60)).toBe(38);
+    });
+
+    it('due to land 90 minutes after its end: 4', () => {
+      expect(gdpPoints(historyRow(), SCHED_ARR - 90)).toBe(4);
+    });
+
+    it('no scheduled arrival on the row: the plain weights, 12 + 4 for a 62-minute average', () => {
+      expect(gdpPoints(historyRow({ sched_arr: null }), SCHED_ARR - 90)).toBe(16);
+      expect(gdpPoints(historyRow({ sched_arr: null }), SCHED_ARR + 60)).toBe(16);
+    });
+
+    it('sched_arr survives boardRowFromHistory into the engine\'s scheduledArrivalTime', () => {
+      expect(riskTimesForRow(boardRowFromHistory(historyRow())).scheduledArrivalTime).toBe(SCHED_ARR * 60);
+      expect(riskTimesForRow(boardRowFromHistory(historyRow({ sched_arr: null }))).scheduledArrivalTime).toBe('');
+    });
   });
 
   it('a non-hub destination has no cached METAR: same score as a board without it, and it says so', async () => {
@@ -180,8 +249,9 @@ describe('model version guard', () => {
   const pins = {
     quiet: { score: 4, ids: ['hub-profile'] },
     'late evening, 45 min behind': { score: 44, ids: ['actual-delay', 'time-of-day', 'hub-profile'] },
+    // 97 until Dec 2 2026, when an origin ground stop went from 30 to 25.
     'ground stop + LIFR + cancellations': {
-      score: 97,
+      score: 92,
       ids: ['origin-faa-gs', 'origin-weather-lifr', 'origin-irops-cancel', 'compound-severe', 'origin-weather-level', 'origin-otp', 'origin-faa-gs-ext', 'hub-profile', 'origin-irops-delay'],
     },
   };

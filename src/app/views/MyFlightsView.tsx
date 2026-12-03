@@ -34,7 +34,7 @@ import {
   findWatchedConnections,
 } from '@/lib/connection-pairing.js';
 import { formatDelayExplainFAAStatus } from '@/lib/delay-explain-context.js';
-import { myFlightExplainFacts } from '@/lib/delay-explain-inputs.js';
+import { myFlightExplainFacts, myFlightRiskTimes } from '@/lib/delay-explain-inputs.js';
 import { faaFeedCurrent } from '@/lib/faa-freshness.js';
 import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { HUB_COORDINATES, HUB_RISK_PROFILES, computeDelayRiskModel } from '@/lib/delay-risk.js';
@@ -191,11 +191,16 @@ export default function MyFlightsView() {
       // Set when the board scored this flight, so the explanation is told what that score saw.
       let boardEntry: BoardRiskEntry | null = null;
       if (hasRiskInputs) {
+        // The payload's gate times, and whether they are this card's leg at all (delay-explain-inputs.js).
+        const times = myFlightRiskTimes(origCode, destCode, td);
         risk = computeDelayRiskModel({
           currentFlightNumber: entry.flight,
           nowMs,
-          scheduledTime: td?.departure?.gate?.scheduled || td?.departure?.gate?.estimated || '',
-          comparisonTime: td?.departure?.gate?.estimated || td?.departure?.gate?.actual || '',
+          scheduledTime: times.scheduledTime,
+          comparisonTime: times.comparisonTime,
+          scheduledArrivalTime: times.scheduledArrivalTime,
+          delayBasis: times.delayBasis,
+          timesDescribeOtherLeg: times.timesDescribeOtherLeg,
           originHub: origCode,
           destinationHub: destCode,
           originFaa: faaIndex[origCode],

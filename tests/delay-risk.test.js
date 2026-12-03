@@ -138,18 +138,21 @@ describe('computeDelayRiskModel', () => {
     expect(result.components.some(c => c.id === 'origin-faa-gs-ext')).toBe(true);
   });
 
-  it('adds arrival rate signal for reduced capacity', () => {
+  // The "reduced arrival rate" part was removed Dec 2 2026: 163 of its 165 logged firings were San
+  // Diego, whose normal rate is 24 an hour, and those flights ran at the baseline.
+  it('scores nothing for an airport\'s arrival rate, on either side', () => {
     const result = computeDelayRiskModel({
       nowMs: Date.parse('2026-03-18T17:00:00Z'),
       scheduledTime: '2026-03-18T18:00:00Z',
       originHub: 'SFO',
-      destinationHub: 'ORD',
+      destinationHub: 'SAN',
       timeZone: 'America/Los_Angeles',
       originFaa: { runwayConfig: { arrivalRunways: '28L', departureRunways: '28R', arrivalRate: 20 } },
+      destinationFaa: { runwayConfig: { arrivalRunways: '27', departureRunways: '27', arrivalRate: 24 } },
     });
 
-    expect(result.factors.some(f => f.includes('Reduced arrival rate'))).toBe(true);
-    expect(result.components.some(c => c.id === 'origin-faa-rate')).toBe(true);
+    expect(result.components.map((c) => c.id).filter((id) => id.includes('-faa-'))).toEqual([]);
+    expect(result.factors.some((f) => /arrival rate/i.test(f))).toBe(false);
   });
 
   it('adds planned TMI signals for hub airports', () => {
@@ -195,6 +198,42 @@ describe('computeDelayRiskModel', () => {
       }
     });
   }
+
+  // Dec 2 2026: a delay measured on the arrival estimate (no departure estimate) says only that the
+  // feed expects a late arrival. It is labelled so in every bucket and capped at 30 points. A judgment
+  // call: the prediction log does not record the basis.
+  describe('a delay taken from an arrival estimate', () => {
+    const arrival = (minutes, delayBasis = 'arrival') => {
+      const scheduledArrival = Date.parse('2026-03-18T21:00:00Z');
+      return computeDelayRiskModel({
+        nowMs: Date.parse('2026-03-18T17:00:00Z'),
+        scheduledTime: Date.parse('2026-03-18T18:00:00Z'),
+        scheduledArrivalTime: scheduledArrival,
+        delayBaseTime: scheduledArrival,
+        comparisonTime: scheduledArrival + minutes * 60000,
+        delayBasis,
+        originHub: 'ORD',
+        destinationHub: 'MCI',
+        timeZone: 'America/Chicago',
+      });
+    };
+
+    it('reads "Arrival estimate Nmin late" in every bucket, and scores at most 30', () => {
+      for (const [minutes, points] of [[20, 15], [29, 15], [30, 30], [45, 30], [75, 30], [644, 30]]) {
+        const result = arrival(minutes);
+        expect(componentPoints(result, 'actual-delay'), `${minutes} min`).toBe(points);
+        expect(result.factors, `${minutes} min`).toContain(`Arrival estimate ${minutes}min late`);
+        expect(result.factors.some((f) => f.startsWith('Already') || f.endsWith('min delay'))).toBe(false);
+      }
+      expect(componentPoints(arrival(14), 'actual-delay')).toBeNull();
+    });
+
+    it('a delay on the departure, or with no basis given, is scored as before', () => {
+      expect(componentPoints(arrival(75, 'departure'), 'actual-delay')).toBe(40);
+      expect(arrival(75, 'departure').factors).toContain('Already 75min delayed');
+      expect(componentPoints(arrival(150, ''), 'actual-delay')).toBe(50);
+    });
+  });
 
   it('emits no actual-delay signal below the 15-minute floor', () => {
     const scheduled = Date.parse('2026-03-18T18:00:00Z');
@@ -263,7 +302,9 @@ describe('computeDelayRiskModel', () => {
 
   // --- Destination-role scoring (distinct weights + arrival wording) ---
 
-  it('scores a destination ground stop at the arrival weight', () => {
+  // A ground stop at the destination holds this flight at its gate; one at the origin does not. The
+  // destination weight went from 20 to 35 on Dec 2 2026, measured on the prediction log (delay-risk.js).
+  it('scores a destination ground stop at the arrival weight, above an origin one', () => {
     const result = computeDelayRiskModel({
       nowMs: Date.parse('2026-03-18T17:00:00Z'),
       scheduledTime: '2026-03-18T18:00:00Z',
@@ -273,8 +314,61 @@ describe('computeDelayRiskModel', () => {
       destinationFaa: { groundStop: true },
     });
 
-    expect(componentPoints(result, 'destination-faa-gs')).toBe(20);
+    expect(componentPoints(result, 'destination-faa-gs')).toBe(35);
     expect(result.factors).toContain('Ground stop at SFO');
+    const origin = computeDelayRiskModel({
+      nowMs: Date.parse('2026-03-18T17:00:00Z'),
+      scheduledTime: '2026-03-18T18:00:00Z',
+      originHub: 'SFO',
+      destinationHub: 'ORD',
+      timeZone: 'America/Los_Angeles',
+      originFaa: { groundStop: true },
+    });
+    expect(componentPoints(origin, 'origin-faa-gs')).toBe(25);
+  });
+
+  // Dec 2 2026: departure delays at the destination slow flights LEAVING it. On the prediction log
+  // 21% of such flights left 30+ min late against a 17% baseline, so they score nothing, and they no
+  // longer hide the destination's arrival delays (the branch used to return before reaching them).
+  describe('departure delays at the destination', () => {
+    const at = (destinationFaa, originFaa) =>
+      computeDelayRiskModel({
+        nowMs: Date.parse('2026-03-18T17:00:00Z'),
+        scheduledTime: '2026-03-18T18:00:00Z',
+        originHub: 'ORD',
+        destinationHub: 'SFO',
+        timeZone: 'America/Chicago',
+        originFaa,
+        destinationFaa,
+      });
+
+    it('add no part', () => {
+      const result = at({ departureDelay: true, minDelay: 46, maxDelay: 120, programs: [{ type: 'departure_delay', minDelay: 46, maxDelay: 120 }] });
+      expect(componentPoints(result, 'destination-faa-dep')).toBeNull();
+      expect(result.factors.some((f) => f.startsWith('Departure delays'))).toBe(false);
+    });
+
+    it('no longer stop the arrival delays there from scoring', () => {
+      const result = at({
+        departureDelay: true,
+        arrivalDelay: true,
+        minDelay: 31,
+        maxDelay: 45,
+        programs: [
+          { type: 'departure_delay', minDelay: 16, maxDelay: 30 },
+          { type: 'arrival_delay', minDelay: 31, maxDelay: 45 },
+        ],
+      });
+      expect(componentPoints(result, 'destination-faa-dep')).toBeNull();
+      expect(componentPoints(result, 'destination-faa-arr')).toBe(8);
+      expect(result.factors).toContain('Arrival delays at SFO (31-45m)');
+    });
+
+    it('leave the origin side as it was: departure delays there still score, and still come first', () => {
+      const result = at(null, { departureDelay: true, arrivalDelay: true, maxDelay: 50 });
+      expect(componentPoints(result, 'origin-faa-dep')).toBe(13);
+      expect(componentPoints(result, 'origin-faa-arr')).toBeNull();
+    });
   });
 
   it('scores destination LIFR weather at the arrival weight', () => {
@@ -426,7 +520,7 @@ describe('FAA factor labels lead with the typical figure', () => {
     });
   const component = (result, id) => result.components.find((c) => c.id === id);
 
-  it('a ground delay program with an average reads "(avg Nm)", scored on its maximum as before', () => {
+  it('a ground delay program with an average reads "(avg Nm)", and is now scored on that average', () => {
     const phx = {
       groundDelay: true,
       avgDelay: 43,
@@ -435,7 +529,10 @@ describe('FAA factor labels lead with the typical figure', () => {
     };
     const gdp = component(scoreWith(null, phx), 'destination-faa-gdp');
     expect(gdp.factor).toBe('Ground delay program at PHX (avg 43m)');
-    expect(gdp.points).toBe(20); // 12 for a destination program + 8 for a window of 90 min or more
+    // 20 until Dec 2 2026 (12 + 8, stepped on the 587-minute maximum). The step now reads the
+    // program's own average hold (43 min: no step), measured on the prediction log; this flight has
+    // no scheduled arrival, so its window is unknown and the plain destination weight applies.
+    expect(gdp.points).toBe(12);
   });
 
   it('a ground delay program with only a maximum still reads "(up to Nm)"', () => {
@@ -495,5 +592,184 @@ describe('FAA factor labels lead with the typical figure', () => {
     const gdp = component(scoreWith({ groundDelay: true }), 'origin-faa-gdp');
     expect(gdp.factor).toBe('Ground delay program at DEN');
     expect(gdp.points).toBe(16);
+  });
+});
+
+// Dec 2 2026: a ground delay program "at X" holds flights due to LAND at X until its scheduled end.
+// Graded on the prediction log (hub departures, Nov 10 to Dec 1 2026), a destination program's effect
+// follows its own average hold for flights due to land before its end, and vanishes for flights landing
+// more than an hour after it. The end is read by faa-program-window.js; the listed start never is.
+describe('ground delay programs: the program\'s own average, and its end', () => {
+  // The Phoenix program of Dec 2 2026: scheduled to end at 04:59Z the next day, average hold 43 min,
+  // longest 587. The feed also gave it a start of 19:00Z, but flights due to land before then were
+  // already held (they left 48 to 117 min late), so the score must not read that start.
+  const NOW = Date.parse('2026-12-02T13:30:00Z');
+  const LISTED_START = '2026-12-02T19:00:00Z';
+  const END = '2026-12-03T04:59:00Z';
+  const at = (iso, minutes = 0) => new Date(Date.parse(iso) + minutes * 60000).toISOString();
+  const program = ({ avg = 43, max = 587, end = END } = {}) => ({
+    groundDelay: true,
+    avgDelay: avg,
+    maxDelay: max,
+    programs: [{ type: 'ground_delay', avgDelay: avg, maxDelay: max, startTime: LISTED_START, endTime: end }],
+  });
+  /** A DEN → PHX flight landing at `lands` (90 minutes after it leaves). */
+  const flight = ({ lands, departs = lands ? at(lands, -90) : undefined, destinationFaa = null, originFaa = null, ...rest }) =>
+    computeDelayRiskModel({
+      nowMs: NOW,
+      scheduledTime: departs,
+      scheduledArrivalTime: lands,
+      originHub: 'DEN',
+      destinationHub: 'PHX',
+      timeZone: 'America/Denver',
+      originFaa,
+      destinationFaa,
+      ...rest,
+    });
+  const gdp = (result, role = 'destination') => result.components.find((c) => c.id === `${role}-faa-gdp`) || null;
+
+  describe('the real PHX case', () => {
+    it('a flight landing at 17:00Z, before the listed 19:00Z start, is inside: 12 on its 43-minute average', () => {
+      const part = gdp(flight({ lands: '2026-12-02T17:00:00Z', destinationFaa: program() }));
+      expect(part).toMatchObject({ points: 12, factor: 'Ground delay program at PHX (avg 43m)' });
+    });
+
+    it('a flight landing at 22:00Z is inside: 12', () => {
+      const part = gdp(flight({ lands: '2026-12-02T22:00:00Z', destinationFaa: program() }));
+      expect(part).toMatchObject({ points: 12, factor: 'Ground delay program at PHX (avg 43m)' });
+    });
+
+    it('a flight landing at 06:30Z the next day, 91 minutes after the 04:59Z end, gets 4', () => {
+      const part = gdp(flight({ lands: '2026-12-03T06:30:00Z', destinationFaa: program() }));
+      expect(part).toMatchObject({ points: 4, factor: 'Ground delay program at PHX (ends before this flight lands)' });
+    });
+  });
+
+  describe('a destination program, landing before its end', () => {
+    const lands = '2026-12-02T22:00:00Z';
+    it('scores by the program\'s own average: 90 or more 50, 45 to 89 38, under 45 12', () => {
+      expect(gdp(flight({ lands, destinationFaa: program({ avg: 90 }) })).points).toBe(50);
+      expect(gdp(flight({ lands, destinationFaa: program({ avg: 135 }) })).points).toBe(50);
+      expect(gdp(flight({ lands, destinationFaa: program({ avg: 89 }) })).points).toBe(38);
+      expect(gdp(flight({ lands, destinationFaa: program({ avg: 45 }) })).points).toBe(38);
+      expect(gdp(flight({ lands, destinationFaa: program({ avg: 44 }) })).points).toBe(12);
+      expect(gdp(flight({ lands, destinationFaa: program({ avg: 95 }) })).factor).toBe('Ground delay program at PHX (avg 95m)');
+    });
+
+    it('a program with no average of its own takes the plain weights on the airport\'s worst figure', () => {
+      expect(gdp(flight({ lands, destinationFaa: program({ avg: null, max: 120 }) }))).toMatchObject({
+        points: 20, // 12 + 8 for 120 min
+        factor: 'Ground delay program at PHX (up to 120m)',
+      });
+      expect(gdp(flight({ lands, destinationFaa: program({ avg: null, max: 50 }) })).points).toBe(16);
+      expect(gdp(flight({ lands, destinationFaa: program({ avg: null, max: null }) })).points).toBe(12);
+    });
+
+    it('landing hours before the listed start, or exactly at the end, is still inside', () => {
+      expect(gdp(flight({ lands: at(LISTED_START, -240), destinationFaa: program({ avg: 95 }) })).points).toBe(50);
+      expect(gdp(flight({ lands: END, destinationFaa: program({ avg: 60 }) })).points).toBe(38);
+    });
+  });
+
+  describe('a destination program it lands after', () => {
+    it('within an hour after the end: the plain weights, said as ending just before', () => {
+      for (const minutes of [1, 30, 60]) {
+        const part = gdp(flight({ lands: at(END, minutes), destinationFaa: program({ avg: 95 }) }));
+        expect(part, `${minutes} min after the end`).toMatchObject({ points: 20, factor: 'Ground delay program at PHX (ends just before this flight lands)' });
+      }
+      // The plain weights step on the program's own average, as everywhere else.
+      expect(gdp(flight({ lands: at(END, 30), destinationFaa: program({ avg: 43 }) })).points).toBe(12);
+    });
+
+    it('more than an hour after the end: 4', () => {
+      expect(gdp(flight({ lands: at(END, 61), destinationFaa: program({ avg: 95 }) }))).toMatchObject({
+        points: 4,
+        factor: 'Ground delay program at PHX (ends before this flight lands)',
+      });
+    });
+  });
+
+  describe('an unknown arrival time or end always takes the plain weights, never the 4-point case', () => {
+    // A 95-minute program: 50 before its end, 12 + 8 = 20 on the plain weights.
+    const cases = {
+      'no scheduled arrival': flight({ departs: at(END, 30), destinationFaa: program({ avg: 95 }) }),
+      'an arrival that cannot be read': flight({ lands: 'soon', departs: at(END, 30), destinationFaa: program({ avg: 95 }) }),
+      'no end': flight({ lands: at(END, 120), destinationFaa: program({ avg: 95, end: null }) }),
+      'an end that is a bare clock time': flight({ lands: at(END, 120), destinationFaa: program({ avg: 95, end: '2345' }) }),
+      'times for another leg, after the end': flight({ lands: at(END, 120), timesDescribeOtherLeg: true, destinationFaa: program({ avg: 95 }) }),
+      'times for another leg, before the end': flight({ lands: at(END, -120), timesDescribeOtherLeg: true, destinationFaa: program({ avg: 95 }) }),
+    };
+    for (const [name, result] of Object.entries(cases)) {
+      it(name, () => {
+        expect(gdp(result)).toMatchObject({ points: 20, factor: 'Ground delay program at PHX (avg 95m)' });
+      });
+    }
+
+    it('a program from the legacy `delays` list (no `programs`) is read by its own end too', () => {
+      const legacy = { groundDelay: true, avgDelay: 95, delays: [{ type: 'ground_delay', avgDelay: 95, endTime: END }] };
+      expect(gdp(flight({ lands: at(END, 120), destinationFaa: legacy })).points).toBe(4);
+      expect(gdp(flight({ lands: at(END, -60), destinationFaa: legacy })).points).toBe(50);
+    });
+  });
+
+  describe('an origin program has no window rule', () => {
+    it('steps on its own average: 16, +4 at 45, +8 at 90, whenever the flight leaves', () => {
+      const departs = at(LISTED_START, 60);
+      expect(gdp(flight({ departs, originFaa: program({ avg: 43 }) }), 'origin')).toMatchObject({ points: 16, factor: 'Ground delay program at DEN (avg 43m)' });
+      expect(gdp(flight({ departs, originFaa: program({ avg: 45 }) }), 'origin').points).toBe(20);
+      expect(gdp(flight({ departs, originFaa: program({ avg: 90 }) }), 'origin').points).toBe(24);
+      // No average of its own: the airport's worst figure, as before.
+      expect(gdp(flight({ departs, originFaa: program({ avg: null, max: 95 }) }), 'origin').points).toBe(24);
+      // Before the listed start, after the end, with no times, or with another leg's: the same.
+      for (const extra of [{ departs: at(LISTED_START, -60) }, { departs: at(END, 120) }, {}, { departs: at(LISTED_START, -60), timesDescribeOtherLeg: true }]) {
+        expect(gdp(flight({ ...extra, originFaa: program({ avg: 90 }) }), 'origin')).toMatchObject({ points: 24, factor: 'Ground delay program at DEN (avg 90m)' });
+      }
+    });
+  });
+});
+
+// Dec 2 2026: the step bumps on departure and arrival delays read that action's own figures. The flat
+// fields are the airport's worst across ALL its programs.
+describe('FAA departure and arrival delays step on their own figures', () => {
+  const scoreWith = (originFaa, destinationFaa) =>
+    computeDelayRiskModel({
+      nowMs: Date.parse('2026-03-18T17:00:00Z'),
+      scheduledTime: '2026-03-18T18:00:00Z',
+      originHub: 'DEN',
+      destinationHub: 'PHX',
+      timeZone: 'America/Denver',
+      originFaa,
+      destinationFaa,
+    });
+  const points = (result, id) => result.components.find((c) => c.id === id)?.points ?? null;
+
+  it('departure delays of 16 to 30 min are not stepped on the airport\'s 120-minute arrival delays', () => {
+    const den = {
+      departureDelay: true,
+      arrivalDelay: true,
+      minDelay: 46,
+      maxDelay: 120,
+      programs: [
+        { type: 'departure_delay', minDelay: 16, maxDelay: 30 },
+        { type: 'arrival_delay', minDelay: 46, maxDelay: 120 },
+      ],
+    };
+    expect(points(scoreWith(den), 'origin-faa-dep')).toBe(10); // 15 before, on the flat 120
+  });
+
+  it('arrival delays step on their own figures, the flat fields only when they have no entry', () => {
+    const phx = {
+      departureDelay: true,
+      arrivalDelay: true,
+      minDelay: 61,
+      maxDelay: 120,
+      programs: [
+        { type: 'departure_delay', minDelay: 61, maxDelay: 120 },
+        { type: 'arrival_delay', minDelay: 16, maxDelay: 30 },
+      ],
+    };
+    expect(points(scoreWith(null, phx), 'destination-faa-arr')).toBe(8); // 11 before, on the flat 120
+    expect(points(scoreWith(null, { arrivalDelay: true, minDelay: 61, maxDelay: 95 }), 'destination-faa-arr')).toBe(11);
+    expect(points(scoreWith({ departureDelay: true, maxDelay: 95 }), 'origin-faa-dep')).toBe(15);
   });
 });
