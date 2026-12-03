@@ -288,6 +288,50 @@ describe('computeDelayRiskModel', () => {
     expect(componentPoints(origin, 'origin-faa-gs')).toBe(25);
   });
 
+  // Dec 2 2026: departure delays at the destination slow flights LEAVING it. On the prediction log
+  // 21% of such flights left 30+ min late against a 17% baseline, so they score nothing, and they no
+  // longer hide the destination's arrival delays (the branch used to return before reaching them).
+  describe('departure delays at the destination', () => {
+    const at = (destinationFaa, originFaa) =>
+      computeDelayRiskModel({
+        nowMs: Date.parse('2026-03-18T17:00:00Z'),
+        scheduledTime: '2026-03-18T18:00:00Z',
+        originHub: 'ORD',
+        destinationHub: 'SFO',
+        timeZone: 'America/Chicago',
+        originFaa,
+        destinationFaa,
+      });
+
+    it('add no part', () => {
+      const result = at({ departureDelay: true, minDelay: 46, maxDelay: 120, programs: [{ type: 'departure_delay', minDelay: 46, maxDelay: 120 }] });
+      expect(componentPoints(result, 'destination-faa-dep')).toBeNull();
+      expect(result.factors.some((f) => f.startsWith('Departure delays'))).toBe(false);
+    });
+
+    it('no longer stop the arrival delays there from scoring', () => {
+      const result = at({
+        departureDelay: true,
+        arrivalDelay: true,
+        minDelay: 31,
+        maxDelay: 45,
+        programs: [
+          { type: 'departure_delay', minDelay: 16, maxDelay: 30 },
+          { type: 'arrival_delay', minDelay: 31, maxDelay: 45 },
+        ],
+      });
+      expect(componentPoints(result, 'destination-faa-dep')).toBeNull();
+      expect(componentPoints(result, 'destination-faa-arr')).toBe(8);
+      expect(result.factors).toContain('Arrival delays at SFO (31-45m)');
+    });
+
+    it('leave the origin side as it was: departure delays there still score, and still come first', () => {
+      const result = at(null, { departureDelay: true, arrivalDelay: true, maxDelay: 50 });
+      expect(componentPoints(result, 'origin-faa-dep')).toBe(13);
+      expect(componentPoints(result, 'origin-faa-arr')).toBeNull();
+    });
+  });
+
   it('scores destination LIFR weather at the arrival weight', () => {
     const result = computeDelayRiskModel({
       nowMs: Date.parse('2026-03-18T17:00:00Z'),
