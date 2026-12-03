@@ -1,4 +1,5 @@
 import { programWindowRelation } from './faa-program-window.js';
+import { withoutRoutineClosures } from './ops-health.js';
 
 export const HUB_RISK_PROFILES = {
   EWR: { base: 6, name: 'EWR congestion baseline' },
@@ -646,11 +647,18 @@ export function computeDelayRiskModel(input) {
   // Where this flight sits against each airport's ground delay program (faa-program-window.js): the
   // origin's by the scheduled departure, the destination's by the scheduled arrival.
   const ownTimes = input.timesDescribeOtherLeg !== true;
-  collectFaaSignals(state, input.originHub, input.originFaa, 'origin', {
+  // Routine FAA closure notices (closed to general aviation, nightly windows, a single runway) are
+  // screened out here with the same screen the hub strip, the network status, the ticker and the brief
+  // use (ops-health.js withoutRoutineClosures, Dec 2 2026); the closure weights are unchanged. On the
+  // prediction log (Nov 10 to Dec 1 2026) 241 destination-closure predictions scored about 40 and ran
+  // at the baseline: 18% left 30+ min late, against 17% for ordinary flights.
+  const originFaa = withoutRoutineClosures(input.originFaa);
+  const destinationFaa = withoutRoutineClosures(input.destinationFaa);
+  collectFaaSignals(state, input.originHub, originFaa, 'origin', {
     nowMs,
     at: ownTimes ? toEpochSeconds(input.scheduledTime) : null,
   });
-  collectFaaSignals(state, input.destinationHub, input.destinationFaa, 'destination', {
+  collectFaaSignals(state, input.destinationHub, destinationFaa, 'destination', {
     nowMs,
     at: ownTimes ? toEpochSeconds(input.scheduledArrivalTime) : null,
   });
@@ -680,7 +688,7 @@ export function computeDelayRiskModel(input) {
     collectPlannedTmiSignals(state, input.destinationHub, input.plannedTmis, 'destination');
   }
 
-  collectCompoundSignal(state, input);
+  collectCompoundSignal(state, { ...input, originFaa, destinationFaa });
 
   return finalize(state);
 }
