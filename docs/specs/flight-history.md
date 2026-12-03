@@ -307,7 +307,7 @@ from public.flight_delay_predictions p
 left join public.flight_history h
   on (h.flight_no, h.service_date, h.origin, h.dest) = (p.flight_no, p.service_date, p.origin, p.dest)
  and h.service_date >= current_date - 30
-where p.service_date >= current_date - 30 and p.model_version = 'b5fd1bd.s1'
+where p.service_date >= current_date - 30 and p.model_version = '4555a1f.s1'
 group by p.band
 order by min(p.score);
 ```
@@ -355,7 +355,7 @@ every paid fallback off, so even a CDN miss spends no provider units.
 missing and the row no older than the board's 1 h CDN copy. Structural differences that hold for
 every record (the browser's client-board OTP override, its merge of earlier METAR cycles, the score
 moving continuously on the board while the log is one snapshot) are fixed by `model_version`
-(`b5fd1bd.s1`: the last `delay-risk.js` change, then server input set 1). A test pins the model's
+(`4555a1f.s1`: the last `delay-risk.js` change, then server input set 1). A test pins the model's
 output on fixed scenarios, so changing `delay-risk.js` fails CI until the version is bumped.
 
 **Honest state.** Expect `same_inputs_as_board` on only a small share of rows: ~80% of hub

@@ -20,6 +20,8 @@
 // clamped, the few free-text values are cut short and reduced to a plain character set.
 
 import { cityFor } from './airports.js';
+import { programWindowRelation } from './faa-program-window.js';
+import { withoutRoutineClosures } from './ops-health.js';
 import { airportTz } from './time-format.js';
 
 export const DELAY_EXPLAIN_FACTS_VERSION = 1;
@@ -85,8 +87,12 @@ function faaPrograms(faa) {
   }));
 }
 
-function faaFacts(faa) {
-  if (!faa || typeof faa !== 'object') return null;
+function faaFacts(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  // A routine closure notice (closed to general aviation, a nightly window, one runway) is screened out
+  // as the risk score screens it (ops-health.js withoutRoutineClosures, Dec 2 2026), so the explanation
+  // never calls an airport closed that the score did not count as closed.
+  const faa = withoutRoutineClosures(raw);
   return {
     programs: faaPrograms(faa),
     closed: Boolean(faa.closure),
@@ -459,10 +465,13 @@ function programLines(program, iata, role, ctx) {
       );
     }
     if (endText) lines.push(endText.trim());
-    if (role === 'destination' && end && ctx.schedArr) {
+    // Whether the program covers this flight, by the rule the risk score reads (faa-program-window.js),
+    // so the score and this sheet cannot disagree about it.
+    const covers = role === 'destination' ? programWindowRelation({ end, at: ctx.schedArr }).relation : 'unknown';
+    if (covers !== 'unknown') {
       const lands = localTime(ctx.schedArr, iata, ctx.nowSec);
       lines.push(
-        ctx.schedArr <= end
+        covers === 'inside'
           ? `This flight is scheduled to land${lands ? ` at ${lands}` : ''}, inside the hours the program is scheduled to cover.`
           : `This flight is scheduled to land${lands ? ` at ${lands}` : ''}, AFTER the program's scheduled end. A program holds flights due to land during its hours, so as scheduled it would not hold this one; it matters here only if it is extended.`,
       );
