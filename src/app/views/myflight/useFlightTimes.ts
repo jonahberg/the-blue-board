@@ -12,6 +12,13 @@
  * (F008) — a card that says "LOADING…" for the twentieth consecutive poll is lying
  * about the state of the world.
  *
+ * Two components hold this hook at once (the watch-alerts provider, always; My Flights, once
+ * opened), so they share one poller: the cache, the counters and the in-flight set. Every
+ * answer therefore goes to EVERY mounted instance, whichever one's sweep asked for it. It used
+ * to reach only the asker, and an instance that found the request already open, or the entry
+ * already refetched by the other one, never heard it (Dec 2 2026: three cards on "LOADING…"
+ * through eight good answers).
+ *
  * Through flights (phone QA Oct 4 2026): one flight number can fly two legs a day, and the
  * server's "current leg" can be the wrong one while the first is still in the air (UA1872
  * MCO→IAH→MSP). Given the live feed, the sweep asks again with `from=<the airborne aircraft's
@@ -42,12 +49,19 @@ const legRetries = new Map<string, { from: string; ts: number }>();
 const LEG_RETRY_MS = 5 * 60000;
 /** In-flight requests, so a sweep landing on a slow lookup does not start a second one. */
 const inFlight = new Set<string>();
+/** One `publish` per mounted instance, each told about every flight whose request settles. */
+const subscribers = new Set<(flight: string) => void>();
 
 /** Exported for the view's "force a refresh" control and for test isolation. */
 export function clearFlightTimesCache(): void {
   cache.clear();
   failures.clear();
   legRetries.clear();
+}
+
+/** Tests only: what is still subscribed and still in flight once every instance has unmounted. */
+export function __peekFlightTimesForTests(): { subscribers: number; inFlight: number } {
+  return { subscribers: subscribers.size, inFlight: inFlight.size };
 }
 
 function snapshot(flights: string[]): FlightTimesMap {
@@ -59,6 +73,27 @@ function snapshot(flights: string[]): FlightTimesMap {
     };
   }
   return map;
+}
+
+/** One request per flight at a time, whoever asks; its answer goes to every subscriber. */
+async function fetchOne(flight: string, from?: string): Promise<void> {
+  if (inFlight.has(flight)) return;
+  inFlight.add(flight);
+  try {
+    const data = await fetchFlightTimes(flight, undefined, from);
+    cache.set(flight, { data, ts: Date.now(), ...(from ? { from } : {}) });
+    failures.set(flight, 0);
+  } catch (error) {
+    // A 4xx/5xx is a miss; so is a network failure. Both count towards the terminal
+    // state, and neither drops a cached answer we already have — a stale gate is
+    // more use than a blank card.
+    if (error instanceof ApiError || error instanceof Error) {
+      failures.set(flight, (failures.get(flight) ?? 0) + 1);
+    }
+  } finally {
+    inFlight.delete(flight);
+    for (const publish of Array.from(subscribers)) publish(flight);
+  }
 }
 
 export function useFlightTimes(flights: string[], live?: Flight[]): {
@@ -96,25 +131,20 @@ export function useFlightTimes(flights: string[], live?: Flight[]): {
 
     let cancelled = false;
 
-    async function fetchOne(flight: string, from?: string) {
-      if (inFlight.has(flight)) return;
-      inFlight.add(flight);
-      try {
-        const data = await fetchFlightTimes(flight, undefined, from);
-        cache.set(flight, { data, ts: Date.now(), ...(from ? { from } : {}) });
-        failures.set(flight, 0);
-      } catch (error) {
-        // A 4xx/5xx is a miss; so is a network failure. Both count towards the terminal
-        // state, and neither drops a cached answer we already have — a stale gate is
-        // more use than a blank card.
-        if (error instanceof ApiError || error instanceof Error) {
-          failures.set(flight, (failures.get(flight) ?? 0) + 1);
-        }
-      } finally {
-        inFlight.delete(flight);
-        if (!cancelled && mounted.current) setTimes(snapshot(list));
-      }
+    // A request for one of this list's flights settled, whoever started it. The cache has no
+    // answer for a flight only after a clear: when another instance's refresh() cleared it and
+    // the re-ask failed, this one keeps the answer it shows rather than going blank.
+    function publish(flight: string) {
+      if (cancelled || !mounted.current || !list.includes(flight)) return;
+      setTimes((prev) => ({
+        ...prev,
+        [flight]: {
+          data: cache.get(flight)?.data ?? prev[flight]?.data ?? null,
+          failures: failures.get(flight) ?? 0,
+        },
+      }));
     }
+    subscribers.add(publish);
 
     function sweep() {
       const now = Date.now();
@@ -143,6 +173,7 @@ export function useFlightTimes(flights: string[], live?: Flight[]): {
 
     return () => {
       cancelled = true;
+      subscribers.delete(publish);
       clearInterval(timer);
     };
   }, [key, version]);
