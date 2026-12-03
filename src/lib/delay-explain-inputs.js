@@ -106,6 +106,37 @@ export function myFlightOtherLeg(origCode, destCode, td) {
 }
 
 /**
+ * The time inputs a My Flights card's own score gives the engine (MyFlightsView.tsx
+ * computeDelayRiskModel), from the /api/flight-times payload `td`:
+ *  - `scheduledTime`: the scheduled gate departure, else its estimate;
+ *  - `comparisonTime`: the gate departure's estimate, else its actual time. The posted delay is the
+ *    departure against the scheduled departure (`delayBasis: 'departure'`) and never the arrival;
+ *  - `scheduledArrivalTime`: the scheduled gate arrival, which a destination ground delay program's
+ *    window is read against;
+ *  - `timesDescribeOtherLeg`: true when the payload names other airports than the card (one flight
+ *    number, several legs a day: myFlightOtherLeg). Its times are then that leg's, and the engine
+ *    reads no program window against them at either airport.
+ *
+ * @param {string} origCode  the card's origin.
+ * @param {string} destCode  the card's destination.
+ * @param {any} td  the flight-times payload.
+ * @returns {{scheduledTime: string, comparisonTime: string, scheduledArrivalTime: string,
+ *   delayBasis: 'departure'|'', timesDescribeOtherLeg: boolean}}
+ */
+export function myFlightRiskTimes(origCode, destCode, td) {
+  const dep = td?.departure?.gate || {};
+  const arr = td?.arrival?.gate || {};
+  const comparisonTime = dep.estimated || dep.actual || '';
+  return {
+    scheduledTime: dep.scheduled || dep.estimated || '',
+    comparisonTime,
+    scheduledArrivalTime: arr.scheduled || '',
+    delayBasis: dep.scheduled && comparisonTime ? 'departure' : '',
+    timesDescribeOtherLeg: myFlightOtherLeg(origCode, destCode, td) !== null,
+  };
+}
+
+/**
  * The facts for a My Flights card. Its risk comes from one of two places (MyFlightsView.tsx), and
  * the facts follow the one that scored it:
  *  - its own score (computeDelayRiskModel on the /api/flight-times payload `td`): the card's route,

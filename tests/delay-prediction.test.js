@@ -61,11 +61,11 @@ const archived = (flight, ageMin = 20) =>
 function boardScore(flight, ctx) {
   const depHub = 'EWR';
   const arrHub = flight.airport.destination.code.iata;
-  const { scheduledTime, comparisonTime, delayBaseTime } = riskTimesForRow(flight);
+  const { scheduledTime, comparisonTime, delayBaseTime, scheduledArrivalTime, delayBasis } = riskTimesForRow(flight);
   return computeDelayRiskModel({
     currentFlightNumber: flight.identification.number.default,
     nowMs: NOW_MS,
-    scheduledTime, comparisonTime, delayBaseTime,
+    scheduledTime, comparisonTime, delayBaseTime, scheduledArrivalTime, delayBasis,
     originHub: depHub, destinationHub: arrHub,
     originFaa: ctx.faaIndex[depHub], destinationFaa: ctx.faaIndex[arrHub],
     originWeather: ctx.weatherOpsByHub[depHub], destinationWeather: ctx.weatherOpsByHub[arrHub],
@@ -117,6 +117,25 @@ describe('predictLeg — the board\'s score, reproduced from the archive row', (
     expect(record.factors.split(',')).toEqual(board.components.slice(0, 3).map((c) => c.id));
     expect(record.factors).toContain('origin-faa-gs'); // EWR ground stop in the FAA fixture
     expect(Object.keys(record).sort()).toEqual([...PREDICTION_COLUMNS].sort());
+  });
+
+  it("reads a destination ground delay program's window against the row's scheduled arrival, as the board does", () => {
+    // ORD's program ends two hours before this flight is due to land (Dec 2026: such a flight runs at
+    // the baseline, and the part is 4 points).
+    const flight = boardRow({ d: 'ORD', lateMin: 0, status: EXPECTED });
+    const lands = flight.time.scheduled.arrival;
+    const iso = (sec) => new Date(sec * 1000).toISOString();
+    const faa = [{
+      airportCode: 'ORD',
+      groundDelay: true,
+      avgDelay: 95,
+      programs: [{ type: 'ground_delay', avgDelay: 95, startTime: iso(NOW_SEC - 4 * H), endTime: iso(lands - 2 * H) }],
+      delays: [],
+    }];
+    const ctx = buildPredictionContext({ faa, metar: metarBody(), nas: nasBody, irops: iropsBody });
+    const board = boardScore(flight, ctx);
+    expect(board.components.find((c) => c.id === 'destination-faa-gdp')).toMatchObject({ points: 4 });
+    expect(predictLeg(archived(flight), ctx, { nowMs: NOW_MS }).score).toBe(board.score);
   });
 
   it('a non-hub destination has no cached METAR: same score as a board without it, and it says so', async () => {

@@ -213,6 +213,68 @@ describe('renderDelayExplainSheet: the posted delay', () => {
 });
 
 describe('renderDelayExplainSheet: FAA actions against this flight', () => {
+  // Dec 2026: a program carries its scheduled start, and the sheet places the flight against the whole
+  // window with the rule the risk score reads (faa-program-window.js).
+  describe("a ground delay program's start", () => {
+    it('a destination program that starts after this flight lands would not hold it', () => {
+      const t = facts().times;
+      const sheet = render(facts({ faa: destinationFaa(program({ start: t.schedArr + 30 * MIN, end: t.schedArr + 8 * HOUR })) }));
+      expect(sheet).toMatch(
+        /This flight is scheduled to land at \d{1,2}:\d{2} [AP]M Chicago time, BEFORE the program's scheduled start\. A program holds flights due to land during its hours, so as scheduled it would not hold this one\./,
+      );
+      expect(sheet).not.toMatch(/inside the hours|AFTER the program's scheduled end/);
+    });
+
+    it('a program that has not started yet is announced, with when it starts, never "in effect now"', () => {
+      const t = facts().times;
+      const sheet = render(facts({ faa: destinationFaa(program({ start: NOW + 2 * HOUR, end: NOW + 10 * HOUR })) }));
+      expect(sheet).toMatch(
+        /Ground delay program announced for flights arriving at ORD, scheduled to start at \d{1,2}:\d{2} [AP]M Chicago time \(\d{1,2}:\d{2} [AP]M Denver time\), in 2 h\. It is not in effect yet\. Reason the FAA gives: low ceilings\./,
+      );
+      expect(sheet).not.toContain('in effect now');
+      // This flight lands an hour and a half after it starts: inside.
+      expect(t.schedArr).toBeGreaterThan(NOW + 2 * HOUR);
+      expect(sheet).toContain('inside the hours the program is scheduled to cover.');
+    });
+
+    it('a program whose start has passed is in effect now, as before', () => {
+      const sheet = render(facts({ faa: destinationFaa(program({ start: NOW - HOUR })) }));
+      expect(sheet).toContain('Ground delay program in effect now for flights arriving at ORD.');
+      expect(sheet).not.toContain('announced');
+    });
+
+    it('an origin program that has not started is announced too', () => {
+      const sheet = render(facts({ faa: { available: true, origin: { programs: [program({ start: NOW + 3 * HOUR, end: NOW + 9 * HOUR })], closed: false, deicing: false }, destination: null } }));
+      expect(sheet).toMatch(/Ground delay program announced for flights arriving at DEN, scheduled to start at \d{1,2}:\d{2} [AP]M Denver time, in 3 h\./);
+    });
+
+    it('a request from a page without `start` reads exactly as before', () => {
+      const t = facts().times;
+      const withNull = render(facts({ faa: destinationFaa(program({ start: null, end: t.schedArr - HOUR })) }));
+      const { start: _drop, ...noStart } = program({ end: t.schedArr - HOUR });
+      expect(render(facts({ faa: destinationFaa(noStart) }))).toBe(withNull);
+      expect(withNull).toContain('Ground delay program in effect now for flights arriving at ORD.');
+      expect(withNull).toMatch(/AFTER the program's scheduled end/);
+    });
+
+    it('an unreadable or far-off start is no start', () => {
+      const t = facts().times;
+      for (const start of ['soon', NOW + 10 * DAY, -5]) {
+        const sheet = render(facts({ faa: destinationFaa(program({ start, end: t.schedArr + HOUR })) }));
+        expect(sheet, String(start)).toContain('Ground delay program in effect now');
+        expect(sheet, String(start)).toContain('inside the hours the program is scheduled to cover.');
+      }
+    });
+  });
+
+  it("the window parts' labels reach the sheet as the bare program name; the FAA lines give the window", () => {
+    for (const tail of ['starts after this flight lands', 'ends just before this flight lands', 'ends before this flight lands', 'starts after this flight leaves', 'avg 43m']) {
+      const sheet = render(facts({ risk: { label: 'LOW', score: 10, parts: [{ id: 'destination-faa-gdp', points: 4, text: `Ground delay program at ORD (${tail})` }] } }));
+      expect(sheet, tail).toContain('- [4] Ground delay program at ORD\n');
+      expect(sheet, tail).not.toContain(tail);
+    }
+  });
+
   it('a destination ground delay program covers a landing before its end, and not one after', () => {
     const t = facts().times;
     const inside = render(facts({ faa: destinationFaa(program({ end: t.schedArr + HOUR })) }));
@@ -505,12 +567,19 @@ describe('buildDelayExplainFacts (the browser half)', () => {
     expect(f.live).toBe(true);
     expect(f.faa.available).toBe(true);
     expect(f.faa.origin).toEqual({
-      programs: [{ type: 'departure_delay', reason: 'VOL:Volume', avg: null, min: 16, max: 30, end: null, trend: 'increasing', ext: '' }],
+      // `start` since Dec 2026: only a ground delay program carries one.
+      programs: [{ type: 'departure_delay', reason: 'VOL:Volume', avg: null, min: 16, max: 30, start: null, end: null, trend: 'increasing', ext: '' }],
       closed: false,
       deicing: true,
     });
     // The legacy flat `delays` list is read when there is no `programs` list.
-    expect(f.faa.destination.programs[0]).toMatchObject({ type: 'ground_delay', avg: 43, max: 90, end: toEpochSec('2026-12-03T04:59:00Z') });
+    expect(f.faa.destination.programs[0]).toMatchObject({ type: 'ground_delay', avg: 43, max: 90, start: null, end: toEpochSec('2026-12-03T04:59:00Z') });
+    // A program's scheduled start, from either list.
+    const started = buildDelayExplainFacts({
+      ...engineInputs,
+      destinationFaa: { programs: [{ type: 'ground_delay', avgDelay: 43, startTime: '2026-12-02T19:00:00Z', endTime: '2026-12-03T04:59:00Z' }] },
+    });
+    expect(started.faa.destination.programs[0]).toMatchObject({ start: toEpochSec('2026-12-02T19:00:00Z'), end: toEpochSec('2026-12-03T04:59:00Z') });
     expect(f.weather.origin).toEqual({ level: 'caution', cat: 'MVFR', reasons: ['gusts 31kt'] });
     expect(f.weather.destination).toBeNull();
     expect(f.ops.origin).toEqual({ otp: 94, cancelled: 11, total: 480, cancelRate: 2, delayed60Rate: 1 });

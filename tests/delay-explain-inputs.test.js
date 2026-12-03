@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { computeScheduleRowRisk } from '../src/lib/board-risk.js';
 import { renderDelayExplainSheet } from '../src/lib/delay-explain-facts.js';
-import { myFlightExplainFacts, scheduleRowExplainFacts, myFlightOtherLeg } from '../src/lib/delay-explain-inputs.js';
+import { myFlightExplainFacts, scheduleRowExplainFacts, myFlightOtherLeg, myFlightRiskTimes } from '../src/lib/delay-explain-inputs.js';
 import { computeDelayRiskModel } from '../src/lib/delay-risk.js';
 import { buildFlightRead } from '../src/lib/flight-page-read.js';
 
@@ -133,6 +133,62 @@ describe('myFlightExplainFacts (My Flights)', () => {
       expect(facts.times.schedDep).toBe(NOW + 2 * HOUR);
       expect(facts.risk.parts.map((p) => p.id)).toContain('actual-delay');
     });
+
+    // Dec 2026: a ground delay program's window is read against the flight's own times. Another leg's
+    // times say nothing about this one, so the card's own score places neither airport's program, and
+    // its `-faa-gdp` part is the one the explanation keeps (OTHER_LEG_PART_IDS does not drop it).
+    it("myFlightRiskTimes flags another leg's times, and the score then reads no program window", () => {
+      expect(myFlightRiskTimes('ORD', 'DEN', otherTd).timesDescribeOtherLeg).toBe(true);
+      expect(myFlightRiskTimes('ORD', 'DEN', td).timesDescribeOtherLeg).toBe(false);
+      expect(myFlightRiskTimes('ORD', 'DEN', { ...td, origin: { iata: 'ORD' }, destination: { iata: 'DEN' } }).timesDescribeOtherLeg).toBe(false);
+
+      // A DEN program that ends two hours before the other leg's times "land": read against them it
+      // would be 4 points, but those times are not this flight's, so it takes the plain weights.
+      const denGdp = {
+        DEN: {
+          groundDelay: true,
+          avgDelay: 95,
+          programs: [{ type: 'ground_delay', avgDelay: 95, startTime: iso(NOW - 6 * HOUR), endTime: iso(NOW + 2.5 * HOUR) }],
+        },
+      };
+      const scoreFor = (flightTd) =>
+        computeDelayRiskModel({
+          nowMs: NOW_MS,
+          ...myFlightRiskTimes('ORD', 'DEN', flightTd),
+          originHub: 'ORD',
+          destinationHub: 'DEN',
+          destinationFaa: denGdp.DEN,
+          timeZone: 'America/Chicago',
+        });
+      const gdpPoints = (risk) => risk.components.find((c) => c.id === 'destination-faa-gdp').points;
+      expect(gdpPoints(scoreFor(td))).toBe(4); // this leg lands 2 h after the program's end
+      expect(gdpPoints(scoreFor(otherTd))).toBe(20); // 12 + 8 for a 95-minute average
+    });
+  });
+
+  describe('myFlightRiskTimes (the card\'s own score)', () => {
+    it('the gate times as the engine compares them: departure against departure, never the arrival', () => {
+      expect(myFlightRiskTimes('ORD', 'DEN', td)).toEqual({
+        scheduledTime: iso(NOW + 2 * HOUR),
+        comparisonTime: iso(NOW + 2 * HOUR + 40 * 60),
+        scheduledArrivalTime: iso(NOW + 4.5 * HOUR),
+        delayBasis: 'departure',
+        timesDescribeOtherLeg: false,
+      });
+    });
+
+    it('the actual departure when there is no estimate, and the estimate when nothing is scheduled', () => {
+      const left = { departure: { gate: { scheduled: iso(NOW - HOUR), estimated: '', actual: iso(NOW - 20 * 60) } }, arrival: { gate: {} } };
+      expect(myFlightRiskTimes('ORD', 'DEN', left)).toMatchObject({ comparisonTime: iso(NOW - 20 * 60), delayBasis: 'departure', scheduledArrivalTime: '' });
+      const unscheduled = { departure: { gate: { estimated: iso(NOW + HOUR) } } };
+      expect(myFlightRiskTimes('ORD', 'DEN', unscheduled)).toMatchObject({ scheduledTime: iso(NOW + HOUR), comparisonTime: iso(NOW + HOUR), delayBasis: '' });
+    });
+
+    it('an empty payload gives empty times', () => {
+      expect(myFlightRiskTimes('ORD', 'DEN', null)).toEqual({
+        scheduledTime: '', comparisonTime: '', scheduledArrivalTime: '', delayBasis: '', timesDescribeOtherLeg: false,
+      });
+    });
   });
 
   it('the outbound leg of a connection reads as the flight they arrive on', () => {
@@ -148,13 +204,12 @@ describe('myFlightExplainFacts (My Flights)', () => {
 
   // The posted delay in the sheet and the score's `actual-delay` part must agree. MyFlightsView's
   // engine call compares the gate departure's estimate, else its actual time, against the
-  // scheduled departure, and never the arrival; this is that call.
+  // scheduled departure, and never the arrival; this is that call (myFlightRiskTimes).
   const ownScore = (flightTd) =>
     computeDelayRiskModel({
       currentFlightNumber: 'UA328',
       nowMs: NOW_MS,
-      scheduledTime: flightTd.departure.gate.scheduled || flightTd.departure.gate.estimated || '',
-      comparisonTime: flightTd.departure.gate.estimated || flightTd.departure.gate.actual || '',
+      ...myFlightRiskTimes('ORD', 'DEN', flightTd),
       originHub: 'ORD',
       destinationHub: 'DEN',
       timeZone: 'America/Chicago',
@@ -260,6 +315,60 @@ describe('myFlightExplainFacts (My Flights)', () => {
     expect(facts.faa.origin.programs[0].type).toBe('ground_delay');
     expect(facts.times.schedDep).toBe(soon);
   });
+});
+
+// Dec 2026: the score's `-faa-gdp` part and the sheet's line about the program read one rule
+// (faa-program-window.js), so a board row's chip and its explanation cannot disagree about whether a
+// ground delay program covers it. The real PHX program of Dec 2 2026: starts 19:00Z, ends 04:59Z.
+describe('the score and the explanation agree on a ground delay program\'s window', () => {
+  const nowMs = Date.parse('2026-12-02T15:30:00Z');
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(nowMs);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const sec = (text) => Date.parse(text) / 1000;
+  const faaIndex = {
+    PHX: {
+      airportCode: 'PHX',
+      groundDelay: true,
+      avgDelay: 43,
+      maxDelay: 587,
+      programs: [{ type: 'ground_delay', reason: 'LOW', avgDelay: 43, maxDelay: 587, startTime: '2026-12-02T19:00:00Z', endTime: '2026-12-03T04:59:00Z' }],
+      delays: [],
+    },
+  };
+  const cases = [
+    { lands: '2026-12-02T17:00:00Z', points: 4, label: '(starts after this flight lands)', line: "BEFORE the program's scheduled start" },
+    { lands: '2026-12-02T22:00:00Z', points: 12, label: '(avg 43m)', line: 'inside the hours the program is scheduled to cover' },
+    { lands: '2026-12-03T06:30:00Z', points: 4, label: '(ends before this flight lands)', line: "AFTER the program's scheduled end" },
+  ];
+  for (const { lands, points, label, line } of cases) {
+    it(`a DEN to PHX flight landing at ${lands}`, () => {
+      const row = {
+        identification: { number: { default: 'UA1' } },
+        status: { text: 'Expected', generic: { status: { text: 'scheduled' } } },
+        airport: { origin: { code: { iata: 'DEN' } }, destination: { code: { iata: 'PHX' } } },
+        time: { scheduled: { departure: sec(lands) - 5400, arrival: sec(lands) }, estimated: {}, real: {} },
+      };
+      const risk = computeScheduleRowRisk(row, 'DEN', 'departures', nowMs / 1000, { faaIndex });
+      expect(risk.components.find((c) => c.id === 'destination-faa-gdp')).toMatchObject({ points, factor: `Ground delay program at PHX ${label}` });
+      const facts = scheduleRowExplainFacts({
+        riskContext: { origCode: 'DEN', destCode: 'PHX', depHub: 'DEN', arrHub: 'PHX' },
+        rowTime: row.time,
+        risk,
+        nowMs,
+        faaAvailable: true,
+        faaIndex,
+      });
+      const sheet = renderDelayExplainSheet(facts, { status: 'Expected', nowMs });
+      expect(sheet).toContain(line);
+      expect(sheet).toContain(`- [${points}] Ground delay program at PHX\n`);
+    });
+  }
 });
 
 describe('buildFlightRead (the flight page’s "The read")', () => {

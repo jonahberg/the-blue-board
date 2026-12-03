@@ -161,6 +161,10 @@ describe('FAA handler', () => {
     expect(lga.avgDelay).toBe(18);
     expect(lga.maxDelay).toBe(54);
     expect(lga.runwayConfig.arrivalRate).toBe(25);
+    // A program's scheduled start rides beside its end, in both lists (Dec 2026: the risk score and
+    // the delay explanation ask whether a flight lands inside the program's hours).
+    expect(lga.programs[0]).toMatchObject({ startTime: '2026-03-28T13:00:00Z', endTime: '2026-03-28T22:59:00Z' });
+    expect(lga.delays[0]).toMatchObject({ startTime: '2026-03-28T13:00:00Z', endTime: '2026-03-28T22:59:00Z' });
 
     // Departure Delay (RSW): "31 minutes"/"45 minutes"/"30" strings decoded to minutes
     const rsw = byCode.RSW;
@@ -290,6 +294,9 @@ describe('FAA handler', () => {
     expect(ord.groundDelay).toBe(true);
     expect(ord.avgDelay).toBe(345);
     expect(ord.maxDelay).toBe(360);
+    // The XML document gives a program no start, and none is made up.
+    expect(ord.programs[0]).not.toHaveProperty('startTime');
+    expect(ord.delays[0]).not.toHaveProperty('startTime');
 
     // Ground Stop (single Delay element → toArray object-wrapping branch)
     const sfo = byCode.SFO;
