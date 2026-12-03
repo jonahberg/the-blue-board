@@ -249,11 +249,9 @@ function collectFaaSignals(state, airportCode, faa, role) {
     addPoints(state, `${role}-faa-arr`, points, `Arrival delays at ${airportCode}${rangeLabel('arrival_delay')}`);
   }
 
-  // Arrival rate signal — reduced capacity means higher delay risk
-  const arrivalRate = faa.runwayConfig?.arrivalRate;
-  if (typeof arrivalRate === 'number' && arrivalRate > 0 && arrivalRate < 25) {
-    addPoints(state, `${role}-faa-rate`, role === 'origin' ? 4 : 2, `Reduced arrival rate at ${airportCode} (${arrivalRate}/hr)`);
-  }
+  // The "reduced arrival rate" part (an arrival rate under 25 an hour) was removed Dec 2 2026: on the
+  // prediction log 163 of its 165 firings were San Diego, whose normal rate is 24 an hour, and those
+  // flights ran at the baseline; the origin version never fired. `runwayConfig` stays in the feed.
 }
 
 function collectPlannedTmiSignals(state, airportCode, plannedTmis, role) {

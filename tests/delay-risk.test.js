@@ -138,18 +138,21 @@ describe('computeDelayRiskModel', () => {
     expect(result.components.some(c => c.id === 'origin-faa-gs-ext')).toBe(true);
   });
 
-  it('adds arrival rate signal for reduced capacity', () => {
+  // The "reduced arrival rate" part was removed Dec 2 2026: 163 of its 165 logged firings were San
+  // Diego, whose normal rate is 24 an hour, and those flights ran at the baseline.
+  it('scores nothing for an airport\'s arrival rate, on either side', () => {
     const result = computeDelayRiskModel({
       nowMs: Date.parse('2026-03-18T17:00:00Z'),
       scheduledTime: '2026-03-18T18:00:00Z',
       originHub: 'SFO',
-      destinationHub: 'ORD',
+      destinationHub: 'SAN',
       timeZone: 'America/Los_Angeles',
       originFaa: { runwayConfig: { arrivalRunways: '28L', departureRunways: '28R', arrivalRate: 20 } },
+      destinationFaa: { runwayConfig: { arrivalRunways: '27', departureRunways: '27', arrivalRate: 24 } },
     });
 
-    expect(result.factors.some(f => f.includes('Reduced arrival rate'))).toBe(true);
-    expect(result.components.some(c => c.id === 'origin-faa-rate')).toBe(true);
+    expect(result.components.map((c) => c.id).filter((id) => id.includes('-faa-'))).toEqual([]);
+    expect(result.factors.some((f) => /arrival rate/i.test(f))).toBe(false);
   });
 
   it('adds planned TMI signals for hub airports', () => {
