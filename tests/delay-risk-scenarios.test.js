@@ -47,8 +47,10 @@ describe('delay-risk scenarios (real engine)', () => {
     expect(r.label).not.toBe('LOW');
   });
 
-  it('scores an origin ground stop at 30 and an origin GDP at 16, +4 past 45 min, +8 past 90', () => {
-    expect(points(computeDelayRiskModel(base({ originFaa: { groundStop: true } })), 'origin-faa-gs')).toBe(30);
+  // The origin ground stop went from 30 to 25 on Dec 2 2026 (measured on the prediction log; see
+  // delay-risk.js collectFaaSignals).
+  it('scores an origin ground stop at 25 and an origin GDP at 16, +4 past 45 min, +8 past 90', () => {
+    expect(points(computeDelayRiskModel(base({ originFaa: { groundStop: true } })), 'origin-faa-gs')).toBe(25);
     expect(points(computeDelayRiskModel(base({ originFaa: { groundDelay: true } })), 'origin-faa-gdp')).toBe(16);
     expect(points(computeDelayRiskModel(base({ originFaa: { groundDelay: true, avgDelay: 50 } })), 'origin-faa-gdp')).toBe(20);
     expect(points(computeDelayRiskModel(base({ originFaa: { groundDelay: true, maxDelay: 95 } })), 'origin-faa-gdp')).toBe(24);
@@ -135,7 +137,7 @@ describe('delay-risk scenarios (real engine)', () => {
     expect(RISK_BANDS.map((b) => [b.min, b.label])).toEqual([[75, 'V.HIGH'], [50, 'HIGH'], [25, 'MOD'], [0, 'LOW']]);
     const r = computeDelayRiskModel(base({
       comparisonTime: '2026-03-18T18:30:00Z', // 150 min late → 50
-      originFaa: { groundStop: true }, // 30
+      originFaa: { groundStop: true }, // 25
     }));
     expect(r.score).toBeGreaterThanOrEqual(75);
     expect(r.label).toBe('V.HIGH');

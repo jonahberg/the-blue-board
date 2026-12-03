@@ -180,8 +180,9 @@ describe('model version guard', () => {
   const pins = {
     quiet: { score: 4, ids: ['hub-profile'] },
     'late evening, 45 min behind': { score: 44, ids: ['actual-delay', 'time-of-day', 'hub-profile'] },
+    // 97 until Dec 2 2026, when an origin ground stop went from 30 to 25.
     'ground stop + LIFR + cancellations': {
-      score: 97,
+      score: 92,
       ids: ['origin-faa-gs', 'origin-weather-lifr', 'origin-irops-cancel', 'compound-severe', 'origin-weather-level', 'origin-otp', 'origin-faa-gs-ext', 'hub-profile', 'origin-irops-delay'],
     },
   };

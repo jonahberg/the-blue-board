@@ -263,7 +263,9 @@ describe('computeDelayRiskModel', () => {
 
   // --- Destination-role scoring (distinct weights + arrival wording) ---
 
-  it('scores a destination ground stop at the arrival weight', () => {
+  // A ground stop at the destination holds this flight at its gate; one at the origin does not. The
+  // destination weight went from 20 to 35 on Dec 2 2026, measured on the prediction log (delay-risk.js).
+  it('scores a destination ground stop at the arrival weight, above an origin one', () => {
     const result = computeDelayRiskModel({
       nowMs: Date.parse('2026-03-18T17:00:00Z'),
       scheduledTime: '2026-03-18T18:00:00Z',
@@ -273,8 +275,17 @@ describe('computeDelayRiskModel', () => {
       destinationFaa: { groundStop: true },
     });
 
-    expect(componentPoints(result, 'destination-faa-gs')).toBe(20);
+    expect(componentPoints(result, 'destination-faa-gs')).toBe(35);
     expect(result.factors).toContain('Ground stop at SFO');
+    const origin = computeDelayRiskModel({
+      nowMs: Date.parse('2026-03-18T17:00:00Z'),
+      scheduledTime: '2026-03-18T18:00:00Z',
+      originHub: 'SFO',
+      destinationHub: 'ORD',
+      timeZone: 'America/Los_Angeles',
+      originFaa: { groundStop: true },
+    });
+    expect(componentPoints(origin, 'origin-faa-gs')).toBe(25);
   });
 
   it('scores destination LIFR weather at the arrival weight', () => {

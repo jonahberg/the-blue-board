@@ -210,7 +210,13 @@ function collectFaaSignals(state, airportCode, faa, role) {
     return;
   }
   if (faa.groundStop) {
-    addPoints(state, `${role}-faa-gs`, role === 'origin' ? 30 : 20, `Ground stop at ${airportCode}`);
+    // A ground stop "at X" holds flights BOUND FOR X at their gates; departures from X are hit only
+    // through late inbound aircraft. Measured Dec 2 2026 on the prediction log (hub departures, Nov 10
+    // to Dec 1, against real gate departures; 17% of ordinary flights left 30+ min late): with a
+    // destination ground stop among the top three parts 58% left 30+ min late (149 flights, 19 days,
+    // 19 airports), with an origin one 41% (442 flights, 12 days, 4 airports), yet the origin one
+    // scored higher (30 against 20). The log could not size an end-time rule, so there is none.
+    addPoints(state, `${role}-faa-gs`, role === 'origin' ? 25 : 35, `Ground stop at ${airportCode}`);
     // Probability of extension signal (ground stops only)
     const ext = faa.probabilityOfExtension || (faa.programs && faa.programs.find(p => p.type === 'ground_stop')?.probabilityOfExtension);
     if (ext === 'HIGH') addPoints(state, `${role}-faa-gs-ext`, 5, `GS extension likely at ${airportCode}`);
