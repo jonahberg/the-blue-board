@@ -112,10 +112,10 @@ export function myFlightOtherLeg(origCode, destCode, td) {
  *  - `comparisonTime`: the gate departure's estimate, else its actual time. The posted delay is the
  *    departure against the scheduled departure (`delayBasis: 'departure'`) and never the arrival;
  *  - `scheduledArrivalTime`: the scheduled gate arrival, which a destination ground delay program's
- *    window is read against;
+ *    scheduled end is read against;
  *  - `timesDescribeOtherLeg`: true when the payload names other airports than the card (one flight
  *    number, several legs a day: myFlightOtherLeg). Its times are then that leg's, and the engine
- *    reads no program window against them at either airport.
+ *    reads no program end against them.
  *
  * @param {string} origCode  the card's origin.
  * @param {string} destCode  the card's destination.
