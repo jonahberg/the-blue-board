@@ -32,10 +32,12 @@ import { normalizeMetarPayload } from './metar.js';
 /**
  * Which model produced a prediction: `<git short hash of the last change to src/lib/delay-risk.js>.
  * <server input set>`. b5fd1bd = v1.19.0 (Oct 28 2026, riskTimesForRow / liveConditionsApply).
+ * 32c7e7c = v1.37.0 (Dec 2 2026, FAA parts regraded on the prediction log: ground stop sides, ground
+ * delay program window and own average, arrival-estimate cap, routine closures screened).
  * s1 = the input set described above. tests/delay-prediction.test.js pins the model's output on fixed
  * scenarios: when delay-risk.js changes, that test fails until this is bumped.
  */
-export const DELAY_RISK_MODEL_REV = 'b5fd1bd';
+export const DELAY_RISK_MODEL_REV = '32c7e7c';
 export const PREDICTION_INPUT_SET = 's1';
 export const PREDICTION_MODEL_VERSION = `${DELAY_RISK_MODEL_REV}.${PREDICTION_INPUT_SET}`;
 
