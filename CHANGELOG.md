@@ -4,6 +4,19 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.0] - 2026-12-02
+
+**The delay-risk score now weighs FAA actions by what they do to your flight, regraded against three weeks of its own predictions.**
+
+### Changed
+- **A ground stop where you are going now counts for more than one where you are leaving from.** A ground stop holds flights bound for the airport at their gates; it does not hold departures from it. The score had it the other way round. A ground stop at your destination now adds 35 points (it added 20) and one at your departure airport 25 (it added 30). Graded against about 43,000 logged predictions for hub departures from November 10 to December 1 against when the flights really left the gate, where 17% of ordinary flights left 30 minutes or more late: 58% did with a ground stop at the destination, 41% with one at the departure airport.
+- **A ground delay program counts by its own average hold and by whether it covers your flight.** A program holds flights due to land at its airport between its start and its end. For a flight due to land inside those hours the score now goes by the program's own average hold: 50 points at 90 minutes or more, 38 at 45 to 89, 12 under 45. A flight due to land more than an hour after the program's scheduled end, or before its scheduled start, gets 4 points, and one that leaves before a program at its departure airport starts gets 4. Until now a program counted 12 to 20 points whatever its hours, stepped on the airport's longest listed hold: Phoenix's program on December 2 averaged 43 minutes and was scored on its 587-minute outlier. When the site does not know the flight's times or the program's hours, the program counts at the ordinary weight of 12 points (16 at the departure airport), plus 4 when its own average hold is 45 minutes or more and 8 when it is 90 or more. The factor under the explanation says which case applies, for example "Ground delay program at PHX (starts after this flight lands)".
+- **Departure delays at your destination no longer raise the score.** They slow flights leaving that airport, not yours landing there; on the log 21% of those flights left 30 minutes or more late, against the usual 17%. Arrival delays at the destination now count even when departure delays are listed there too, which they did not before.
+- **A delay seen only in the arrival estimate says so.** When the only sign of a delay is a later arrival estimate, with no new departure time, the factor reads "Arrival estimate 95min late" where it read "Already 95min delayed", and it adds at most 30 points. On December 2 four of eleven posted delays were arrival-only, and one, 644 minutes, was gone half an hour later.
+- **A routine FAA closure notice no longer counts as a closed airport.** Notices for a nightly closure window, for general aviation only or for one runway were already ignored by the hub strip, the network status, the ticker and the brief. The risk score and its explanation now ignore them too.
+- **"Reduced arrival rate" is gone from the factors.** It fired almost only at San Diego, whose normal rate sits just under the line it used, and those flights left late no more often than any others.
+- **The delay explanation knows when a ground delay program starts.** A program the FAA has listed but that has not started yet is described as announced, with its start time, not as in effect, and a flight due to land before the start is told the program would not hold it. A page opened before this release keeps its old scores and explanations until it is reloaded.
+
 ## [1.36.0] - 2026-12-02
 
 **"Why might this flight be late?" is now handed the facts with the arithmetic already done, and the risk factors lead with the average delay.**
