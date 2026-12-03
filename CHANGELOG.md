@@ -4,6 +4,13 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.1] - 2026-12-02
+
+**A My Flights card no longer sits on "LOADING…" when the site already has the flight's times.**
+
+### Fixed
+- **A watched flight's card could stay on "LOADING…" with "RISK N/A" for as long as the page was open.** Two parts of the page ask for a watched flight's times: the My Flights tab, and the flight-watch alerts that run on every tab. They share one poller, so each flight is asked about once, but each part heard only the answers to requests it had started itself. When the alerts asked first, the card never got the answer, and a reload did not reliably fix it. Every answer now goes to both. On a local build with three watched flights, opening My Flights directly left cards stuck on three of three tries before the fix and none of three after it. The same gap could leave the alerts working from old times when the card had asked first. It had been there since 1.13.0. (`src/app/views/myflight/useFlightTimes.ts`)
+
 ## [1.37.0] - 2026-12-02
 
 **The delay-risk score now weighs FAA actions by what they do to your flight, regraded against three weeks of its own predictions.**
