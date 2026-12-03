@@ -134,10 +134,10 @@ describe('myFlightExplainFacts (My Flights)', () => {
       expect(facts.risk.parts.map((p) => p.id)).toContain('actual-delay');
     });
 
-    // Dec 2026: a ground delay program's window is read against the flight's own times. Another leg's
-    // times say nothing about this one, so the card's own score places neither airport's program, and
-    // its `-faa-gdp` part is the one the explanation keeps (OTHER_LEG_PART_IDS does not drop it).
-    it("myFlightRiskTimes flags another leg's times, and the score then reads no program window", () => {
+    // Dec 2026: a destination ground delay program's end is read against the flight's own arrival.
+    // Another leg's times say nothing about this one, so the card's own score does not read it, and its
+    // `-faa-gdp` part is the one the explanation keeps (OTHER_LEG_PART_IDS does not drop it).
+    it("myFlightRiskTimes flags another leg's times, and the score then reads no program end", () => {
       expect(myFlightRiskTimes('ORD', 'DEN', otherTd).timesDescribeOtherLeg).toBe(true);
       expect(myFlightRiskTimes('ORD', 'DEN', td).timesDescribeOtherLeg).toBe(false);
       expect(myFlightRiskTimes('ORD', 'DEN', { ...td, origin: { iata: 'ORD' }, destination: { iata: 'DEN' } }).timesDescribeOtherLeg).toBe(false);
@@ -148,7 +148,7 @@ describe('myFlightExplainFacts (My Flights)', () => {
         DEN: {
           groundDelay: true,
           avgDelay: 95,
-          programs: [{ type: 'ground_delay', avgDelay: 95, startTime: iso(NOW - 6 * HOUR), endTime: iso(NOW + 2.5 * HOUR) }],
+          programs: [{ type: 'ground_delay', avgDelay: 95, endTime: iso(NOW + 2.5 * HOUR) }],
         },
       };
       const scoreFor = (flightTd) =>
@@ -319,8 +319,9 @@ describe('myFlightExplainFacts (My Flights)', () => {
 
 // Dec 2026: the score's `-faa-gdp` part and the sheet's line about the program read one rule
 // (faa-program-window.js), so a board row's chip and its explanation cannot disagree about whether a
-// ground delay program covers it. The real PHX program of Dec 2 2026: starts 19:00Z, ends 04:59Z.
-describe('the score and the explanation agree on a ground delay program\'s window', () => {
+// ground delay program covers it. The real PHX program of Dec 2 2026, scheduled to end at 04:59Z; the
+// feed also listed a 19:00Z start, which neither reads (flights due to land earlier were being held).
+describe('the score and the explanation agree on a ground delay program\'s end', () => {
   const nowMs = Date.parse('2026-12-02T15:30:00Z');
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -342,7 +343,7 @@ describe('the score and the explanation agree on a ground delay program\'s windo
     },
   };
   const cases = [
-    { lands: '2026-12-02T17:00:00Z', points: 4, label: '(starts after this flight lands)', line: "BEFORE the program's scheduled start" },
+    { lands: '2026-12-02T17:00:00Z', points: 12, label: '(avg 43m)', line: 'inside the hours the program is scheduled to cover' },
     { lands: '2026-12-02T22:00:00Z', points: 12, label: '(avg 43m)', line: 'inside the hours the program is scheduled to cover' },
     { lands: '2026-12-03T06:30:00Z', points: 4, label: '(ends before this flight lands)', line: "AFTER the program's scheduled end" },
   ];

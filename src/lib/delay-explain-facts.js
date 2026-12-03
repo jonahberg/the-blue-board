@@ -81,9 +81,6 @@ function faaPrograms(faa) {
     avg: num(p?.avgDelay),
     min: num(p?.minDelay),
     max: num(p?.maxDelay),
-    // A ground delay program's scheduled start (Dec 2026). A page from before then sends none, and its
-    // sheet reads exactly as it did.
-    start: toEpochSec(p?.startTime),
     end: toEpochSec(p?.endTime),
     trend: String(p?.trend || ''),
     ext: String(p?.probabilityOfExtension || ''),
@@ -445,7 +442,6 @@ function programLines(program, iata, role, ctx) {
   const avg = minutesValue(program?.avg);
   const min = minutesValue(program?.min);
   const max = minutesValue(program?.max);
-  const start = timeValue(program?.start, ctx.nowSec);
   const end = timeValue(program?.end, ctx.nowSec);
   const trend = plain(program?.trend, 20).toLowerCase();
   const ext = oneOf(String(program?.ext || '').toUpperCase(), EXTENSION_LEVELS);
@@ -455,16 +451,7 @@ function programLines(program, iata, role, ctx) {
     : '';
 
   if (type === 'ground_delay') {
-    // The FAA lists a program hours before it starts (PHX, Dec 2 2026: listed 13:10Z, starting 19:00Z).
-    if (programWindowRelation({ start, end, at: ctx.nowSec }).relation === 'before-start') {
-      const starts = localTime(start, iata, ctx.nowSec, ctx.origin);
-      const due = fromNow(start, ctx.nowSec);
-      lines.push(
-        `Ground delay program announced for flights arriving at ${iata}, scheduled to start ${starts ? `at ${starts}, ` : ''}${due === 'now' ? 'in a minute or two' : due}. It is not in effect yet.${why}`,
-      );
-    } else {
-      lines.push(`Ground delay program in effect now for flights arriving at ${iata}.${why}`);
-    }
+    lines.push(`Ground delay program in effect now for flights arriving at ${iata}.${why}`);
     const figures = [];
     if (avg) figures.push(`the average hold is ${formatDuration(avg)}`);
     if (max && (!avg || max > avg)) figures.push(`the longest single hold the FAA lists is ${formatDuration(max)} (an outlier, not the typical case)`);
@@ -478,23 +465,16 @@ function programLines(program, iata, role, ctx) {
       );
     }
     if (endText) lines.push(endText.trim());
-    // Whether the program covers this flight, by the same rule the risk score reads
-    // (faa-program-window.js), so the score and this sheet cannot disagree about it.
-    if (role === 'destination' && ctx.schedArr) {
-      const { relation } = programWindowRelation({ start, end, at: ctx.schedArr });
+    // Whether the program covers this flight, by the rule the risk score reads (faa-program-window.js),
+    // so the score and this sheet cannot disagree about it.
+    const covers = role === 'destination' ? programWindowRelation({ end, at: ctx.schedArr }).relation : 'unknown';
+    if (covers !== 'unknown') {
       const lands = localTime(ctx.schedArr, iata, ctx.nowSec);
-      const landsAt = `This flight is scheduled to land${lands ? ` at ${lands}` : ''}`;
-      if (relation === 'inside') {
-        lines.push(`${landsAt}, inside the hours the program is scheduled to cover.`);
-      } else if (relation === 'after-end') {
-        lines.push(
-          `${landsAt}, AFTER the program's scheduled end. A program holds flights due to land during its hours, so as scheduled it would not hold this one; it matters here only if it is extended.`,
-        );
-      } else if (relation === 'before-start') {
-        lines.push(
-          `${landsAt}, BEFORE the program's scheduled start. A program holds flights due to land during its hours, so as scheduled it would not hold this one.`,
-        );
-      }
+      lines.push(
+        covers === 'inside'
+          ? `This flight is scheduled to land${lands ? ` at ${lands}` : ''}, inside the hours the program is scheduled to cover.`
+          : `This flight is scheduled to land${lands ? ` at ${lands}` : ''}, AFTER the program's scheduled end. A program holds flights due to land during its hours, so as scheduled it would not hold this one; it matters here only if it is extended.`,
+      );
     }
     lines.push('The FAA feed lists the program, not which flights it has held.');
   } else if (type === 'ground_stop') {
