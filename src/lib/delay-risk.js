@@ -232,8 +232,12 @@ function collectFaaSignals(state, airportCode, faa, role) {
     addPoints(state, `${role}-faa-gdp`, points, `Ground delay program at ${airportCode}${detail}`);
     return;
   }
-  if (faa.departureDelay) {
-    let points = role === 'origin' ? 10 : 6;
+  // Departure delays at the DESTINATION score nothing: they slow flights leaving it, not this flight
+  // landing there. Measured Dec 2 2026 on the prediction log: 21% of those flights left 30+ min late
+  // against the 17% baseline (435 flights, 25 airports). They no longer stop the arrival-delay check
+  // below either; a destination with both used to score only its departure delays.
+  if (faa.departureDelay && role === 'origin') {
+    let points = 10;
     if (severityWindow >= 90) points += 5;
     else if (severityWindow >= 45) points += 3;
     addPoints(state, `${role}-faa-dep`, points, `Departure delays at ${airportCode}${rangeLabel('departure_delay')}`);
