@@ -616,7 +616,15 @@ export function computeDelayRiskModel(input) {
   const delayBaseMs = toMillis(input.delayBaseTime) || scheduledMs;
   const comparisonMs = toMillis(input.comparisonTime);
 
-  if (delayBaseMs && comparisonMs && comparisonMs > delayBaseMs) {
+  if (delayBaseMs && comparisonMs && comparisonMs > delayBaseMs && input.delayBasis === 'arrival') {
+    // A delay measured on the ARRIVAL estimate (no departure estimate yet) is not a posted departure
+    // delay: it is labelled as what it is and capped at 30. A judgment call, not a measurement (Dec 2
+    // 2026): the prediction log does not record the basis, and on Dec 2 2026 four of eleven posted
+    // delays were arrival-only, one of them a 644-minute figure that vanished 30 minutes later.
+    const delayMin = Math.max(0, Math.round((comparisonMs - delayBaseMs) / 60000));
+    if (delayMin >= 30) addPoints(state, 'actual-delay', 30, `Arrival estimate ${delayMin}min late`);
+    else if (delayMin >= 15) addPoints(state, 'actual-delay', 15, `Arrival estimate ${delayMin}min late`);
+  } else if (delayBaseMs && comparisonMs && comparisonMs > delayBaseMs) {
     const delayMin = Math.max(0, Math.round((comparisonMs - delayBaseMs) / 60000));
     if (delayMin >= 120) addPoints(state, 'actual-delay', 50, `Already ${delayMin}min delayed`);
     else if (delayMin >= 60) addPoints(state, 'actual-delay', 40, `Already ${delayMin}min delayed`);

@@ -91,11 +91,14 @@ describe('the 440-minute "delay"', () => {
     expect(risk.factors.join(' ')).not.toMatch(/delayed|min delay/);
   });
 
-  it('a real projected arrival delay still counts', () => {
+  it('a real projected arrival delay still counts, said as an arrival estimate and capped at 30', () => {
     const row = structuredClone(UA934_TOMORROW);
     row.time.estimated.arrival += 95 * 60;
     const risk = computeDelayRiskModel({ ...EWR_EVENING, ...riskTimesForRow(row), nowMs: VIEWED_AT_MS });
-    expect(risk.factors).toContain('Already 95min delayed');
+    // "Already 95min delayed", 40 points, until Dec 2 2026: the feed posted a later arrival estimate,
+    // not a departure delay (delay-risk.js, the arrival-basis cap).
+    expect(risk.factors).toContain('Arrival estimate 95min late');
+    expect(risk.components.find((c) => c.id === 'actual-delay').points).toBe(30);
   });
 
   it('an arrivals-board row with no departure estimate is not "delayed" by its block time', () => {
