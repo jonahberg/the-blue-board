@@ -42,7 +42,7 @@ export function computeScheduleRowRisk(row, hub, dir, nowSec, deps) {
   }
 
   const { depHub, arrHub } = getScheduleRiskContext(row, hub, dir);
-  const { scheduledTime, comparisonTime, delayBaseTime } = riskTimesForRow(row);
+  const { scheduledTime, comparisonTime, delayBaseTime, scheduledArrivalTime, delayBasis } = riskTimesForRow(row);
 
   const result = computeDelayRiskModel({
     currentFlightNumber: row.identification?.number?.default || '',
@@ -50,6 +50,8 @@ export function computeScheduleRowRisk(row, hub, dir, nowSec, deps) {
     scheduledTime,
     comparisonTime,
     delayBaseTime,
+    scheduledArrivalTime,
+    delayBasis,
     originHub: depHub,
     destinationHub: arrHub,
     originFaa: faaIndex[depHub],

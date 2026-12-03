@@ -15,6 +15,8 @@ interface FAAProgram {
   avgDelay?: number | null;
   minDelay?: number | null;
   maxDelay?: number | null;
+  /** Ground delay programs only, and only from the JSON source: the program's scheduled start. */
+  startTime?: string | null;
   endTime?: string | null;
   trend?: string | null;
   probabilityOfExtension?: string | null;
@@ -43,7 +45,7 @@ interface FAAAirport {
   minDelay: number | null;
   maxDelay: number | null;
   // Legacy compat: flat delays array for existing client code
-  delays: { reason: string; type: string; avgDelay?: number | null; minDelay?: number | null; maxDelay?: number | null; trend?: string | null; endTime?: string | null }[];
+  delays: { reason: string; type: string; avgDelay?: number | null; minDelay?: number | null; maxDelay?: number | null; trend?: string | null; startTime?: string | null; endTime?: string | null }[];
 }
 
 // --- Helpers ---
@@ -115,6 +117,10 @@ function parseJsonResponse(data: any[]): FAAAirport[] {
         reason: str(gd.impactingCondition),
         avgDelay: avg,
         maxDelay: max,
+        // A program controls flights due to land between its start and its end. The start is often
+        // hours after the program is listed (PHX, Dec 2 2026: listed 13:10Z, starting 19:00Z), and
+        // the risk score and the delay explanation both read it (src/lib/faa-program-window.js).
+        startTime: str(gd.startTime) || null,
         endTime: str(gd.endTime) || null,
         advisoryUrl: safeUrl(gd.advisoryUrl),
         center: str(gd.center) || null,
@@ -190,6 +196,8 @@ function parseJsonResponse(data: any[]): FAAAirport[] {
       minDelay: p.minDelay ?? null,
       maxDelay: p.maxDelay ?? null,
       trend: p.trend ?? null,
+      // Only a ground delay program carries a start; every other entry keeps its old shape.
+      ...(p.startTime ? { startTime: p.startTime } : {}),
       endTime: p.endTime ?? null,
     }));
 

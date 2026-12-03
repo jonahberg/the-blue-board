@@ -157,13 +157,15 @@ export function predictLeg(row, ctx, { nowMs, hubDisruptionMinutes = () => 0 }) 
   // is the board's hub, the destination the row's other airport.
   const depHub = row.origin;
   const arrHub = row.dest;
-  const { scheduledTime, comparisonTime, delayBaseTime } = riskTimesForRow(flight);
+  const { scheduledTime, comparisonTime, delayBaseTime, scheduledArrivalTime, delayBasis } = riskTimesForRow(flight);
   const model = computeDelayRiskModel({
     currentFlightNumber: row.flight_no,
     nowMs,
     scheduledTime,
     comparisonTime,
     delayBaseTime,
+    scheduledArrivalTime,
+    delayBasis,
     originHub: depHub,
     destinationHub: arrHub,
     originFaa: ctx.faaIndex[depHub],

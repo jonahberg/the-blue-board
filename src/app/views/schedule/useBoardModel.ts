@@ -407,10 +407,12 @@ export function useBoardModel(input: BoardModelInput): BoardModel {
       };
       // Departure against departure, arrival against arrival (riskTimesForRow): the old
       // fallback measured an arrival estimate against the scheduled departure.
-      const { scheduledTime, comparisonTime, delayBaseTime } = riskTimesForRow(flight) as {
+      const { scheduledTime, comparisonTime, delayBaseTime, scheduledArrivalTime, delayBasis } = riskTimesForRow(flight) as {
         scheduledTime: number | string;
         comparisonTime: number | string;
         delayBaseTime: number | string;
+        scheduledArrivalTime: number | string;
+        delayBasis: 'departure' | 'arrival' | '';
       };
       const result = computeDelayRiskModel({
         currentFlightNumber: flight.identification?.number?.default || '',
@@ -418,6 +420,8 @@ export function useBoardModel(input: BoardModelInput): BoardModel {
         scheduledTime,
         comparisonTime,
         delayBaseTime,
+        scheduledArrivalTime,
+        delayBasis,
         originHub: depHub,
         destinationHub: arrHub,
         originFaa: faaIndex[depHub],

@@ -39,6 +39,8 @@ describe('riskTimesForRow — like with like', () => {
     expect(times.scheduledTime).toBe(UA934_TOMORROW.time.scheduled.departure);
     expect(times.comparisonTime).toBe(UA934_TOMORROW.time.estimated.arrival);
     expect(times.delayBaseTime).toBe(UA934_TOMORROW.time.scheduled.arrival);
+    expect(times.delayBasis).toBe('arrival');
+    expect(times.scheduledArrivalTime).toBe(UA934_TOMORROW.time.scheduled.arrival);
   });
 
   it('prefers the departure pair when a departure estimate exists', () => {
@@ -47,15 +49,20 @@ describe('riskTimesForRow — like with like', () => {
     const times = riskTimesForRow(row);
     expect(times.comparisonTime).toBe(row.time.estimated.departure);
     expect(times.delayBaseTime).toBe(row.time.scheduled.departure);
+    expect(times.delayBasis).toBe('departure');
   });
 
   it('has nothing to compare when only one side of a pair exists', () => {
     const row = structuredClone(UA934_TOMORROW);
     row.time.scheduled.arrival = null;
+    // Since Dec 2026 the row's scheduled arrival and the delay's basis come back too (a destination
+    // ground delay program is read against the arrival; an arrival-only delay is capped).
     expect(riskTimesForRow(row)).toEqual({
       scheduledTime: row.time.scheduled.departure,
+      scheduledArrivalTime: '',
       comparisonTime: '',
       delayBaseTime: '',
+      delayBasis: '',
     });
   });
 });
