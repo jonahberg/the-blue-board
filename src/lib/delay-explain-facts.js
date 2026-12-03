@@ -21,6 +21,7 @@
 
 import { cityFor } from './airports.js';
 import { programWindowRelation } from './faa-program-window.js';
+import { withoutRoutineClosures } from './ops-health.js';
 import { airportTz } from './time-format.js';
 
 export const DELAY_EXPLAIN_FACTS_VERSION = 1;
@@ -89,8 +90,12 @@ function faaPrograms(faa) {
   }));
 }
 
-function faaFacts(faa) {
-  if (!faa || typeof faa !== 'object') return null;
+function faaFacts(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  // A routine closure notice (closed to general aviation, a nightly window, one runway) is screened out
+  // as the risk score screens it (ops-health.js withoutRoutineClosures, Dec 2 2026), so the explanation
+  // never calls an airport closed that the score did not count as closed.
+  const faa = withoutRoutineClosures(raw);
   return {
     programs: faaPrograms(faa),
     closed: Boolean(faa.closure),
