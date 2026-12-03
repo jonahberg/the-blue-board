@@ -199,6 +199,42 @@ describe('computeDelayRiskModel', () => {
     });
   }
 
+  // Dec 2 2026: a delay measured on the arrival estimate (no departure estimate) says only that the
+  // feed expects a late arrival. It is labelled so in every bucket and capped at 30 points. A judgment
+  // call: the prediction log does not record the basis.
+  describe('a delay taken from an arrival estimate', () => {
+    const arrival = (minutes, delayBasis = 'arrival') => {
+      const scheduledArrival = Date.parse('2026-03-18T21:00:00Z');
+      return computeDelayRiskModel({
+        nowMs: Date.parse('2026-03-18T17:00:00Z'),
+        scheduledTime: Date.parse('2026-03-18T18:00:00Z'),
+        scheduledArrivalTime: scheduledArrival,
+        delayBaseTime: scheduledArrival,
+        comparisonTime: scheduledArrival + minutes * 60000,
+        delayBasis,
+        originHub: 'ORD',
+        destinationHub: 'MCI',
+        timeZone: 'America/Chicago',
+      });
+    };
+
+    it('reads "Arrival estimate Nmin late" in every bucket, and scores at most 30', () => {
+      for (const [minutes, points] of [[20, 15], [29, 15], [30, 30], [45, 30], [75, 30], [644, 30]]) {
+        const result = arrival(minutes);
+        expect(componentPoints(result, 'actual-delay'), `${minutes} min`).toBe(points);
+        expect(result.factors, `${minutes} min`).toContain(`Arrival estimate ${minutes}min late`);
+        expect(result.factors.some((f) => f.startsWith('Already') || f.endsWith('min delay'))).toBe(false);
+      }
+      expect(componentPoints(arrival(14), 'actual-delay')).toBeNull();
+    });
+
+    it('a delay on the departure, or with no basis given, is scored as before', () => {
+      expect(componentPoints(arrival(75, 'departure'), 'actual-delay')).toBe(40);
+      expect(arrival(75, 'departure').factors).toContain('Already 75min delayed');
+      expect(componentPoints(arrival(150, ''), 'actual-delay')).toBe(50);
+    });
+  });
+
   it('emits no actual-delay signal below the 15-minute floor', () => {
     const scheduled = Date.parse('2026-03-18T18:00:00Z');
     const result = computeDelayRiskModel({

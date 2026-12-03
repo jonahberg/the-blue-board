@@ -185,9 +185,14 @@ describe('renderDelayExplainSheet: the browser is not trusted', () => {
 describe('renderDelayExplainSheet: the posted delay', () => {
   it('an arrival-only estimate says no new departure time is posted', () => {
     const t = facts().times;
-    const sheet = render(facts({ times: { ...t, estDep: null, estArr: t.schedArr + 40 * MIN } }));
+    // The score's part for it (Dec 2026: "Arrival estimate 40min late", capped at 30) is named
+    // neutrally; the POSTED DELAY line says where the figure comes from.
+    const risk = { label: 'MOD', score: 30, parts: [{ id: 'actual-delay', points: 30, text: 'Arrival estimate 40min late' }] };
+    const sheet = render(facts({ risk, times: { ...t, estDep: null, estArr: t.schedArr + 40 * MIN } }));
     expect(sheet).toMatch(/POSTED DELAY: the arrival estimate \(.*Chicago time\) is 40 min later than scheduled\. No new departure time has been posted/);
     expect(sheet).not.toMatch(/new departure estimate/);
+    expect(sheet).toContain('- [30] the delay already posted for this flight');
+    expect(sheet).not.toMatch(/Already \d+ ?min delayed/);
   });
 
   it('a departure estimate gives the new departure time and the new arrival estimate', () => {
