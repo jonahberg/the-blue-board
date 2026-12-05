@@ -303,7 +303,7 @@ describe('dismissing the waitlist dialog: the order of the store writes', () => 
       fireEvent.click(screen.getByRole('button', { name: 'Sign me up' }));
     });
     expect(postWaitlist).toHaveBeenCalledWith(expect.objectContaining({ source: 'deep-use', alerts: true }));
-    expect(screen.getByText(/You.re on the list/)).toBeTruthy();
+    expect(screen.getByText("Check your email")).toBeTruthy();
     expect(engagementSnapshot().submitted).toBe(true);
 
     await closeWithX();

@@ -1,0 +1,31 @@
+---
+/**
+ * /alerts/confirmed — where the link in the disruption-email confirmation lands once it has done its
+ * job (api/alerts-confirm.ts: a 303 here after it sets the consent, and again on any later click).
+ * Static, `noindex`, not in the sitemap, no script. It carries nothing from the request, so it
+ * never shows or reveals an address. Words from src/lib/alert-signup.js.
+ */
+import BaseLayout from '../../components/site/BaseLayout.astro';
+import { ALERT_CONFIRMED_PAGE_TEXT, ALERT_CONFIRMED_PAGE_TITLE } from '../../lib/alert-signup.js';
+
+const title = 'Confirmed | The Blue Board';
+const description = 'Your disruption emails from The Blue Board are confirmed.';
+---
+
+<BaseLayout title={title} description={description} canonical="/alerts/confirmed" noindex>
+  <div class="mx-auto max-w-4xl px-4 py-8 md:py-12">
+    <h1 class="text-2xl font-bold tracking-tight text-foreground">{ALERT_CONFIRMED_PAGE_TITLE}</h1>
+
+    <div class="mt-5 max-w-2xl space-y-4 text-sm leading-relaxed text-muted-foreground">
+      <p>{ALERT_CONFIRMED_PAGE_TEXT}</p>
+      <p>— Jonah</p>
+    </div>
+
+    <a
+      href="/"
+      class="mt-8 inline-flex min-h-11 items-center rounded-md bg-primary-fill px-6 text-xs font-semibold text-primary-foreground hover:bg-primary-fill/90"
+    >
+      ← Back to the live map
+    </a>
+  </div>
+</BaseLayout>

@@ -215,10 +215,10 @@ describe('EmailPrompt — answers', () => {
     // The exact body the browser sends: the consent flag rides with every signup (Dec 2026), and the
     // feature-request field is gone from the form.
     expect(JSON.parse(String(init?.body))).toEqual({ email: 'flyer@example.com', source: 'deep-use', alerts: true });
-    expect(screen.getByText(/You.re on the list/)).toBeTruthy();
+    expect(screen.getByText("Check your email")).toBeTruthy();
     expect(localStorage.getItem('bb_waitlist_submitted')).toBe('true');
 
-    // Closing the "You're on the list" card is not a "no".
+    // Closing the "Check your email" card is not a "no".
     act(() => fireEvent.keyDown(document.activeElement!, { key: 'Escape' }));
     expect(emailDialog()).toBeNull();
     expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBeNull();

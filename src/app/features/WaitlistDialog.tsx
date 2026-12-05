@@ -4,9 +4,11 @@
  * Until Dec 2026 it was "✈ Stay in the loop", a generic ask for launch updates. It now makes one
  * specific promise, approved by the owner: an email when something big is happening across United
  * (a nationwide ground stop, several hubs down at once), nothing on ordinary days. The signup is
- * sent with `alerts: true`, the visitor's yes. The API enrols only an address that is NEW to the
- * list and answers a new and an existing address identically, so the confirmation says how
- * someone already on the list switches the emails on (by writing in). Every
+ * sent with `alerts: true`, a REQUEST: the API emails a confirmation link, and only the click on it
+ * adds the address (confirmed opt-in). The answer is identical whether a link went out now, later
+ * (the daily cap defers it to the hourly job) or not at all (already confirmed, or one went out in
+ * the last day), so the success state says to check their email and what to do when nothing
+ * comes, which holds in every case. Every
  * word comes from `src/lib/alert-signup.js`, shared with the strip and the news-article card. The
  * optional feature-request field went with the old title: under this promise it asked for
  * something else, and the welcome email still invites replies.
@@ -53,7 +55,7 @@ import {
   ALERT_SIGNUP_DESCRIPTION,
   ALERT_SIGNUP_DONE,
   ALERT_SIGNUP_DONE_DETAIL,
-  ALERT_SIGNUP_DONE_RETURNING,
+  ALERT_SIGNUP_DONE_NOTHING,
   ALERT_SIGNUP_FINE_PRINT,
   ALERT_SIGNUP_SUBMIT,
   ALERT_SIGNUP_TITLE,
@@ -74,8 +76,8 @@ import { useUi } from '../state/ui';
 /** `main.js:8079` — deliberately loose. The POST is what actually validates. */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** The confirmation's second line, around its linked address. */
-const [returningBefore, returningAfter] = ALERT_SIGNUP_DONE_RETURNING.split(ALERT_SIGNUP_CONTACT);
+/** The success state's last line, around its linked address. */
+const [nothingBefore, nothingAfter] = ALERT_SIGNUP_DONE_NOTHING.split(ALERT_SIGNUP_CONTACT);
 
 export default function WaitlistDialog() {
   const { waitlistOpen, setWaitlistOpen } = useUi();
@@ -189,21 +191,21 @@ export default function WaitlistDialog() {
         {done ? (
           <div className="py-5 text-center">
             <div aria-hidden="true" className="text-3xl">
-              ✈️
+              ✉️
             </div>
-            <p className="mt-2 text-base font-semibold text-bb-ok">{ALERT_SIGNUP_DONE}</p>
+            <p className="mt-2 text-base font-semibold text-foreground">{ALERT_SIGNUP_DONE}</p>
             <p className="mt-2 text-xs text-balance text-muted-foreground">{ALERT_SIGNUP_DONE_DETAIL}</p>
-            {/* The answer is the same for a new address and one already on the list, and only a
-                new one is enrolled: this line is how someone from before switches the emails on. */}
+            {/* For when nothing arrives: the link may be in spam, held by the daily cap for up to an
+                hour, or not sent at all (already confirmed, or one went out in the last day). */}
             <p className="mt-3 text-xs text-balance text-muted-foreground">
-              {returningBefore}
+              {nothingBefore}
               <a
                 href={`mailto:${ALERT_SIGNUP_CONTACT}?subject=${encodeURIComponent('Disruption emails')}`}
                 className="text-foreground underline underline-offset-2"
               >
                 {ALERT_SIGNUP_CONTACT}
               </a>
-              {returningAfter}
+              {nothingAfter}
             </p>
           </div>
         ) : (

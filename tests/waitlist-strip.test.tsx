@@ -226,7 +226,7 @@ describe('the ask makes one promise (Dec 2026)', () => {
     expect(dialog.textContent).toContain(
       'An email when something big is happening across United, like a nationwide ground stop or several hubs down at once.',
     );
-    expect(dialog.textContent).toContain('Nothing on ordinary days. Unsubscribe anytime.');
+    expect(dialog.textContent).toContain('You’ll get a link to confirm first. Nothing on ordinary days. Unsubscribe anytime.');
     // The feature-request textarea did not survive the new title: one field.
     expect(document.getElementById('waitlist-feature')).toBeNull();
     expect(dialog.querySelectorAll('input, textarea')).toHaveLength(1);
@@ -238,11 +238,11 @@ describe('the ask makes one promise (Dec 2026)', () => {
     });
     expect(postWaitlist).toHaveBeenCalledWith({ email: 'flyer@example.com', source: 'popup', alerts: true });
     const done = screen.getByRole('dialog', { name: 'Email me when United has a major disruption' });
-    expect(done.textContent).toContain('You’re on the list');
-    expect(done.textContent).toContain("I'll email you when United has a major disruption.");
-    // Only a NEW address is enrolled and the answer cannot say which this was: the way on for
-    // someone already on the list.
-    expect(done.textContent).toContain('Already on the list from before? Email hello@theblueboard.co to switch these emails on.');
+    // A request, not a sign-up: check your email, click to confirm, and what to do if nothing comes.
+    expect(done.textContent).toContain('Check your email');
+    expect(done.textContent).toContain('Click the link in it to confirm. You won’t be added until you do.');
+    expect(done.textContent).toContain('Nothing after an hour? Look in spam, or write to hello@theblueboard.co.');
+    expect(done.textContent).not.toMatch(/on the list|already on/i);
     const write = within(done).getByRole('link', { name: 'hello@theblueboard.co' });
     expect(write.getAttribute('href')).toBe('mailto:hello@theblueboard.co?subject=Disruption%20emails');
     expect(done.textContent).not.toMatch(/launch/i);

@@ -34,10 +34,10 @@ const description =
           email.
         </li>
         <li>
-          <strong class="font-semibold text-foreground">Disruption emails</strong> — whether you asked for
-          an email when United has a major disruption, and when. If your address was already on the
-          list, asking again is noted with its time but does not switch these emails on; write to us
-          for that.
+          <strong class="font-semibold text-foreground">Disruption emails</strong> — when you asked for an
+          email when United has a major disruption, and whether and when you confirmed by clicking the
+          link in the confirmation email. You are only added after that click; until then, the request
+          is kept only to send and check that link (stored as a one-way hash, never the link itself).
         </li>
         <li>
           <strong class="font-semibold text-foreground">Feature request</strong> — optional free text,
@@ -61,7 +61,7 @@ const description =
         </li>
         <li>
           <strong class="font-semibold text-foreground">Resend</strong> — delivers our emails, holds
-          the news-digest subscriber list, and holds a copy of the list of people signed up for
+          the news-digest subscriber list, and holds a copy of the list of people who confirmed
           disruption emails.
         </li>
         <li>
@@ -93,10 +93,11 @@ const description =
 
       <h2 class="pt-4 text-base font-bold text-foreground">What it's used for</h2>
       <p>
-        A welcome email when you first sign up. If you signed up for disruption emails, an email when
-        United has a major disruption: something big across United, like a nationwide ground stop
-        or several hubs down at once, and nothing on ordinary days. If you signed up earlier for
-        launch updates and news digests, those. Nothing else.
+        A welcome email when you first sign up or, if you asked for disruption emails, a confirmation
+        email with a link instead. Once you click that link, an email when United has a major
+        disruption: something big across United, like a nationwide ground stop or several hubs down
+        at once, and nothing on ordinary days. If you signed up earlier for launch updates and news
+        digests, those. Nothing else.
       </p>
 
       <h2 class="pt-4 text-base font-bold text-foreground">No selling</h2>
