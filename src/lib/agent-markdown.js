@@ -60,6 +60,7 @@ Everything below is a plain HTTPS GET. There is no API key and no authentication
 | Job | URL |
 | --- | --- |
 | Live dashboard | \`https://theblueboard.co/\` |
+| Is United delayed right now? (plain-English brief, checked every 10 minutes) | \`https://theblueboard.co/delays\` |
 | Deep-link a specific flight | \`https://theblueboard.co/?flight=UA1234\` |
 | Hub status page | \`https://theblueboard.co/hubs/{ord\\|den\\|iah\\|ewr\\|sfo\\|iad\\|lax\\|nrt\\|gum}\` |
 | Newark operations center | \`https://theblueboard.co/newark\` |

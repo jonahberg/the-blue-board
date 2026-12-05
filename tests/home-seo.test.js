@@ -87,8 +87,8 @@ describe('crawlable page brief', () => {
 });
 
 describe('crawlable navigation', () => {
-  it('publishes 15 site links, all site-root paths', () => {
-    expect(HOME_NAV_LINKS).toHaveLength(15);
+  it('publishes 16 site links, all site-root paths', () => {
+    expect(HOME_NAV_LINKS).toHaveLength(16);
     for (const link of HOME_NAV_LINKS) {
       expect(link.href, link.label).toMatch(/^\/[a-z0-9/-]*$/);
       expect(link.label.length).toBeGreaterThan(3);
@@ -100,15 +100,16 @@ describe('crawlable navigation', () => {
     for (const hub of ['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax', 'nrt', 'gum']) {
       expect(hrefs, hub).toContain(`/hubs/${hub}`);
     }
-    for (const index of ['/hubs', '/fleet', '/news', '/trackers']) {
+    for (const index of ['/delays', '/hubs', '/fleet', '/news', '/trackers']) {
       expect(hrefs, index).toContain(index);
     }
   });
 
-  it('the noscript block carries prose, the nine hubs, four resources and the byline', () => {
+  it('the noscript block carries prose, the nine hubs, five resources and the byline', () => {
     expect(NOSCRIPT_LINKS.intro.length).toBeGreaterThan(500);
     expect(NOSCRIPT_LINKS.hubs).toHaveLength(9);
-    expect(NOSCRIPT_LINKS.resources).toHaveLength(4);
+    expect(NOSCRIPT_LINKS.resources).toHaveLength(5);
+    expect(NOSCRIPT_LINKS.resources.map((l) => l.href)).toContain('/delays');
     expect(NOSCRIPT_LINKS.bylineLink.label).toBe('Jonah Berg');
     // The byline is the homepage's static-HTML author credit: it links the author's site,
     // like every other "Built by" credit, not the GitHub profile.
