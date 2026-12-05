@@ -62,7 +62,7 @@ describe('the email ask makes one promise (Dec 2026)', () => {
     expect(ALERT_SIGNUP_STRIP_BUTTON).toBe('Sign up');
     expect(ALERT_SIGNUP_DISMISS_LABEL).toBe('Dismiss the disruption email sign-up');
     expect(ALERT_SIGNUP_DONE).toBe('You’re on the list');
-    expect(ALERT_SIGNUP_DONE_DETAIL).toBe("I'll email you when United has a major disruption. Nothing until then.");
+    expect(ALERT_SIGNUP_DONE_DETAIL).toBe("I'll email you when United has a major disruption.");
     expect(ALERT_SIGNUP_LINK).toBe('Sign me up');
   });
 

@@ -344,9 +344,9 @@ export function postDelayExplain(
 
 /**
  * The email signup. `alerts: true` is the visitor's yes to "Email me when United has a major
- * disruption" (Dec 2026), the one promise every ask now makes; the API stores it only for a
- * strict `true`. (The API still accepts a `featureRequest` from older cached pages; the form
- * stopped asking for one with that change.)
+ * disruption" (Dec 2026), the one promise every ask now makes. The API enrols only an address
+ * new to the list, and only for a strict `true`; its answer is the same either way. (The API
+ * still accepts a `featureRequest` from older cached pages; the form stopped asking for one.)
  */
 export function postWaitlist(body: {
   email: string;

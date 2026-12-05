@@ -239,7 +239,7 @@ describe('the ask makes one promise (Dec 2026)', () => {
     expect(postWaitlist).toHaveBeenCalledWith({ email: 'flyer@example.com', source: 'popup', alerts: true });
     const done = screen.getByRole('dialog', { name: 'Email me when United has a major disruption' });
     expect(done.textContent).toContain('You’re on the list');
-    expect(done.textContent).toContain("I'll email you when United has a major disruption. Nothing until then.");
+    expect(done.textContent).toContain("I'll email you when United has a major disruption.");
     // Only a NEW address is enrolled and the answer cannot say which this was: the way on for
     // someone already on the list.
     expect(done.textContent).toContain('Already on the list from before? Email hello@theblueboard.co to switch these emails on.');

@@ -39,7 +39,7 @@ export const ALERT_SIGNUP_DISMISS_LABEL = 'Dismiss the disruption email sign-up'
 
 /** The dialog after a signup. */
 export const ALERT_SIGNUP_DONE = 'You’re on the list';
-export const ALERT_SIGNUP_DONE_DETAIL = "I'll email you when United has a major disruption. Nothing until then.";
+export const ALERT_SIGNUP_DONE_DETAIL = "I'll email you when United has a major disruption.";
 
 /** Where a person writes in; the confirmation's second line links it. */
 export const ALERT_SIGNUP_CONTACT = 'hello@theblueboard.co';
