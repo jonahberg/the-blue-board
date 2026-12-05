@@ -13,20 +13,36 @@
  */
 import { supportUrl } from '../../lib/support-link.js';
 import { HELP_COVER_LABEL } from '../../lib/cover-a-day.js';
+import { DELAYS_PATH, DELAYS_SHELL_PATH } from '../../lib/delays-page.js';
 
 const linkClass =
   'inline-flex min-h-11 items-center underline underline-offset-2 hover:text-foreground pointer-fine:md:min-h-0';
+
+// /delays is served from the shell built at /delays-shell (api/delays-page.ts), so on that page
+// the footer's own link is the current page, not a link back to it.
+const path = Astro.url.pathname.replace(/\.html$/, '');
+const onDelays = path === DELAYS_PATH || path === DELAYS_SHELL_PATH;
 ---
 <footer class="mt-10 border-t border-border bg-background">
   <div
     class="mx-auto flex max-w-5xl flex-col items-center gap-1.5 px-4 py-5 text-center text-xs text-muted-foreground pointer-fine:md:gap-2"
   >
+    {/* Each separator rides with the link after it, so a phone wraps between links (four of them
+        no longer fit one 375 px line) and never strands a `·` at the end of a line. */}
     <nav aria-label="Footer" class="flex flex-wrap items-center justify-center gap-x-1.5">
       <a href="/" class={linkClass}>The Blue Board</a>
-      <span aria-hidden="true">·</span>
-      <a href="/privacy" class={linkClass}>Privacy</a>
-      <span aria-hidden="true">·</span>
-      <a href="/" class={linkClass}>Open Dashboard &rarr;</a>
+      <span class="inline-flex items-center gap-x-1.5">
+        <span aria-hidden="true">·</span>
+        <a href={DELAYS_PATH} aria-current={onDelays ? 'page' : undefined} class={linkClass}>United delays today</a>
+      </span>
+      <span class="inline-flex items-center gap-x-1.5">
+        <span aria-hidden="true">·</span>
+        <a href="/privacy" class={linkClass}>Privacy</a>
+      </span>
+      <span class="inline-flex items-center gap-x-1.5">
+        <span aria-hidden="true">·</span>
+        <a href="/" class={linkClass}>Open Dashboard &rarr;</a>
+      </span>
     </nav>
     <p class="text-balance">
       Unofficial <span class="whitespace-nowrap">· Not affiliated</span> with United Airlines, Inc. <span

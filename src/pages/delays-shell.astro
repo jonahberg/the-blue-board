@@ -1,0 +1,119 @@
+---
+/**
+ * The /delays shell. Never served at /delays itself: api/delays-page.ts serves these bytes there
+ * (vercel.json rewrites /delays to it) with the live brief and the indexable head substituted in by
+ * src/lib/delays-page.js. Built here, at /delays-shell, because Vercel serves a static file before
+ * it applies a rewrite: a dist/delays.html would shadow the function.
+ *
+ * So this file is a template, not a page: `noindex`, in no sitemap, linked from nowhere, and its one
+ * live slot (`data-dp-live`) holds neutral placeholder text, never a status. The root's
+ * `data-dp-state` and `data-dp-checked-at` are filled per request. Everything around the slot is
+ * fixed and built here: the h1, the email line, the next steps, the hub pages, how the page works.
+ *
+ * The slot's placeholder must stay plain text (no tag inside the div): the renderer's slot pattern
+ * runs to the first tag. The script is an external `_astro/` file (src/scripts/delays-page.ts), so
+ * the CSP needs nothing new; it puts the times on the reader's clock and, once the brief passes the
+ * 30-minute rule on that clock, swaps in the "cannot confirm" block the renderer left in a
+ * <template>. No `aria-live`: the page does not refresh itself.
+ */
+import { Mail } from 'lucide-react';
+
+import BaseLayout from '../components/site/BaseLayout.astro';
+import Breadcrumbs from '../components/site/Breadcrumbs.astro';
+import ContentSection from '../components/site/ContentSection.astro';
+import PillNav from '../components/site/PillNav.astro';
+import { hubNavLabels, hubOrder } from '../data/hubs/index.js';
+import { BRIEF_HOW_STEPS } from '../lib/brief-view.js';
+import { DELAYS_META, DELAYS_PATH, DELAYS_SLOT_PLACEHOLDER, delaysWebPageJsonLd } from '../lib/delays-page.js';
+
+const hubPages = hubOrder.map((hub) => ({ href: `/hubs/${hub}`, label: hubNavLabels[hub as keyof typeof hubNavLabels] }));
+const sectionHeading = 'mb-3 border-b border-border pb-1.5 text-base font-bold tracking-tight text-balance text-foreground';
+---
+
+<BaseLayout
+  title={DELAYS_META.title}
+  description={DELAYS_META.description}
+  canonical={DELAYS_PATH}
+  noindex
+  ogTitle={DELAYS_META.ogTitle}
+  ogDescription={DELAYS_META.ogDescription}
+  jsonLd={[delaysWebPageJsonLd()]}
+>
+  <div class="mx-auto max-w-4xl px-4 py-8">
+    <Breadcrumbs items={[{ label: 'United delays today' }]} />
+
+    <header class="mt-6">
+      <h1 class="text-2xl font-bold tracking-tight text-balance text-foreground">United Airlines delays today</h1>
+      <p class="mt-1.5 text-xs text-muted-foreground">
+        Where United is running late and why, in plain English: written from live FAA and flight data, checked every
+        10 minutes.
+      </p>
+    </header>
+
+    <section
+      aria-label="United right now"
+      class="mt-5 rounded-lg border border-border bg-card p-4 md:p-5"
+      data-dp-root
+      data-dp-state="static"
+      data-dp-checked-at=""
+    >
+      <div data-dp-live>{DELAYS_SLOT_PLACEHOLDER}</div>
+      {/* The one ask on the page, after the data, never before it (DESIGN.md: engagement surfaces
+          stay quiet). `?waitlist=1` opens the dashboard's email dialog, as the news pages do. */}
+      <p class="mt-4 border-t border-border pt-3">
+        <a
+          href="/?waitlist=1"
+          class="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-foreground underline underline-offset-2 hover:text-primary pointer-fine:md:min-h-0"
+        >
+          <Mail aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          Email me when United has a major disruption
+        </a>
+      </p>
+    </section>
+
+    <section class="mt-8 border-t border-border pt-6" aria-labelledby="dp-next">
+      <h2 id="dp-next" class={sectionHeading}>Check your flight or your hub</h2>
+      <div class="flex flex-wrap gap-2">
+        <a
+          href="/"
+          class="inline-flex min-h-11 items-center rounded-md bg-primary-fill px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-fill/90"
+        >
+          Open the live map &rarr;
+        </a>
+        <a
+          href="/flight"
+          class="inline-flex min-h-11 items-center rounded-md border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent"
+        >
+          Look up a United flight &rarr;
+        </a>
+      </div>
+      <p class="mt-6 text-xs text-muted-foreground">
+        Each hub's page lists its next departures live, with their delays.
+      </p>
+      <PillNav items={hubPages} label="United hub pages" />
+      <p class="-mt-3 text-xs">
+        <a
+          href="/hubs"
+          class="inline-flex min-h-11 items-center text-foreground underline underline-offset-2 hover:text-primary pointer-fine:md:min-h-0"
+          >All United hubs side by side &rarr;</a
+        >
+      </p>
+    </section>
+
+    <ContentSection id="how-it-works" heading="How this page works">
+      <ol>
+        {BRIEF_HOW_STEPS.map((step) => <li>{step}</li>)}
+      </ol>
+      <p>
+        A brief that has not been re-checked for 30 minutes is not shown as current: the page says it cannot confirm
+        United's status instead, and when the last check was.
+      </p>
+      <p>
+        The Blue Board is independent and not affiliated with United Airlines, Inc. For your own flight, united.com,
+        the United app and the airport screens are the systems of record.
+      </p>
+    </ContentSection>
+  </div>
+</BaseLayout>
+
+<script src="../scripts/delays-page.ts"></script>

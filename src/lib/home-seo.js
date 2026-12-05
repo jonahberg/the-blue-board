@@ -131,11 +131,12 @@ const HUB_LINKS = [
 ];
 
 /**
- * The crawlable site nav (15 links) — always in the DOM regardless of which tab or
+ * The crawlable site nav (16 links) — always in the DOM regardless of which tab or
  * popover the island has open, because the island renders nothing server-side.
  */
 export const HOME_NAV_LINKS = [
   ...HUB_LINKS,
+  { href: '/delays', label: 'United Airlines Delays Today' },
   { href: '/hubs', label: 'All United Airlines Hubs' },
   { href: '/fleet', label: 'United Airlines Fleet Database' },
   { href: '/news', label: 'The Blue Board News' },
@@ -144,7 +145,7 @@ export const HOME_NAV_LINKS = [
   { href: '/trackers/united-hubs', label: 'United Hub Construction Tracker' },
 ];
 
-/** The `<noscript>` fallback: prose, the nine hub links, four resource links, byline. */
+/** The `<noscript>` fallback: prose, the nine hub links, five resource links, byline. */
 export const NOSCRIPT_LINKS = {
   heading: 'The Blue Board — United Airlines Flight Tracker & Live Status',
   intro:
@@ -161,6 +162,7 @@ export const NOSCRIPT_LINKS = {
   hubs: HUB_LINKS,
   resourcesHeading: 'More Resources',
   resources: [
+    { href: '/delays', label: 'United Airlines Delays Today' },
     { href: '/fleet', label: `United Airlines Fleet Database (${FLEET_COUNT_TEXT} Aircraft)` },
     { href: '/hubs', label: 'All United Airlines Hubs' },
     { href: '/trackers/atc', label: 'Paper Flight Strips Tracker (FAA Modernization)' },

@@ -47,6 +47,7 @@ const PAGES = [
   { name: 'news',       path: '/news' },
   { name: 'news-article', path: '/news/united-first-transatlantic-starlink-777' },
   { name: 'newark',     path: '/newark' },
+  { name: 'delays',     path: '/delays' },
   { name: 'privacy',    path: '/privacy' },
   { name: 'flight',     path: '/flight' },
   { name: 'thanks',     path: '/thanks' },

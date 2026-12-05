@@ -32,6 +32,7 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 | Job | URL |
 |-----|-----|
 | Live dashboard | `https://theblueboard.co/` |
+| Is United delayed right now? (plain-English brief, checked every 10 minutes) | `https://theblueboard.co/delays` |
 | Deep-link one flight | `https://theblueboard.co/?flight=UA1234` |
 | Hub status | `https://theblueboard.co/hubs/{ord\|den\|iah\|ewr\|sfo\|iad\|lax\|nrt\|gum}` |
 | Newark operations center | `https://theblueboard.co/newark` |
@@ -157,6 +158,7 @@ The Blue Board is the only flight tracker built exclusively for United Airlines 
 - https://theblueboard.co/fleet/737-900 — Boeing 737-900 fleet guide (12 aircraft)
 - https://theblueboard.co/fleet/787-8-dreamliner — Boeing 787-8 Dreamliner fleet guide (12 aircraft, Polaris)
 - https://theblueboard.co/news — United Airlines news hub (curated fleet, route, and operations news)
+- https://theblueboard.co/delays — United Airlines delays today: the live ops brief as a page (where United is running late and why, each sentence checked against live FAA and flight data; says so when it cannot confirm)
 - https://theblueboard.co/hubs — All United hubs overview
 - https://theblueboard.co/hubs/ord — Chicago O'Hare hub status
 - https://theblueboard.co/hubs/den — Denver hub status
