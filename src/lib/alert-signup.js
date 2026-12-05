@@ -6,7 +6,11 @@
 // ordinary days. Every surface that collects or advertises the signup takes its words from
 // here (the dialog, the strip, the news-article card), so the promise cannot drift between
 // them. Sending those emails is a separate, owner-controlled step; this module only words the
-// ask and decides what a signup records.
+// ask, the confirmation email and its two landing pages, and holds the rules for what is recorded.
+//
+// CONFIRMED OPT-IN (Dec 2026). The form never enrols anyone. A signup that asks records the request
+// and gets a confirmation email; clicking its link is the consent (api/alerts-confirm.ts). Only
+// confirmed addresses are copied to the Resend alerts segment (api/cron/sync-alert-list.ts).
 //
 // The rules for WHEN the ask appears did not change with the words: the one-ask-per-visit latch,
 // the cooldowns, the dismissal rules and every storage key are the ones in email-prompt.js,
@@ -22,8 +26,8 @@ export const ALERT_SIGNUP_TITLE = 'Email me when United has a major disruption';
 export const ALERT_SIGNUP_DESCRIPTION =
   'An email when something big is happening across United, like a nationwide ground stop or several hubs down at once.';
 
-/** What does not happen, and the way out: the line under the dialog's button. */
-export const ALERT_SIGNUP_FINE_PRINT = 'Nothing on ordinary days. Unsubscribe anytime.';
+/** The confirmation step, what does not happen, and the way out: the line under the dialog's button. */
+export const ALERT_SIGNUP_FINE_PRINT = 'You’ll get a link to confirm first. Nothing on ordinary days. Unsubscribe anytime.';
 
 /** The dialog's submit button. */
 export const ALERT_SIGNUP_SUBMIT = 'Sign me up';
@@ -37,37 +41,64 @@ export const ALERT_SIGNUP_STRIP_DETAIL = 'a nationwide ground stop, several hubs
 /** The strip's dismiss control, an icon button: its accessible name. */
 export const ALERT_SIGNUP_DISMISS_LABEL = 'Dismiss the disruption email sign-up';
 
-/** The dialog after a signup. */
-export const ALERT_SIGNUP_DONE = 'You’re on the list';
-export const ALERT_SIGNUP_DONE_DETAIL = "I'll email you when United has a major disruption.";
-
-/** Where a person writes in; the confirmation's second line links it. */
+/** Where a person writes in. */
 export const ALERT_SIGNUP_CONTACT = 'hello@theblueboard.co';
 
 /**
- * The confirmation's second line. The answer to a signup is the same whether the address was new
- * or already on the list (so the form never tells anyone who is on it), and only a NEW address is
- * enrolled. An address already on the list (an earlier signup, before the promise changed) is left
- * as it was; this line is how its owner switches the emails on.
+ * The dialog after a signup. The answer is the same whether a confirmation went out now, later (the
+ * daily cap defers it to the hourly job), or not at all (already confirmed, or one went out in the
+ * last day), so the words hold in every case.
  */
-export const ALERT_SIGNUP_DONE_RETURNING = `Already on the list from before? Email ${ALERT_SIGNUP_CONTACT} to switch these emails on.`;
+export const ALERT_SIGNUP_DONE = 'Check your email';
+export const ALERT_SIGNUP_DONE_DETAIL = 'Click the link in it to confirm. You won’t be added until you do.';
+export const ALERT_SIGNUP_DONE_NOTHING = `Nothing after an hour? Look in spam, or write to ${ALERT_SIGNUP_CONTACT}.`;
 
 /** The news-article card's link to the dialog (`/?waitlist=1`). */
 export const ALERT_SIGNUP_LINK = 'Sign me up';
 
-// ─── The consent record (api/waitlist.ts, sql/027_waitlist_disruption_alerts.sql) ───
+// ─── The confirmation email and its landing pages (api/_alert-confirm.ts, src/pages/alerts/) ───
 
-// WHO CAN BE ENROLLED. The signup endpoint is public, so it must not let anyone enrol (or
-// re-enrol) somebody else's address. Only a BRAND-NEW signup that carried the flag is enrolled
-// (`alertEnrolmentColumns`). An address already on the list is never changed by the endpoint: a
-// flagged request for it only stamps `disruption_alerts_requested_at` (`alertRequestColumns`), an
-// unverified, pending request, never consent. New addresses are still single opt-in, the site's
-// existing stance (the welcome email's "Didn't sign up?" line is the way out).
+export const ALERT_CONFIRM_SUBJECT = 'Confirm: email me when United has a major disruption';
+export const ALERT_CONFIRM_PREHEADER = 'One click to confirm. If you did not ask for this, do nothing.';
+export const ALERT_CONFIRM_HEADING = 'Confirm your disruption emails';
+/** One sentence: what they will get, and that it is rare. */
+export const ALERT_CONFIRM_WHAT =
+  'Click below and I’ll email you when United has a major disruption, like a nationwide ground stop or several hubs down at once; these are rare, and there is nothing on ordinary days.';
+export const ALERT_CONFIRM_BUTTON = 'Yes, email me';
+export const ALERT_CONFIRM_IGNORE =
+  'If you did not ask for this, do nothing. You will not be added and will not hear from us again.';
+export const ALERT_CONFIRM_LINK_NOTE = 'The link works for 14 days.';
+
+export const ALERT_CONFIRMED_PAGE_TITLE = 'You’re confirmed';
+export const ALERT_CONFIRMED_PAGE_TEXT =
+  'I’ll email you when United has a major disruption, like a nationwide ground stop or several hubs down at once. Nothing on ordinary days, and every email has a link to unsubscribe.';
+export const ALERT_EXPIRED_PAGE_TITLE = 'That link has expired';
+export const ALERT_EXPIRED_PAGE_TEXT =
+  'Confirmation links work for 14 days, and a newer sign-up replaces an older link. Sign up again and I’ll send a fresh one.';
+export const ALERT_EXPIRED_PAGE_FALLBACK = `Already signed up in this browser? The sign-up won’t open here again, so write to ${ALERT_SIGNUP_CONTACT} from the address you used and I’ll add you.`;
+
+// ─── The consent record (sql/027_waitlist_disruption_alerts.sql) ───
+//
+// disruption_alerts                  CONFIRMED: set only by the confirmation link.
+// disruption_alerts_at               when it was confirmed.
+// disruption_alerts_requested_at     the last time the form asked (unverified; anyone can type any
+//                                    address, so it enrols nothing).
+// disruption_alerts_token_hash       sha-256 hex of the newest confirmation token (never the token).
+// disruption_alerts_confirm_sent_at  when that confirmation went out; null = owed (the hourly job
+//                                    sends it), or none asked for.
+// disruption_alerts_synced_at        when the confirmed address reached the Resend segment.
+
+/** At most one confirmation email per address in this window. */
+export const ALERT_CONFIRM_RESEND_AFTER_MS = 24 * 60 * 60 * 1000;
+/** A confirmation link works this long after it was sent. */
+export const ALERT_CONFIRM_LINK_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+/** The hourly job sends a deferred confirmation only for a request this recent. */
+export const ALERT_CONFIRM_DEFER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Did this signup ask for disruption emails? Only a strict boolean `true` does. `false`, a
  * string, a number or no flag at all (a client cached from before Dec 2026) mean no: nothing
- * about alerts is written, and nothing can switch an earlier yes off.
+ * about alerts is written.
  * @param {unknown} value  the request body's `alerts`
  * @returns {boolean}
  */
@@ -76,25 +107,68 @@ export function alertsRequested(value) {
 }
 
 /**
- * The update that enrols a brand-new signup: consent, stamped with when it was given. api/waitlist.ts
- * runs it only for a row its upsert just created, guarded by `disruption_alerts = false`.
- * @param {Date} [now]
- * @returns {{disruption_alerts: true, disruption_alerts_at: string}}
- */
-export function alertEnrolmentColumns(now = new Date()) {
-  return { disruption_alerts: true, disruption_alerts_at: now.toISOString() };
-}
-
-/**
- * The update that records a flagged request for an address that was ALREADY on the list: a
- * pending, unverified request, not consent. It never touches `disruption_alerts`; api/waitlist.ts
- * runs it guarded by `disruption_alerts = false`, so a yes already given is left as it was.
+ * The stamp a flagged signup writes: the request, unverified. Never consent.
  * @param {Date} [now]
  * @returns {{disruption_alerts_requested_at: string}}
  */
 export function alertRequestColumns(now = new Date()) {
   return { disruption_alerts_requested_at: now.toISOString() };
 }
+
+/**
+ * What the confirmation link writes: consent, and when.
+ * @param {Date} [now]
+ * @returns {{disruption_alerts: true, disruption_alerts_at: string}}
+ */
+export function alertConfirmedColumns(now = new Date()) {
+  return { disruption_alerts: true, disruption_alerts_at: now.toISOString() };
+}
+
+/**
+ * After a flagged request, is a confirmation email due?
+ *   'confirmed'      the address already confirmed: nothing more;
+ *   'recently-sent'  one went out within ALERT_CONFIRM_RESEND_AFTER_MS: nothing more;
+ *   'due'            send one (if the daily cap allows; otherwise the hourly job will).
+ * @param {{disruption_alerts?: boolean|null, disruption_alerts_confirm_sent_at?: string|null}|null|undefined} row
+ * @param {number} [nowMs]
+ * @returns {'confirmed'|'recently-sent'|'due'}
+ */
+export function confirmationDue(row, nowMs = Date.now()) {
+  if (row?.disruption_alerts === true) return 'confirmed';
+  const sentMs = Date.parse(String(row?.disruption_alerts_confirm_sent_at ?? ''));
+  if (Number.isFinite(sentMs) && nowMs - sentMs < ALERT_CONFIRM_RESEND_AFTER_MS) return 'recently-sent';
+  return 'due';
+}
+
+/**
+ * Is a confirmation sent at `sentAt` still good?
+ * @param {string|null|undefined} sentAt
+ * @param {number} [nowMs]
+ * @returns {boolean}
+ */
+export function confirmLinkLive(sentAt, nowMs = Date.now()) {
+  const sentMs = Date.parse(String(sentAt ?? ''));
+  return Number.isFinite(sentMs) && nowMs - sentMs >= 0 && nowMs - sentMs < ALERT_CONFIRM_LINK_TTL_MS;
+}
+
+/**
+ * The shape of a token the link carries: 32 random bytes as base64url, 43 characters. Anything else
+ * is refused before it is hashed or looked up.
+ * @param {unknown} t
+ * @returns {boolean}
+ */
+export function isConfirmTokenShape(t) {
+  return typeof t === 'string' && /^[A-Za-z0-9_-]{43}$/.test(t);
+}
+
+/** The confirmation link for a token. */
+export function confirmUrl(token) {
+  return `https://theblueboard.co/api/alerts-confirm?t=${encodeURIComponent(token)}`;
+}
+
+/** Where the confirmation link sends a person (static pages, noindex, not in the sitemap). */
+export const ALERT_CONFIRMED_PATH = '/alerts/confirmed';
+export const ALERT_EXPIRED_PATH = '/alerts/expired';
 
 /**
  * Is this an alert-column update failing because sql/027 has not been applied yet? PostgREST
