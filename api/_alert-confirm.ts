@@ -1,7 +1,8 @@
 // The confirmation email for disruption emails (confirmed opt-in, Dec 2026).
 //
-// The public form never enrols anyone (api/waitlist.ts). A signup that asks gets this email; clicking
-// its link (api/alerts-confirm.ts) is the consent. The token is 32 random bytes; only its sha-256 hex
+// The public form never enrols anyone (api/waitlist.ts). A signup that asks gets this email; its link
+// opens /alerts/confirm, and the press of that page's button (a POST to api/alerts-confirm.ts) is the
+// consent. Opening the link alone confirms nothing, so a mail scanner or previewer cannot. The token is 32 random bytes; only its sha-256 hex
 // is stored (waitlist.disruption_alerts_token_hash), so the table alone can never confirm anyone. A
 // newer confirmation replaces the hash, so only the newest link works.
 //

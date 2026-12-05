@@ -278,7 +278,7 @@ describe('part A: confirmations owed', () => {
       [['eq', 'email', 'owed0@example.com'], ['eq', 'disruption_alerts', false], ['is', 'disruption_alerts_confirm_sent_at', null]],
       [['eq', 'email', 'owed1@example.com'], ['eq', 'disruption_alerts', false], ['is', 'disruption_alerts_confirm_sent_at', null]],
     ]);
-    const token = emailsSend.mock.calls[0][0].text.match(/alerts-confirm\?t=([A-Za-z0-9_-]{43})/)[1];
+    const token = emailsSend.mock.calls[0][0].text.match(/alerts\/confirm\?t=([A-Za-z0-9_-]{43})/)[1];
     expect(claims[0].payload.disruption_alerts_token_hash).toBe(sha256(token));
     expect(JSON.stringify(queries)).not.toContain(token);
   });
