@@ -14,6 +14,7 @@
 
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { isAuthorizedCronRequest } from './_cron-auth.js';
+import { getQuery } from './_query.js';
 import { loadLatestBrief } from './_brief-store.js';
 import { budgetWithin } from './_bounded.js';
 import { EVENT_SEND_BUDGET_MS, eventAlertSwitchedOff, sendOwnerEmail } from './_major-event.js';
@@ -34,7 +35,7 @@ export const NO_BRIEF_NOTE = 'No brief has been published yet, so there is nothi
 type LatestRow = { id: number; generated_at: string; tone: string; headline: string; items: unknown[]; traveler_note: unknown; facts: unknown[] };
 
 function modeOf(req: VercelRequest): string {
-  const raw = req.query?.mode;
+  const raw = getQuery(req).mode;
   return String(Array.isArray(raw) ? raw[0] : raw ?? '').trim().toLowerCase();
 }
 

@@ -81,6 +81,14 @@ afterEach(() => {
 });
 
 describe('access', () => {
+  it('reads the mode from the request URL, as production sends it', async () => {
+    useDb({ tables: { ops_briefs: [storedRow('calm-afternoon')] } });
+    const res = createRes();
+    await handler({ method: 'POST', url: '/api/event-post?mode=draft', headers: { authorization: 'Bearer s3cret' } }, res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.mode).toBe('draft');
+  });
+
   it('POST only, with the cron secret, and a known mode; never cached', async () => {
     useDb({ tables: { ops_briefs: [storedRow('calm-afternoon')] } });
     expect((await call({ method: 'GET', mode: 'draft' })).statusCode).toBe(405);
