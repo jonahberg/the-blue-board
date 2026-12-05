@@ -1,9 +1,7 @@
-// The Resend side of the disruption-email signup (Dec 2026). A BRAND-NEW signup that asked for an
-// email when United has a major disruption, once api/waitlist.ts has enrolled it
-// (waitlist.disruption_alerts) and the welcome email's daily cap check has passed, is added to the
-// Resend segment RESEND_ALERTS_SEGMENT_ID so the owner-controlled sender has the list ready. The
-// consent stored in Supabase is the source of truth; this segment is a copy of it. Nothing here
-// sends anything to anyone.
+// Adds one enrolled address to the Resend alerts segment (RESEND_ALERTS_SEGMENT_ID). Its only caller is
+// the hourly catch-up job api/cron/sync-alert-list.ts, which reads the consent stored in Supabase (the
+// source of truth; this segment is a copy of it) and stamps what it syncs. The signup endpoint makes no
+// Resend contact call. Nothing here sends anything to anyone.
 //
 // NEVER CHANGES A CONTACT'S SUBSCRIPTION STATE. `unsubscribed` is never sent, and nothing calls
 // contacts.update. The address goes to `contacts.segments.add({ email, segmentId })` FIRST, which
@@ -14,19 +12,11 @@
 // any other refusal is a soft failure. (Resend's docs do not say what create does with an address it
 // already holds, which is why it is not the first call.)
 //
-// NEVER IN THE WAY. It runs inside the post-signup task api/waitlist.ts hands to waitUntil, after
-// the response. Both calls together are bounded to ALERT_LIST_SYNC_BUDGET_MS, then abandoned (their
-// request aborted). It never throws or rejects. RESEND_ALERTS_SEGMENT_ID unset means skip quietly:
-// no call, no log. A sending-only API key is refused by the contacts API (`restricted_api_key`
-// 401): a soft failure, logged with what to change.
-//
-// ONE LOG LINE PER SYNC, and never the address: Resend error messages can echo it and segments.add
-// carries it in its path, so a reason is the error's name and status only, and a throw is logged by
-// its class.
-//   alert-list: added (existing contact)                             console.log
-//   alert-list: added (new contact)                                  console.log
-//   alert-list: skipped (no RESEND_API_KEY)                          console.log
-//   alert-list: failed (<reason>)                                    console.warn
+// BOUNDED AND QUIET. Both calls together are bounded to the budget (ALERT_LIST_SYNC_BUDGET_MS by
+// default), then abandoned with their request aborted. It never throws or rejects, and it logs
+// nothing: it returns what happened, and the job writes one line per run. A reason is a Resend
+// error's name and status only (its message can echo the address, and segments.add carries the
+// address in its path), and a throw is reported by its class.
 
 import type { AddContactSegmentResponse, CreateContactResponse } from 'resend';
 
@@ -57,13 +47,12 @@ export function alertsSegmentId(): string {
 }
 
 function failed(reason: string): AlertListResult {
-  console.warn(`alert-list: failed (${reason})`);
   return { outcome: 'failed', reason };
 }
 
 /**
- * Add one enrolled address to the alerts segment and log exactly one line. Resolves null, silently,
- * when RESEND_ALERTS_SEGMENT_ID is not set. Never rejects.
+ * Add one enrolled address to the alerts segment. Resolves null when RESEND_ALERTS_SEGMENT_ID is not
+ * set. Logs nothing; never rejects.
  */
 export async function addToAlertList(
   email: string,
@@ -73,10 +62,7 @@ export async function addToAlertList(
   if (!segment) return null;
   try {
     const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) {
-      console.log('alert-list: skipped (no RESEND_API_KEY)');
-      return { outcome: 'skipped', reason: 'no RESEND_API_KEY' };
-    }
+    if (!apiKey) return { outcome: 'skipped', reason: 'no RESEND_API_KEY' };
 
     const controller = new AbortController();
     const options = { signal: controller.signal };
@@ -97,12 +83,10 @@ export async function addToAlertList(
 
     if (result.step === 'add') {
       if (result.added?.error) return failed(`segments.add: ${alertListFailureReason(result.added.error)}`);
-      console.log('alert-list: added (existing contact)');
       return { outcome: 'added', contact: 'existing' };
     }
 
     if (result.created?.error) return failed(`create: ${alertListFailureReason(result.created.error)}`);
-    console.log('alert-list: added (new contact)');
     return { outcome: 'added', contact: 'new' };
   } catch (e: unknown) {
     // The class only: a thrown message (a fetch error naming the URL) could hold the address.
