@@ -205,10 +205,11 @@ describe('sql/027_waitlist_disruption_alerts.sql', () => {
     .filter((line) => !line.trimStart().startsWith('--'))
     .join('\n');
 
-  it('adds the three columns idempotently, default false, no backfill', () => {
+  it('adds the four columns idempotently, default false, no backfill', () => {
     expect(statements).toMatch(/add column if not exists disruption_alerts boolean not null default false;/);
     expect(statements).toMatch(/add column if not exists disruption_alerts_at timestamptz;/);
     expect(statements).toMatch(/add column if not exists disruption_alerts_requested_at timestamptz;/);
+    expect(statements).toMatch(/add column if not exists disruption_alerts_synced_at timestamptz;/);
     expect(statements).not.toMatch(/\b(update|insert|delete|drop|alter column|constraint|policy)\b/i);
   });
 
