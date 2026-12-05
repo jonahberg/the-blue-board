@@ -41,6 +41,17 @@ export const ALERT_SIGNUP_DISMISS_LABEL = 'Dismiss the disruption email sign-up'
 export const ALERT_SIGNUP_DONE = 'You’re on the list';
 export const ALERT_SIGNUP_DONE_DETAIL = "I'll email you when United has a major disruption. Nothing until then.";
 
+/** Where a person writes in; the confirmation's second line links it. */
+export const ALERT_SIGNUP_CONTACT = 'hello@theblueboard.co';
+
+/**
+ * The confirmation's second line. The answer to a signup is the same whether the address was new
+ * or already on the list (so the form never tells anyone who is on it), and only a NEW address is
+ * enrolled. An address already on the list (an earlier signup, before the promise changed) is left
+ * as it was; this line is how its owner switches the emails on.
+ */
+export const ALERT_SIGNUP_DONE_RETURNING = `Already on the list from before? Email ${ALERT_SIGNUP_CONTACT} to switch these emails on.`;
+
 /** The news-article card's link to the dialog (`/?waitlist=1`). */
 export const ALERT_SIGNUP_LINK = 'Sign me up';
 

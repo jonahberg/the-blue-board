@@ -342,10 +342,16 @@ export function postDelayExplain(
   return postJson<{ explanation?: string; error?: string }>('/api/delay-explain', body);
 }
 
+/**
+ * The email signup. `alerts: true` is the visitor's yes to "Email me when United has a major
+ * disruption" (Dec 2026), the one promise every ask now makes; the API stores it only for a
+ * strict `true`. (The API still accepts a `featureRequest` from older cached pages; the form
+ * stopped asking for one with that change.)
+ */
 export function postWaitlist(body: {
   email: string;
   source: string;
-  featureRequest?: string;
+  alerts: true;
 }): Promise<{ success?: boolean; error?: string }> {
   return postJson<{ success?: boolean; error?: string }>('/api/waitlist', body);
 }

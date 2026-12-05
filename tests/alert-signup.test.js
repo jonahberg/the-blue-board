@@ -5,9 +5,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ALERT_SIGNUP_DESCRIPTION,
+  ALERT_SIGNUP_CONTACT,
   ALERT_SIGNUP_DISMISS_LABEL,
   ALERT_SIGNUP_DONE,
   ALERT_SIGNUP_DONE_DETAIL,
+  ALERT_SIGNUP_DONE_RETURNING,
   ALERT_SIGNUP_FINE_PRINT,
   ALERT_SIGNUP_LINK,
   ALERT_SIGNUP_STRIP_BUTTON,
@@ -33,6 +35,7 @@ const EVERY_STRING = [
   ALERT_SIGNUP_DISMISS_LABEL,
   ALERT_SIGNUP_DONE,
   ALERT_SIGNUP_DONE_DETAIL,
+  ALERT_SIGNUP_DONE_RETURNING,
   ALERT_SIGNUP_LINK,
 ];
 
@@ -61,6 +64,13 @@ describe('the email ask makes one promise (Dec 2026)', () => {
     expect(ALERT_SIGNUP_DONE).toBe('You’re on the list');
     expect(ALERT_SIGNUP_DONE_DETAIL).toBe("I'll email you when United has a major disruption. Nothing until then.");
     expect(ALERT_SIGNUP_LINK).toBe('Sign me up');
+  });
+
+  it('the confirmation is true for an address that was already on the list, which is not enrolled', () => {
+    expect(ALERT_SIGNUP_CONTACT).toBe('hello@theblueboard.co');
+    expect(ALERT_SIGNUP_DONE_RETURNING).toBe(
+      'Already on the list from before? Email hello@theblueboard.co to switch these emails on.',
+    );
   });
 
   it('the old promise is gone from every string', () => {

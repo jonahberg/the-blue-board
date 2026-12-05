@@ -2,7 +2,7 @@
 /**
  * The passive waitlist ask is a STRIP, not a popup (Oct 2026).
  *
- * T1 (five minutes of use) and T2 (the click threshold) used to open the "Stay in the loop"
+ * T1 (five minutes of use) and T2 (the click threshold) used to open the email
  * modal over the board uninvited (phone QA, Oct 3 2026). They now reveal a slim strip in the
  * engagement slot; the dialog opens only when someone asks — the strip's button or
  * `?waitlist=1`. Pinned here with the real store, the real gate and the real Radix dialog:
@@ -21,7 +21,7 @@
  * tests/email-prompt-dialog.test.tsx.
  */
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const postWaitlist = vi.hoisted(() => vi.fn(async () => ({ success: true })));
@@ -73,7 +73,7 @@ function click(id: string, times = 1) {
 }
 
 const dialogOpen = () => document.querySelector('[role="dialog"]') !== null;
-const strip = () => screen.queryByRole('button', { name: 'Get updates' });
+const strip = () => screen.queryByRole('button', { name: 'Sign up' });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -170,11 +170,11 @@ describe('WaitlistStrip passive triggers', () => {
     expect(strip()).toBeNull();
     act(() => vi.advanceTimersByTime(1000));
     expect(strip()).not.toBeNull();
-    expect(screen.getByText('Stay in the loop')).toBeTruthy();
+    expect(screen.getByText('Email me when United has a major disruption')).toBeTruthy();
     expect(dialogOpen()).toBe(false);
   });
 
-  it('"Get updates" opens the dialog with the email focused, and the signup says it came from the strip', async () => {
+  it('"Sign up" opens the dialog with the email focused, and the signup says it came from the strip', async () => {
     mount();
     act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
     act(() => fireEvent.click(strip()!));
@@ -184,9 +184,9 @@ describe('WaitlistStrip passive triggers', () => {
     expect(document.activeElement).toBe(email);
     fireEvent.change(email, { target: { value: 'flyer@example.com' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Stay in the Loop' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Sign me up' }));
     });
-    expect(postWaitlist).toHaveBeenCalledWith(expect.objectContaining({ source: 'dashboard' }));
+    expect(postWaitlist).toHaveBeenCalledWith(expect.objectContaining({ source: 'dashboard', alerts: true }));
     expect(localStorage.getItem('bb_waitlist_submitted')).toBe('true');
     // Signed up: the strip is gone for good.
     expect(strip()).toBeNull();
@@ -196,7 +196,7 @@ describe('WaitlistStrip passive triggers', () => {
     mount();
     act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
     const before = Date.now();
-    act(() => fireEvent.click(screen.getByRole('button', { name: 'Dismiss the updates sign-up' })));
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Dismiss the disruption email sign-up' })));
     expect(strip()).toBeNull();
     expect(Number(localStorage.getItem('bb_waitlist_dismissed'))).toBeGreaterThanOrEqual(before);
     cleanup();
@@ -217,6 +217,54 @@ describe('WaitlistStrip passive triggers', () => {
   });
 });
 
+describe('the ask makes one promise (Dec 2026)', () => {
+  it('the dialog: the title, what counts, what does not happen, one field, one button', async () => {
+    mount();
+    act(() => ui!.setWaitlistOpen(true));
+    act(() => vi.advanceTimersByTime(0));
+    const dialog = screen.getByRole('dialog', { name: 'Email me when United has a major disruption' });
+    expect(dialog.textContent).toContain(
+      'An email when something big is happening across United, like a nationwide ground stop or several hubs down at once.',
+    );
+    expect(dialog.textContent).toContain('Nothing on ordinary days. Unsubscribe anytime.');
+    // The feature-request textarea did not survive the new title: one field.
+    expect(document.getElementById('waitlist-feature')).toBeNull();
+    expect(dialog.querySelectorAll('input, textarea')).toHaveLength(1);
+    expect(dialog.textContent).not.toMatch(/launch|stay in the loop|new-feature|spam/i);
+
+    fireEvent.change(document.getElementById('waitlist-email')!, { target: { value: 'flyer@example.com' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign me up' }));
+    });
+    expect(postWaitlist).toHaveBeenCalledWith({ email: 'flyer@example.com', source: 'popup', alerts: true });
+    const done = screen.getByRole('dialog', { name: 'Email me when United has a major disruption' });
+    expect(done.textContent).toContain('You’re on the list');
+    expect(done.textContent).toContain("I'll email you when United has a major disruption. Nothing until then.");
+    // Only a NEW address is enrolled and the answer cannot say which this was: the way on for
+    // someone already on the list.
+    expect(done.textContent).toContain('Already on the list from before? Email hello@theblueboard.co to switch these emails on.');
+    const write = within(done).getByRole('link', { name: 'hello@theblueboard.co' });
+    expect(write.getAttribute('href')).toBe('mailto:hello@theblueboard.co?subject=Disruption%20emails');
+    expect(done.textContent).not.toMatch(/launch/i);
+  });
+
+  it('the strip: the title, and from sm the examples (a phone shows the title alone)', () => {
+    mount();
+    act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
+    const row = strip()!.closest('[data-no-engagement]')!;
+    const text = row.querySelector('p')!;
+    expect(text.textContent).toBe(
+      'Email me when United has a major disruption — a nationwide ground stop, several hubs down at once. Nothing on ordinary days.',
+    );
+    const detail = [...text.querySelectorAll('span')].find((el) => el.textContent?.includes('ground stop'))!;
+    expect(detail.className).toMatch(/\bhidden\b/);
+    expect(detail.className).toMatch(/\bsm:inline\b/);
+    // Wraps rather than truncating: the promise is never cut off mid-sentence.
+    expect(text.className).not.toMatch(/\btruncate\b/);
+    expect(row.textContent).not.toMatch(/launch|stay in the loop|updates|spam/i);
+  });
+});
+
 describe('the explicit ?waitlist=1 path still opens the dialog', () => {
   it('keeps autofocus on the email field and the historical popup source', async () => {
     mount();
@@ -226,8 +274,8 @@ describe('the explicit ?waitlist=1 path still opens the dialog', () => {
     expect(document.activeElement?.id).toBe('waitlist-email');
     fireEvent.change(document.activeElement!, { target: { value: 'flyer@example.com' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Stay in the Loop' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Sign me up' }));
     });
-    expect(postWaitlist).toHaveBeenCalledWith(expect.objectContaining({ source: 'popup' }));
+    expect(postWaitlist).toHaveBeenCalledWith(expect.objectContaining({ source: 'popup', alerts: true }));
   });
 });
