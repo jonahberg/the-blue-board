@@ -21,6 +21,7 @@
 
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { createRateLimiter } from './_rate-limit.js';
+import { getQuery } from './_query.js';
 import { getSupabase } from './_supabase.js';
 import { boundedQuery } from './_bounded.js';
 import { hashConfirmToken } from './_alert-confirm.js';
@@ -62,7 +63,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).send('Too many tries. Please wait a while and click the link again.');
   }
 
-  const t = req.query?.t;
+  const t = getQuery(req).t;
   if (!isConfirmTokenShape(t)) {
     console.log('alerts-confirm: unknown');
     return redirect(res, ALERT_EXPIRED_PATH);

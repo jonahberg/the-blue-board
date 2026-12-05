@@ -312,6 +312,14 @@ describe('GET /api/alerts-confirm', () => {
     expect(everyLogged()).toEqual(['alerts-confirm: confirmed']);
   });
 
+  it('reads the token from the URL, as production sends it', async () => {
+    results.lookup = { data: { disruption_alerts: false, disruption_alerts_confirm_sent_at: sentDaysAgo(1) }, error: null };
+    const res = makeRes();
+    await confirmHandler({ method: 'GET', url: `/api/alerts-confirm?t=${token}`, headers: { 'x-real-ip': '10.8.8.8' } }, res);
+    expect(res._headers.location).toBe('/alerts/confirmed');
+    expect(calls.find((c) => c.kind === 'lookup').filters).toEqual([['eq', 'disruption_alerts_token_hash', hash]]);
+  });
+
   it('a second click lands on the same confirmed page and writes nothing', async () => {
     results.lookup = { data: { disruption_alerts: true, disruption_alerts_confirm_sent_at: sentDaysAgo(1) }, error: null };
     const res = await click();
