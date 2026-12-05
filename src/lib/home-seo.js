@@ -31,12 +31,12 @@ import { SITE_URL } from './site.js';
 const FLEET_COUNT_TEXT = FLEET_DB_COUNT.toLocaleString('en-US');
 
 /** `<title>` / `og:title`. */
-export const HOME_TITLE = 'United Airlines Flight Tracker: Live Map & Delays | The Blue Board';
+export const HOME_TITLE = 'United Airlines Flight Tracker: Live Map, Delays | The Blue Board';
 
 /** `<meta name="description">`. */
 export const HOME_DESCRIPTION =
   'Independent United Airlines flight tracker: a live map of United flights, hub delays and '
-  + 'FAA ground stops right now, plus flight status, fleet, Starlink and weather.';
+  + 'FAA ground stops, plus flight status, fleet, Starlink and weather.';
 
 /**
  * The crawlable page brief. Rendered inside `<section class="sr-only">` BEFORE any
