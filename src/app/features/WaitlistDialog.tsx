@@ -192,10 +192,10 @@ export default function WaitlistDialog() {
               ✈️
             </div>
             <p className="mt-2 text-base font-semibold text-bb-ok">{ALERT_SIGNUP_DONE}</p>
-            <p className="mt-2 text-xs text-muted-foreground">{ALERT_SIGNUP_DONE_DETAIL}</p>
+            <p className="mt-2 text-xs text-balance text-muted-foreground">{ALERT_SIGNUP_DONE_DETAIL}</p>
             {/* The answer is the same for a new address and one already on the list, and only a
                 new one is enrolled: this line is how someone from before switches the emails on. */}
-            <p className="mt-3 text-xs text-muted-foreground">
+            <p className="mt-3 text-xs text-balance text-muted-foreground">
               {returningBefore}
               <a
                 href={`mailto:${ALERT_SIGNUP_CONTACT}?subject=${encodeURIComponent('Disruption emails')}`}
