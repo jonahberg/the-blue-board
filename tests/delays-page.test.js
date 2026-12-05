@@ -24,6 +24,7 @@ import {
   CALM_LINE,
   DELAYS_META,
   UNCONFIRMED_HEADLINE,
+  UNCONFIRMED_RELOAD,
   delaysPageView,
   renderDelaysPage,
 } from '../src/lib/delays-page.js';
@@ -185,6 +186,8 @@ describe('a fresh brief', () => {
     expect(tpl).toContain('<time datetime="2026-11-10T21:35:00.000Z" data-dp-clock="date" class="whitespace-nowrap">Nov 10, 4:35 PM EST</time>');
     expect(tpl).not.toContain(CALM_LINE);
     expect(tpl).not.toContain('running smoothly');
+    // A tab that outlived its brief may be one reload from a newer one; a page served stale is not.
+    expect(tpl).toContain(UNCONFIRMED_RELOAD);
   });
 });
 
@@ -212,6 +215,7 @@ describe('no current brief: the page cannot confirm United\'s status', () => {
     expect(html).not.toContain('>Calm<');
     for (const item of row.items) expect(html).not.toContain(item.text.slice(0, 30));
     expect(html).not.toContain('<template');
+    expect(html).not.toContain(UNCONFIRMED_RELOAD);
     expect(tag(out.html, /data-dp-state="([^"]*)"/)).toBe('stale');
     expect(tag(out.html, /data-dp-checked-at="([^"]*)"/)).toBe('');
   });

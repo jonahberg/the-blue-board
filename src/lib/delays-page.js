@@ -62,6 +62,7 @@ export const CALM_LINE = 'No widespread disruption right now';
 export const UNCONFIRMED_WORD = 'Unconfirmed';
 export const UNCONFIRMED_HEADLINE = "This page can't confirm United's status right now.";
 const UNCONFIRMED_NEXT = 'The live map and the hub pages below show what is flying now.';
+export const UNCONFIRMED_RELOAD = 'Reload this page for the latest brief.';
 
 /** The page's WebPage node (BaseLayout's JSON-LD; the breadcrumb trail adds its own). */
 export function delaysWebPageJsonLd() {
@@ -221,15 +222,20 @@ function freshBlock(view, timeZone) {
   return out.join('');
 }
 
-/** Cannot confirm: never the old brief's words, only the time it was last checked, with its date. */
-function unconfirmedBlock(lastCheckedMs, timeZone) {
+/**
+ * Cannot confirm: never the old brief's words, only the time it was last checked, with its date.
+ * `inTab` is the copy the page script swaps in once an open tab outlives its brief: there, a newer
+ * brief may well exist, so it says to reload.
+ */
+function unconfirmedBlock(lastCheckedMs, timeZone, { inTab = false } = {}) {
   const why = lastCheckedMs !== null
     ? `The last brief was checked ${timeTag(lastCheckedMs, { timeZone, withDate: true })}, more than 30 minutes ago, so it is not repeated here as current.`
     : 'No current brief is available.';
+  const next = inTab ? `${UNCONFIRMED_RELOAD} ${UNCONFIRMED_NEXT}` : UNCONFIRMED_NEXT;
   return [
     `<div class="flex flex-wrap items-center gap-x-3 gap-y-2">${badge('unconfirmed')}</div>`,
     `<h2 class="${HEADLINE}">${escapeHtml(UNCONFIRMED_HEADLINE)}</h2>`,
-    `<p class="mt-2 max-w-prose text-sm leading-relaxed text-muted-foreground">${why} ${escapeHtml(UNCONFIRMED_NEXT)}</p>`,
+    `<p class="mt-2 max-w-prose text-sm leading-relaxed text-muted-foreground">${why} ${escapeHtml(next)}</p>`,
   ].join('');
 }
 
@@ -278,7 +284,7 @@ export function renderDelaysPage(shellHtml, body, nowMs, { timeZone = DELAYS_PAG
   const page = delaysPageView(body, nowMs);
   const fresh = page.state !== 'stale' && page.state !== 'none';
   const liveHtml = fresh
-    ? `${freshBlock(page.view, timeZone)}<template data-dp-stale>${unconfirmedBlock(page.view.checkedAtMs, timeZone)}</template>`
+    ? `${freshBlock(page.view, timeZone)}<template data-dp-stale>${unconfirmedBlock(page.view.checkedAtMs, timeZone, { inTab: true })}</template>`
     : unconfirmedBlock(page.lastCheckedMs, timeZone);
 
   /** @type {Record<string, string>} plain values: escaped on the way in. */
