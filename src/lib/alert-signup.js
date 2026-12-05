@@ -9,8 +9,9 @@
 // ask, the confirmation email and its two landing pages, and holds the rules for what is recorded.
 //
 // CONFIRMED OPT-IN (Dec 2026). The form never enrols anyone. A signup that asks records the request
-// and gets a confirmation email; clicking its link is the consent (api/alerts-confirm.ts). Only
-// confirmed addresses are copied to the Resend alerts segment (api/cron/sync-alert-list.ts).
+// and gets a confirmation email; its link opens a page (/alerts/confirm) whose button is the
+// consent (a POST to api/alerts-confirm.ts; opening the link alone confirms nothing). Only confirmed
+// addresses are copied to the Resend alerts segment (api/cron/sync-alert-list.ts).
 //
 // The rules for WHEN the ask appears did not change with the words: the one-ask-per-visit latch,
 // the cooldowns, the dismissal rules and every storage key are the ones in email-prompt.js,
@@ -69,6 +70,13 @@ export const ALERT_CONFIRM_IGNORE =
   'If you did not ask for this, do nothing. You will not be added and will not hear from us again.';
 export const ALERT_CONFIRM_LINK_NOTE = 'The link works for 14 days.';
 
+/** The confirm page the email links to: a press of its button is the consent, not opening the link. */
+export const ALERT_CONFIRM_PAGE_TITLE = 'Confirm your disruption emails';
+export const ALERT_CONFIRM_PAGE_TEXT =
+  'Press the button to get an email when United has a major disruption, like a nationwide ground stop or several hubs down at once.';
+export const ALERT_CONFIRM_PAGE_RETRY = 'That didn’t go through. Please try again.';
+export const ALERT_CONFIRM_PAGE_NOSCRIPT = `Confirming needs JavaScript; or write to ${ALERT_SIGNUP_CONTACT}.`;
+
 export const ALERT_CONFIRMED_PAGE_TITLE = 'You’re confirmed';
 export const ALERT_CONFIRMED_PAGE_TEXT =
   'I’ll email you when United has a major disruption, like a nationwide ground stop or several hubs down at once. Nothing on ordinary days, and every email has a link to unsubscribe.';
@@ -79,7 +87,7 @@ export const ALERT_EXPIRED_PAGE_FALLBACK = `Already signed up in this browser? T
 
 // ─── The consent record (sql/027_waitlist_disruption_alerts.sql) ───
 //
-// disruption_alerts                  CONFIRMED: set only by the confirmation link.
+// disruption_alerts                  CONFIRMED: set only by the button on the confirm page.
 // disruption_alerts_at               when it was confirmed.
 // disruption_alerts_requested_at     the last time the form asked (unverified; anyone can type any
 //                                    address, so it enrols nothing).
@@ -161,14 +169,72 @@ export function isConfirmTokenShape(t) {
   return typeof t === 'string' && /^[A-Za-z0-9_-]{43}$/.test(t);
 }
 
-/** The confirmation link for a token. */
-export function confirmUrl(token) {
-  return `https://theblueboard.co/api/alerts-confirm?t=${encodeURIComponent(token)}`;
-}
-
-/** Where the confirmation link sends a person (static pages, noindex, not in the sitemap). */
+/** The confirm page (static, noindex, not in the sitemap). The email's button links here. */
+export const ALERT_CONFIRM_PAGE_PATH = '/alerts/confirm';
+/** Where a press on that page ends up (static pages, noindex, not in the sitemap). */
 export const ALERT_CONFIRMED_PATH = '/alerts/confirmed';
 export const ALERT_EXPIRED_PATH = '/alerts/expired';
+
+/**
+ * The link in the confirmation email: the confirm PAGE, carrying the token. Opening it confirms
+ * nothing (a mail scanner or link previewer may open it); only the page's button does, by POSTing
+ * the token to /api/alerts-confirm.
+ */
+export function confirmUrl(token) {
+  return `https://theblueboard.co${ALERT_CONFIRM_PAGE_PATH}?t=${encodeURIComponent(token)}`;
+}
+
+// ─── The confirm page's script (src/scripts/alert-confirm.ts), as pure functions ───
+
+/**
+ * The token in the page's address (`location.search`), or null when there is none, more than
+ * one, or it is not in the token shape (then the page shows the expired wording and no button).
+ * @param {string|null|undefined} search
+ * @returns {string|null}
+ */
+export function readConfirmToken(search) {
+  let params;
+  try {
+    params = new URLSearchParams(String(search ?? ''));
+  } catch {
+    return null;
+  }
+  const all = params.getAll('t');
+  return all.length === 1 && isConfirmTokenShape(all[0]) ? all[0] : null;
+}
+
+/**
+ * The address to put in the bar once the token is read (`history.replaceState`): the same path,
+ * query and fragment without `t`, so the token does not linger in the address bar, history,
+ * bookmarks or a later Referer. A string that is not a URL yields the bare page path.
+ * @param {string} href
+ * @returns {string}
+ */
+export function confirmPageCleanUrl(href) {
+  let url;
+  try {
+    url = new URL(String(href));
+  } catch {
+    return ALERT_CONFIRM_PAGE_PATH;
+  }
+  url.searchParams.delete('t');
+  const query = url.searchParams.toString();
+  return `${url.pathname}${query ? `?${query}` : ''}${url.hash}`;
+}
+
+/**
+ * What the page does with the answer to its POST: go to the confirmed or the expired page, or show
+ * "try again" and let the button be pressed again (a network failure, a 5xx, a refusal, anything
+ * unexpected).
+ * @param {number} status  the HTTP status (0 when there was no response)
+ * @param {{status?: string}|null|undefined} body
+ * @returns {{go: string}|{retry: true}}
+ */
+export function confirmResponseAction(status, body) {
+  if (status === 200 && body?.status === 'confirmed') return { go: ALERT_CONFIRMED_PATH };
+  if (status === 200 && body?.status === 'expired') return { go: ALERT_EXPIRED_PATH };
+  return { retry: true };
+}
 
 /**
  * Is this an alert-column update failing because sql/027 has not been applied yet? PostgREST
