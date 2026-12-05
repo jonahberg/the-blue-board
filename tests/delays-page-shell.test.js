@@ -3,8 +3,8 @@
 //   - the served page is the built shell with the /delays head and the brief, cached by state;
 //   - every state (fresh calm, watch, disrupted, stale, missing) passes the build's own CSP hash
 //     check on the SERVED bytes, axe's structural rules, and the SERP length limits;
-//   - one bounded database read per CDN miss: a 30 s memo, a timeout, a query string 308s before
-//     anything is read, and a failed or slow read renders as "cannot confirm", never a 5xx;
+//   - one bounded database read per CDN miss: a 30 s memo and a timeout; a query string is ignored
+//     and never costs a read of its own; a failed or slow read renders as "cannot confirm", never a 5xx;
 //   - a missing shell degrades to the live map, never an error;
 //   - vercel.json routes /delays to the function after the filesystem, /delays/ to /delays, gives
 //     it the site CSP and NOT /api/'s noindex header, and nothing static shadows it;
@@ -43,7 +43,6 @@ vi.mock('node:fs', async (importOriginal) => {
 
 import handler, {
   PAGE_CACHE_CONTROL,
-  REDIRECT_CACHE_CONTROL,
   UNCONFIRMED_CACHE_CONTROL,
   __resetDelaysPageForTests,
   __setBriefReadTimeoutForTests,
@@ -247,23 +246,24 @@ describe.skipIf(!hasDist)('GET /delays on the built shell', () => {
     expect(tag((await call()).body, /data-dp-state="([^"]*)"/)).toBe('stale');
   });
 
-  it('any query string 308s to /delays before anything is read', async () => {
+  it('a query string is ignored: the same page, never a redirect, and many of them share one read', async () => {
     const { row, nowMs } = fixtureRow('calm-afternoon');
     const db = withBriefs([row], nowMs);
-    for (const url of ['/api/delays-page?utm_source=x', '/api/delays-page?page=2&q=united', '/api/delays-page?a']) {
+    for (const url of ['/api/delays-page?utm_source=x', '/api/delays-page?page=2&q=united', '/api/delays-page?a', '/api/delays-page']) {
       const res = await call({ url });
-      expect(res.statusCode, url).toBe(308);
-      expect(res.headers.Location).toBe('/delays');
-      expect(res.headers['Cache-Control']).toBe(REDIRECT_CACHE_CONTROL);
+      expect(res.statusCode, url).toBe(200);
+      expect(res.headers.Location, url).toBeUndefined();
+      expect(tag(res.body, /<link\s+rel="canonical"\s+href="([^"]*)"/), url).toBe('https://theblueboard.co/delays');
+      expect(tag(res.body, /data-dp-state="([^"]*)"/), url).toBe('calm');
     }
-    expect(reads(db)).toBe(0);
-    expect(supabaseMocks.getSupabaseAdmin).not.toHaveBeenCalled();
-    // The query is read from req.url, never the platform's lazy req.query getter.
+    // Crawler-invented parameters cannot cost a database read each: the 30 s memo answers them.
+    expect(reads(db)).toBe(1);
+    // The handler never touches the platform's lazy req.query getter.
     const req = { method: 'GET', headers: {}, url: '/api/delays-page?x=1' };
     Object.defineProperty(req, 'query', { get() { throw new Error('req.query was read'); } });
     const res = createRes();
     await handler(req, res);
-    expect(res.statusCode).toBe(308);
+    expect(res.statusCode).toBe(200);
   });
 
   it('only GET and HEAD; a 429 past the rate limit, never cached', async () => {

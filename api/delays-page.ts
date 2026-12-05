@@ -9,8 +9,10 @@
 //
 // Cost and safety, in the order the handler runs:
 //   - GET and HEAD only; rate limited per IP; a 429 is never cached.
-//   - Any query string → 308 to /delays BEFORE any read, so crawler-invented parameters cannot
-//     split the CDN cache or cost a database read.
+//   - A query string is ignored: no parameter means anything here, the canonical link names
+//     /delays, and the 30 s memo below means crawler-invented parameters cannot cost a database
+//     read each. (Not a redirect to the bare address: a rewrite that ever handed this function a
+//     query of its own would turn that into a cached redirect loop.)
 //   - The shell comes from this function's bundle (vercel.json `includeFiles`), else the deployed
 //     /delays-shell fetched once per instance from the canonical origin (never a host taken from
 //     the request), else a 307 to / — the live map.
@@ -31,18 +33,16 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { VercelRequest, VercelResponse } from './_types.js';
-import { getQuery } from './_query.js';
 import { createRateLimiter } from './_rate-limit.js';
 import { loadLatestBrief, type BriefRow } from './_brief-store.js';
 import { UNAVAILABLE_NOTE, briefResponseBody } from './brief.js';
-import { DELAYS_PATH, DELAYS_SHELL_PATH, renderDelaysPage } from '../src/lib/delays-page.js';
+import { DELAYS_SHELL_PATH, renderDelaysPage } from '../src/lib/delays-page.js';
 import { SITE_URL } from '../src/lib/site.js';
 
 const isRateLimited = createRateLimiter('delays-page', 60);
 
 export const PAGE_CACHE_CONTROL = 'public, max-age=0, s-maxage=120, stale-while-revalidate=600';
 export const UNCONFIRMED_CACHE_CONTROL = 'public, max-age=0, s-maxage=30';
-export const REDIRECT_CACHE_CONTROL = 'public, max-age=3600, s-maxage=86400';
 /** The tier-2 shell fetch gives up after this long. */
 export const SHELL_FETCH_TIMEOUT_MS = 3000;
 /** The brief read gives up after this long; the page then renders as "cannot confirm". */
@@ -138,7 +138,7 @@ async function latestRow(nowMs: number): Promise<{ ok: boolean; row: BriefRow | 
   return { ok: false, row: lastRead?.row ?? null };
 }
 
-function redirect(res: VercelResponse, status: 307 | 308, location: string, cacheControl: string) {
+function redirect(res: VercelResponse, status: 307, location: string, cacheControl: string) {
   res.setHeader('Cache-Control', cacheControl);
   res.setHeader('Location', location);
   return res.status(status).end();
@@ -155,10 +155,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       res.setHeader('Cache-Control', 'no-store');
       return res.status(429).send('Too many requests. Try again in a minute.');
     }
-
-    // One address, one cache entry: no parameter is meaningful here, so any query (utm tags, a
-    // crawler's guesses) goes to the bare page before anything is read.
-    if (Object.keys(getQuery(req)).length > 0) return redirect(res, 308, DELAYS_PATH, REDIRECT_CACHE_CONTROL);
 
     const shell = await loadShell();
     // No shell at all: the live map answers the same question.
