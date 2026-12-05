@@ -14,7 +14,7 @@ const description =
     <header class="mt-6 border-b border-border pb-5">
       <h1 class="text-2xl font-bold tracking-tight text-foreground">Privacy Policy</h1>
       <p class="mt-1.5 font-mono text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-        Effective November 10, 2026
+        Effective December 5, 2026
       </p>
     </header>
 
@@ -22,7 +22,7 @@ const description =
       <p>
         The Blue Board is a free, ad-free United Airlines ops dashboard built by one person. The
         short version: the only personal data we collect ourselves is what you give us when you
-        sign up for email updates, we use it only to send you those updates, and we never sell it.
+        sign up for email, we use it only to send you the emails you asked for, and we never sell it.
         If you donate, the payment processor takes the payment on its own page and tells us about
         the donation (see below).
       </p>
@@ -30,17 +30,22 @@ const description =
       <h2 class="pt-4 text-base font-bold text-foreground">What we collect</h2>
       <ul class="list-disc space-y-1 pl-5">
         <li>
-          <strong class="font-semibold text-foreground">Email address</strong> — only if you join the
-          waitlist or email list.
+          <strong class="font-semibold text-foreground">Email address</strong> — only if you sign up for
+          email.
         </li>
         <li>
-          <strong class="font-semibold text-foreground">Feature request</strong> — optional free-text
-          you can include when signing up.
+          <strong class="font-semibold text-foreground">Disruption emails</strong> — whether you asked for
+          an email when United has a major disruption, and when. If your address was already on the
+          list, asking again is noted with its time but does not switch these emails on; write to us
+          for that.
+        </li>
+        <li>
+          <strong class="font-semibold text-foreground">Feature request</strong> — optional free text,
+          if you sent one with a signup before December 2026 (the form no longer asks).
         </li>
         <li>
           <strong class="font-semibold text-foreground">Source tag</strong> — which page or form you
-          signed up from (e.g. the dashboard's &ldquo;Stay in the loop&rdquo; strip or the dashboard
-          popup).
+          signed up from (e.g. the dashboard's email strip or the sign-up dialog).
         </li>
       </ul>
       <p>
@@ -52,11 +57,12 @@ const description =
       <ul class="list-disc space-y-1 pl-5">
         <li>
           <strong class="font-semibold text-foreground">Supabase</strong> — stores the signup list
-          (email, feature request, source).
+          (email, feature request, source, and your disruption-email answer).
         </li>
         <li>
-          <strong class="font-semibold text-foreground">Resend</strong> — delivers our emails and
-          holds the news-digest subscriber list.
+          <strong class="font-semibold text-foreground">Resend</strong> — delivers our emails, holds
+          the news-digest subscriber list, and holds a copy of the list of people signed up for
+          disruption emails.
         </li>
         <li>
           <strong class="font-semibold text-foreground">Vercel</strong> — hosts the site and collects
@@ -87,8 +93,10 @@ const description =
 
       <h2 class="pt-4 text-base font-bold text-foreground">What it's used for</h2>
       <p>
-        A welcome email when you sign up, plus the launch updates and news digests you asked for.
-        Nothing else.
+        A welcome email when you first sign up. If you signed up for disruption emails, an email when
+        United has a major disruption: something big across United, like a nationwide ground stop
+        or several hubs down at once, and nothing on ordinary days. If you signed up earlier for
+        launch updates and news digests, those. Nothing else.
       </p>
 
       <h2 class="pt-4 text-base font-bold text-foreground">No selling</h2>
