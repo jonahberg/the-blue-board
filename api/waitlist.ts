@@ -14,7 +14,6 @@ import {
   alertsRequested,
   isMissingAlertColumns,
 } from '../src/lib/alert-signup.js';
-import { addToAlertList } from './_alert-signup-list.js';
 import { boundedQuery } from './_bounded.js';
 
 // 5 submissions per IP per hour. Each new address that passes here triggers a welcome email
@@ -85,18 +84,20 @@ function isSourceCheckViolation(error: { code?: string; message?: string } | nul
 //     the same for a new and an existing address: same status, same body, nothing extra awaited.
 //   - A BRAND-NEW row (the NEW_SIGNUP_WINDOW_MS rule) whose request carried the flag is enrolled
 //     after the response by a separate update, guarded by disruption_alerts = false. Enrolled, it
-//     gets the alerts welcome and, when the welcome's daily cap check passes, the Resend segment
-//     sync. Over the cap it stays enrolled and is simply not synced.
-//   - An address ALREADY on the list is never changed: disruption_alerts keeps whatever it was, it
-//     is sent nothing and synced nowhere. A flagged request for it only stamps
+//     gets the alerts welcome (under the daily cap).
+//   - An address ALREADY on the list is never changed: disruption_alerts keeps whatever it was, and
+//     it is sent nothing. A flagged request for it only stamps
 //     disruption_alerts_requested_at (when disruption_alerts is false): a pending, unverified
 //     request, not consent.
 // New addresses are still single opt-in, the site's existing stance: the welcome email's "Didn't
 // sign up?" line is the way out. Nobody already on the list is enrolled (no backfill; sql/027).
 //
+// This endpoint makes NO Resend contact call. Stored consent reaches the Resend alerts segment
+// through the hourly catch-up job, api/cron/sync-alert-list.ts, which reads what is stored here.
+//
 // Before sql/027 is applied the alert updates fail on the missing columns (PostgREST PGRST204, or
-// Postgres 42703): one warning naming the migration, the signup already saved, no sync, and a
-// signup that asked gets the ordinary welcome, since its yes was not stored.
+// Postgres 42703): one warning naming the migration, the signup already saved, and a signup that
+// asked gets the ordinary welcome, since its yes was not stored.
 const MISSING_ALERT_COLUMNS_WARNING =
   'Waitlist disruption_alerts columns missing: apply sql/027_waitlist_disruption_alerts.sql. Signup saved without the alert opt-in';
 
@@ -442,11 +443,10 @@ async function runAlertUpdate(
 // After the response, for a row the upsert has just CREATED (never for an address already on the
 // list, which is never mailed by this endpoint). In order:
 //   1. a flagged signup is enrolled (the guarded update); only a stored yes counts as enrolled;
-//   2. one site-wide daily-cap count, shared by the welcome and the segment sync, failing CLOSED:
-//      when it can't be read, neither runs; over the cap, neither runs (the consent stays stored);
-//   3. the welcome (the alerts one for an enrolled signup, today's otherwise) and, for an enrolled
-//      signup, the Resend segment sync (api/_alert-signup-list.ts), side by side.
-// Without RESEND_API_KEY there is no welcome and no sync, and no count query either. Never rejects.
+//   2. the site-wide daily-cap count, failing CLOSED: when it can't be read, or the cap is passed,
+//      no welcome (an enrolled signup stays enrolled; the hourly job syncs it regardless);
+//   3. the welcome: the alerts one for an enrolled signup, today's otherwise.
+// Without RESEND_API_KEY there is no welcome and no count query either. Never rejects.
 async function afterNewSignup(email: string, alertsYes: boolean): Promise<void> {
   try {
     const enrolled = alertsYes && (await runAlertUpdate(email, alertEnrolmentColumns(), 'enrolment')) === 'updated';
@@ -454,13 +454,10 @@ async function afterNewSignup(email: string, alertsYes: boolean): Promise<void> 
     const recent = await countRecentSignups();
     if (recent === null) return;
     if (recent > WELCOME_EMAIL_DAILY_CAP) {
-      console.warn(
-        `Welcome email skipped: ${recent} signups in the last 24 h is over the daily cap of ${WELCOME_EMAIL_DAILY_CAP}` +
-          (enrolled ? ' (alert-list sync skipped too; the stored consent stays)' : ''),
-      );
+      console.warn(`Welcome email skipped: ${recent} signups in the last 24 h is over the daily cap of ${WELCOME_EMAIL_DAILY_CAP}`);
       return;
     }
-    await Promise.all([sendWelcomeEmail(email, enrolled), enrolled ? addToAlertList(email) : null]);
+    await sendWelcomeEmail(email, enrolled);
   } catch (e) {
     console.error('Welcome email cap check error, email skipped:', e);
   }

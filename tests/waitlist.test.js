@@ -834,106 +834,45 @@ describe('waitlist API', () => {
     });
   });
 
-  describe('the Resend alerts segment', () => {
-    beforeEach(() => {
+  describe('the Resend contacts API', () => {
+    // Since the hourly catch-up job (api/cron/sync-alert-list.ts) fills the alerts segment from
+    // stored consent, the public endpoint makes no Resend contact call at all, configured or not.
+    it('is never touched by the signup endpoint, in any case', async () => {
       process.env.RESEND_API_KEY = 're_test_key';
       process.env.RESEND_ALERTS_SEGMENT_ID = 'seg_alerts';
-    });
-
-    function everyContactsPayload() {
-      return [...mockSegmentsAdd.mock.calls, ...mockContactsCreate.mock.calls].map(([payload]) => payload);
-    }
-
-    it('an enrolled new signup is added to the segment after the response; never with `unsubscribed`', async () => {
-      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-      let resolveAdd;
-      mockSegmentsAdd.mockImplementation(() => new Promise((resolve) => { resolveAdd = resolve; }));
-
-      const res = makeRes();
-      await handler(makeReq({ body: { email: 'Flyer@Example.com', alerts: true } }), res);
-
-      // Answered while the contacts call is still outstanding.
-      expect(res._status).toBe(200);
-      await vi.waitFor(() => expect(mockSegmentsAdd).toHaveBeenCalledTimes(1));
-      expect(mockSegmentsAdd.mock.calls[0][0]).toEqual({ email: 'flyer@example.com', segmentId: 'seg_alerts' });
-      resolveAdd({ data: { id: 'seg_alerts' }, error: null, headers: null });
-      await flushBackground();
-      expect(mockContactsCreate).not.toHaveBeenCalled();
-      expect(log).toHaveBeenCalledWith('alert-list: added (existing contact)');
-      log.mockRestore();
-    });
-
-    it('Resend holds no such contact: it is created inside the segment, still without `unsubscribed`', async () => {
-      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-      mockSegmentsAdd.mockResolvedValue({ data: null, error: { name: 'not_found', statusCode: 404, message: 'Contact not found' }, headers: null });
-      const res = makeRes();
-      await handler(makeReq({ body: { email: 'new@example.com', alerts: true } }), res);
-      await flushBackground();
-      expect(mockContactsCreate).toHaveBeenCalledTimes(1);
-      expect(mockContactsCreate.mock.calls[0][0]).toEqual({ email: 'new@example.com', segments: [{ id: 'seg_alerts' }] });
-      for (const payload of everyContactsPayload()) expect(payload).not.toHaveProperty('unsubscribed');
-      expect(mockContactsUpdate).not.toHaveBeenCalled();
-      expect(log).toHaveBeenCalledWith('alert-list: added (new contact)');
-      log.mockRestore();
-    });
-
-    it('a contact Resend already holds is only added to the segment: create never runs, so an unsubscribe stands', async () => {
-      // Whatever segments.add says short of "no such contact", the sync stops: create (which could
-      // touch an existing contact) is never sent, and contacts.update is never called.
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      for (const error of [
-        { name: 'validation_error', statusCode: 422, message: 'Contact is unsubscribed' },
-        { name: 'not_found', statusCode: 404, message: 'Segment not found' },
-        { name: 'application_error', statusCode: 500, message: 'Internal server error' },
-      ]) {
-        mockSegmentsAdd.mockResolvedValueOnce({ data: null, error, headers: null });
+      const cases = [
+        { row: null, body: { email: 'new.yes@example.com', alerts: true } }, // enrolled new signup
+        { row: null, body: { email: 'new.no@example.com' } }, // new, no flag
+        { row: existingRow(), body: { email: 'old.yes@example.com', alerts: true } }, // pending request
+        { row: existingRow(), body: { email: 'old.no@example.com' } },
+        { row: { data: null, error: { message: 'db error' } }, body: { email: 'fail@example.com', alerts: true } },
+      ];
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      for (const { row, body } of cases) {
+        upsertResult = row ?? { data: { created_at: new Date().toISOString(), id: 1 }, error: null };
         const res = makeRes();
-        await handler(makeReq({ body: { email: 'a@b.com', alerts: true } }), res);
+        await handler(makeReq({ body }), res);
         await flushBackground();
-        expect(res._status).toBe(200);
       }
-      expect(mockSegmentsAdd).toHaveBeenCalledTimes(3);
+      // Under the cap and over it, with the count unreadable: still no contacts call.
+      for (const count of [{ count: WELCOME_EMAIL_DAILY_CAP + 1, error: null }, { count: null, error: { message: 'timeout' } }]) {
+        countResult = count;
+        upsertResult = { data: { created_at: new Date().toISOString(), id: 1 }, error: null };
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await handler(makeReq({ body: { email: 'capped@example.com', alerts: true } }), makeRes());
+        await flushBackground();
+        warn.mockRestore();
+      }
+      expect(mockSegmentsAdd).not.toHaveBeenCalled();
       expect(mockContactsCreate).not.toHaveBeenCalled();
       expect(mockContactsUpdate).not.toHaveBeenCalled();
-      for (const payload of everyContactsPayload()) expect(payload).not.toHaveProperty('unsubscribed');
-      expect(warn).toHaveBeenCalledWith('alert-list: failed (segments.add: validation_error 422)');
-      warn.mockRestore();
+      // Only welcome emails went through the SDK.
+      expect(mockEmailSend).toHaveBeenCalledTimes(2);
+      errorSpy.mockRestore();
     });
 
-    it('an address already on the list is synced nowhere, even with the flag', async () => {
-      upsertResult = existingRow();
-      const res = makeRes();
-      await handler(makeReq({ body: { email: 'old@example.com', alerts: true } }), res);
-      await flushBackground();
-      expect(mockSegmentsAdd).not.toHaveBeenCalled();
-      expect(mockContactsCreate).not.toHaveBeenCalled();
-    });
-
-    it('no flag: no contacts call', async () => {
-      const res = makeRes();
-      await handler(makeReq({ body: { email: 'a@b.com' } }), res);
-      await flushBackground();
-      expect(mockSegmentsAdd).not.toHaveBeenCalled();
-      expect(mockContactsCreate).not.toHaveBeenCalled();
-    });
-
-    it('no RESEND_ALERTS_SEGMENT_ID: enrolled, but no contacts call and no alert-list log line', async () => {
-      delete process.env.RESEND_ALERTS_SEGMENT_ID;
-      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const res = makeRes();
-      await handler(makeReq({ body: { email: 'a@b.com', alerts: true } }), res);
-      await flushBackground();
-      expect(res._status).toBe(200);
-      expect(mockUpdate).toHaveBeenCalledTimes(1);
-      expect(mockSegmentsAdd).not.toHaveBeenCalled();
-      const lines = [...log.mock.calls, ...warn.mock.calls].map((args) => args.join(' '));
-      expect(lines.filter((line) => line.includes('alert-list'))).toEqual([]);
-      log.mockRestore();
-      warn.mockRestore();
-    });
-
-    it('over the daily cap: the consent stays stored, nothing is synced or sent', async () => {
+    it('over the daily cap an enrolled signup stays enrolled and gets no welcome', async () => {
+      process.env.RESEND_API_KEY = 're_test_key';
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       countResult = { count: WELCOME_EMAIL_DAILY_CAP + 1, error: null };
       const res = makeRes();
@@ -941,94 +880,8 @@ describe('waitlist API', () => {
       await flushBackground();
       expect(res._status).toBe(200);
       expect(mockUpdate.mock.calls[0][0]).toHaveProperty('disruption_alerts', true);
-      expect(mockSegmentsAdd).not.toHaveBeenCalled();
       expect(mockEmailSend).not.toHaveBeenCalled();
-      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/daily cap of 50 \(alert-list sync skipped too; the stored consent stays\)/));
-      warn.mockRestore();
-    });
-
-    it('the cap count cannot be read: fails closed, no sync and no welcome', async () => {
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      countResult = { count: null, error: { message: 'statement timeout' } };
-      const res = makeRes();
-      await handler(makeReq({ body: { email: 'a@b.com', alerts: true } }), res);
-      await flushBackground();
-      expect(res._status).toBe(200);
-      expect(mockSegmentsAdd).not.toHaveBeenCalled();
-      expect(mockEmailSend).not.toHaveBeenCalled();
-      errorSpy.mockRestore();
-    });
-
-    it('the welcome and the sync share ONE cap count', async () => {
-      const res = makeRes();
-      await handler(makeReq({ body: { email: 'a@b.com', alerts: true } }), res);
-      await flushBackground();
-      expect(mockCountSelect).toHaveBeenCalledTimes(1);
-      expect(mockEmailSend).toHaveBeenCalledTimes(1);
-      expect(mockSegmentsAdd).toHaveBeenCalledTimes(1);
-    });
-
-    it('before sql/027 the consent was not stored, so nothing goes to the segment', async () => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      updateResult = PGRST204;
-      const res = makeRes();
-      await handler(makeReq({ body: { email: 'a@b.com', alerts: true } }), res);
-      await flushBackground();
-      expect(res._status).toBe(200);
-      expect(mockSegmentsAdd).not.toHaveBeenCalled();
-      expect(mockContactsCreate).not.toHaveBeenCalled();
-      warn.mockRestore();
-    });
-
-    it('the guarded update changed no row: not enrolled, not synced', async () => {
-      updateResult = { data: [], error: null };
-      const res = makeRes();
-      await handler(makeReq({ body: { email: 'a@b.com', alerts: true } }), res);
-      await flushBackground();
-      expect(mockSegmentsAdd).not.toHaveBeenCalled();
-      expect(mockEmailSend.mock.calls[0][0].subject).toBe('Welcome aboard ✈️');
-    });
-
-    it('a failed upsert syncs nothing and updates nothing', async () => {
-      upsertResult = { data: null, error: { message: 'db error' } };
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const res = makeRes();
-      await handler(makeReq({ body: { email: 'a@b.com', alerts: true } }), res);
-      await flushBackground();
-      expect(res._status).toBe(500);
-      expect(mockUpdate).not.toHaveBeenCalled();
-      expect(mockSegmentsAdd).not.toHaveBeenCalled();
-      errorSpy.mockRestore();
-    });
-
-    it('a sync failure never fails the signup, and no log line holds the address', async () => {
-      const email = 'secret.flyer@example.com';
-      const spies = ['log', 'warn', 'error', 'info'].map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
-      mockSegmentsAdd.mockResolvedValue({ data: null, error: { name: 'not_found', statusCode: 404, message: `Contact ${email} not found` }, headers: null });
-      mockContactsCreate.mockRejectedValue(new Error(`fetch failed: https://api.resend.com/contacts (${email})`));
-
-      const res = makeRes();
-      await handler(makeReq({ body: { email, alerts: true } }), res);
-      await expect(flushBackground()).resolves.toBeUndefined();
-
-      expect(res._status).toBe(200);
-      expect(res._json).toEqual({ success: true });
-      expect(mockContactsCreate).toHaveBeenCalledTimes(1);
-      const lines = spies.flatMap((spy) => spy.mock.calls.map((args) => args.map(String).join(' ')));
-      expect(lines).toContain('alert-list: failed (threw: Error)');
-      for (const line of lines) expect(line).not.toContain(email);
-      spies.forEach((spy) => spy.mockRestore());
-    });
-
-    it('a sending-only key: the signup succeeds, the log says why the segment was not updated', async () => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      mockSegmentsAdd.mockResolvedValue({ data: null, error: { name: 'restricted_api_key', statusCode: 401, message: 'This API key is restricted to only send emails' }, headers: null });
-      const res = makeRes();
-      await handler(makeReq({ body: { email: 'a@b.com', alerts: true } }), res);
-      await flushBackground();
-      expect(res._status).toBe(200);
-      expect(mockContactsCreate).not.toHaveBeenCalled();
-      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^alert-list: failed \(segments\.add: restricted_api_key 401: .*full-access/));
+      expect(warn).toHaveBeenCalledWith('Welcome email skipped: 51 signups in the last 24 h is over the daily cap of 50');
       warn.mockRestore();
     });
   });
