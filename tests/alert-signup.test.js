@@ -17,6 +17,11 @@ import {
   ALERT_CONFIRMED_PAGE_TEXT,
   ALERT_CONFIRMED_PAGE_TITLE,
   ALERT_CONFIRMED_PATH,
+  ALERT_CONFIRM_PAGE_NOSCRIPT,
+  ALERT_CONFIRM_PAGE_PATH,
+  ALERT_CONFIRM_PAGE_RETRY,
+  ALERT_CONFIRM_PAGE_TEXT,
+  ALERT_CONFIRM_PAGE_TITLE,
   ALERT_EXPIRED_PAGE_FALLBACK,
   ALERT_EXPIRED_PAGE_TEXT,
   ALERT_EXPIRED_PAGE_TITLE,
@@ -38,12 +43,15 @@ import {
   alertRequestColumns,
   alertsRequested,
   confirmLinkLive,
+  confirmPageCleanUrl,
+  confirmResponseAction,
   confirmUrl,
   confirmationDue,
   contactPathEmail,
   isConfirmTokenShape,
   isContactNotFound,
   isMissingAlertColumns,
+  readConfirmToken,
 } from '../src/lib/alert-signup.js';
 
 /** Every string a visitor sees on the ask itself (the dialog, the strip, the card). */
@@ -73,6 +81,10 @@ const CONFIRM_STRINGS = [
   ALERT_EXPIRED_PAGE_TITLE,
   ALERT_EXPIRED_PAGE_TEXT,
   ALERT_EXPIRED_PAGE_FALLBACK,
+  ALERT_CONFIRM_PAGE_TITLE,
+  ALERT_CONFIRM_PAGE_TEXT,
+  ALERT_CONFIRM_PAGE_RETRY,
+  ALERT_CONFIRM_PAGE_NOSCRIPT,
 ];
 // No number or frequency of EMAILS. ("at once" in "several hubs down at once" is about the hubs;
 // "14 days" in the link note and the expired page is the link's life, not a frequency.)
@@ -158,9 +170,20 @@ describe('the confirmation email and its pages', () => {
     );
   });
 
-  it('the link carries the token and nothing else', () => {
+  it('the email links to the confirm PAGE (a press there confirms; opening the link does not)', () => {
     const token = 'A'.repeat(43);
-    expect(confirmUrl(token)).toBe(`https://theblueboard.co/api/alerts-confirm?t=${token}`);
+    expect(ALERT_CONFIRM_PAGE_PATH).toBe('/alerts/confirm');
+    expect(confirmUrl(token)).toBe(`https://theblueboard.co/alerts/confirm?t=${token}`);
+  });
+
+  it('the confirm page: one line on what, one button, a retry line, a no-script line', () => {
+    expect(ALERT_CONFIRM_PAGE_TITLE).toBe('Confirm your disruption emails');
+    expect(ALERT_CONFIRM_PAGE_TEXT).toBe(
+      'Press the button to get an email when United has a major disruption, like a nationwide ground stop or several hubs down at once.',
+    );
+    expect(ALERT_CONFIRM_BUTTON).toBe('Yes, email me');
+    expect(ALERT_CONFIRM_PAGE_RETRY).toBe('That didn’t go through. Please try again.');
+    expect(ALERT_CONFIRM_PAGE_NOSCRIPT).toBe('Confirming needs JavaScript; or write to hello@theblueboard.co.');
   });
 });
 
@@ -351,5 +374,36 @@ describe('contactPathEmail: the address as a path segment for contacts.segments.
     expect(contactPathEmail('a?b@example.com')).toBe('a%3Fb%40example.com');
     expect(contactPathEmail('a#b@example.com')).toBe('a%23b%40example.com');
     expect(contactPathEmail('a%b@example.com')).toBe('a%25b%40example.com');
+  });
+});
+
+describe('the confirm page script, as pure functions', () => {
+  const token = 'Ab0_-'.repeat(8) + 'xyz';
+
+  it('readConfirmToken: the `t` of the address, only in the token shape', () => {
+    expect(readConfirmToken(`?t=${token}`)).toBe(token);
+    expect(readConfirmToken(`?x=1&t=${token}`)).toBe(token);
+    expect(readConfirmToken(`t=${token}`)).toBe(token);
+    for (const bad of ['', '?', '?t=', '?t=short', `?t=${token}x`, `?t=${token.slice(1)}=`, '?token=' + token, undefined, null]) {
+      expect(readConfirmToken(bad), String(bad)).toBeNull();
+    }
+    // A repeated t is ambiguous: refused.
+    expect(readConfirmToken(`?t=${token}&t=${token}`)).toBeNull();
+  });
+
+  it('confirmPageCleanUrl: the same page without `t`, keeping anything else', () => {
+    expect(confirmPageCleanUrl(`https://theblueboard.co/alerts/confirm?t=${token}`)).toBe('/alerts/confirm');
+    expect(confirmPageCleanUrl(`https://theblueboard.co/alerts/confirm?t=${token}&utm_source=x#top`)).toBe('/alerts/confirm?utm_source=x#top');
+    expect(confirmPageCleanUrl('https://theblueboard.co/alerts/confirm')).toBe('/alerts/confirm');
+    expect(confirmPageCleanUrl('not a url')).toBe('/alerts/confirm');
+  });
+
+  it('confirmResponseAction: where a press ends up', () => {
+    expect(confirmResponseAction(200, { status: 'confirmed' })).toEqual({ go: '/alerts/confirmed' });
+    expect(confirmResponseAction(200, { status: 'expired' })).toEqual({ go: '/alerts/expired' });
+    // Anything else: show "try again" and let them press again.
+    for (const [status, body] of [[500, null], [503, { status: 'error' }], [429, null], [200, null], [200, { status: 'weird' }], [403, { error: 'Forbidden' }], [0, null]]) {
+      expect(confirmResponseAction(status, body), `${status}`).toEqual({ retry: true });
+    }
   });
 });

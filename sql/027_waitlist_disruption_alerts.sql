@@ -9,11 +9,11 @@
 --
 -- THE MODEL. The public form never enrols anyone. A signup that asks (`alerts: true`) records the
 -- request and is sent a confirmation email (at most one a day per address, within the site's daily
--- email cap; deferred to the hourly job when over it). Clicking the link (api/alerts-confirm.ts) is
--- the consent. Only confirmed rows are copied to the Resend segment RESEND_ALERTS_SEGMENT_ID.
+-- email cap; deferred to the hourly job when over it). Its link opens a page (/alerts/confirm) whose
+-- button, a POST to api/alerts-confirm.ts, is the consent; opening the link alone confirms nothing. Only confirmed rows are copied to the Resend segment RESEND_ALERTS_SEGMENT_ID.
 --
---   disruption_alerts                  CONFIRMED. true only once the confirmation link was clicked
---                                      within 14 days of being sent. Default false: nobody already on
+--   disruption_alerts                  CONFIRMED. true only once the button on the confirm page was
+--                                      pressed within 14 days of the email being sent. Default false: nobody already on
 --                                      the list is enrolled, and there is no backfill.
 --   disruption_alerts_at               when it was confirmed.
 --   disruption_alerts_requested_at     the last time the form asked for this address. It is a
@@ -22,7 +22,7 @@
 --   disruption_alerts_token_hash       the sha-256 (hex) of the newest confirmation token. The token
 --                                      itself is only ever in the email. A newer confirmation replaces
 --                                      it, so only the newest link works. Kept after confirming, so a
---                                      second click lands on the same "confirmed" page. Unique.
+--                                      second press still answers "confirmed". Unique.
 --   disruption_alerts_confirm_sent_at  when that confirmation email went out. Null with a recent
 --                                      request means it is owed (over the daily cap, or the send
 --                                      failed): the hourly job sends it.

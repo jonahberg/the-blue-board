@@ -759,7 +759,7 @@ describe('waitlist API', () => {
       await signup({ email: 'a@b.com', alerts: true });
       const hash = updates.find((u) => u.kind === 'claim').payload.disruption_alerts_token_hash;
       expect(hash).toMatch(/^[0-9a-f]{64}$/);
-      const token = mockEmailSend.mock.calls[0][0].text.match(/alerts-confirm\?t=([A-Za-z0-9_-]{43})/)[1];
+      const token = mockEmailSend.mock.calls[0][0].text.match(/alerts\/confirm\?t=([A-Za-z0-9_-]{43})/)[1];
       expect(JSON.stringify(updates)).not.toContain(token);
       expect(JSON.stringify(mockUpsert.mock.calls)).not.toContain(token);
     });

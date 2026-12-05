@@ -1,39 +1,34 @@
-// GET /api/alerts-confirm?t=<token> — the click in the confirmation email that IS the consent to
-// disruption emails (confirmed opt-in, Dec 2026; api/_alert-confirm.ts sends the email).
+// POST /api/alerts-confirm { token } — the press of "Yes, email me" on the confirm page
+// (src/pages/alerts/confirm.astro, src/scripts/alert-confirm.ts) that IS the consent to disruption
+// emails (confirmed opt-in, Dec 2026; api/_alert-confirm.ts sends the email that links there).
 //
-//   1. GET only (405 otherwise); rate limited per IP; every answer is Cache-Control: no-store.
-//   2. A token that is not 43 base64url characters never reaches the database.
-//   3. Its sha-256 is looked up (disruption_alerts_token_hash, unique). Unknown → the expired page.
-//   4. Already confirmed → the confirmed page (a second click lands where the first did; the hash is
-//      kept for that). Otherwise the link must have been sent within 14 days → set disruption_alerts
-//      and disruption_alerts_at, guarded by disruption_alerts = false so it is set once → the
-//      confirmed page. Older, or a send that was given back (no sent time) → the expired page.
-//   5. A database failure → 503 with a plain sentence; the link can be clicked again.
+// WHY A PRESS, NOT A CLICK. Mail scanners and link previewers open the links in an email. The email
+// therefore links to a static page, and only that page's button, by POSTing the token here,
+// confirms. A GET is refused (405) whatever it carries, so opening a link can never confirm.
 //
-// Every answer is a 303 to one of two static pages (src/pages/alerts/, noindex, not in the sitemap)
-// carrying nothing from the request, so it never reveals an address. One log line per click, with
-// no token, hash or address:
+//   1. POST only (OPTIONS answers the preflight); the same origin allow-list as api/waitlist.ts
+//      (api/_allowed-origin.ts); rate limited per IP; every answer is Cache-Control: no-store.
+//   2. A token that is not 43 base64url characters never reaches the database: { status: 'expired' }.
+//   3. Its sha-256 is looked up (disruption_alerts_token_hash, unique). Unknown → expired.
+//   4. Already confirmed → { status: 'confirmed' } (a repeat press answers the same; the hash is
+//      kept for that). Otherwise the email must have been sent within 14 days → set
+//      disruption_alerts and disruption_alerts_at, guarded by disruption_alerts = false so it is set
+//      once → confirmed. Older, or a send that was given back (no sent time) → expired.
+//   5. A database failure → 503 { status: 'error' }; the page says to try again.
+//
+// The answer carries nothing but that status, so it never reveals an address. One log line per
+// press, with no token, hash or address:
 //   alerts-confirm: confirmed | already confirmed | expired | unknown | failed (<step>: <code>)
-//
-// KNOWN LIMIT: mail scanners and link prefetchers issue GETs too, so a click proves the mailbox
-// received the email, not that a person chose to confirm. The fix, if it is wanted, is a GET page
-// whose button POSTs.
 
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { createRateLimiter } from './_rate-limit.js';
-import { getQuery } from './_query.js';
+import { isAllowedOrigin } from './_allowed-origin.js';
 import { getSupabase } from './_supabase.js';
 import { boundedQuery } from './_bounded.js';
 import { hashConfirmToken } from './_alert-confirm.js';
-import {
-  ALERT_CONFIRMED_PATH,
-  ALERT_EXPIRED_PATH,
-  alertConfirmedColumns,
-  confirmLinkLive,
-  isConfirmTokenShape,
-} from '../src/lib/alert-signup.js';
+import { alertConfirmedColumns, confirmLinkLive, isConfirmTokenShape } from '../src/lib/alert-signup.js';
 
-// 30 clicks per IP per hour: plenty for a person, nothing for guessing (the token space is 2^256).
+// 30 presses per IP per hour: plenty for a person, nothing for guessing (the token space is 2^256).
 const isRateLimited = createRateLimiter('alerts-confirm', 30, 60 * 60 * 1000);
 const QUERY_TIMEOUT_MS = 3000;
 
@@ -41,34 +36,53 @@ function codeOf(error: { code?: string } | null | undefined): string {
   return String(error?.code ?? 'error').replace(/[^A-Za-z0-9_]+/g, '_').slice(0, 20) || 'error';
 }
 
-function redirect(res: VercelResponse, path: string) {
-  res.setHeader('Location', path);
-  return res.status(303).end();
+/** The token from the JSON body (parsed by the platform, or a string when it was not). */
+function tokenOf(body: unknown): unknown {
+  let parsed: unknown = body;
+  if (typeof body === 'string') {
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return undefined;
+    }
+  }
+  return parsed && typeof parsed === 'object' ? (parsed as { token?: unknown }).token : undefined;
+}
+
+function answer(res: VercelResponse, status: 'confirmed' | 'expired', line: string) {
+  console.log(`alerts-confirm: ${line}`);
+  return res.status(200).json({ status });
 }
 
 function unavailable(res: VercelResponse, reason: string) {
   console.warn(`alerts-confirm: failed (${reason})`);
-  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  return res.status(503).send('Something went wrong on our side. Please click the link again in a few minutes.');
+  return res.status(503).json({ status: 'error' });
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
-  if (req.method !== 'GET') {
-    res.setHeader('Allow', 'GET');
-    return res.status(405).end();
-  }
-  if (isRateLimited(req)) {
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    return res.status(429).send('Too many tries. Please wait a while and click the link again.');
-  }
+  const origin = req.headers?.origin || '';
+  const allowed = isAllowedOrigin(typeof origin === 'string' ? origin : '');
 
-  const t = getQuery(req).t;
-  if (!isConfirmTokenShape(t)) {
-    console.log('alerts-confirm: unknown');
-    return redirect(res, ALERT_EXPIRED_PATH);
+  if (req.method === 'OPTIONS') {
+    if (!allowed) return res.status(403).json({ error: 'Forbidden' });
+    res.setHeader('Access-Control-Allow-Origin', origin as string);
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    return res.status(204).end();
   }
-  const hash = hashConfirmToken(t as string);
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+  if (!allowed) return res.status(403).json({ error: 'Forbidden' });
+  res.setHeader('Access-Control-Allow-Origin', origin as string);
+
+  if (isRateLimited(req)) return res.status(429).json({ status: 'error' });
+
+  const token = tokenOf(req.body);
+  if (!isConfirmTokenShape(token)) return answer(res, 'expired', 'unknown');
+  const hash = hashConfirmToken(token as string);
 
   try {
     const found = (await boundedQuery(
@@ -83,18 +97,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       error: { code?: string } | null;
     };
     if (found.error) return unavailable(res, `lookup: ${codeOf(found.error)}`);
-    if (!found.data) {
-      console.log('alerts-confirm: unknown');
-      return redirect(res, ALERT_EXPIRED_PATH);
-    }
-    if (found.data.disruption_alerts === true) {
-      console.log('alerts-confirm: already confirmed');
-      return redirect(res, ALERT_CONFIRMED_PATH);
-    }
-    if (!confirmLinkLive(found.data.disruption_alerts_confirm_sent_at)) {
-      console.log('alerts-confirm: expired');
-      return redirect(res, ALERT_EXPIRED_PATH);
-    }
+    if (!found.data) return answer(res, 'expired', 'unknown');
+    if (found.data.disruption_alerts === true) return answer(res, 'confirmed', 'already confirmed');
+    if (!confirmLinkLive(found.data.disruption_alerts_confirm_sent_at)) return answer(res, 'expired', 'expired');
 
     const confirmed = (await boundedQuery(
       getSupabase()
@@ -105,8 +110,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       QUERY_TIMEOUT_MS,
     )) as { error: { code?: string } | null };
     if (confirmed.error) return unavailable(res, `confirm: ${codeOf(confirmed.error)}`);
-    console.log('alerts-confirm: confirmed');
-    return redirect(res, ALERT_CONFIRMED_PATH);
+    return answer(res, 'confirmed', 'confirmed');
   } catch (e: any) {
     return unavailable(res, `threw ${String(e?.name ?? 'Error').replace(/[^A-Za-z0-9_]+/g, '_').slice(0, 30)}`);
   }

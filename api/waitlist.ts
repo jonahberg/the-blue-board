@@ -1,6 +1,7 @@
 import { waitUntil } from '@vercel/functions';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { createRateLimiter } from './_rate-limit.js';
+import { isAllowedOrigin } from './_allowed-origin.js';
 import { getSupabase } from './_supabase.js';
 import { buildEmailFooterHtml, listUnsubscribeHeaders } from './_email-footer.js';
 import { SOCIAL_PROOF_USERS, HUB_LINE_LONG } from '../src/data/facts.js';
@@ -24,10 +25,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAIL_LENGTH = 254;
 
 // Browsers send Origin on every fetch POST, same-origin included, so a request without one is not
-// from the site and is refused like a foreign origin.
-function isAllowedOrigin(origin: string): boolean {
-  return origin === 'https://theblueboard.co' || /^http:\/\/localhost(:\d+)?$/.test(origin);
-}
+// from the site and is refused like a foreign origin (api/_allowed-origin.ts, shared with
+// api/alerts-confirm.ts).
 
 // Site-wide ceiling on welcome emails: at most this many per rolling 24 h, counted as waitlist rows
 // created in that window. Real traffic is a few signups a week; the cap protects the sending
@@ -82,7 +81,8 @@ function isSourceCheckViolation(error: { code?: string; message?: string } | nul
 //     the cap or on a failed send, disruption_alerts_confirm_sent_at stays null and the hourly job
 //     (api/cron/sync-alert-list.ts) sends it later.
 //   - A flagged NEW signup gets only the confirmation email, not the welcome as well.
-//   - The click on the email's link (api/alerts-confirm.ts) is the consent: only it sets
+//   - The press of the button on the page the email links to (/alerts/confirm, which POSTs to
+//     api/alerts-confirm.ts) is the consent: only it sets
 //     disruption_alerts. Only confirmed rows reach the Resend segment (the hourly job).
 //   - This endpoint makes no Resend contact call. A request without the flag behaves as before.
 // Before sql/027 is applied the request's update fails on the missing columns (PostgREST PGRST204,

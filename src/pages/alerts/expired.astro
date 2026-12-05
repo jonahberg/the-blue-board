@@ -1,8 +1,9 @@
 ---
 /**
- * /alerts/expired — where the disruption-email confirmation link lands when it cannot confirm: the
- * token is unknown (a newer sign-up replaced it, or it was mistyped) or the link is 14 days old or
- * more (api/alerts-confirm.ts). Static, `noindex`, not in the sitemap, no script, nothing from the
+ * /alerts/expired — where the confirm page (/alerts/confirm) goes when its button cannot confirm: the
+ * token is unknown (a newer sign-up replaced it, or it was mistyped) or the email is 14 days old or
+ * more (api/alerts-confirm.ts answered `expired`). The confirm page shows the same words itself when
+ * its address carries no usable token. Static, `noindex`, not in the sitemap, no script, nothing from the
  * request. Words from src/lib/alert-signup.js.
  *
  * "Sign up again" opens the dashboard's sign-up (`/?waitlist=1`). In a browser that has already

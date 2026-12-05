@@ -345,7 +345,7 @@ export function postDelayExplain(
 /**
  * The email signup. `alerts: true` asks for "Email me when United has a major disruption"
  * (Dec 2026), the one promise every ask now makes. It is a request, not consent: the API emails a
- * confirmation link, and only the click on it adds the address. The answer is the same for a new
+ * confirmation link, and only the button on the page it opens adds the address. The answer is the same for a new
  * and an existing address. (The API still accepts a `featureRequest` from older cached pages; the
  * form stopped asking for one.)
  */

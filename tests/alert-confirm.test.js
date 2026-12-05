@@ -1,7 +1,8 @@
 // Confirmed opt-in for disruption emails (Dec 2026):
 //   api/_alert-confirm.ts   the token (stored only as a sha-256 hash), the confirmation email, and the
 //                           guarded claim-then-send that allows one confirmation per address a day;
-//   api/alerts-confirm.ts   GET ?t=<token>: the click that is the consent, then a 303 to a static page.
+//   api/alerts-confirm.ts   POST {token} from the confirm page's button: the press that is the consent.
+//                           GET is refused (405), so a scanner or previewer opening the link confirms nothing.
 // Supabase and Resend are mocked: no test reaches either.
 import { createHash } from 'node:crypto';
 
@@ -128,7 +129,9 @@ describe('the confirmation email', () => {
 
   it('one button to the link, one sentence on what and that it is rare, the do-nothing line', () => {
     expect(email.subject).toBe('Confirm: email me when United has a major disruption');
-    const link = `https://theblueboard.co/api/alerts-confirm?t=${token}`;
+    // The button goes to the confirm PAGE, not to the API: opening the link confirms nothing.
+    const link = `https://theblueboard.co/alerts/confirm?t=${token}`;
+    expect(email.html).not.toContain('/api/alerts-confirm');
     expect(email.html.match(/<a /g)?.length).toBeGreaterThanOrEqual(1);
     expect(email.html).toMatch(new RegExp(`<a href="${link.replace(/[.?]/g, '\\$&')}"[^>]*>\\s*Yes, email me\\s*</a>`));
     expect(email.html).toContain('Click below and I’ll email you when United has a major disruption');
@@ -180,7 +183,7 @@ describe('sendAlertConfirmation: claim, then send', () => {
     expect(options.idempotencyKey).toBe(`alert-confirm/${hash.slice(0, 40)}`);
     expect(options.signal).toBeInstanceOf(AbortSignal);
     // The token is in the email, its hash in the table, and they match.
-    const token = payload.text.match(/alerts-confirm\?t=([A-Za-z0-9_-]{43})/)[1];
+    const token = payload.text.match(/alerts\/confirm\?t=([A-Za-z0-9_-]{43})/)[1];
     expect(sha256(token)).toBe(hash);
     expect(JSON.stringify(calls)).not.toContain(token);
   });
@@ -256,15 +259,13 @@ describe('sendAlertConfirmation: claim, then send', () => {
   });
 });
 
-// ── GET /api/alerts-confirm ──
+// ── POST /api/alerts-confirm ──
 
 let ipCounter = 1;
-function makeReq({ t, method = 'GET', ip } = {}) {
-  return {
-    method,
-    query: t === undefined ? {} : { t },
-    headers: { 'x-real-ip': ip ?? `10.9.0.${ipCounter++}` },
-  };
+function makeReq({ token, body, method = 'POST', origin = 'https://theblueboard.co', ip } = {}) {
+  const headers = { 'x-real-ip': ip ?? `10.9.0.${ipCounter++}` };
+  if (origin !== null) headers.origin = origin;
+  return { method, headers, body: body !== undefined ? body : token === undefined ? {} : { token } };
 }
 function makeRes() {
   const res = {
@@ -280,30 +281,57 @@ function makeRes() {
   return res;
 }
 
-describe('GET /api/alerts-confirm', () => {
+describe('POST /api/alerts-confirm (the confirm page\'s button)', () => {
   const token = 'Q'.repeat(43);
   const hash = sha256(token);
   const now = Date.now();
   const sentDaysAgo = (d) => new Date(now - d * 86_400_000).toISOString();
 
-  async function click(t = token, opts = {}) {
+  async function press(opts = {}) {
     const res = makeRes();
-    await confirmHandler(makeReq({ t, ...opts }), res);
+    await confirmHandler(makeReq({ token, ...opts }), res);
     return res;
   }
 
-  it('a fresh link: looks up the hash, confirms once, 303 to the confirmed page, no-store', async () => {
+  it('GET never changes a row: 405, whatever it carries', async () => {
     results.lookup = { data: { disruption_alerts: false, disruption_alerts_confirm_sent_at: sentDaysAgo(1) }, error: null };
-    const res = await click();
-    expect(res._status).toBe(303);
-    expect(res._headers.location).toBe('/alerts/confirmed');
+    for (const method of ['GET', 'HEAD', 'PUT', 'DELETE']) {
+      const res = makeRes();
+      await confirmHandler({ method, url: `/api/alerts-confirm?t=${token}`, headers: { origin: 'https://theblueboard.co', 'x-real-ip': '10.5.5.5' }, query: { t: token } }, res);
+      expect(res._status, method).toBe(405);
+      expect(res._headers.allow).toBe('POST, OPTIONS');
+      expect(res._headers['cache-control']).toBe('no-store');
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('a preflight from the site is answered; one from elsewhere is refused', async () => {
+    const ok = await press({ method: 'OPTIONS' });
+    expect(ok._status).toBe(204);
+    expect(ok._headers['access-control-allow-origin']).toBe('https://theblueboard.co');
+    expect((await press({ method: 'OPTIONS', origin: 'https://evil.example' }))._status).toBe(403);
+  });
+
+  it('a cross-origin POST, or one with no Origin, is refused before anything is read', async () => {
+    for (const origin of ['https://evil.example', 'https://theblueboard.co.evil.com', 'http://theblueboard.co', 'null', '', null]) {
+      const res = await press({ origin });
+      expect(res._status, String(origin)).toBe(403);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('a good token confirms once: guarded update, JSON confirmed, no-store', async () => {
+    results.lookup = { data: { disruption_alerts: false, disruption_alerts_confirm_sent_at: sentDaysAgo(1) }, error: null };
+    const res = await press();
+    expect(res._status).toBe(200);
+    expect(res._body).toEqual({ status: 'confirmed' });
     expect(res._headers['cache-control']).toBe('no-store');
+    expect(res._headers['access-control-allow-origin']).toBe('https://theblueboard.co');
 
     const lookup = calls.find((c) => c.kind === 'lookup');
     expect(lookup.filters).toEqual([['eq', 'disruption_alerts_token_hash', hash]]);
     const confirm = calls.find((c) => c.kind === 'confirm');
     expect(confirm.payload).toEqual({ disruption_alerts: true, disruption_alerts_at: expect.any(String) });
-    // Sets the flag only once (guarded), and keeps the hash.
     expect(confirm.filters).toEqual([
       ['eq', 'disruption_alerts_token_hash', hash],
       ['eq', 'disruption_alerts', false],
@@ -312,96 +340,92 @@ describe('GET /api/alerts-confirm', () => {
     expect(everyLogged()).toEqual(['alerts-confirm: confirmed']);
   });
 
-  it('reads the token from the URL, as production sends it', async () => {
+  it('localhost may press too (the dev server)', async () => {
     results.lookup = { data: { disruption_alerts: false, disruption_alerts_confirm_sent_at: sentDaysAgo(1) }, error: null };
-    const res = makeRes();
-    await confirmHandler({ method: 'GET', url: `/api/alerts-confirm?t=${token}`, headers: { 'x-real-ip': '10.8.8.8' } }, res);
-    expect(res._headers.location).toBe('/alerts/confirmed');
-    expect(calls.find((c) => c.kind === 'lookup').filters).toEqual([['eq', 'disruption_alerts_token_hash', hash]]);
+    expect((await press({ origin: 'http://localhost:4321' }))._body).toEqual({ status: 'confirmed' });
   });
 
-  it('a second click lands on the same confirmed page and writes nothing', async () => {
+  it('a repeat press answers confirmed and writes nothing', async () => {
     results.lookup = { data: { disruption_alerts: true, disruption_alerts_confirm_sent_at: sentDaysAgo(1) }, error: null };
-    const res = await click();
-    expect(res._status).toBe(303);
-    expect(res._headers.location).toBe('/alerts/confirmed');
+    const res = await press();
+    expect(res._body).toEqual({ status: 'confirmed' });
     expect(calls.some((c) => c.kind === 'confirm')).toBe(false);
     expect(everyLogged()).toEqual(['alerts-confirm: already confirmed']);
   });
 
-  it('an already-confirmed address still lands on confirmed after the link is old', async () => {
+  it('an already-confirmed address still answers confirmed after the link is old', async () => {
     results.lookup = { data: { disruption_alerts: true, disruption_alerts_confirm_sent_at: sentDaysAgo(40) }, error: null };
-    expect((await click())._headers.location).toBe('/alerts/confirmed');
+    expect((await press())._body).toEqual({ status: 'confirmed' });
   });
 
-  it('an expired link (14 days or more): 303 to the expired page, nothing written', async () => {
+  it('an expired token (14 days or more): expired, nothing written', async () => {
     results.lookup = { data: { disruption_alerts: false, disruption_alerts_confirm_sent_at: sentDaysAgo(14) }, error: null };
-    const res = await click();
-    expect(res._status).toBe(303);
-    expect(res._headers.location).toBe('/alerts/expired');
+    const res = await press();
+    expect(res._status).toBe(200);
+    expect(res._body).toEqual({ status: 'expired' });
     expect(calls.some((c) => c.kind === 'confirm')).toBe(false);
     expect(everyLogged()).toEqual(['alerts-confirm: expired']);
   });
 
-  it('a link whose send was given back (confirm_sent_at null) is expired', async () => {
+  it('a token whose send was given back (confirm_sent_at null) is expired', async () => {
     results.lookup = { data: { disruption_alerts: false, disruption_alerts_confirm_sent_at: null }, error: null };
-    expect((await click())._headers.location).toBe('/alerts/expired');
+    expect((await press())._body).toEqual({ status: 'expired' });
   });
 
-  it('an unknown token: the expired page', async () => {
+  it('an unknown token: expired', async () => {
     results.lookup = { data: null, error: null };
-    const res = await click();
-    expect(res._headers.location).toBe('/alerts/expired');
+    const res = await press();
+    expect(res._body).toEqual({ status: 'expired' });
     expect(everyLogged()).toEqual(['alerts-confirm: unknown']);
   });
 
-  it('a malformed or missing token never reaches the database', async () => {
-    // No `t` at all (built directly: click()'s default would supply a real token).
-    const none = makeRes();
-    await confirmHandler(makeReq({}), none);
-    expect(none._headers.location).toBe('/alerts/expired');
-    for (const t of ['', 'short', 'Q'.repeat(44), 'Q'.repeat(42) + '=', ['Q'.repeat(43)]]) {
-      const res = await click(t);
-      expect(res._status, String(t)).toBe(303);
-      expect(res._headers.location).toBe('/alerts/expired');
+  it('a malformed, missing or non-string token never reaches the database', async () => {
+    for (const body of [{}, { token: '' }, { token: 'short' }, { token: 'Q'.repeat(44) }, { token: 'Q'.repeat(42) + '=' }, { token: ['Q'.repeat(43)] }, { t: token }, null, 'not json', '{"token": 5}']) {
+      const res = makeRes();
+      await confirmHandler(makeReq({ body }), res);
+      expect(res._status, JSON.stringify(body)).toBe(200);
+      expect(res._body, JSON.stringify(body)).toEqual({ status: 'expired' });
     }
     expect(calls).toEqual([]);
+  });
+
+  it('a JSON body that arrives as a string is read the same way', async () => {
+    results.lookup = { data: { disruption_alerts: false, disruption_alerts_confirm_sent_at: sentDaysAgo(1) }, error: null };
+    const res = makeRes();
+    await confirmHandler(makeReq({ body: JSON.stringify({ token }) }), res);
+    expect(res._body).toEqual({ status: 'confirmed' });
   });
 
   it('a database failure is a 503 that says nothing about the address or the token', async () => {
     results.lookup = { data: null, error: { code: '57014', message: 'timeout' } };
-    const res = await click();
+    const res = await press();
     expect(res._status).toBe(503);
+    expect(res._body).toEqual({ status: 'error' });
     expect(res._headers['cache-control']).toBe('no-store');
-    expect(String(res._body)).not.toContain(token);
     expect(everyLogged()).toEqual(['alerts-confirm: failed (lookup: 57014)']);
 
     results.lookup = { data: { disruption_alerts: false, disruption_alerts_confirm_sent_at: sentDaysAgo(1) }, error: null };
     results.confirm = { data: null, error: { code: '57014', message: 'timeout' } };
-    expect((await click())._status).toBe(503);
+    expect((await press())._status).toBe(503);
   });
 
-  it('only GET confirms (405 otherwise), and it is rate limited', async () => {
-    const post = await click(token, { method: 'POST' });
-    expect(post._status).toBe(405);
-    expect(post._headers.allow).toBe('GET');
-    expect(calls).toEqual([]);
-
+  it('is rate limited per IP', async () => {
     results.lookup = { data: null, error: null };
     const ip = '10.77.77.77';
     let last;
-    for (let i = 0; i < 31; i++) last = await click(token, { ip });
+    for (let i = 0; i < 31; i++) last = await press({ ip });
     expect(last._status).toBe(429);
+    expect(last._body).toEqual({ status: 'error' });
     expect(last._headers['cache-control']).toBe('no-store');
   });
 
-  it('no log line, response or redirect ever holds the token or its hash', async () => {
+  it('no log line or answer ever holds the token or its hash', async () => {
     results.lookup = { data: { disruption_alerts: false, disruption_alerts_confirm_sent_at: sentDaysAgo(1) }, error: null };
-    const res = await click();
+    const res = await press();
     for (const line of everyLogged()) {
       expect(line).not.toContain(token);
       expect(line).not.toContain(hash);
     }
-    expect(res._headers.location).not.toContain(token);
+    expect(JSON.stringify(res._body)).not.toContain(token);
   });
 });

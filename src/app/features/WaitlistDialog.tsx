@@ -4,8 +4,8 @@
  * Until Dec 2026 it was "✈ Stay in the loop", a generic ask for launch updates. It now makes one
  * specific promise, approved by the owner: an email when something big is happening across United
  * (a nationwide ground stop, several hubs down at once), nothing on ordinary days. The signup is
- * sent with `alerts: true`, a REQUEST: the API emails a confirmation link, and only the click on it
- * adds the address (confirmed opt-in). The answer is identical whether a link went out now, later
+ * sent with `alerts: true`, a REQUEST: the API emails a confirmation link, and only the button on
+ * the page it opens adds the address (confirmed opt-in). The answer is identical whether a link went out now, later
  * (the daily cap defers it to the hourly job) or not at all (already confirmed, or one went out in
  * the last day), so the success state says to check their email and what to do when nothing
  * comes, which holds in every case. Every
