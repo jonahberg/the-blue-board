@@ -374,8 +374,12 @@ export async function handlePublishedBrief(
       }
     }
 
-    // 5. The owner email.
-    const email = buildEventAlertEmail({ brief, event: detected, level, previousLevel: event.emailed_level, draft });
+    // 5. The owner email. When the event's level is above this brief's (a retry after a failed
+    // nationwide send, from a brief that shows only multi-hub), the why is the stored one.
+    const why = majorEventRank(level) > majorEventRank(detected.level) && Array.isArray(event.reasons) && event.reasons.length
+      ? { ...detected, level, reasons: event.reasons as MajorEvent['reasons'] }
+      : detected;
+    const email = buildEventAlertEmail({ brief, event: why, level, previousLevel: event.emailed_level, draft });
     if (!email) return failed('the brief has no headline');
     const sent = await sendOwnerEmail(email, {
       apiKey, resend, idempotencyKey: majorEventIdempotencyKey(event.id, level), budgetMs: step(EVENT_SEND_BUDGET_MS),

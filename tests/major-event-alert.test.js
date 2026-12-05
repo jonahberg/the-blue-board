@@ -210,6 +210,16 @@ describe('failures and retries', () => {
     expect(events()[0].emailed_level).toBe('nationwide');
   });
 
+  it('a retry from a brief below the event\'s level says why the event is at its level', async () => {
+    useDb();
+    resend.send.mockResolvedValueOnce({ data: null, error: { name: 'internal_server_error', statusCode: 500, message: 'oops' }, headers: null });
+    expect(await handlePublishedBrief(nationwide({ id: 1 }))).toMatchObject({ outcome: 'failed' });
+    expect(await handlePublishedBrief(multiHub({ id: 2, at: T0 + 10 * MIN }))).toMatchObject({ outcome: 'sent', level: 'nationwide' });
+    const [payload, options] = resend.send.mock.calls[1];
+    expect(options.idempotencyKey).toBe('major-event/1000/nationwide');
+    expect(payload.text.split('\n')[0]).toMatch(/^What fired: nationwide\. Far fewer United flights are in the air than usual/);
+  });
+
   it('Resend saying the key was already used with other content means an earlier send was accepted: recorded, not retried', async () => {
     useDb();
     resend.send.mockResolvedValueOnce({ data: null, error: { name: 'invalid_idempotent_request', statusCode: 409, message: 'x' }, headers: null });
