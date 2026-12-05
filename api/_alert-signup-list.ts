@@ -1,4 +1,4 @@
-// Adds one enrolled address to the Resend alerts segment (RESEND_ALERTS_SEGMENT_ID). Its only caller is
+// Adds one CONFIRMED address to the Resend alerts segment (RESEND_ALERTS_SEGMENT_ID). Its only caller is
 // the hourly catch-up job api/cron/sync-alert-list.ts, which reads the consent stored in Supabase (the
 // source of truth; this segment is a copy of it) and stamps what it syncs. The signup endpoint makes no
 // Resend contact call. Nothing here sends anything to anyone.
@@ -51,7 +51,7 @@ function failed(reason: string): AlertListResult {
 }
 
 /**
- * Add one enrolled address to the alerts segment. Resolves null when RESEND_ALERTS_SEGMENT_ID is not
+ * Add one confirmed address to the alerts segment. Resolves null when RESEND_ALERTS_SEGMENT_ID is not
  * set. Logs nothing; never rejects.
  */
 export async function addToAlertList(
