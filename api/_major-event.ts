@@ -383,27 +383,24 @@ export async function handlePublishedBrief(
     const email = buildEventAlertEmail({ brief, event: why, level, previousLevel: event.emailed_level, draft });
     if (!email) return failed('the brief has no headline');
     const sent = await sendOwnerEmail(email, {
-      apiKey, resend, idempotencyKey: majorEventIdempotencyKey(event.id, level), budgetMs: step(EVENT_SEND_BUDGET_MS),
+      apiKey, resend, idempotencyKey: majorEventIdempotencyKey(event.id, level, briefId), budgetMs: step(EVENT_SEND_BUDGET_MS),
     });
-    const accepted = sent.ok || sent.reusedKey === REUSED_KEY_RECORDED;
-    if (!accepted) {
+    // Only a confirmed send is recorded. A reused key (this same brief handled twice, with the first
+    // request still in flight or carrying other content) proves nothing, so it records nothing: the
+    // next matching brief asks again under its own key.
+    if (!sent.ok) {
       if (sent.reusedKey) return skipped(sent.reason);
       return failed(sent.reason);
     }
 
-    // 6. Record the send (a failure here is retried by the next matching brief under the same key).
-    const resendId = sent.ok ? sent.id : null;
+    // 6. Record the send. If this write fails, the next matching brief sends again under its own
+    // key: a second copy to the owner, never a missed one.
+    const resendId = sent.id;
     const recorded: any = await boundedQuery(
       supabase.from(MAJOR_EVENTS_TABLE).update({ emailed_level: level, emailed_at: new Date().toISOString(), resend_id: resendId }).eq('id', event.id),
       step(EVENT_DB_BUDGET_MS),
     );
     if (recorded.error) notes.push(`send not recorded: ${dbReason('update', recorded.error)}`);
-    if (!sent.ok) {
-      // Unverified assumption: Resend keeps a key only for a request it accepted. If it also keeps one
-      // for a request that reached it and failed, this marks an event emailed that never was.
-      console.warn(`major-event: skipped (${sent.reason}: recorded as emailed, but no send was confirmed; an earlier attempt for this event and level used the key) ${where()}`);
-      return { outcome: 'skipped', reason: sent.reason, eventId: event.id };
-    }
     console.log(`major-event: sent ${where()} resend_id=${resendId ?? 'unknown'} draft=${draft.status}`);
     return { outcome: 'sent', eventId: event.id, level, resendId, draft: draft.status };
   } catch (e: any) {

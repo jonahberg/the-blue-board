@@ -18,9 +18,14 @@ import { SITE_URL, briefForPost, buildEventPosts, postTime } from './event-post.
 
 export const EVENT_ALERT_ADVICE = 'Post while it is happening, then stay in the comments.';
 
-/** The Resend idempotency key for an event's email at one level: one email per event and level. */
-export function majorEventIdempotencyKey(eventId, level) {
-  return `major-event/${eventId}/${level}`;
+/**
+ * The Resend idempotency key for one attempt: an event, a level and the brief that prompted it.
+ * The brief is part of the key on purpose. A retry from a LATER brief is then a new request, so an
+ * attempt that reached Resend and failed can never be mistaken for one that was sent. The cost is
+ * a possible second copy to the owner when a send was accepted but could not be recorded.
+ */
+export function majorEventIdempotencyKey(eventId, level, briefId) {
+  return `major-event/${eventId}/${level}/brief-${briefId ?? 'unknown'}`;
 }
 
 /** "A", "A and B", "A, B and C". */

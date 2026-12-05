@@ -112,7 +112,7 @@ describe('ordinary briefs', () => {
 });
 
 describe('a new nationwide event', () => {
-  it('records the event and emails the owner once, with the posts, the key per event and level, and the brief time', async () => {
+  it('records the event and emails the owner once, with the posts, the key per event, level and brief, and the brief time', async () => {
     useDb();
     const brief = nationwide();
     const result = await handlePublishedBrief(brief);
@@ -135,7 +135,7 @@ describe('a new nationwide event', () => {
     expect(payload.text).toContain('Brief published Nov 13, 2:20 PM PT');
     expect(payload.text).toContain('Subscriber alert: no draft was made, because RESEND_ALERTS_SEGMENT_ID and EMAIL_POSTAL_ADDRESS are not set.');
     expect(payload.html).toContain('<pre style=');
-    expect(options.idempotencyKey).toBe('major-event/1000/nationwide');
+    expect(options.idempotencyKey).toBe('major-event/1000/nationwide/brief-9001');
     expect(options.signal).toBeInstanceOf(AbortSignal);
     expect(resend.create).not.toHaveBeenCalled();
     expect(logLines()).toEqual(['major-event: sent event=1000 level=nationwide brief=9001 resend_id=re_msg_1 draft=missing']);
@@ -175,7 +175,7 @@ describe('levels', () => {
     expect(await handlePublishedBrief(multiHub({ id: 4, at: T0 + 30 * MIN }))).toMatchObject({ outcome: 'seen', level: 'nationwide' });
     expect(await handlePublishedBrief(nationwide({ id: 5, at: T0 + 40 * MIN }))).toMatchObject({ outcome: 'seen', level: 'nationwide' });
 
-    expect(resend.send.mock.calls.map(([, o]) => o.idempotencyKey)).toEqual(['major-event/1000/multi-hub', 'major-event/1000/nationwide']);
+    expect(resend.send.mock.calls.map(([, o]) => o.idempotencyKey)).toEqual(['major-event/1000/multi-hub/brief-1', 'major-event/1000/nationwide/brief-3']);
     expect(resend.send.mock.calls[1][0].subject).toBe('The Blue Board: United disruption now nationwide, posts ready');
     expect(resend.send.mock.calls[1][0].text).toContain('You were emailed about this event at the multi-hub level; it is now nationwide.');
     expect(events()).toHaveLength(1);
@@ -193,12 +193,12 @@ describe('the 36-hour rule', () => {
     useDb({ tables: { major_events: [{ id: 7, started_at: new Date(T0 - EVENT_WINDOW_MS - MIN).toISOString(), last_seen_at: new Date(T0 - MIN).toISOString(), level: 'nationwide', first_brief_id: 1, last_brief_id: 2, reasons: [], emailed_level: 'nationwide', emailed_at: null, resend_id: 're_old', broadcast_draft_id: null }] } });
     expect(await handlePublishedBrief(nationwide({ id: 3 }))).toMatchObject({ outcome: 'sent', eventId: 1000 });
     expect(events().map((e) => e.id)).toEqual([7, 1000]);
-    expect(resend.send.mock.calls[0][1].idempotencyKey).toBe('major-event/1000/nationwide');
+    expect(resend.send.mock.calls[0][1].idempotencyKey).toBe('major-event/1000/nationwide/brief-3');
   });
 });
 
 describe('failures and retries', () => {
-  it('a failed send leaves emailed_level unset, and the next matching brief retries under the same key', async () => {
+  it('a failed send leaves emailed_level unset, and the next matching brief retries under its own key', async () => {
     useDb();
     resend.send.mockResolvedValueOnce({ data: null, error: { name: 'internal_server_error', statusCode: 500, message: 'oops' }, headers: null });
     expect(await handlePublishedBrief(nationwide({ id: 1 }))).toEqual({ outcome: 'failed', reason: 'internal_server_error 500: oops', eventId: 1000 });
@@ -206,7 +206,7 @@ describe('failures and retries', () => {
     expect(console.warn.mock.calls.map((a) => a.join(' '))).toEqual(['major-event: failed (internal_server_error 500: oops) event=1000 level=nationwide brief=1']);
 
     expect(await handlePublishedBrief(nationwide({ id: 2, at: T0 + 10 * MIN }))).toMatchObject({ outcome: 'sent', eventId: 1000 });
-    expect(resend.send.mock.calls.map(([, o]) => o.idempotencyKey)).toEqual(['major-event/1000/nationwide', 'major-event/1000/nationwide']);
+    expect(resend.send.mock.calls.map(([, o]) => o.idempotencyKey)).toEqual(['major-event/1000/nationwide/brief-1', 'major-event/1000/nationwide/brief-2']);
     expect(events()[0].emailed_level).toBe('nationwide');
   });
 
@@ -216,18 +216,19 @@ describe('failures and retries', () => {
     expect(await handlePublishedBrief(nationwide({ id: 1 }))).toMatchObject({ outcome: 'failed' });
     expect(await handlePublishedBrief(multiHub({ id: 2, at: T0 + 10 * MIN }))).toMatchObject({ outcome: 'sent', level: 'nationwide' });
     const [payload, options] = resend.send.mock.calls[1];
-    expect(options.idempotencyKey).toBe('major-event/1000/nationwide');
+    expect(options.idempotencyKey).toBe('major-event/1000/nationwide/brief-2');
     expect(payload.text.split('\n')[0]).toMatch(/^What fired: nationwide\. Far fewer United flights are in the air than usual/);
   });
 
-  it('Resend saying the key was already used with other content means an earlier send was accepted: recorded, not retried', async () => {
+  it('a reused key is never taken as proof of a send: nothing is recorded and the next matching brief sends', async () => {
     useDb();
     resend.send.mockResolvedValueOnce({ data: null, error: { name: 'invalid_idempotent_request', statusCode: 409, message: 'x' }, headers: null });
-    expect(await handlePublishedBrief(nationwide({ id: 1 }))).toEqual({ outcome: 'skipped', reason: 'duplicate idempotency key: invalid_idempotent_request', eventId: 1000 });
-    expect(events()[0]).toMatchObject({ emailed_level: 'nationwide', resend_id: null });
-    expect(console.warn.mock.calls.map((a) => a.join(' '))).toEqual([expect.stringContaining('recorded as emailed, but no send was confirmed')]);
-    expect(await handlePublishedBrief(nationwide({ id: 2, at: T0 + 10 * MIN }))).toMatchObject({ outcome: 'seen' });
-    expect(resend.send).toHaveBeenCalledTimes(1);
+    expect(await handlePublishedBrief(nationwide({ id: 1 }))).toMatchObject({ outcome: 'skipped', reason: 'duplicate idempotency key: invalid_idempotent_request', eventId: 1000 });
+    expect(events()[0].emailed_level ?? null).toBeNull();
+    expect(await handlePublishedBrief(nationwide({ id: 2, at: T0 + 10 * MIN }))).toMatchObject({ outcome: 'sent', level: 'nationwide' });
+    expect(resend.send).toHaveBeenCalledTimes(2);
+    expect(resend.send.mock.calls[1][1].idempotencyKey).toBe('major-event/1000/nationwide/brief-2');
+    expect(events()[0]).toMatchObject({ emailed_level: 'nationwide' });
   });
 
   it('a request with the key still in flight is left to record itself', async () => {

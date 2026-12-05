@@ -128,8 +128,11 @@ describe('variants', () => {
   });
 
   it('one idempotency key per event and level', () => {
-    expect(majorEventIdempotencyKey(17, 'multi-hub')).toBe('major-event/17/multi-hub');
-    expect(majorEventIdempotencyKey(17, 'nationwide')).toBe('major-event/17/nationwide');
+    expect(majorEventIdempotencyKey(17, 'multi-hub', 4)).toBe('major-event/17/multi-hub/brief-4');
+    expect(majorEventIdempotencyKey(17, 'nationwide', 4)).toBe('major-event/17/nationwide/brief-4');
+    // A later brief's retry is a different request.
+    expect(majorEventIdempotencyKey(17, 'nationwide', 5)).not.toBe(majorEventIdempotencyKey(17, 'nationwide', 4));
+    expect(majorEventIdempotencyKey(17, 'nationwide', null)).toBe('major-event/17/nationwide/brief-unknown');
   });
 });
 
