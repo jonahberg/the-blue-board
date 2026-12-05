@@ -20,6 +20,9 @@
 //      call, the cap, the switch, or no surviving item → the template brief (src/lib/brief-template.js).
 //   6. Stores the brief with its facts, hash, tone, source, model, tokens, cost and the verifier's
 //      report (ops_briefs), and once an hour deletes briefs older than 90 days in bounded batches.
+//   7. Queues the major-event check for the newly stored brief (api/_major-event.ts: an email to the
+//      owner when United has a nationwide or multi-hub disruption). Not awaited, bounded under
+//      waitUntil, and unable to delay, change or fail the brief. A reused brief does not queue it.
 //
 // SWITCHES (off-words: 0 / off / false / no):
 //   BRIEF_CRON=off        the whole cron no-ops (200).
@@ -27,6 +30,7 @@
 //   BRIEF_DAILY_USD_CAP   the brief's own daily ceiling in USD (default 0.50; an explicit 0 = no model calls).
 //   ENHANCED_RADAR_ENABLED=1  adds air traffic control radio facts for hubs under a ground stop or
 //                         ground delay program (api/_radio-status.ts; paid, capped, OFF by default).
+//   EVENT_ALERT=off       no major-event check (step 7; docs/major-event-alerts.md).
 
 import { createHash } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '../_types.js';
@@ -40,12 +44,18 @@ import { BRIEF_MIN_HUB_READINGS, buildBriefFacts, computeTone, hubReadingCount, 
 import { buildTemplateBrief } from '../../src/lib/brief-template.js';
 import { verifyBrief } from '../../src/lib/brief-verify.js';
 import { briefWorstCaseCostUsd, buildBriefRequest } from '../../src/lib/brief-prompt.js';
+import { queueMajorEventCheck, type PublishedBrief } from '../_major-event.js';
 
 export const BRIEF_FEATURE = 'brief';
 export const BRIEF_CRON_INTERVAL_MS = 10 * 60 * 1000;
 /** A brief whose material facts are unchanged is reused for up to this long. */
 export const BRIEF_REUSE_MAX_AGE_MS = 60 * 60 * 1000;
 export const BRIEF_DEFAULT_DAILY_CAP_USD = 0.5;
+/**
+ * This function's maxDuration in vercel.json (120 s), counted from the start of the run. Work handed
+ * to waitUntil (the major-event check) dies then, so it is bounded to end before it.
+ */
+export const BRIEF_FUNCTION_DEADLINE_MS = 120_000;
 /** Template reasons worth retrying on the next run even when the facts have not changed. */
 const TRANSIENT_FAILURES = new Set(['model_error', 'model_timeout', 'model_rate_limited']);
 
@@ -68,7 +78,29 @@ export type BriefCronDeps = {
   generate?: (facts: any[], nowMs: number) => Promise<BriefModelResult>;
   /** Extra facts from optional sources; defaults to Enhanced Radar radio when ENHANCED_RADAR_ENABLED=1. */
   extraFacts?: (collected: CollectedSources, facts: any[], nowMs: number) => Promise<{ facts: any[]; report?: unknown }>;
+  /**
+   * Called once with each newly stored brief, never awaited; defaults to the major-event check.
+   * Whatever it does (throw, reject, never settle) cannot change the run's result.
+   */
+  afterPublish?: (brief: PublishedBrief, context: { deadlineMs: number }) => unknown;
 };
+
+/**
+ * Start the after-publish hook without waiting for it, on a copy of the brief (so it cannot change
+ * what the run reports). A synchronous throw and a rejection are both swallowed here (logged), so
+ * neither can fail the run or surface as an unhandled rejection.
+ */
+function startAfterPublish(hook: NonNullable<BriefCronDeps['afterPublish']>, brief: PublishedBrief, deadlineMs: number): void {
+  const report = (e: any) => console.warn('brief after-publish hook failed:', String(e?.message || e).slice(0, 200));
+  try {
+    const started = hook(structuredClone(brief), { deadlineMs });
+    if (started && typeof (started as Promise<unknown>).then === 'function') (started as Promise<unknown>).then(undefined, report);
+  } catch (e) {
+    report(e);
+  }
+}
+
+const defaultAfterPublish: NonNullable<BriefCronDeps['afterPublish']> = (brief, { deadlineMs }) => queueMajorEventCheck(brief, { deadlineMs });
 
 /** Enhanced Radar is OFF unless this is exactly "1". Checked here, before the module is even imported. */
 export function enhancedRadarSwitchOn(): boolean {
@@ -101,6 +133,8 @@ async function generationBlock(request: ReturnType<typeof buildBriefRequest>, no
 }
 
 export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronSummary> {
+  // The real clock, whatever nowMs a test passes: the deadline is the function's own.
+  const deadlineMs = Date.now() + BRIEF_FUNCTION_DEADLINE_MS;
   const nowMs = deps.nowMs ?? Date.now();
   if (!briefCronEnabled()) return { status: 'disabled' };
 
@@ -201,6 +235,12 @@ export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronS
   };
   const stored = await insertBrief(row);
   if (!stored.ok) return { status: stored.reason === 'table missing' ? 'unconfigured' : 'error', reason: stored.reason };
+
+  // Step 7: the major-event check, queued and not awaited.
+  startAfterPublish(deps.afterPublish ?? defaultAfterPublish, {
+    id: stored.value, generated_at: row.generated_at, tone: row.tone, headline: row.headline,
+    items: row.items, traveler_note: row.traveler_note, facts: row.facts,
+  }, deadlineMs);
 
   // Retention, once an hour (the first run after the top of the hour).
   let cleanup: { deleted: number; capReached: boolean } | null = null;

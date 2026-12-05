@@ -94,19 +94,20 @@ afterEach(() => {
 });
 
 describe('ordinary briefs', () => {
-  it('a calm brief costs nothing: no Supabase, no Resend, one line', async () => {
+  it('a calm brief costs nothing: no Supabase, no Resend, no log line', async () => {
     useDb();
     expect(await handlePublishedBrief(calm())).toEqual({ outcome: 'none' });
     expect(supabaseMocks.getSupabaseAdmin).not.toHaveBeenCalled();
     expect(db.calls).toEqual([]);
     expect(resend.ctor).not.toHaveBeenCalled();
-    expect(logLines()).toEqual(['major-event: none brief=9001 tone=calm']);
+    expect(logLines()).toEqual([]);
   });
 
-  it('a one-hub ground stop (disrupted) does not fire', async () => {
+  it('a one-hub ground stop (disrupted) does not fire, and logs the near miss', async () => {
     useDb();
     expect(await handlePublishedBrief(briefFrom('hub-ground-stop'))).toEqual({ outcome: 'none' });
     expect(db.calls).toEqual([]);
+    expect(logLines()).toEqual(['major-event: none brief=9001 tone=disrupted']);
   });
 });
 
@@ -385,7 +386,7 @@ describe('sendOwnerEmail', () => {
 describe('no code path sends a broadcast', () => {
   const NEEDLE = ['broadcasts', 'send'].join('.');
   const FILES = [
-    'api/_major-event.ts',
+    'api/_major-event.ts', 'api/cron/brief.ts',
     'src/lib/major-event.js', 'src/lib/event-post.js', 'src/lib/event-alert.js',
   ];
   it(`none of the new files contains "${NEEDLE}", or a create that sends or schedules`, () => {

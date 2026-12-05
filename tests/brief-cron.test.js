@@ -16,7 +16,7 @@ import { fakeSupabase } from './fixtures/fake-supabase.js';
 const supabaseMocks = vi.hoisted(() => ({ getSupabaseAdmin: vi.fn(async () => null) }));
 vi.mock('../api/_schedule-snapshots.js', () => supabaseMocks);
 
-import handler, { factsHash, runBriefCron } from '../api/cron/brief.js';
+import handler, { BRIEF_FUNCTION_DEADLINE_MS, factsHash, runBriefCron } from '../api/cron/brief.js';
 import { BRIEF_RETENTION_MS, __resetBriefStoreForTests, cleanupOldBriefs } from '../api/_brief-store.js';
 import { __resetFeatureSpendForTests } from '../api/_feature-spend.js';
 import { buildBriefFacts } from '../src/lib/brief-facts.js';
@@ -344,6 +344,76 @@ describe('cleanupOldBriefs', () => {
     expect(summary.cleanup).toEqual({ deleted: 3, capReached: false });
     useDb({ tables: { ops_briefs: oldRows(3) } });
     expect((await runBriefCron({ nowMs: topOfHour + 20 * 60_000, collect: collected(), generate: modelOk() })).cleanup).toBeNull();
+  });
+});
+
+describe('after publish: the major-event check (step 7)', () => {
+  const NATIONWIDE = fixture('nationwide-stop-2026-11-13');
+  const run = (afterPublish, fx = CALM) => {
+    useDb();
+    return runBriefCron({ nowMs: Date.parse(fx.nowIso), collect: collected(fx), generate: modelFail('model_timeout'), afterPublish });
+  };
+
+  it('is handed each newly stored brief once, with its id, facts and a deadline inside maxDuration', async () => {
+    const seen = [];
+    const hook = vi.fn((brief, ctx) => { seen.push({ rows: briefRows().length, brief, ctx }); });
+    const before = Date.now();
+    const summary = await run(hook, NATIONWIDE);
+    expect(hook).toHaveBeenCalledTimes(1);
+    const [{ rows, brief, ctx }] = seen;
+    expect(rows).toBe(1); // after the insert
+    const [row] = briefRows();
+    expect(brief).toEqual({ id: summary.briefId, generated_at: row.generated_at, tone: 'disrupted', headline: row.headline, items: row.items, traveler_note: row.traveler_note, facts: row.facts });
+    expect(ctx.deadlineMs).toBeGreaterThanOrEqual(before + BRIEF_FUNCTION_DEADLINE_MS);
+    expect(ctx.deadlineMs).toBeLessThanOrEqual(Date.now() + BRIEF_FUNCTION_DEADLINE_MS);
+  });
+
+  it('the deadline is this function\'s maxDuration in vercel.json', () => {
+    const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+    expect(config.functions['api/cron/brief.ts'].maxDuration * 1000).toBe(BRIEF_FUNCTION_DEADLINE_MS);
+  });
+
+  it('a hook that throws, rejects, never settles or mutates its brief cannot change, delay or fail the brief', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const fx of [CALM, NATIONWIDE]) {
+      const baseline = await run(() => undefined, fx);
+      const baselineRows = briefRows();
+      const hooks = {
+        throws: () => { throw new Error('boom'); },
+        rejects: () => Promise.reject(new Error('async boom')),
+        neverSettles: () => new Promise(() => {}),
+        mutates: (brief) => { brief.items.length = 0; brief.headline = 'changed'; brief.facts.push({ id: 'x' }); },
+      };
+      for (const [name, hook] of Object.entries(hooks)) {
+        const summary = await run(hook, fx);
+        expect(summary, name).toEqual(baseline);
+        expect(briefRows(), name).toEqual(baselineRows);
+      }
+    }
+    // Swallowed and logged, never thrown or left unhandled.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(console.warn.mock.calls.map((a) => a.join(' '))).toEqual(expect.arrayContaining([
+      'brief after-publish hook failed: boom', 'brief after-publish hook failed: async boom',
+    ]));
+  });
+
+  it('is not called when the brief is reused, skipped or not stored', async () => {
+    const hook = vi.fn();
+    useDb({ tables: { ops_briefs: [{ id: 7, generated_at: new Date(NOW - 20 * 60_000).toISOString(), checked_at: new Date(NOW - 20 * 60_000).toISOString(), facts_hash: factsHash(factsOf()), source: 'model', template_reason: null }] } });
+    expect((await runBriefCron({ nowMs: NOW, collect: collected(), generate: modelOk(), afterPublish: hook })).status).toBe('unchanged');
+    useDb();
+    expect((await runBriefCron({ nowMs: NOW, collect: collected(CALM, { faa: null }), generate: modelOk(), afterPublish: hook })).status).toBe('skipped');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    useDb({ failures: { 'ops_briefs.insert': { code: 'XX000', message: 'disk full' } } });
+    expect((await runBriefCron({ nowMs: NOW, collect: collected(), generate: modelOk(), afterPublish: hook })).status).toBe('error');
+    expect(hook).not.toHaveBeenCalled();
+  });
+
+  it('by default queues the real check, which needs no network on a calm day', async () => {
+    useDb();
+    const summary = await runBriefCron({ nowMs: NOW, collect: collected(), generate: modelOk() });
+    expect(summary.status).toBe('published');
+    expect(db.calls.filter((c) => c.table === 'major_events')).toEqual([]);
   });
 });
 

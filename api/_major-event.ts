@@ -36,8 +36,9 @@
 // bounded (boundedQuery) and every Resend call is bounded and aborted (withinBudget). It never
 // throws and never rejects.
 //
-// ONE LOG LINE PER BRIEF (ids, levels and outcomes only; no recipient, no brief text):
-//   major-event: none brief=… tone=…                                    console.log
+// ONE LOG LINE PER BRIEF (ids, levels and outcomes only; no recipient, no brief text), except a
+// calm or watch brief, which logs nothing (it is most of them):
+//   major-event: none brief=… tone=disrupted                            console.log  (a near miss)
 //   major-event: sent event=… level=… brief=… resend_id=… draft=…       console.log
 //   major-event: seen event=… level=… brief=… (emailed at …)            console.log
 //   major-event: skipped (reason) …                                     console.log
@@ -276,7 +277,9 @@ export async function handlePublishedBrief(
     if (eventAlertSwitchedOff()) return skipped('EVENT_ALERT is off');
     const detected: MajorEvent | null = detectMajorEvent({ tone: brief?.tone, facts: brief?.facts });
     if (!detected) {
-      console.log(`major-event: none ${tag} tone=${reasonOf(brief?.tone)}`);
+      // A disrupted brief that is not a major event (one hub's ground stop) is the near miss worth a
+      // line; calm and watch briefs, almost every brief, log nothing.
+      if (brief?.tone === 'disrupted') console.log(`major-event: none ${tag} tone=disrupted`);
       return { outcome: 'none' };
     }
     level = detected.level;
