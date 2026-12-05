@@ -32,10 +32,13 @@ beforeEach(() => {
   mocks.collectRadioFacts.mockClear();
   mocks.fetchAirportStatus.mockClear();
   process.env.AI_GATEWAY_API_KEY = 'k';
+  // The default after-publish hook (the major-event check) must never reach Resend from here.
+  vi.stubEnv('RESEND_API_KEY', '');
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => { throw new Error(`unexpected fetch ${url}`); });
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   delete process.env.ENHANCED_RADAR_ENABLED;
   delete process.env.AI_GATEWAY_API_KEY;
 });

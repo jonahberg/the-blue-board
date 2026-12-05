@@ -16,10 +16,12 @@
 // THE EMAIL. Words in src/lib/event-alert.js, posts in src/lib/event-post.js. To EVENT_ALERT_TO
 // (comma-separated), else SUPPORT_ALERT_TO, else the site's public contact address. Resend gets the
 // idempotency key `major-event/<event id>/<level>`. A retry comes from a later brief, so its content
-// differs; Resend answers a key already used with different content with `invalid_idempotent_request`,
-// which means an earlier attempt for this event and level was accepted: that is recorded as emailed
-// (without a Resend id) instead of retried every run. `concurrent_idempotent_requests` (another
-// request with the key still in flight) is left for that request to record.
+// differs; Resend answers a key already used with different content with `invalid_idempotent_request`.
+// That is taken to mean an earlier attempt for this event and level was accepted, and is recorded as
+// emailed (without a Resend id, logged as a warning) instead of retried every run. UNVERIFIED: if
+// Resend also keeps the key for an attempt that reached it and failed, no email went out.
+// `concurrent_idempotent_requests` (another request with the key still in flight) is left for that
+// request to record.
 //
 // THE SUBSCRIBER DRAFT. Only when BOTH RESEND_ALERTS_SEGMENT_ID and EMAIL_POSTAL_ADDRESS are set:
 // resend.broadcasts.create, once per event, as a DRAFT (send: false) to that segment, with the
@@ -43,10 +45,13 @@
 //   major-event: seen event=… level=… brief=… (emailed at …)            console.log
 //   major-event: skipped (reason) …                                     console.log
 //   major-event: skipped (sql/026_major_events.sql is not applied …) …  console.error
+//   major-event: skipped (duplicate idempotency key: …: recorded …)     console.warn
 //   major-event: failed (reason) …                                      console.warn
 
 import { waitUntil } from '@vercel/functions';
-import type { CreateEmailResponse } from 'resend';
+import type {
+  CreateBroadcastOptions, CreateBroadcastRequestOptions, CreateEmailOptions, CreateEmailRequestOptions, CreateEmailResponse,
+} from 'resend';
 
 import { getSupabaseAdmin } from './_schedule-snapshots.js';
 import { boundedQuery, budgetWithin, isDbTimeout, withinBudget } from './_bounded.js';
@@ -180,12 +185,9 @@ export async function sendOwnerEmail(
     if (!client) return { ok: false, reason: `timed out after ${budgetMs}ms` };
     const left = Math.max(0, budgetMs - (Date.now() - started));
     const controller = new AbortController();
-    const options: Record<string, unknown> = { signal: controller.signal };
-    if (idempotencyKey) options.idempotencyKey = idempotencyKey;
-    const attempt: Promise<CreateEmailResponse> = Promise.resolve().then(() => client.emails.send(
-      { from: EVENT_ALERT_FROM, to: eventAlertRecipients(), subject: email.subject, text: email.text, html: email.html },
-      options,
-    ));
+    const payload: CreateEmailOptions = { from: EVENT_ALERT_FROM, to: eventAlertRecipients(), subject: email.subject, text: email.text, html: email.html };
+    const options: CreateEmailRequestOptions = idempotencyKey ? { signal: controller.signal, idempotencyKey } : { signal: controller.signal };
+    const attempt: Promise<CreateEmailResponse> = Promise.resolve().then(() => client.emails.send(payload, options));
     const result = await withinBudget<CreateEmailResponse | typeof TIMED_OUT>(attempt, left, TIMED_OUT, () => controller.abort());
     if (result === TIMED_OUT) return { ok: false, reason: `timed out after ${budgetMs}ms` };
     if (!result || typeof result !== 'object') return { ok: false, reason: 'no response from Resend' };
@@ -212,20 +214,19 @@ async function createSubscriberDraft(resend: any, brief: PublishedBrief, event: 
     const content = buildSubscriberDraft(brief, { footerHtml: buildEmailFooterHtml('broadcast') });
     if (!content) return { status: 'failed', reason: 'the brief has no headline' };
     const controller = new AbortController();
-    const attempt = Promise.resolve().then(() => resend.broadcasts.create(
-      {
-        name: `Major event ${event.id} (${event.level}) ${String(event.started_at).slice(0, 16)}Z`,
-        segmentId: String(process.env.RESEND_ALERTS_SEGMENT_ID).trim(),
-        from: SUBSCRIBER_DRAFT_FROM,
-        replyTo: SUBSCRIBER_DRAFT_REPLY_TO,
-        subject: content.subject,
-        previewText: content.previewText,
-        html: content.html,
-        // A draft. The owner reviews and sends it in Resend.
-        send: false,
-      },
-      { signal: controller.signal },
-    ));
+    const payload: CreateBroadcastOptions = {
+      name: `Major event ${event.id} (${event.level}) ${String(event.started_at).slice(0, 16)}Z`,
+      segmentId: String(process.env.RESEND_ALERTS_SEGMENT_ID).trim(),
+      from: SUBSCRIBER_DRAFT_FROM,
+      replyTo: SUBSCRIBER_DRAFT_REPLY_TO,
+      subject: content.subject,
+      previewText: content.previewText,
+      html: content.html,
+      // A draft. The owner reviews and sends it in Resend.
+      send: false,
+    };
+    const options: CreateBroadcastRequestOptions = { signal: controller.signal };
+    const attempt = Promise.resolve().then(() => resend.broadcasts.create(payload, options));
     const result: any = await withinBudget<any>(attempt, budgetMs, TIMED_OUT, () => controller.abort());
     if (result === TIMED_OUT) return { status: 'failed', reason: `timed out after ${budgetMs}ms` };
     if (!result || typeof result !== 'object') return { status: 'failed', reason: 'no response from Resend' };
@@ -398,7 +399,9 @@ export async function handlePublishedBrief(
     );
     if (recorded.error) notes.push(`send not recorded: ${dbReason('update', recorded.error)}`);
     if (!sent.ok) {
-      console.log(`major-event: skipped (${sent.reason}: an earlier send for this event and level was accepted; recorded as emailed) ${where()}`);
+      // Unverified assumption: Resend keeps a key only for a request it accepted. If it also keeps one
+      // for a request that reached it and failed, this marks an event emailed that never was.
+      console.warn(`major-event: skipped (${sent.reason}: recorded as emailed, but no send was confirmed; an earlier attempt for this event and level used the key) ${where()}`);
       return { outcome: 'skipped', reason: sent.reason, eventId: event.id };
     }
     console.log(`major-event: sent ${where()} resend_id=${resendId ?? 'unknown'} draft=${draft.status}`);

@@ -225,6 +225,7 @@ describe('failures and retries', () => {
     resend.send.mockResolvedValueOnce({ data: null, error: { name: 'invalid_idempotent_request', statusCode: 409, message: 'x' }, headers: null });
     expect(await handlePublishedBrief(nationwide({ id: 1 }))).toEqual({ outcome: 'skipped', reason: 'duplicate idempotency key: invalid_idempotent_request', eventId: 1000 });
     expect(events()[0]).toMatchObject({ emailed_level: 'nationwide', resend_id: null });
+    expect(console.warn.mock.calls.map((a) => a.join(' '))).toEqual([expect.stringContaining('recorded as emailed, but no send was confirmed')]);
     expect(await handlePublishedBrief(nationwide({ id: 2, at: T0 + 10 * MIN }))).toMatchObject({ outcome: 'seen' });
     expect(resend.send).toHaveBeenCalledTimes(1);
   });

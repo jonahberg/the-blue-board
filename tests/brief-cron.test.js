@@ -62,11 +62,14 @@ beforeEach(() => {
   delete process.env.BRIEF_CRON;
   delete process.env.BRIEF_GENERATION;
   delete process.env.BRIEF_DAILY_USD_CAP;
+  // The default after-publish hook (the major-event check) must never reach Resend from here.
+  vi.stubEnv('RESEND_API_KEY', '');
   // No unit test may reach the network.
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => { throw new Error(`unexpected fetch ${url}`); });
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   delete process.env.AI_GATEWAY_API_KEY;
 });
 
