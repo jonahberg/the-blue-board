@@ -46,11 +46,17 @@ export const ALERT_SIGNUP_LINK = 'Sign me up';
 
 // ─── The consent record (api/waitlist.ts, sql/027_waitlist_disruption_alerts.sql) ───
 
+// WHO CAN BE ENROLLED. The signup endpoint is public, so it must not let anyone enrol (or
+// re-enrol) somebody else's address. Only a BRAND-NEW signup that carried the flag is enrolled
+// (`alertEnrolmentColumns`). An address already on the list is never changed by the endpoint: a
+// flagged request for it only stamps `disruption_alerts_requested_at` (`alertRequestColumns`), an
+// unverified, pending request, never consent. New addresses are still single opt-in, the site's
+// existing stance (the welcome email's "Didn't sign up?" line is the way out).
+
 /**
  * Did this signup ask for disruption emails? Only a strict boolean `true` does. `false`, a
- * string, a number or no flag at all (a client cached from before Dec 2026) all mean "say
- * nothing about it": the upsert then leaves both alert columns as they are, so a re-submission
- * can never turn an earlier yes back to no, and no request can switch someone else's alerts off.
+ * string, a number or no flag at all (a client cached from before Dec 2026) mean no: nothing
+ * about alerts is written, and nothing can switch an earlier yes off.
  * @param {unknown} value  the request body's `alerts`
  * @returns {boolean}
  */
@@ -59,23 +65,32 @@ export function alertsRequested(value) {
 }
 
 /**
- * The alert columns to add to the waitlist upsert: both for a yes, stamped with the time of
- * this answer (a returning subscriber who says yes again moves the stamp to now), none
- * otherwise.
- * @param {boolean} requested  `alertsRequested(body.alerts)`
+ * The update that enrols a brand-new signup: consent, stamped with when it was given. api/waitlist.ts
+ * runs it only for a row its upsert just created, guarded by `disruption_alerts = false`.
  * @param {Date} [now]
- * @returns {{disruption_alerts?: true, disruption_alerts_at?: string}}
+ * @returns {{disruption_alerts: true, disruption_alerts_at: string}}
  */
-export function alertConsentColumns(requested, now = new Date()) {
-  if (requested !== true) return {};
+export function alertEnrolmentColumns(now = new Date()) {
   return { disruption_alerts: true, disruption_alerts_at: now.toISOString() };
 }
 
 /**
- * Is this the upsert failing because sql/027 has not been applied yet? PostgREST answers a
- * write naming a column it does not know with PGRST204 ("Could not find the 'disruption_alerts'
- * column of 'waitlist' in the schema cache"); Postgres itself says 42703 (undefined_column).
- * Either, naming one of the two alert columns, is the migration owed; anything else is not.
+ * The update that records a flagged request for an address that was ALREADY on the list: a
+ * pending, unverified request, not consent. It never touches `disruption_alerts`; api/waitlist.ts
+ * runs it guarded by `disruption_alerts = false`, so a yes already given is left as it was.
+ * @param {Date} [now]
+ * @returns {{disruption_alerts_requested_at: string}}
+ */
+export function alertRequestColumns(now = new Date()) {
+  return { disruption_alerts_requested_at: now.toISOString() };
+}
+
+/**
+ * Is this an alert-column update failing because sql/027 has not been applied yet? PostgREST
+ * answers a write naming a column it does not know with PGRST204 ("Could not find the
+ * 'disruption_alerts' column of 'waitlist' in the schema cache"); a filter on one is Postgres's
+ * 42703 (undefined_column). Either, naming one of the alert columns, is the migration owed;
+ * anything else is not.
  * @param {{code?: string, message?: string}|null|undefined} error
  * @returns {boolean}
  */
@@ -87,30 +102,21 @@ export function isMissingAlertColumns(error) {
 // ─── The Resend list sync (api/_alert-signup-list.ts) ───
 
 /**
- * Resend's answers that refuse the KEY or the account, not this contact. A second call with the
- * same key would be refused the same way, so the sync stops there. `restricted_api_key` 401 is a
- * sending-only key, which the contacts API does not accept; `validation_error` 401 is a missing,
- * deleted or inactive key.
- */
-const KEY_REFUSALS = new Set([
-  'restricted_api_key',
-  'missing_api_key',
-  'invalid_api_key',
-  'suspended_api_key',
-  'invalid_permission',
-  'rate_limit_exceeded',
-  'daily_quota_exceeded',
-  'monthly_quota_exceeded',
-]);
-
-/**
- * @param {{name?: string, statusCode?: number|null}|null|undefined} error  a Resend error
+ * Did `contacts.segments.add` refuse because Resend holds no contact for the address? Only then
+ * may the sync create one: create is never sent for an address Resend already holds, so a
+ * contact's subscription state is never touched. A 404 that names the SEGMENT (a wrong
+ * RESEND_ALERTS_SEGMENT_ID) is not this, and neither is any other refusal (a sending-only key's
+ * 401 included): those are soft failures. The message is read here to decide and is never logged
+ * (it can echo the address).
+ * @param {{name?: string, statusCode?: number|null, message?: string}|null|undefined} error
  * @returns {boolean}
  */
-export function isAlertListKeyRefusal(error) {
+export function isContactNotFound(error) {
   if (!error) return false;
-  if (KEY_REFUSALS.has(String(error.name))) return true;
-  return error.name === 'validation_error' && error.statusCode === 401;
+  const message = String(error.message ?? '');
+  if (/segment/i.test(message)) return false;
+  if (error.name === 'not_found' || error.statusCode === 404) return true;
+  return /\bcontact\b.*\b(not found|does not exist|doesn't exist)\b/i.test(message);
 }
 
 /**

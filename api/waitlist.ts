@@ -9,11 +9,13 @@ import { supportUrl } from '../src/lib/support-link.js';
 import { ANY_AMOUNT_LINE, CORE_LINE_FLYERS, HELP_COVER_LABEL, THIRTY_LINE, UNIT_LINE } from '../src/lib/cover-a-day.js';
 import {
   ALERT_SIGNUP_DESCRIPTION,
-  alertConsentColumns,
+  alertEnrolmentColumns,
+  alertRequestColumns,
   alertsRequested,
   isMissingAlertColumns,
 } from '../src/lib/alert-signup.js';
-import { queueAlertListSync } from './_alert-signup-list.js';
+import { addToAlertList } from './_alert-signup-list.js';
+import { boundedQuery } from './_bounded.js';
 
 // 5 submissions per IP per hour. Each new address that passes here triggers a welcome email
 // (sendWelcomeEmail → Resend), so the ceiling is the backstop against welcome-email spam to
@@ -74,19 +76,32 @@ function isSourceCheckViolation(error: { code?: string; message?: string } | nul
 
 // DISRUPTION EMAILS (Dec 2026). Every ask now says "Email me when United has a major disruption",
 // and the dashboard sends `alerts: true` with the signup. Only a strict boolean true is a yes
-// (src/lib/alert-signup.js `alertsRequested`): it writes disruption_alerts = true and
-// disruption_alerts_at = now. Anything else, an old cached client's missing flag included, writes
-// neither column, so a re-submission can never turn a yes back to no and no request can switch
-// someone else's alerts off. Nobody already on the list is enrolled: the column defaults to false
-// (sql/027_waitlist_disruption_alerts.sql) and there is no backfill.
+// (src/lib/alert-signup.js `alertsRequested`); anything else, an old cached client's missing flag
+// included, writes nothing about alerts.
 //
-// Before sql/027 is applied the table has no such columns and the upsert fails on them (PostgREST
-// PGRST204, or Postgres 42703). Like the source fallback above, that must not cost the signup: the
-// row is retried once without the alert columns, with one warning naming the migration. That
-// signup's yes is then not stored anywhere, so neither the alerts welcome nor the Resend segment
-// sync runs for it: everything downstream follows what was stored.
+// This endpoint is public, so it must not let anyone enrol (or re-enrol) someone else's address,
+// and it must not say who is on the list. So:
+//   - The upsert never names an alert column. It is today's upsert, and its answer to the visitor is
+//     the same for a new and an existing address: same status, same body, nothing extra awaited.
+//   - A BRAND-NEW row (the NEW_SIGNUP_WINDOW_MS rule) whose request carried the flag is enrolled
+//     after the response by a separate update, guarded by disruption_alerts = false. Enrolled, it
+//     gets the alerts welcome and, when the welcome's daily cap check passes, the Resend segment
+//     sync. Over the cap it stays enrolled and is simply not synced.
+//   - An address ALREADY on the list is never changed: disruption_alerts keeps whatever it was, it
+//     is sent nothing and synced nowhere. A flagged request for it only stamps
+//     disruption_alerts_requested_at (when disruption_alerts is false): a pending, unverified
+//     request, not consent.
+// New addresses are still single opt-in, the site's existing stance: the welcome email's "Didn't
+// sign up?" line is the way out. Nobody already on the list is enrolled (no backfill; sql/027).
+//
+// Before sql/027 is applied the alert updates fail on the missing columns (PostgREST PGRST204, or
+// Postgres 42703): one warning naming the migration, the signup already saved, no sync, and a
+// signup that asked gets the ordinary welcome, since its yes was not stored.
 const MISSING_ALERT_COLUMNS_WARNING =
   'Waitlist disruption_alerts columns missing: apply sql/027_waitlist_disruption_alerts.sql. Signup saved without the alert opt-in';
+
+/** Each alert update's own time limit (it runs after the response, inside waitUntil). */
+const ALERT_UPDATE_TIMEOUT_MS = 3000;
 
 // Window for classifying a signup as "new" rather than a re-submission. After
 // the upsert returns, if created_at is within this window of now, the row was
@@ -389,30 +404,80 @@ async function countRecentSignups(): Promise<number | null> {
   return typeof count === 'number' ? count : null;
 }
 
-// Runs after the response (see queueWelcomeEmail). The cap check fails closed: when the count
-// can't be read the email is skipped, never sent unchecked. Never rejects.
-async function sendWelcomeEmailIfUnderCap(email: string, alerts: boolean): Promise<void> {
-  if (!process.env.RESEND_API_KEY) return; // no sender configured: skip the count query too
+type AlertUpdateOutcome = 'updated' | 'unchanged' | 'migration-owed' | 'failed';
+
+// One alert update for this address, guarded by disruption_alerts = false so it can never touch a
+// yes already given, and bounded (it runs after the response). Logs its own failure in one line,
+// the migration owed named when the columns are missing. Never rejects.
+async function runAlertUpdate(
+  email: string,
+  columns: Record<string, unknown>,
+  what: 'enrolment' | 'request',
+): Promise<AlertUpdateOutcome> {
   try {
+    const { data, error } = (await boundedQuery(
+      getSupabase()
+        .from('waitlist')
+        .update(columns)
+        .eq('email', email)
+        .eq('disruption_alerts', false)
+        .select('id'),
+      ALERT_UPDATE_TIMEOUT_MS,
+    )) as { data: unknown; error: { code?: string; message?: string } | null };
+    if (error) {
+      if (isMissingAlertColumns(error)) {
+        console.warn(MISSING_ALERT_COLUMNS_WARNING);
+        return 'migration-owed';
+      }
+      console.error(`Waitlist alert ${what} failed:`, error.code ?? 'no code', error.message ?? '');
+      return 'failed';
+    }
+    return Array.isArray(data) && data.length > 0 ? 'updated' : 'unchanged';
+  } catch (e: any) {
+    console.error(`Waitlist alert ${what} error:`, e?.name ?? 'unknown');
+    return 'failed';
+  }
+}
+
+// After the response, for a row the upsert has just CREATED (never for an address already on the
+// list, which is never mailed by this endpoint). In order:
+//   1. a flagged signup is enrolled (the guarded update); only a stored yes counts as enrolled;
+//   2. one site-wide daily-cap count, shared by the welcome and the segment sync, failing CLOSED:
+//      when it can't be read, neither runs; over the cap, neither runs (the consent stays stored);
+//   3. the welcome (the alerts one for an enrolled signup, today's otherwise) and, for an enrolled
+//      signup, the Resend segment sync (api/_alert-signup-list.ts), side by side.
+// Without RESEND_API_KEY there is no welcome and no sync, and no count query either. Never rejects.
+async function afterNewSignup(email: string, alertsYes: boolean): Promise<void> {
+  try {
+    const enrolled = alertsYes && (await runAlertUpdate(email, alertEnrolmentColumns(), 'enrolment')) === 'updated';
+    if (!process.env.RESEND_API_KEY) return; // no sender configured: skip the count query too
     const recent = await countRecentSignups();
     if (recent === null) return;
     if (recent > WELCOME_EMAIL_DAILY_CAP) {
-      console.warn(`Welcome email skipped: ${recent} signups in the last 24 h is over the daily cap of ${WELCOME_EMAIL_DAILY_CAP}`);
+      console.warn(
+        `Welcome email skipped: ${recent} signups in the last 24 h is over the daily cap of ${WELCOME_EMAIL_DAILY_CAP}` +
+          (enrolled ? ' (alert-list sync skipped too; the stored consent stays)' : ''),
+      );
       return;
     }
-    await sendWelcomeEmail(email, alerts);
+    await Promise.all([sendWelcomeEmail(email, enrolled), enrolled ? addToAlertList(email) : null]);
   } catch (e) {
     console.error('Welcome email cap check error, email skipped:', e);
   }
 }
 
-// The welcome email (and its cap check) run after the response is sent, so a new address and one
-// already on the list answer in the same time: both wait only for the upsert. waitUntil keeps the
-// function alive until the send finishes; outside a Vercel request it is unavailable and the
-// promise simply runs on in-process. `alerts`: the stored yes to disruption emails picks the
-// welcome that says so.
-function queueWelcomeEmail(email: string, alerts: boolean): void {
-  const task = sendWelcomeEmailIfUnderCap(email, alerts);
+// After the response, for a flagged request naming an address that was ALREADY on the list: stamp
+// disruption_alerts_requested_at (only while disruption_alerts is false). A pending, unverified
+// request, not consent: nothing is enrolled, sent or synced. Never rejects.
+async function recordAlertRequest(email: string): Promise<void> {
+  await runAlertUpdate(email, alertRequestColumns(), 'request');
+}
+
+// Everything after the upsert runs after the response, so a new address and one already on the
+// list get the same answer in the same time: both wait only for the upsert. waitUntil keeps the
+// function alive until the work finishes; outside a Vercel request it is unavailable and the
+// promise simply runs on in-process.
+function queueAfterResponse(task: Promise<void>): void {
   try {
     waitUntil(task);
   } catch {
@@ -462,7 +527,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     //   2. Two concurrent first-time submissions both saw existing=[], both
     //      upserted, both sent email.
     // Reading created_at from the upsert's returning-row closes both.
-    const upsert = (rowSource: string, withAlerts: boolean) =>
+    // The upsert never names an alert column: see "DISRUPTION EMAILS" above.
+    const upsert = (rowSource: string) =>
       getSupabase()
         .from('waitlist')
         .upsert(
@@ -470,29 +536,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             email: normalizedEmail,
             source: rowSource,
             feature_request: safeFeatureRequest,
-            ...alertConsentColumns(withAlerts),
           },
           { onConflict: 'email' }
         )
         .select('created_at')
         .single();
 
-    // At most three tries: each fallback (the alert columns before sql/027, then the source
-    // before its migration) fires once, because each turns its own condition off.
-    let rowSource = safeSource;
-    let withAlerts = alertsYes;
-    let { data, error } = await upsert(rowSource, withAlerts);
-    for (let retry = 0; retry < 2 && error; retry++) {
-      if (withAlerts && isMissingAlertColumns(error)) {
-        console.warn(MISSING_ALERT_COLUMNS_WARNING);
-        withAlerts = false;
-      } else if (rowSource !== 'popup' && isSourceCheckViolation(error)) {
-        console.warn(`Waitlist source '${rowSource}' rejected by waitlist_source_enum — apply the sql/ migration that allows it; saved as 'popup'`);
-        rowSource = 'popup';
-      } else {
-        break;
-      }
-      ({ data, error } = await upsert(rowSource, withAlerts));
+    let { data, error } = await upsert(safeSource);
+    if (safeSource !== 'popup' && isSourceCheckViolation(error)) {
+      console.warn(`Waitlist source '${safeSource}' rejected by waitlist_source_enum — apply the sql/ migration that allows it; saved as 'popup'`);
+      ({ data, error } = await upsert('popup'));
     }
 
     if (error) {
@@ -502,17 +555,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const createdAtMs = data?.created_at ? new Date(data.created_at).getTime() : 0;
     const isNewSignup = createdAtMs > 0 && Date.now() - createdAtMs < NEW_SIGNUP_WINDOW_MS;
-    // The yes as stored: false when it was not asked for, and when sql/027 is not applied yet.
-    const alertsStored = withAlerts;
 
-    // Not awaited: see queueWelcomeEmail.
+    // Not awaited, either way: the answer below is identical for a new and an existing address.
     if (isNewSignup) {
-      queueWelcomeEmail(normalizedEmail, alertsStored);
-    }
-    // A stored yes goes to the Resend alerts segment, for a returning subscriber too (they get no
-    // second welcome). After the response, bounded, fail-soft: api/_alert-signup-list.ts.
-    if (alertsStored) {
-      queueAlertListSync(normalizedEmail);
+      queueAfterResponse(afterNewSignup(normalizedEmail, alertsYes));
+    } else if (alertsYes) {
+      queueAfterResponse(recordAlertRequest(normalizedEmail));
     }
 
     return res.status(200).json({ success: true });

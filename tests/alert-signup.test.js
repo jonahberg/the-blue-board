@@ -14,11 +14,12 @@ import {
   ALERT_SIGNUP_STRIP_DETAIL,
   ALERT_SIGNUP_SUBMIT,
   ALERT_SIGNUP_TITLE,
-  alertConsentColumns,
+  alertEnrolmentColumns,
   alertListFailureReason,
+  alertRequestColumns,
   alertsRequested,
   contactPathEmail,
-  isAlertListKeyRefusal,
+  isContactNotFound,
   isMissingAlertColumns,
 } from '../src/lib/alert-signup.js';
 
@@ -91,17 +92,20 @@ describe('alertsRequested: only a strict boolean true opts in', () => {
   });
 });
 
-describe('alertConsentColumns', () => {
-  it('a yes writes both columns, stamped with the time of this answer', () => {
-    const now = new Date('2026-12-05T18:00:00.000Z');
-    expect(alertConsentColumns(true, now)).toEqual({
+describe('the two alert updates', () => {
+  const now = new Date('2026-12-05T18:00:00.000Z');
+
+  it('enrolling a brand-new signup writes consent and when it was given', () => {
+    expect(alertEnrolmentColumns(now)).toEqual({
       disruption_alerts: true,
       disruption_alerts_at: '2026-12-05T18:00:00.000Z',
     });
   });
 
-  it('anything else writes neither, so a missing flag can never turn a yes back to no', () => {
-    expect(alertConsentColumns(false)).toEqual({});
+  it('a flagged request for an address already on the list is only a pending request, never consent', () => {
+    expect(alertRequestColumns(now)).toEqual({ disruption_alerts_requested_at: '2026-12-05T18:00:00.000Z' });
+    expect(alertRequestColumns(now)).not.toHaveProperty('disruption_alerts');
+    expect(alertRequestColumns(now)).not.toHaveProperty('disruption_alerts_at');
   });
 });
 
@@ -125,6 +129,13 @@ describe('isMissingAlertColumns: the table before sql/027', () => {
     expect(
       isMissingAlertColumns({ code: '42703', message: 'column "disruption_alerts" of relation "waitlist" does not exist' }),
     ).toBe(true);
+    expect(isMissingAlertColumns({ code: '42703', message: 'column waitlist.disruption_alerts does not exist' })).toBe(true);
+    expect(
+      isMissingAlertColumns({
+        code: 'PGRST204',
+        message: "Could not find the 'disruption_alerts_requested_at' column of 'waitlist' in the schema cache",
+      }),
+    ).toBe(true);
   });
 
   it('does not match another missing column, another error, or no error', () => {
@@ -139,20 +150,9 @@ describe('isMissingAlertColumns: the table before sql/027', () => {
 describe('the Resend list sync: reasons for the log', () => {
   it('a sending-only key is named as such, with what to do about it', () => {
     const error = { name: 'restricted_api_key', statusCode: 401, message: 'This API key is restricted to only send emails' };
-    expect(isAlertListKeyRefusal(error)).toBe(true);
     expect(alertListFailureReason(error)).toBe(
       'restricted_api_key 401: this key can only send emails; adding contacts needs a full-access Resend key',
     );
-  });
-
-  it('other key and quota refusals are refusals too (no point trying the second call)', () => {
-    for (const name of ['missing_api_key', 'invalid_api_key', 'suspended_api_key', 'invalid_permission', 'rate_limit_exceeded', 'daily_quota_exceeded', 'monthly_quota_exceeded']) {
-      expect(isAlertListKeyRefusal({ name, statusCode: 401, message: '' }), name).toBe(true);
-    }
-    expect(isAlertListKeyRefusal({ name: 'validation_error', statusCode: 401, message: '' })).toBe(true);
-    expect(isAlertListKeyRefusal({ name: 'validation_error', statusCode: 422, message: '' })).toBe(false);
-    expect(isAlertListKeyRefusal({ name: 'not_found', statusCode: 404, message: '' })).toBe(false);
-    expect(isAlertListKeyRefusal(null)).toBe(false);
   });
 
   it('never carries the error message, which can echo the address', () => {
@@ -171,6 +171,23 @@ describe('the Resend list sync: reasons for the log', () => {
   });
 });
 
+describe('isContactNotFound: may the sync create a contact?', () => {
+  it('only when Resend says it holds no contact for the address', () => {
+    expect(isContactNotFound({ name: 'not_found', statusCode: 404, message: 'Contact not found' })).toBe(true);
+    expect(isContactNotFound({ name: 'application_error', statusCode: 404, message: '' })).toBe(true);
+    expect(isContactNotFound({ name: 'validation_error', statusCode: 422, message: 'Contact flyer@example.com does not exist' })).toBe(true);
+  });
+
+  it('any other refusal is not a licence to create', () => {
+    expect(isContactNotFound({ name: 'validation_error', statusCode: 422, message: 'Segment not found' })).toBe(false);
+    // A wrong segment id: the contact may well exist, so create must not run.
+    expect(isContactNotFound({ name: 'not_found', statusCode: 404, message: 'Segment not found' })).toBe(false);
+    expect(isContactNotFound({ name: 'restricted_api_key', statusCode: 401, message: '' })).toBe(false);
+    expect(isContactNotFound({ name: 'application_error', statusCode: 500, message: 'Internal server error' })).toBe(false);
+    expect(isContactNotFound(null)).toBe(false);
+  });
+});
+
 describe('sql/027_waitlist_disruption_alerts.sql', () => {
   const sql = readFileSync(resolve(__dirname, '..', 'sql', '027_waitlist_disruption_alerts.sql'), 'utf8');
   const statements = sql
@@ -178,10 +195,15 @@ describe('sql/027_waitlist_disruption_alerts.sql', () => {
     .filter((line) => !line.trimStart().startsWith('--'))
     .join('\n');
 
-  it('adds the two columns idempotently, default false, no backfill', () => {
+  it('adds the three columns idempotently, default false, no backfill', () => {
     expect(statements).toMatch(/add column if not exists disruption_alerts boolean not null default false;/);
     expect(statements).toMatch(/add column if not exists disruption_alerts_at timestamptz;/);
+    expect(statements).toMatch(/add column if not exists disruption_alerts_requested_at timestamptz;/);
     expect(statements).not.toMatch(/\b(update|insert|delete|drop|alter column|constraint|policy)\b/i);
+  });
+
+  it('says the request column is a pending request, not consent', () => {
+    expect(sql).toMatch(/disruption_alerts_requested_at[\s\S]*pending[\s\S]*not consent/i);
   });
 });
 
