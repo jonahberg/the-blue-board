@@ -51,6 +51,8 @@ const PAGES = [
   { name: 'privacy',    path: '/privacy' },
   { name: 'flight',     path: '/flight' },
   { name: 'thanks',     path: '/thanks' },
+  { name: 'alerts-confirmed', path: '/alerts/confirmed' },
+  { name: 'alerts-expired',   path: '/alerts/expired' },
   { name: '404',      path: '/this-page-does-not-exist' },
 ];
 
