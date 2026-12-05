@@ -8,7 +8,7 @@ vi.mock('../api/_schedule-snapshots.js', () => ({ getSupabaseAdmin: vi.fn(async 
 import { briefResponseBody } from '../api/brief.js';
 import { buildBriefFacts } from '../src/lib/brief-facts.js';
 import { buildTemplateBrief } from '../src/lib/brief-template.js';
-import { SHORT_POST_MAX, SITE_URL, briefForPost, buildEventPosts } from '../src/lib/event-post.js';
+import { DEFAULT_BRIEF_URL, SHORT_POST_MAX, SITE_URL, briefForPost, buildEventPosts, renderEventPostReport } from '../src/lib/event-post.js';
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/brief/${name}.json`, import.meta.url), 'utf8'));
 
@@ -190,5 +190,34 @@ describe('the short post budget', () => {
     expect(tight.short.startsWith('H')).toBe(true);
     expect(tight.short).toContain('H'.repeat(170));
     expect(tight.short.length).toBeLessThanOrEqual(SHORT_POST_MAX);
+  });
+});
+
+describe('renderEventPostReport (scripts/event-post.mjs)', () => {
+  const NOW = Date.parse('2026-11-13T22:25:00Z');
+
+  it('prints the three posts from the public body, with the brief time and tone', () => {
+    const body = JSON.parse(JSON.stringify(briefResponseBody(NATIONWIDE, NOW)));
+    const posts = buildEventPosts(body);
+    const report = renderEventPostReport(body);
+    expect(report.ok).toBe(true);
+    expect(DEFAULT_BRIEF_URL).toBe('https://theblueboard.co/api/brief');
+    expect(report.text.split('\n')[0]).toBe('Brief published Nov 13, 2:20 PM PT (tone: disrupted), from https://theblueboard.co/api/brief');
+    for (const block of [posts.reddit.title, posts.reddit.body, posts.short, posts.forum]) expect(report.text).toContain(`\n${block}\n`);
+    expect(report.text).not.toMatch(/Note: this brief/);
+  });
+
+  it('says so when the brief is stale', () => {
+    const body = JSON.parse(JSON.stringify(briefResponseBody(NATIONWIDE, NOW + 3 * 60 * 60_000)));
+    expect(body.stale).toBe(true);
+    expect(renderEventPostReport(body).text.split('\n')[1]).toBe('Note: this brief was last confirmed Nov 13, 2:20 PM PT, more than 30 minutes ago. Check the site before posting.');
+  });
+
+  it('is honest when there is no brief, or the response is not one', () => {
+    const none = renderEventPostReport(briefResponseBody(null, NOW, 'The brief is unavailable right now.'), { source: 'https://example.test/api/brief' });
+    expect(none).toEqual({ ok: false, text: 'No brief is published right now at https://example.test/api/brief, so there is nothing to post. It says: "The brief is unavailable right now."' });
+    expect(renderEventPostReport(null)).toEqual({ ok: false, text: 'The response from https://theblueboard.co/api/brief is not a brief, so there is nothing to post.' });
+    expect(renderEventPostReport([1, 2]).ok).toBe(false);
+    expect(renderEventPostReport({ brief: null }).text).toBe('No brief is published right now at https://theblueboard.co/api/brief, so there is nothing to post.');
   });
 });

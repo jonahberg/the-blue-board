@@ -386,8 +386,8 @@ describe('sendOwnerEmail', () => {
 describe('no code path sends a broadcast', () => {
   const NEEDLE = ['broadcasts', 'send'].join('.');
   const FILES = [
-    'api/_major-event.ts', 'api/cron/brief.ts',
-    'src/lib/major-event.js', 'src/lib/event-post.js', 'src/lib/event-alert.js',
+    'api/_major-event.ts', 'api/event-post.ts', 'api/cron/brief.ts',
+    'src/lib/major-event.js', 'src/lib/event-post.js', 'src/lib/event-alert.js', 'scripts/event-post.mjs',
   ];
   it(`none of the new files contains "${NEEDLE}", or a create that sends or schedules`, () => {
     for (const file of FILES) {

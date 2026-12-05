@@ -172,3 +172,47 @@ export function buildEventPosts(input) {
     forum,
   };
 }
+
+/** Where scripts/event-post.mjs reads the brief by default: the public endpoint. */
+export const DEFAULT_BRIEF_URL = 'https://theblueboard.co/api/brief';
+
+/**
+ * What scripts/event-post.mjs prints for a GET /api/brief body: the posts in plain blocks, or an
+ * honest line when there is nothing to post. `ok` is false when no posts were made.
+ * @param {any} body  the parsed response
+ * @param {{ source?: string }} [options]
+ * @returns {{ ok: boolean, text: string }}
+ */
+export function renderEventPostReport(body, { source = DEFAULT_BRIEF_URL } = {}) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, text: `The response from ${source} is not a brief, so there is nothing to post.` };
+  }
+  const posts = buildEventPosts(body);
+  if (!posts) {
+    const note = typeof body.note === 'string' && body.note.trim() ? ` It says: "${body.note.trim()}"` : '';
+    return { ok: false, text: `No brief is published right now at ${source}, so there is nothing to post.${note}` };
+  }
+  const time = postTime(posts.generatedAt);
+  const checked = postTime(body.checkedAt);
+  const lines = [
+    `Brief published ${time ? time.dated : 'at an unrecorded time'} (tone: ${posts.tone ?? 'unknown'}), from ${source}`,
+    ...(body.stale === true
+      ? [`Note: this brief was last confirmed ${checked ? checked.dated : 'at an unknown time'}, more than 30 minutes ago. Check the site before posting.`]
+      : []),
+    '',
+    '----- Reddit title -----',
+    posts.reddit.title,
+    '',
+    '----- Reddit body -----',
+    posts.reddit.body,
+    '',
+    `----- Short post (${posts.short.length} characters) -----`,
+    posts.short,
+    '',
+    '----- Forum post -----',
+    posts.forum,
+    '',
+    '-----',
+  ];
+  return { ok: true, text: lines.join('\n') };
+}
