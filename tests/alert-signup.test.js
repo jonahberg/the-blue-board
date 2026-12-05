@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -165,6 +168,20 @@ describe('the Resend list sync: reasons for the log', () => {
   it('copes with a malformed error', () => {
     expect(alertListFailureReason(undefined)).toBe('unknown no status');
     expect(alertListFailureReason({ name: 'bad\nname with spaces and more', statusCode: null })).toBe('bad_name_with_spaces_and_more no status');
+  });
+});
+
+describe('sql/027_waitlist_disruption_alerts.sql', () => {
+  const sql = readFileSync(resolve(__dirname, '..', 'sql', '027_waitlist_disruption_alerts.sql'), 'utf8');
+  const statements = sql
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n');
+
+  it('adds the two columns idempotently, default false, no backfill', () => {
+    expect(statements).toMatch(/add column if not exists disruption_alerts boolean not null default false;/);
+    expect(statements).toMatch(/add column if not exists disruption_alerts_at timestamptz;/);
+    expect(statements).not.toMatch(/\b(update|insert|delete|drop|alter column|constraint|policy)\b/i);
   });
 });
 

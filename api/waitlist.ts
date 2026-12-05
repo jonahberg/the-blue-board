@@ -7,6 +7,13 @@ import { SOCIAL_PROOF_USERS, HUB_LINE_LONG } from '../src/data/facts.js';
 import { escapeHtml } from '../src/lib/escape.js';
 import { supportUrl } from '../src/lib/support-link.js';
 import { ANY_AMOUNT_LINE, CORE_LINE_FLYERS, HELP_COVER_LABEL, THIRTY_LINE, UNIT_LINE } from '../src/lib/cover-a-day.js';
+import {
+  ALERT_SIGNUP_DESCRIPTION,
+  alertConsentColumns,
+  alertsRequested,
+  isMissingAlertColumns,
+} from '../src/lib/alert-signup.js';
+import { queueAlertListSync } from './_alert-signup-list.js';
 
 // 5 submissions per IP per hour. Each new address that passes here triggers a welcome email
 // (sendWelcomeEmail → Resend), so the ceiling is the backstop against welcome-email spam to
@@ -39,7 +46,7 @@ const WELCOME_EMAIL_WINDOW_MS = 24 * 60 * 60 * 1000;
 //
 // Existing callers: 'popup' (the waitlist dialog opened by the ?waitlist=1
 // link — and, before Oct 2026, by its passive timers), 'dashboard' (the
-// dialog opened from the dashboard's "Stay in the loop" strip, which replaced
+// dialog opened from the dashboard's email strip, which replaced
 // the passive popup; see src/app/features/WaitlistStrip.tsx) and 'deep-use'
 // (the dialog the dashboard opens by itself for a heavy user after a pause,
 // Oct 28 2026; see src/app/features/EmailPrompt.tsx). If you add a new
@@ -64,6 +71,22 @@ const VALID_SOURCES = new Set([
 function isSourceCheckViolation(error: { code?: string; message?: string } | null): boolean {
   return Boolean(error && error.code === '23514' && /waitlist_source_enum/.test(error.message || ''));
 }
+
+// DISRUPTION EMAILS (Dec 2026). Every ask now says "Email me when United has a major disruption",
+// and the dashboard sends `alerts: true` with the signup. Only a strict boolean true is a yes
+// (src/lib/alert-signup.js `alertsRequested`): it writes disruption_alerts = true and
+// disruption_alerts_at = now. Anything else, an old cached client's missing flag included, writes
+// neither column, so a re-submission can never turn a yes back to no and no request can switch
+// someone else's alerts off. Nobody already on the list is enrolled: the column defaults to false
+// (sql/027_waitlist_disruption_alerts.sql) and there is no backfill.
+//
+// Before sql/027 is applied the table has no such columns and the upsert fails on them (PostgREST
+// PGRST204, or Postgres 42703). Like the source fallback above, that must not cost the signup: the
+// row is retried once without the alert columns, with one warning naming the migration. That
+// signup's yes is then not stored anywhere, so neither the alerts welcome nor the Resend segment
+// sync runs for it: everything downstream follows what was stored.
+const MISSING_ALERT_COLUMNS_WARNING =
+  'Waitlist disruption_alerts columns missing: apply sql/027_waitlist_disruption_alerts.sql. Signup saved without the alert opt-in';
 
 // Window for classifying a signup as "new" rather than a re-submission. After
 // the upsert returns, if created_at is within this window of now, the row was
@@ -222,7 +245,111 @@ function buildWelcomeEmail(): string {
 </html>`;
 }
 
-async function sendWelcomeEmail(email: string): Promise<void> {
+const WELCOME_SUBJECT = 'Welcome aboard ✈️';
+const ALERTS_WELCOME_SUBJECT = 'Signed up: an email when United has a major disruption';
+
+// The welcome for a signup that asked for disruption emails (Dec 2026). It says what they asked
+// for and nothing else: what counts as major, that these are rare, and how to stop. No launch
+// updates, no feature list, and no number or frequency of emails. Same sender, headers, cover-a-day
+// block and shared footer as the welcome above; the footer's courtesy line asks for the unsubscribe
+// rather than promising that ignoring this email means silence, since alerts will follow.
+function buildAlertsWelcomeEmail(): string {
+  const p = 'font-size:16px;line-height:1.7;color:#b0b0b0;margin:0 0 16px';
+  const divider = 'border:none;border-top:1px solid #1a2035;margin:32px 0';
+  const whatCounts = ALERT_SIGNUP_DESCRIPTION.charAt(0).toLowerCase() + ALERT_SIGNUP_DESCRIPTION.slice(1);
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="supported-color-schemes" content="dark">
+</head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background-color:#0a0e1a;color:#e0e0e0;padding:0;margin:0;">
+  <!-- Preheader (inbox preview text) -->
+  <div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;color:#0a0e1a;">
+    ${escapeHtml("Nothing on ordinary days. Here's what to expect, and how to stop.")}
+  </div>
+
+  <div style="max-width:560px;margin:0 auto;padding:40px 24px;">
+
+    <!-- Header -->
+    <p style="font-size:13px;color:#4a90d9;letter-spacing:0.5px;margin:0 0 24px;text-transform:uppercase;">
+      THE BLUE BOARD
+    </p>
+
+    <h1 style="color:#e0e0e0;font-size:24px;font-weight:600;margin:0 0 24px;line-height:1.3;">
+      You&rsquo;re on the list ✈️
+    </h1>
+
+    <!-- What they asked for -->
+    <p style="${p}">
+      ${escapeHtml(`You asked for an email when United has a major disruption, so that's what you'll get: ${whatCounts}`)}
+    </p>
+
+    <p style="${p}">
+      <strong style="color:#e0e0e0;">These are rare.</strong> ${escapeHtml("On ordinary days you won't hear from me.")}
+    </p>
+
+    <p style="${p}">
+      ${escapeHtml("In the meantime, the live picture of United's operation is always on the board.")}
+    </p>
+
+    <div style="text-align:center;margin:32px 0;">
+      <a href="https://theblueboard.co" style="background-color:#4a90d9;color:#ffffff;text-decoration:none;padding:14px 32px;border-radius:6px;font-size:16px;font-weight:600;display:inline-block;">
+        Open The Blue Board
+      </a>
+    </div>
+
+    <!-- How to stop -->
+    <p style="${p}">
+      ${escapeHtml(`Changed your mind? Reply "unsubscribe" to this email, or to any email from me, and I'll take you off the list.`)}
+    </p>
+
+    <hr style="${divider}">
+
+    <!-- Donation -->
+    <p style="font-size:15px;color:#e0e0e0;font-weight:600;margin:0 0 12px;">
+      Keep The Blue Board in the air.
+    </p>
+
+    <p style="${p}">
+      ${escapeHtml(`${CORE_LINE_FLYERS} ${UNIT_LINE}`)}
+    </p>
+
+    <p style="${p}">
+      <strong style="color:#e0e0e0;">${escapeHtml(`${THIRTY_LINE} ${ANY_AMOUNT_LINE}`)}</strong>
+    </p>
+
+    <div style="text-align:center;margin:24px 0;">
+      <a href="${escapeHtml(supportUrl('welcome-email', { medium: 'email' }))}" style="background-color:transparent;color:#4a90d9;text-decoration:none;padding:12px 28px;border-radius:6px;font-size:15px;font-weight:600;display:inline-block;border:1.5px solid #4a90d9;">
+        ${escapeHtml(HELP_COVER_LABEL)}
+      </a>
+    </div>
+
+    <hr style="${divider}">
+
+    <!-- Sign-off -->
+    <p style="font-size:15px;color:#b0b0b0;margin:0 0 4px;">
+      — Jonah
+    </p>
+    <p style="font-size:13px;color:#666;margin:0;">
+      Builder of The Blue Board &middot; <a href="https://theblueboard.co" style="color:#4a90d9;text-decoration:none;">theblueboard.co</a>
+    </p>
+
+    <!-- Footer -->
+    <p style="font-size:11px;color:#444;margin:40px 0 0;">
+      Not affiliated with United Airlines, Inc. You&rsquo;re receiving this because you asked for disruption emails at theblueboard.co.
+    </p>
+    <!-- CAN-SPAM compliance footer: transactional send, so mailto unsubscribe. -->
+    ${buildEmailFooterHtml('transactional', { sendsAgain: true })}
+  </div>
+</body>
+</html>`;
+}
+
+async function sendWelcomeEmail(email: string, alerts: boolean): Promise<void> {
   if (!process.env.RESEND_API_KEY) return;
 
   try {
@@ -233,8 +360,8 @@ async function sendWelcomeEmail(email: string): Promise<void> {
       from: FROM_ADDRESS,
       replyTo: REPLY_TO,
       to: email,
-      subject: 'Welcome aboard ✈️',
-      html: buildWelcomeEmail(),
+      subject: alerts ? ALERTS_WELCOME_SUBJECT : WELCOME_SUBJECT,
+      html: alerts ? buildAlertsWelcomeEmail() : buildWelcomeEmail(),
       // Gmail/Yahoo bulk-sender rules look for List-Unsubscribe headers.
       headers: listUnsubscribeHeaders(),
     });
@@ -264,7 +391,7 @@ async function countRecentSignups(): Promise<number | null> {
 
 // Runs after the response (see queueWelcomeEmail). The cap check fails closed: when the count
 // can't be read the email is skipped, never sent unchecked. Never rejects.
-async function sendWelcomeEmailIfUnderCap(email: string): Promise<void> {
+async function sendWelcomeEmailIfUnderCap(email: string, alerts: boolean): Promise<void> {
   if (!process.env.RESEND_API_KEY) return; // no sender configured: skip the count query too
   try {
     const recent = await countRecentSignups();
@@ -273,7 +400,7 @@ async function sendWelcomeEmailIfUnderCap(email: string): Promise<void> {
       console.warn(`Welcome email skipped: ${recent} signups in the last 24 h is over the daily cap of ${WELCOME_EMAIL_DAILY_CAP}`);
       return;
     }
-    await sendWelcomeEmail(email);
+    await sendWelcomeEmail(email, alerts);
   } catch (e) {
     console.error('Welcome email cap check error, email skipped:', e);
   }
@@ -282,9 +409,10 @@ async function sendWelcomeEmailIfUnderCap(email: string): Promise<void> {
 // The welcome email (and its cap check) run after the response is sent, so a new address and one
 // already on the list answer in the same time: both wait only for the upsert. waitUntil keeps the
 // function alive until the send finishes; outside a Vercel request it is unavailable and the
-// promise simply runs on in-process.
-function queueWelcomeEmail(email: string): void {
-  const task = sendWelcomeEmailIfUnderCap(email);
+// promise simply runs on in-process. `alerts`: the stored yes to disruption emails picks the
+// welcome that says so.
+function queueWelcomeEmail(email: string, alerts: boolean): void {
+  const task = sendWelcomeEmailIfUnderCap(email, alerts);
   try {
     waitUntil(task);
   } catch {
@@ -312,7 +440,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).json({ error: 'Too many submissions — try again later' });
   }
 
-  const { email, source, featureRequest } = req.body || {};
+  const { email, source, featureRequest, alerts } = req.body || {};
 
   const trimmedEmail = typeof email === 'string' ? email.trim() : '';
   if (!trimmedEmail || trimmedEmail.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(trimmedEmail)) {
@@ -323,6 +451,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const safeSource = typeof source === 'string' && VALID_SOURCES.has(source) ? source : 'popup';
   const safeFeatureRequest =
     typeof featureRequest === 'string' ? featureRequest.slice(0, 500) : null;
+  const alertsYes = alertsRequested(alerts);
 
   try {
     // Atomic classification: use the upsert's returned created_at to decide if
@@ -333,7 +462,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     //   2. Two concurrent first-time submissions both saw existing=[], both
     //      upserted, both sent email.
     // Reading created_at from the upsert's returning-row closes both.
-    const upsert = (rowSource: string) =>
+    const upsert = (rowSource: string, withAlerts: boolean) =>
       getSupabase()
         .from('waitlist')
         .upsert(
@@ -341,16 +470,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             email: normalizedEmail,
             source: rowSource,
             feature_request: safeFeatureRequest,
+            ...alertConsentColumns(withAlerts),
           },
           { onConflict: 'email' }
         )
         .select('created_at')
         .single();
 
-    let { data, error } = await upsert(safeSource);
-    if (safeSource !== 'popup' && isSourceCheckViolation(error)) {
-      console.warn(`Waitlist source '${safeSource}' rejected by waitlist_source_enum — apply the sql/ migration that allows it; saved as 'popup'`);
-      ({ data, error } = await upsert('popup'));
+    // At most three tries: each fallback (the alert columns before sql/027, then the source
+    // before its migration) fires once, because each turns its own condition off.
+    let rowSource = safeSource;
+    let withAlerts = alertsYes;
+    let { data, error } = await upsert(rowSource, withAlerts);
+    for (let retry = 0; retry < 2 && error; retry++) {
+      if (withAlerts && isMissingAlertColumns(error)) {
+        console.warn(MISSING_ALERT_COLUMNS_WARNING);
+        withAlerts = false;
+      } else if (rowSource !== 'popup' && isSourceCheckViolation(error)) {
+        console.warn(`Waitlist source '${rowSource}' rejected by waitlist_source_enum — apply the sql/ migration that allows it; saved as 'popup'`);
+        rowSource = 'popup';
+      } else {
+        break;
+      }
+      ({ data, error } = await upsert(rowSource, withAlerts));
     }
 
     if (error) {
@@ -360,10 +502,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const createdAtMs = data?.created_at ? new Date(data.created_at).getTime() : 0;
     const isNewSignup = createdAtMs > 0 && Date.now() - createdAtMs < NEW_SIGNUP_WINDOW_MS;
+    // The yes as stored: false when it was not asked for, and when sql/027 is not applied yet.
+    const alertsStored = withAlerts;
 
     // Not awaited: see queueWelcomeEmail.
     if (isNewSignup) {
-      queueWelcomeEmail(normalizedEmail);
+      queueWelcomeEmail(normalizedEmail, alertsStored);
+    }
+    // A stored yes goes to the Resend alerts segment, for a returning subscriber too (they get no
+    // second welcome). After the response, bounded, fail-soft: api/_alert-signup-list.ts.
+    if (alertsStored) {
+      queueAlertListSync(normalizedEmail);
     }
 
     return res.status(200).json({ success: true });

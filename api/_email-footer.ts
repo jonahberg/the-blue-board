@@ -26,12 +26,22 @@ const PRIVACY_URL = 'https://theblueboard.co/privacy';
 
 export type EmailFooterMode = 'broadcast' | 'transactional';
 
+export type EmailFooterOptions = {
+  /**
+   * The recipient is now on a list that will email them again (Dec 2026: the disruption-email
+   * welcome, whose signup also joins the alerts list). "Ignore this email and you won't hear from
+   * us again" would then be false, so the courtesy line asks for the unsubscribe instead. Default
+   * false: every other email's footer is unchanged.
+   */
+  sendsAgain?: boolean;
+};
+
 /**
  * Compliance footer HTML. Append inside the email's content wrapper.
  * The postal address line renders only when EMAIL_POSTAL_ADDRESS is set
  * (CAN-SPAM requires a real postal address — see .env.example).
  */
-export function buildEmailFooterHtml(mode: EmailFooterMode): string {
+export function buildEmailFooterHtml(mode: EmailFooterMode, { sendsAgain = false }: EmailFooterOptions = {}): string {
   const line = 'font-size:11px;color:#6b7280;margin:6px 0 0;text-align:center;line-height:1.6;';
   const link = 'color:#4a90d9;text-decoration:underline;';
 
@@ -46,7 +56,9 @@ export function buildEmailFooterHtml(mode: EmailFooterMode): string {
   // me up without asking" case is cheap and honest — and it reuses the SAME real unsubscribe
   // mechanism as the line below (mailto "unsubscribe" for transactional sends, Resend's one-click
   // link for broadcasts), so the "unsubscribe here" it offers actually works.
-  const didntSignUp = `Didn't sign up? Ignore this email and you won't hear from us again — or ${unsubscribeLink}.`;
+  const didntSignUp = sendsAgain
+    ? `Didn't sign up? Please ${unsubscribeLink} and you won't hear from us again.`
+    : `Didn't sign up? Ignore this email and you won't hear from us again — or ${unsubscribeLink}.`;
 
   const unsubscribe =
     mode === 'broadcast'
