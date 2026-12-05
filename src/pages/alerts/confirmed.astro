@@ -1,7 +1,7 @@
 ---
 /**
- * /alerts/confirmed — where the link in the disruption-email confirmation lands once it has done its
- * job (api/alerts-confirm.ts: a 303 here after it sets the consent, and again on any later click).
+ * /alerts/confirmed — where the confirm page (/alerts/confirm) goes once its button has done its job
+ * (api/alerts-confirm.ts answered `confirmed`, on the first press and on any later one).
  * Static, `noindex`, not in the sitemap, no script. It carries nothing from the request, so it
  * never shows or reveals an address. Words from src/lib/alert-signup.js.
  */
