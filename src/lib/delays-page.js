@@ -149,8 +149,14 @@ function stamp(view, timeZone) {
   return `Written ${written} · last checked ${timeTag(view.checkedAtMs, { timeZone })}`;
 }
 
+/**
+ * A source tag is drawn at 28 px (the dashboard's brief chips) and, as a link, carries a 44 px hit
+ * box on touch in an `after:` box that grows it 9 px above and below (measured inside its 1 px
+ * border), as DESIGN.md's compact controls do; a mouse at md+ gets the plain 24 px tag.
+ */
 const CHIP =
-  'inline-flex min-h-11 items-center rounded-md border px-2 font-mono text-[11px] leading-none tabular-nums pointer-fine:md:min-h-6';
+  'inline-flex min-h-7 items-center rounded-md border px-2 font-mono text-[11px] leading-none tabular-nums pointer-fine:md:min-h-6';
+const CHIP_HIT = 'relative after:absolute after:inset-x-0 after:-inset-y-[9px] pointer-fine:md:after:hidden';
 const CHIP_LINK_TONE = {
   alert: 'border-destructive/40 text-destructive',
   warn: 'border-bb-warn/40 text-bb-warn',
@@ -171,7 +177,7 @@ const CHIP_TEXT_TONE = {
 function chip({ label, tone, target, title }) {
   const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
   if (target?.href) {
-    return `<a href="${escapeHtml(target.href)}"${titleAttr} class="${CHIP} bg-background no-underline transition-colors duration-100 hover:border-primary hover:text-foreground ${CHIP_LINK_TONE[tone] ?? CHIP_LINK_TONE.plain}">${escapeHtml(label)}</a>`;
+    return `<a href="${escapeHtml(target.href)}"${titleAttr} class="${CHIP} ${CHIP_HIT} bg-background no-underline transition-colors duration-100 hover:border-primary hover:text-foreground ${CHIP_LINK_TONE[tone] ?? CHIP_LINK_TONE.plain}">${escapeHtml(label)}</a>`;
   }
   return `<span${titleAttr} class="${CHIP} border-dashed ${CHIP_TEXT_TONE[tone] ?? CHIP_TEXT_TONE.plain}">${escapeHtml(label)}</span>`;
 }
@@ -185,7 +191,7 @@ function sources(factIds, factsById) {
   }
   if (!chips.length) return '';
   const label = chips.length === 1 ? 'Source' : 'Sources';
-  return `<p class="flex flex-wrap items-center gap-x-1.5 gap-y-1"><span class="font-mono text-[11px] text-muted-foreground">${label}</span>${chips.map(chip).join('')}</p>`;
+  return `<p class="flex flex-wrap items-center gap-x-1.5 gap-y-2"><span class="font-mono text-[11px] text-muted-foreground">${label}</span>${chips.map(chip).join('')}</p>`;
 }
 
 const NOTE_RULE = { calm: 'border-l-bb-warn', watch: 'border-l-bb-warn', disrupted: 'border-l-destructive' };

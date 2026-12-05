@@ -27,14 +27,22 @@ const onDelays = path === DELAYS_PATH || path === DELAYS_SHELL_PATH;
   <div
     class="mx-auto flex max-w-5xl flex-col items-center gap-1.5 px-4 py-5 text-center text-xs text-muted-foreground pointer-fine:md:gap-2"
   >
+    {/* Each separator rides with the link after it, so a phone wraps between links (four of them
+        no longer fit one 375 px line) and never strands a `·` at the end of a line. */}
     <nav aria-label="Footer" class="flex flex-wrap items-center justify-center gap-x-1.5">
       <a href="/" class={linkClass}>The Blue Board</a>
-      <span aria-hidden="true">·</span>
-      <a href={DELAYS_PATH} aria-current={onDelays ? 'page' : undefined} class={linkClass}>United delays today</a>
-      <span aria-hidden="true">·</span>
-      <a href="/privacy" class={linkClass}>Privacy</a>
-      <span aria-hidden="true">·</span>
-      <a href="/" class={linkClass}>Open Dashboard &rarr;</a>
+      <span class="inline-flex items-center gap-x-1.5">
+        <span aria-hidden="true">·</span>
+        <a href={DELAYS_PATH} aria-current={onDelays ? 'page' : undefined} class={linkClass}>United delays today</a>
+      </span>
+      <span class="inline-flex items-center gap-x-1.5">
+        <span aria-hidden="true">·</span>
+        <a href="/privacy" class={linkClass}>Privacy</a>
+      </span>
+      <span class="inline-flex items-center gap-x-1.5">
+        <span aria-hidden="true">·</span>
+        <a href="/" class={linkClass}>Open Dashboard &rarr;</a>
+      </span>
     </nav>
     <p class="text-balance">
       Unofficial <span class="whitespace-nowrap">· Not affiliated</span> with United Airlines, Inc. <span

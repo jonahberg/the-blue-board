@@ -6,7 +6,7 @@
  * from the request path, so pages rendered through BaseLayout need not pass it.
  */
 
-export type NavKey = 'dashboard' | 'hubs' | 'fleet' | 'news' | 'trackers';
+export type NavKey = 'dashboard' | 'delays' | 'hubs' | 'fleet' | 'news' | 'trackers';
 
 interface Props {
   current?: NavKey;
@@ -14,6 +14,9 @@ interface Props {
 
 const LINKS: ReadonlyArray<{ key: NavKey; label: string; href: string }> = [
   { key: 'dashboard', label: 'Dashboard', href: '/' },
+  // /delays is served from the shell built at /delays-shell (api/delays-page.ts); the prefix match
+  // below marks it current on both. Six links fit the 768 px row with room to spare.
+  { key: 'delays', label: 'Delays', href: '/delays' },
   { key: 'hubs', label: 'Hubs', href: '/hubs' },
   { key: 'fleet', label: 'Fleet', href: '/fleet' },
   { key: 'news', label: 'News', href: '/news' },
