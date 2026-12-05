@@ -4,7 +4,7 @@
  * latch, the real support strip (Nov 2026; it replaced the donation modal), the email strip
  * and the Radix waitlist dialog, and a stubbed `fetch`
  * so the signup's POST body is the one the browser would send:
- *   1. on an email visit the "Stay in the loop" dialog opens by itself after a pause —
+ *   1. on an email visit the disruption-email dialog ("Email me when United has a major disruption") opens by itself after a pause —
  *      and only when `donatePromptMayOpen` allows: never mid-scroll, never over another
  *      dialog, never into a hidden tab;
  *   2. it does not raise the keyboard (focus goes to the dialog, not the email field);
@@ -67,14 +67,14 @@ function tree(extra: React.ReactNode = null) {
 
 const mount = (extra: React.ReactNode = null) => render(tree(extra));
 
-const emailDialog = () => screen.queryByRole('dialog', { name: /Stay in the loop/ });
+const emailDialog = () => screen.queryByRole('dialog', { name: /Email me when United has a major disruption/ });
 /**
  * The support ask: since Nov 2026 a strip in the engagement slot, not a dialog. Its words name a
  * day or say "Help cover a day", so it is found by its placement.
  */
 const supportAsk = () => document.querySelector<HTMLAnchorElement>('a[data-support="deep-use-prompt"]');
 const waitlistPosts = () => fetchMock.mock.calls.filter(([url]) => url === '/api/waitlist');
-const strip = () => screen.queryByRole('button', { name: 'Get updates' });
+const strip = () => screen.queryByRole('button', { name: 'Sign up' });
 const emailEvents = () => track.mock.calls.filter(([name]) => name === 'email_prompt').map(([, data]) => data.action);
 
 function reachDeepUse() {
@@ -204,7 +204,7 @@ describe('EmailPrompt — answers', () => {
     const email = document.getElementById('waitlist-email') as HTMLInputElement;
     fireEvent.change(email, { target: { value: 'flyer@example.com' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Stay in the Loop' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Sign me up' }));
     });
     await flush();
 
@@ -212,7 +212,9 @@ describe('EmailPrompt — answers', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/waitlist');
     expect(init?.method).toBe('POST');
-    expect(JSON.parse(String(init?.body))).toEqual({ email: 'flyer@example.com', source: 'deep-use' });
+    // The exact body the browser sends: the consent flag rides with every signup (Dec 2026), and the
+    // feature-request field is gone from the form.
+    expect(JSON.parse(String(init?.body))).toEqual({ email: 'flyer@example.com', source: 'deep-use', alerts: true });
     expect(screen.getByText(/You.re on the list/)).toBeTruthy();
     expect(localStorage.getItem('bb_waitlist_submitted')).toBe('true');
 
@@ -412,7 +414,7 @@ describe('who never gets the email ask', () => {
       if (answer === 'submit') {
         fireEvent.change(document.getElementById('waitlist-email')!, { target: { value: 'flyer@example.com' } });
         await act(async () => {
-          fireEvent.click(screen.getByRole('button', { name: 'Stay in the Loop' }));
+          fireEvent.click(screen.getByRole('button', { name: 'Sign me up' }));
         });
         await flush();
         expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body)).source).toBe('popup');

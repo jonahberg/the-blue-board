@@ -61,7 +61,7 @@ export function clicksReachedThreshold(clicks, triggerClicks) {
   return clicks === triggerClicks;
 }
 
-// ═══ THE "STAY IN THE LOOP" STRIP (Oct 2026) ═══
+// ═══ THE EMAIL STRIP (Oct 2026; "Email me when United has a major disruption" since Dec 2026) ═══
 // The passive triggers (T1: five minutes of use, T2: the click threshold) used to open the
 // waitlist as a MODAL over whatever the visitor was reading — the board, mid-scroll (phone
 // QA, Oct 3 2026). They now reveal a slim strip in the engagement slot below the panel

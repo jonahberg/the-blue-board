@@ -1,10 +1,21 @@
 /**
- * "✈ Stay in the loop" — the email-capture modal (inventory §11, §16).
+ * "Email me when United has a major disruption" — the email-capture modal (inventory §11, §16).
  *
- * It opens three ways:
+ * Until Dec 2026 it was "✈ Stay in the loop", a generic ask for launch updates. It now makes one
+ * specific promise, approved by the owner: an email when something big is happening across United
+ * (a nationwide ground stop, several hubs down at once), nothing on ordinary days. The signup is
+ * sent with `alerts: true`, the visitor's yes. The API enrols only an address that is NEW to the
+ * list and answers a new and an existing address identically, so the confirmation says how
+ * someone already on the list switches the emails on (by writing in). Every
+ * word comes from `src/lib/alert-signup.js`, shared with the strip and the news-article card. The
+ * optional feature-request field went with the old title: under this promise it asked for
+ * something else, and the welcome email still invites replies.
+ *
+ * WHEN it opens did not change with the words (same triggers, gates and storage keys), so nobody
+ * who already signed up or said no is asked again. It opens three ways:
  *   T4        `?waitlist=1`, someone arriving on the link deliberately (source `popup`, as
- *             it always was);
- *   strip     the "Get updates" button on the `WaitlistStrip` (source `dashboard`);
+ *             it always was; the news-article card links there);
+ *   strip     the "Sign up" button on the `WaitlistStrip` (source `dashboard`);
  *   deep-use  by itself, for a heavy user, on the visits the deep-use latch picks email
  *             (`EmailPrompt.tsx`, source `deep-use`, Oct 28 2026).
  * The passive triggers — T1 (five minutes of use) and T2 (the click threshold) — used to pop
@@ -37,7 +48,16 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
+import {
+  ALERT_SIGNUP_CONTACT,
+  ALERT_SIGNUP_DESCRIPTION,
+  ALERT_SIGNUP_DONE,
+  ALERT_SIGNUP_DONE_DETAIL,
+  ALERT_SIGNUP_DONE_RETURNING,
+  ALERT_SIGNUP_FINE_PRINT,
+  ALERT_SIGNUP_SUBMIT,
+  ALERT_SIGNUP_TITLE,
+} from '@/lib/alert-signup.js';
 import { emailPromptRecord } from '@/lib/email-prompt.js';
 import { track } from '@/lib/track.js';
 import { postWaitlist } from '../data/api';
@@ -54,12 +74,14 @@ import { useUi } from '../state/ui';
 /** `main.js:8079` — deliberately loose. The POST is what actually validates. */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** The confirmation's second line, around its linked address. */
+const [returningBefore, returningAfter] = ALERT_SIGNUP_DONE_RETURNING.split(ALERT_SIGNUP_CONTACT);
+
 export default function WaitlistDialog() {
   const { waitlistOpen, setWaitlistOpen } = useUi();
   const engagement = useEngagement();
 
   const [email, setEmail] = useState('');
-  const [feature, setFeature] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
@@ -103,10 +125,11 @@ export default function WaitlistDialog() {
     setError('');
     setSubmitting(true);
     try {
+      // `alerts: true`: the title is the promise, so the signup is the yes to it.
       const data = await postWaitlist({
         email: value,
         source: engagement.waitlistSource,
-        featureRequest: feature.trim() || undefined,
+        alerts: true,
       });
       // A duplicate IS a success from the visitor's side — they are on the list. Telling
       // them "that email is already registered" reads as a rejection of something they
@@ -124,7 +147,7 @@ export default function WaitlistDialog() {
     } finally {
       setSubmitting(false);
     }
-  }, [email, feature, engagement.waitlistSource]);
+  }, [email, engagement.waitlistSource]);
 
   // The submitted flag outranks the open flag, T4 included — someone who has already given
   // an email is never asked again, however they arrive.
@@ -159,10 +182,8 @@ export default function WaitlistDialog() {
         onOpenAutoFocus={deepUse ? focusContentOnOpen : undefined}
       >
         <DialogHeader>
-          <DialogTitle className="text-xl">✈ Stay in the loop</DialogTitle>
-          <DialogDescription>
-            Get launch updates and new-feature announcements — no spam.
-          </DialogDescription>
+          <DialogTitle className="text-xl text-balance">{ALERT_SIGNUP_TITLE}</DialogTitle>
+          <DialogDescription>{ALERT_SIGNUP_DESCRIPTION}</DialogDescription>
         </DialogHeader>
 
         {done ? (
@@ -170,9 +191,19 @@ export default function WaitlistDialog() {
             <div aria-hidden="true" className="text-3xl">
               ✈️
             </div>
-            <p className="mt-2 text-base font-semibold text-bb-ok">You&rsquo;re on the list! ✈</p>
-            <p className="mt-2 text-xs text-muted-foreground">
-              We&rsquo;ll keep you posted on launch updates.
+            <p className="mt-2 text-base font-semibold text-bb-ok">{ALERT_SIGNUP_DONE}</p>
+            <p className="mt-2 text-xs text-balance text-muted-foreground">{ALERT_SIGNUP_DONE_DETAIL}</p>
+            {/* The answer is the same for a new address and one already on the list, and only a
+                new one is enrolled: this line is how someone from before switches the emails on. */}
+            <p className="mt-3 text-xs text-balance text-muted-foreground">
+              {returningBefore}
+              <a
+                href={`mailto:${ALERT_SIGNUP_CONTACT}?subject=${encodeURIComponent('Disruption emails')}`}
+                className="text-foreground underline underline-offset-2"
+              >
+                {ALERT_SIGNUP_CONTACT}
+              </a>
+              {returningAfter}
             </p>
           </div>
         ) : (
@@ -196,19 +227,6 @@ export default function WaitlistDialog() {
               />
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="waitlist-feature" className="sr-only">
-                Feature request
-              </Label>
-              <Textarea
-                id="waitlist-feature"
-                rows={3}
-                placeholder="Any features you'd love to see? (optional)"
-                value={feature}
-                onChange={(event) => setFeature(event.target.value)}
-              />
-            </div>
-
             {error ? (
               <p id="waitlist-error" role="alert" className="text-xs text-destructive">
                 {error}
@@ -216,10 +234,10 @@ export default function WaitlistDialog() {
             ) : null}
 
             <Button className="min-h-11 w-full" disabled={submitting} onClick={() => void submit()}>
-              {submitting ? 'Submitting…' : 'Stay in the Loop'}
+              {submitting ? 'Submitting…' : ALERT_SIGNUP_SUBMIT}
             </Button>
 
-            <p className="text-xs text-muted-foreground">✓ No spam, just launch updates</p>
+            <p className="text-xs text-muted-foreground">{ALERT_SIGNUP_FINE_PRINT}</p>
           </div>
         )}
       </DialogContent>

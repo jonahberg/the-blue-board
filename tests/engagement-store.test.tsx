@@ -300,10 +300,10 @@ describe('dismissing the waitlist dialog: the order of the store writes', () => 
     await openFrom('deep-use');
     fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'flyer@example.com' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Stay in the Loop' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Sign me up' }));
     });
-    expect(postWaitlist).toHaveBeenCalledWith(expect.objectContaining({ source: 'deep-use' }));
-    expect(screen.getByText(/on the list/)).toBeTruthy();
+    expect(postWaitlist).toHaveBeenCalledWith(expect.objectContaining({ source: 'deep-use', alerts: true }));
+    expect(screen.getByText(/You.re on the list/)).toBeTruthy();
     expect(engagementSnapshot().submitted).toBe(true);
 
     await closeWithX();
