@@ -347,7 +347,7 @@ describe('sql/027_waitlist_disruption_alerts.sql', () => {
 
   it('adds the six columns and the token index idempotently, default false, no backfill', () => {
     expect(statements).toMatch(/add column if not exists disruption_alerts boolean not null default false;/);
-    for (const column of ['disruption_alerts_at', 'disruption_alerts_requested_at', 'disruption_alerts_confirm_sent_at', 'disruption_alerts_synced_at']) {
+    for (const column of ['disruption_alerts_at', 'disruption_alerts_requested_at', 'disruption_alerts_confirm_sent_at', 'disruption_alerts_synced_at', 'disruption_alerts_attempted_at']) {
       expect(statements).toMatch(new RegExp(`add column if not exists ${column} timestamptz;`));
     }
     expect(statements).toMatch(/add column if not exists disruption_alerts_token_hash text;/);

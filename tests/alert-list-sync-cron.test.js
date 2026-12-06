@@ -61,6 +61,7 @@ function classify(q) {
   if (q.op === 'select') return q.filters.some(([op, col, val]) => op === 'eq' && col === 'disruption_alerts' && val === true) ? 'confirmed' : 'owed';
   if ('disruption_alerts_token_hash' in q.payload) return 'claim';
   if ('disruption_alerts_synced_at' in q.payload) return 'stamp';
+  if ('disruption_alerts_attempted_at' in q.payload) return 'attempt';
   if (q.payload.disruption_alerts_confirm_sent_at === null) return 'release';
   return 'other';
 }
@@ -135,6 +136,7 @@ beforeEach(() => {
     claim: { data: [{ id: 1 }], error: null },
     release: { data: null, error: null },
     stamp: { data: null, error: null },
+    attempt: { data: null, error: null },
     other: { data: null, error: null },
   };
   segmentsAdd.mockResolvedValue({ data: { id: SEGMENT }, error: null, headers: null });
@@ -258,6 +260,7 @@ describe('part A: confirmations owed', () => {
       ['eq', 'disruption_alerts', false],
       ['is', 'disruption_alerts_confirm_sent_at', null],
       ['gte', 'disruption_alerts_requested_at', '2026-11-28T19:17:00.000Z'],
+      ['order', 'disruption_alerts_attempted_at', { ascending: true, nullsFirst: true }],
       ['order', 'disruption_alerts_requested_at', { ascending: true }],
       ['limit', ALERT_CONFIRM_BATCH],
     ]);
@@ -336,6 +339,7 @@ describe('part B: CONFIRMED rows to the segment', () => {
     expect(confirmed.filters).toEqual([
       ['eq', 'disruption_alerts', true],
       ['is', 'disruption_alerts_synced_at', null],
+      ['order', 'disruption_alerts_attempted_at', { ascending: true, nullsFirst: true }],
       ['order', 'disruption_alerts_at', { ascending: true }],
       ['limit', 20],
     ]);
@@ -457,6 +461,103 @@ describe('part B: CONFIRMED rows to the segment', () => {
     const result = await syncAlertList({ sleep });
     expect(result.status).toBe('ok');
     expect(result.segment.failed).toBe(3);
+  });
+});
+
+describe('a row that keeps failing goes to the back of its queue', () => {
+  // A fake table that answers the two batch reads the way Postgres would: attempted_at ascending,
+  // nulls first, then the row's age (its position here), capped at the read's limit.
+  function fakeQueue(kind, emails) {
+    const table = emails.map((email, age) => ({ email, age, attempted: null }));
+    answers[kind] = (q) => {
+      const limit = q.filters.find(([op]) => op === 'limit')[1];
+      const sorted = [...table].sort((a, b) =>
+        a.attempted === b.attempted ? a.age - b.age : a.attempted === null ? -1 : b.attempted === null ? 1 : a.attempted.localeCompare(b.attempted) || a.age - b.age,
+      );
+      return { data: sorted.slice(0, limit).map(({ email }) => ({ email })), error: null, count: table.length };
+    };
+    answers.attempt = (q) => {
+      const email = q.filters.find(([op, col]) => op === 'eq' && col === 'email')[2];
+      table.find((row) => row.email === email).attempted = q.payload.disruption_alerts_attempted_at;
+      return { data: null, error: null };
+    };
+    return table;
+  }
+  const nextRun = () => {
+    vi.clearAllMocks();
+    queries = [];
+  };
+
+  it('segment: three always-refused rows at the front are stamped and stopped on; the next run syncs the rows behind them first', async () => {
+    const table = fakeQueue('confirmed', ['bad0@example.com', 'bad1@example.com', 'bad2@example.com', 'good0@example.com', 'good1@example.com']);
+    segmentsAdd.mockImplementation(async ({ email }) =>
+      email.startsWith('bad')
+        ? { data: null, error: { name: 'application_error', statusCode: 500, message: '' }, headers: null }
+        : { data: { id: SEGMENT }, error: null, headers: null },
+    );
+    let clock = Date.parse('2026-12-05T19:17:00.000Z');
+    const nowMs = () => clock;
+
+    const first = await syncAlertList({ sleep, nowMs });
+    expect(first.segment).toMatchObject({ synced: 0, failed: 3, stopped: 'failures' });
+    expect(of('attempt').map((q) => [q.payload, q.filters])).toEqual([
+      [{ disruption_alerts_attempted_at: '2026-12-05T19:17:00.000Z' }, [['eq', 'email', 'bad0@example.com']]],
+      [{ disruption_alerts_attempted_at: '2026-12-05T19:17:00.000Z' }, [['eq', 'email', 'bad1@example.com']]],
+      [{ disruption_alerts_attempted_at: '2026-12-05T19:17:00.000Z' }, [['eq', 'email', 'bad2@example.com']]],
+    ]);
+    expect(table.filter((row) => row.attempted).map((row) => row.email)).toEqual(['bad0@example.com', 'bad1@example.com', 'bad2@example.com']);
+
+    nextRun();
+    clock += 3600_000;
+    const second = await syncAlertList({ sleep, nowMs });
+    expect(segmentsAdd.mock.calls.slice(0, 2).map(([p]) => p.email)).toEqual(['good0@example.com', 'good1@example.com']);
+    expect(of('stamp').map((q) => q.filters[0][2])).toEqual(['good0@example.com', 'good1@example.com']);
+    expect(second.segment).toMatchObject({ synced: 2 });
+  });
+
+  it('a success needs no attempt stamp', async () => {
+    await syncAlertList({ sleep });
+    expect(of('stamp')).toHaveLength(3);
+    expect(of('attempt')).toEqual([]);
+  });
+
+  it('confirmations: five always-failing deferred sends hold the slots once; the next run sends the ones behind them first', async () => {
+    const table = fakeQueue('owed', ['bad0@example.com', 'bad1@example.com', 'bad2@example.com', 'bad3@example.com', 'bad4@example.com', 'good0@example.com', 'good1@example.com']);
+    answers.confirmed = { data: [], error: null, count: 0 };
+    emailsSend.mockImplementation(async ({ to }) =>
+      to.startsWith('bad')
+        ? { data: null, error: { name: 'application_error', statusCode: 500, message: '' }, headers: null }
+        : { data: { id: 'em' }, error: null, headers: null },
+    );
+
+    const first = await syncAlertList({ sleep });
+    expect(first.confirm).toMatchObject({ sent: 0, failed: 5 });
+    expect(of('release')).toHaveLength(5);
+    expect(of('attempt').map((q) => q.filters[0][2])).toEqual(['bad0@example.com', 'bad1@example.com', 'bad2@example.com', 'bad3@example.com', 'bad4@example.com']);
+    expect(table.filter((row) => row.attempted)).toHaveLength(5);
+
+    nextRun();
+    const second = await syncAlertList({ sleep });
+    expect(emailsSend.mock.calls.slice(0, 2).map(([p]) => p.to)).toEqual(['good0@example.com', 'good1@example.com']);
+    expect(second.confirm).toMatchObject({ sent: 2, failed: 3 });
+  });
+
+  it('a failed attempt stamp neither throws nor changes the counts', async () => {
+    answers.confirmed = { data: rows(5), error: null, count: 5 };
+    segmentsAdd.mockResolvedValue({ data: null, error: { name: 'application_error', statusCode: 500, message: '' }, headers: null });
+    answers.owed = { data: rows(1, 'owed'), error: null, count: 1 };
+    emailsSend.mockResolvedValue({ data: null, error: { name: 'application_error', statusCode: 500, message: '' }, headers: null });
+    for (const failure of [{ data: null, error: { code: '57014', message: 'timeout' } }, () => { throw new Error('db down'); }]) {
+      vi.clearAllMocks();
+      queries = [];
+      answers.attempt = failure;
+      const result = await syncAlertList({ sleep });
+      expect(result.status).toBe('ok');
+      expect(result.confirm).toMatchObject({ sent: 0, failed: 1 });
+      expect(result.segment).toMatchObject({ synced: 0, failed: 3, stopped: 'failures' });
+      expect(of('attempt')).toHaveLength(4);
+      expect(everyLogged()).toHaveLength(1);
+    }
   });
 });
 

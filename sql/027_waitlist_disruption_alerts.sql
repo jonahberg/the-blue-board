@@ -28,13 +28,16 @@
 --                                      failed): the hourly job sends it.
 --   disruption_alerts_synced_at        when the hourly job added the confirmed address to the Resend
 --                                      segment. Null means not yet; the job retries every hour.
+--   disruption_alerts_attempted_at     when the hourly job last tried this row and failed (a
+--                                      confirmation send or a segment add); used only to order its
+--                                      queues, so a row that keeps failing goes to the back.
 -- A request without the flag (a client cached from before the change) writes none of them.
 --
--- Adds six columns and one unique partial index; touches no rows' other values, changes no
+-- Adds seven columns and one unique partial index; touches no rows' other values, changes no
 -- constraint or policy (the table has no anon access since sql/020; the service role writes through
 -- the API). Idempotent: safe to re-run.
 --
--- Check after applying (expect six rows; the boolean NOT NULL with default false; and the index):
+-- Check after applying (expect seven rows; the boolean NOT NULL with default false; and the index):
 --   select column_name, data_type, is_nullable, column_default
 --     from information_schema.columns
 --    where table_schema = 'public' and table_name = 'waitlist' and column_name like 'disruption_alerts%';
@@ -43,6 +46,7 @@
 --
 -- UNDO (drops the recorded requests and confirmations):
 --   drop index if exists public.waitlist_disruption_alerts_token_hash_key;
+--   alter table public.waitlist drop column if exists disruption_alerts_attempted_at;
 --   alter table public.waitlist drop column if exists disruption_alerts_synced_at;
 --   alter table public.waitlist drop column if exists disruption_alerts_confirm_sent_at;
 --   alter table public.waitlist drop column if exists disruption_alerts_token_hash;
@@ -67,6 +71,9 @@ alter table public.waitlist
 
 alter table public.waitlist
   add column if not exists disruption_alerts_synced_at timestamptz;
+
+alter table public.waitlist
+  add column if not exists disruption_alerts_attempted_at timestamptz;
 
 create unique index if not exists waitlist_disruption_alerts_token_hash_key
   on public.waitlist (disruption_alerts_token_hash)
