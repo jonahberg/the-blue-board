@@ -95,6 +95,8 @@ export const ALERT_EXPIRED_PAGE_FALLBACK = `Already signed up in this browser? T
 // disruption_alerts_confirm_sent_at  when that confirmation went out; null = owed (the hourly job
 //                                    sends it), or none asked for.
 // disruption_alerts_synced_at        when the confirmed address reached the Resend segment.
+// disruption_alerts_attempted_at     when the hourly job last tried the row and failed; orders its
+//                                    queues only, so a row that keeps failing goes to the back.
 
 /** At most one confirmation email per address in this window. */
 export const ALERT_CONFIRM_RESEND_AFTER_MS = 24 * 60 * 60 * 1000;

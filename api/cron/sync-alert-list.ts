@@ -6,6 +6,8 @@
 //      run, for requests made in the last 7 days, not confirmed, within the same daily cap
 //      (api/_email-cap.ts, failing closed), each through the guarded claim-then-send in
 //      api/_alert-confirm.ts. Needs RESEND_API_KEY.
+//      Both parts read rows that failed before last (disruption_alerts_attempted_at, nulls first, then
+//      age), and stamp it on every failure, so rows that keep failing go to the back of the queue.
 //   B. THE SEGMENT. Copies CONFIRMED rows (disruption_alerts = true, set only by the link in that
 //      email) that are not yet synced to the Resend segment RESEND_ALERTS_SEGMENT_ID: up to
 //      ALERT_LIST_SYNC_BATCH a run, oldest confirmation first, through addToAlertList (segment add
@@ -136,6 +138,25 @@ async function stampSynced(email: string, atMs: number): Promise<string | null> 
   }
 }
 
+/**
+ * A failed row goes to the back of its queue: both reads order by disruption_alerts_attempted_at
+ * (nulls first) before age, so rows that keep failing cannot hold the front for ever. Bounded; a
+ * stamp that fails is ignored (the row just keeps its place). Never rejects.
+ */
+async function stampAttempted(email: string, atMs: number): Promise<void> {
+  try {
+    await boundedQuery(
+      getSupabase()
+        .from('waitlist')
+        .update({ disruption_alerts_attempted_at: new Date(atMs).toISOString() })
+        .eq('email', email),
+      STAMP_TIMEOUT_MS,
+    );
+  } catch {
+    /* carry on */
+  }
+}
+
 function addFailure(result: AlertListResult | null): string | null {
   if (!result) return 'not configured';
   return result.outcome === 'added' ? null : result.reason;
@@ -155,6 +176,7 @@ async function sendOwedConfirmations(
       .eq('disruption_alerts', false)
       .is('disruption_alerts_confirm_sent_at', null)
       .gte('disruption_alerts_requested_at', new Date(now - ALERT_CONFIRM_DEFER_WINDOW_MS).toISOString())
+      .order('disruption_alerts_attempted_at', { ascending: true, nullsFirst: true })
       .order('disruption_alerts_requested_at', { ascending: true })
       .limit(ALERT_CONFIRM_BATCH),
     ALERT_CONFIRM_BATCH,
@@ -180,6 +202,7 @@ async function sendOwedConfirmations(
     else if (result.outcome === 'failed') {
       failed++;
       if (notes.length === 0) notes.push(`confirm: ${result.reason}`);
+      await stampAttempted(batch[i].email, nowMs());
     }
   }
   const waiting = read.waiting === null ? null : Math.max(0, read.waiting - sent);
@@ -199,6 +222,7 @@ async function syncConfirmedToSegment(
       .select('email', { count: 'exact' })
       .eq('disruption_alerts', true)
       .is('disruption_alerts_synced_at', null)
+      .order('disruption_alerts_attempted_at', { ascending: true, nullsFirst: true })
       .order('disruption_alerts_at', { ascending: true })
       .limit(ALERT_LIST_SYNC_BATCH),
     ALERT_LIST_SYNC_BATCH,
@@ -227,6 +251,7 @@ async function syncConfirmedToSegment(
       failed++;
       failuresInARow++;
       if (!notes.some((n) => n.startsWith('segment:'))) notes.push(`segment: ${reason}`);
+      await stampAttempted(email, nowMs());
     } else {
       synced++;
       failuresInARow = 0;
