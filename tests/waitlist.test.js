@@ -210,6 +210,29 @@ describe('waitlist API', () => {
     expect(res._status).toBe(200);
   });
 
+  it('leaves feature_request out of the row when the body has none, so a re-sign-up keeps the stored one', async () => {
+    // A conflict (an address already on the list) then leaves the stored value alone; an insert
+    // takes the column default. The form stopped sending one in Dec 2026.
+    for (const row of [
+      { data: { created_at: new Date(Date.now() - 86_400_000).toISOString(), id: 7 }, error: null },
+      { data: { created_at: new Date().toISOString(), id: 1 }, error: null },
+    ]) {
+      upsertResult = row;
+      mockUpsert.mockClear();
+      const res = makeRes();
+      await handler(makeReq({ body: { email: 'old@example.com', source: 'dashboard', alerts: true } }), res);
+      expect(res._status).toBe(200);
+      expect(mockUpsert.mock.calls[0][0]).toEqual({ email: 'old@example.com', source: 'dashboard' });
+      expect(mockUpsert.mock.calls[0][0]).not.toHaveProperty('feature_request');
+    }
+  });
+
+  it('a body that carries a feature request still writes it', async () => {
+    const res = makeRes();
+    await handler(makeReq({ body: { email: 'a@b.com', featureRequest: 'Dark mode' } }), res);
+    expect(mockUpsert.mock.calls[0][0]).toEqual({ email: 'a@b.com', source: 'popup', feature_request: 'Dark mode' });
+  });
+
   it('returns 500 on Supabase error', async () => {
     upsertResult = { data: null, error: { message: 'db error' } };
 
@@ -712,7 +735,7 @@ describe('waitlist API', () => {
         const res = await signup({ email: 'Flyer@Example.com', source: 'deep-use', alerts });
         expect(res._status).toBe(200);
         expect(mockUpsert.mock.calls[0]).toEqual([
-          { email: 'flyer@example.com', source: 'deep-use', feature_request: null },
+          { email: 'flyer@example.com', source: 'deep-use' },
           { onConflict: 'email' },
         ]);
       }

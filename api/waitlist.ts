@@ -404,7 +404,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           {
             email: normalizedEmail,
             source: rowSource,
-            feature_request: safeFeatureRequest,
+            // Only when the body carries one: the form stopped sending it (Dec 2026), and writing
+            // null would wipe the request an address already on the list sent earlier.
+            ...(safeFeatureRequest !== null ? { feature_request: safeFeatureRequest } : {}),
           },
           { onConflict: 'email' }
         )
