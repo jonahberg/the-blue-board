@@ -118,7 +118,7 @@ describe('variants', () => {
   it('escapes the brief in the html part', () => {
     const hostile = { ...BRIEF, headline: '<img src=x onerror=alert(1)> "Ground stop"', items: [{ text: '<script>x</script> & more' }] };
     const email = buildEventAlertEmail({ brief: hostile, event: EVENT, level: 'nationwide', previousLevel: null, draft: { status: 'failed', reason: '<b>x</b>' } });
-    expect(email.html).not.toMatch(/<img|<script|<b>/);
+    expect(email.html).not.toMatch(/<img|<script|<b>/i);
     expect(email.html).toContain('&lt;script&gt;x&lt;/script&gt; &amp; more');
     expect(email.subject).not.toMatch(/[\r\n]/);
   });

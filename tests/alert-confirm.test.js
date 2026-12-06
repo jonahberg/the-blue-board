@@ -133,7 +133,7 @@ describe('the confirmation email', () => {
     const link = `https://theblueboard.co/alerts/confirm?t=${token}`;
     expect(email.html).not.toContain('/api/alerts-confirm');
     expect(email.html.match(/<a /g)?.length).toBeGreaterThanOrEqual(1);
-    expect(email.html).toMatch(new RegExp(`<a href="${link.replace(/[.?]/g, '\\$&')}"[^>]*>\\s*Yes, email me\\s*</a>`));
+    expect(email.html).toMatch(new RegExp(`<a href="${link.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*>\\s*Yes, email me\\s*</a>`));
     expect(email.html).toContain('Click below and I’ll email you when United has a major disruption');
     expect(email.html).toContain('these are rare, and there is nothing on ordinary days.');
     expect(email.html).toContain('If you did not ask for this, do nothing. You will not be added and will not hear from us again.');

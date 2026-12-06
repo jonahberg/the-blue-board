@@ -127,7 +127,7 @@ describe('?mode=draft', () => {
     useDb({ tables: { ops_briefs: [storedRow('calm-afternoon')] } });
     const res = await call({ mode: 'draft' });
     expect(res.body).toMatchObject({ status: 'ok', tone: 'calm', majorEvent: null });
-    expect(res.body.posts.short.endsWith('https://theblueboard.co/')).toBe(true);
+    expect(res.body.posts.short.split(/\s+/).at(-1)).toBe('https://theblueboard.co/');
   });
 });
 
