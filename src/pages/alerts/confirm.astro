@@ -1,0 +1,67 @@
+---
+/**
+ * /alerts/confirm?t=<token> — the page the confirmation email's button links to. Opening it
+ * confirms nothing (a mail scanner or link previewer may open the link); its one button, "Yes,
+ * email me", POSTs the token to /api/alerts-confirm, and that press is the consent. Static,
+ * `noindex`, not in the sitemap, through BaseLayout.
+ *
+ * Everything that depends on the token is done by the bundled script src/scripts/alert-confirm.ts
+ * (no inline script; CSP is script-src 'self'): it reads `t`, takes it out of the address bar,
+ * shows the button (or, with no usable token, the expired wording and no button) and handles the
+ * press. Both parts start hidden, so without JavaScript only the title and the <noscript> line show.
+ * The script tag comes before BaseLayout's analytics script in the document, so the token is out
+ * of the address bar before that script runs. Words from src/lib/alert-signup.js.
+ */
+import BaseLayout from '../../components/site/BaseLayout.astro';
+import {
+  ALERT_CONFIRM_BUTTON,
+  ALERT_CONFIRM_PAGE_NOSCRIPT,
+  ALERT_CONFIRM_PAGE_RETRY,
+  ALERT_CONFIRM_PAGE_TEXT,
+  ALERT_CONFIRM_PAGE_TITLE,
+  ALERT_EXPIRED_PAGE_FALLBACK,
+  ALERT_EXPIRED_PAGE_TEXT,
+  ALERT_SIGNUP_CONTACT,
+} from '../../lib/alert-signup.js';
+
+const title = 'Confirm | The Blue Board';
+const description = 'Confirm your disruption emails from The Blue Board.';
+const mailto = `mailto:${ALERT_SIGNUP_CONTACT}?subject=${encodeURIComponent('Disruption emails')}`;
+const [noscriptBefore, noscriptAfter] = ALERT_CONFIRM_PAGE_NOSCRIPT.split(ALERT_SIGNUP_CONTACT);
+const [fallbackBefore, fallbackAfter] = ALERT_EXPIRED_PAGE_FALLBACK.split(ALERT_SIGNUP_CONTACT);
+const primary =
+  'inline-flex min-h-11 items-center rounded-md bg-primary-fill px-6 text-xs font-semibold text-primary-foreground hover:bg-primary-fill/90 disabled:cursor-wait disabled:opacity-60';
+const secondary =
+  'inline-flex min-h-11 items-center rounded-md border border-border px-6 text-xs font-semibold text-foreground hover:border-primary';
+const mailLink = 'text-foreground underline underline-offset-2 hover:text-primary';
+---
+
+<BaseLayout title={title} description={description} canonical="/alerts/confirm" noindex>
+  <div class="mx-auto max-w-4xl px-4 py-8 md:py-12">
+    <h1 data-confirm-title class="text-2xl font-bold tracking-tight text-foreground">{ALERT_CONFIRM_PAGE_TITLE}</h1>
+
+    <noscript>
+      <p class="mt-5 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+        {noscriptBefore}<a href={mailto} class={mailLink}>{ALERT_SIGNUP_CONTACT}</a>{noscriptAfter}
+      </p>
+    </noscript>
+
+    <div data-confirm-ready hidden>
+      <p class="mt-5 max-w-2xl text-sm leading-relaxed text-muted-foreground">{ALERT_CONFIRM_PAGE_TEXT}</p>
+      <button type="button" data-confirm-button class={`mt-8 ${primary}`}>{ALERT_CONFIRM_BUTTON}</button>
+      <p data-confirm-retry role="alert" hidden class="mt-3 text-xs text-destructive">{ALERT_CONFIRM_PAGE_RETRY}</p>
+    </div>
+
+    <div data-confirm-expired hidden>
+      <div class="mt-5 max-w-2xl space-y-4 text-sm leading-relaxed text-muted-foreground">
+        <p>{ALERT_EXPIRED_PAGE_TEXT}</p>
+        <p>{fallbackBefore}<a href={mailto} class={mailLink}>{ALERT_SIGNUP_CONTACT}</a>{fallbackAfter}</p>
+      </div>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a href="/?waitlist=1" class={primary}>Sign up again</a>
+        <a href="/" class={secondary}>← Back to the live map</a>
+      </div>
+    </div>
+  </div>
+  <script src="../../scripts/alert-confirm.ts"></script>
+</BaseLayout>

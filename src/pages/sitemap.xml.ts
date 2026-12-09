@@ -22,6 +22,8 @@ import { trackerOrder } from '../data/trackers/index.js';
 import { atcHubDetailCodes, unitedHubDetailCodes } from '../lib/tracker-detail.js';
 import { SITE_URL as BASE_URL } from '../lib/site.js';
 
+const BUILD_DATE = new Date().toISOString().slice(0, 10);
+
 function renderUrl(path: string, lastmod: string, changefreq: string, priority: string) {
   return [
     '  <url>',
@@ -37,6 +39,9 @@ export function GET() {
   const fleetKeys = fleetOrder as Array<keyof typeof fleetTypes>;
   const urls = [
     renderUrl('/', getLastModified(homeLastmodPaths), 'daily', '1.0'),
+    // The live brief as a page (api/delays-page.ts): its words change with every brief, so its
+    // lastmod is the build's date rather than the template's last commit, and it is re-read hourly.
+    renderUrl('/delays', BUILD_DATE, 'hourly', '0.9'),
     renderUrl('/fleet', getLastModified(fleetIndexLastmodPaths), 'daily', '0.9'),
     ...fleetKeys.map((key) =>
       renderUrl(

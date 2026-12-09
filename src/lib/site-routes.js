@@ -10,8 +10,13 @@
 // and tests/agent-readiness.test.js pins that against the live sitemap so a new route
 // section can't silently fall outside.
 
-/** Exact top-level HTML routes (Astro pages + the dashboard shell at /). */
-export const HTML_ROUTE_PATHS = ['/', '/404', '/about', '/contact', '/newark', '/privacy', '/thanks'];
+/**
+ * Exact top-level HTML routes (Astro pages + the dashboard shell at /). `/delays` is served by
+ * api/delays-page.ts through a vercel.json rewrite (its static shell is built at /delays-shell,
+ * which is not a page and is left out on purpose); it has no Markdown twin, since a static file
+ * cannot carry the live brief, so a Markdown client gets its HTML.
+ */
+export const HTML_ROUTE_PATHS = ['/', '/404', '/about', '/contact', '/delays', '/newark', '/privacy', '/thanks'];
 
 /**
  * Route sections — both the index (/fleet) and everything under it (/fleet/737-800).

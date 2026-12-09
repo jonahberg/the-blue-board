@@ -104,7 +104,7 @@ async function reachDeepUse() {
 
 /** The strip's button. Its words name the day it would cover, so find it by its placement. */
 const ask = () => document.querySelector<HTMLAnchorElement>('a[data-support="deep-use-prompt"]');
-const emailStrip = () => screen.queryByRole('button', { name: 'Get updates' });
+const emailStrip = () => screen.queryByRole('button', { name: 'Sign up' });
 const stripText = () => ask()?.closest('[data-no-engagement]')?.querySelector('p')?.textContent ?? '';
 /** What a phone shows: the paragraph without its sm-only part. */
 const phoneText = () =>

@@ -134,6 +134,8 @@ Living, data-driven pages that follow aviation's long-running stories — each w
     │  /api/cron/sync-starlink   — every 4hrs  │
     │  /api/cron/refresh-metar   — every 5min  │
     │  /api/cron/watch-alerts    — every 5min  │
+    │  /api/cron/brief           — every 10min │
+    │  /api/cron/sync-alert-list — hourly :17  │
     └──────────┬──────────────────────────────┘
                │
     ┌──────────▼──────────────────────────────┐

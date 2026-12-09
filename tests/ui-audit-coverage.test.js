@@ -13,9 +13,13 @@ const paths = [...src.matchAll(/path:\s*'([^']+)'/g)].map((m) => m[1]);
 describe('ui-audit coverage', () => {
   it('audits a page for every top-level route in src/pages', () => {
     const pagesDir = resolve(__dirname, '..', 'src', 'pages');
+    // delays-shell.astro is the template api/delays-page.ts serves at /delays (never a page of its
+    // own), so the audit covers it at the address readers use.
+    const SERVED_AT = { 'delays-shell': 'delays' };
     const routes = readdirSync(pagesDir, { withFileTypes: true })
       .map((e) => e.name.replace(/\.astro$/, ''))
-      .filter((n) => !/\.(ts|js)$/.test(n) && !['data', 'index', '404'].includes(n));
+      .filter((n) => !/\.(ts|js)$/.test(n) && !['data', 'index', '404'].includes(n))
+      .map((n) => SERVED_AT[n] ?? n);
     for (const route of routes) {
       expect(paths.some((p) => p === `/${route}` || p.startsWith(`/${route}/`)), route).toBe(true);
     }

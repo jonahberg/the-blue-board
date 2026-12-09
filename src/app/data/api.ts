@@ -342,10 +342,17 @@ export function postDelayExplain(
   return postJson<{ explanation?: string; error?: string }>('/api/delay-explain', body);
 }
 
+/**
+ * The email signup. `alerts: true` asks for "Email me when United has a major disruption"
+ * (Dec 2026), the one promise every ask now makes. It is a request, not consent: the API emails a
+ * confirmation link, and only the button on the page it opens adds the address. The answer is the same for a new
+ * and an existing address. (The API still accepts a `featureRequest` from older cached pages; the
+ * form stopped asking for one.)
+ */
 export function postWaitlist(body: {
   email: string;
   source: string;
-  featureRequest?: string;
+  alerts: true;
 }): Promise<{ success?: boolean; error?: string }> {
   return postJson<{ success?: boolean; error?: string }>('/api/waitlist', body);
 }

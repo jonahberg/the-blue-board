@@ -1,12 +1,17 @@
 import { waitUntil } from '@vercel/functions';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { createRateLimiter } from './_rate-limit.js';
+import { isAllowedOrigin } from './_allowed-origin.js';
 import { getSupabase } from './_supabase.js';
 import { buildEmailFooterHtml, listUnsubscribeHeaders } from './_email-footer.js';
 import { SOCIAL_PROOF_USERS, HUB_LINE_LONG } from '../src/data/facts.js';
 import { escapeHtml } from '../src/lib/escape.js';
 import { supportUrl } from '../src/lib/support-link.js';
 import { ANY_AMOUNT_LINE, CORE_LINE_FLYERS, HELP_COVER_LABEL, THIRTY_LINE, UNIT_LINE } from '../src/lib/cover-a-day.js';
+import { alertRequestColumns, alertsRequested, confirmationDue, isMissingAlertColumns } from '../src/lib/alert-signup.js';
+import { sendAlertConfirmation } from './_alert-confirm.js';
+import { boundedQuery } from './_bounded.js';
+import { DAILY_EMAIL_CAP, confirmationAllowance, countRecentSignups } from './_email-cap.js';
 
 // 5 submissions per IP per hour. Each new address that passes here triggers a welcome email
 // (sendWelcomeEmail → Resend), so the ceiling is the backstop against welcome-email spam to
@@ -20,17 +25,16 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAIL_LENGTH = 254;
 
 // Browsers send Origin on every fetch POST, same-origin included, so a request without one is not
-// from the site and is refused like a foreign origin.
-function isAllowedOrigin(origin: string): boolean {
-  return origin === 'https://theblueboard.co' || /^http:\/\/localhost(:\d+)?$/.test(origin);
-}
+// from the site and is refused like a foreign origin (api/_allowed-origin.ts, shared with
+// api/alerts-confirm.ts).
 
 // Site-wide ceiling on welcome emails: at most this many per rolling 24 h, counted as waitlist rows
 // created in that window. Real traffic is a few signups a week; the cap protects the sending
 // domain (theblueboard.co, which also sends the broadcasts) if the form is used to mail addresses
-// that never asked. Over the cap the signup is still saved, only the email is skipped.
-export const WELCOME_EMAIL_DAILY_CAP = 50;
-const WELCOME_EMAIL_WINDOW_MS = 24 * 60 * 60 * 1000;
+// that never asked. Over the cap the signup is still saved, only the email is skipped. The count
+// and the cap live in api/_email-cap.ts since Dec 2026, shared with the disruption-email
+// confirmations (whose count also includes the confirmations sent).
+export const WELCOME_EMAIL_DAILY_CAP = DAILY_EMAIL_CAP;
 
 // Matches the CHECK constraint in sql/006_waitlist_checks.sql. The API coerces
 // out-of-whitelist values to 'popup' (attribution degrades, signup doesn't
@@ -39,7 +43,7 @@ const WELCOME_EMAIL_WINDOW_MS = 24 * 60 * 60 * 1000;
 //
 // Existing callers: 'popup' (the waitlist dialog opened by the ?waitlist=1
 // link — and, before Oct 2026, by its passive timers), 'dashboard' (the
-// dialog opened from the dashboard's "Stay in the loop" strip, which replaced
+// dialog opened from the dashboard's email strip, which replaced
 // the passive popup; see src/app/features/WaitlistStrip.tsx) and 'deep-use'
 // (the dialog the dashboard opens by itself for a heavy user after a pause,
 // Oct 28 2026; see src/app/features/EmailPrompt.tsx). If you add a new
@@ -64,6 +68,29 @@ const VALID_SOURCES = new Set([
 function isSourceCheckViolation(error: { code?: string; message?: string } | null): boolean {
   return Boolean(error && error.code === '23514' && /waitlist_source_enum/.test(error.message || ''));
 }
+
+// DISRUPTION EMAILS: CONFIRMED OPT-IN (Dec 2026). Every ask says "Email me when United has a major
+// disruption", and the dashboard sends `alerts: true` (only a strict boolean true counts). This
+// endpoint is public, so the form NEVER enrols anyone and never says who is on the list:
+//   - The upsert is today's, naming no alert column, and the answer is identical for a new and an
+//     existing address: same status, same body, nothing extra awaited.
+//   - A flagged request, new address or existing alike, runs one path after the response
+//     (recordAlertRequest): stamp disruption_alerts_requested_at; if already confirmed, or a
+//     confirmation went out in the last 24 h, nothing more; otherwise, if the daily email cap allows
+//     (api/_email-cap.ts, failing closed), send the confirmation email (api/_alert-confirm.ts). Over
+//     the cap or on a failed send, disruption_alerts_confirm_sent_at stays null and the hourly job
+//     (api/cron/sync-alert-list.ts) sends it later.
+//   - A flagged NEW signup gets only the confirmation email, not the welcome as well.
+//   - The press of the button on the page the email links to (/alerts/confirm, which POSTs to
+//     api/alerts-confirm.ts) is the consent: only it sets
+//     disruption_alerts. Only confirmed rows reach the Resend segment (the hourly job).
+//   - This endpoint makes no Resend contact call. A request without the flag behaves as before.
+// Before sql/027 is applied the request's update fails on the missing columns (PostgREST PGRST204,
+// or Postgres 42703): one warning naming the migration, the signup already saved, nothing sent.
+const MISSING_ALERT_COLUMNS_WARNING =
+  'Waitlist disruption_alerts columns missing: apply sql/027_waitlist_disruption_alerts.sql. Signup saved, no confirmation sent';
+/** The request stamp's own time limit (it runs after the response, inside waitUntil). */
+const ALERT_REQUEST_TIMEOUT_MS = 3000;
 
 // Window for classifying a signup as "new" rather than a re-submission. After
 // the upsert returns, if created_at is within this window of now, the row was
@@ -248,20 +275,6 @@ async function sendWelcomeEmail(email: string): Promise<void> {
   }
 }
 
-// How many signups the last 24 h saw, or null when the count can't be read.
-async function countRecentSignups(): Promise<number | null> {
-  const since = new Date(Date.now() - WELCOME_EMAIL_WINDOW_MS).toISOString();
-  const { count, error } = await getSupabase()
-    .from('waitlist')
-    .select('*', { count: 'exact', head: true })
-    .gte('created_at', since);
-  if (error) {
-    console.error('Welcome email cap: signup count failed, email skipped:', error.message);
-    return null;
-  }
-  return typeof count === 'number' ? count : null;
-}
-
 // Runs after the response (see queueWelcomeEmail). The cap check fails closed: when the count
 // can't be read the email is skipped, never sent unchecked. Never rejects.
 async function sendWelcomeEmailIfUnderCap(email: string): Promise<void> {
@@ -292,6 +305,56 @@ function queueWelcomeEmail(email: string): void {
   }
 }
 
+function addressFreeCode(error: { code?: string } | null | undefined): string {
+  return String(error?.code ?? 'error').replace(/[^A-Za-z0-9_]+/g, '_').slice(0, 20) || 'error';
+}
+
+// After the response, for a flagged request (new address or existing alike; see "DISRUPTION EMAILS"
+// above). Logs at most one line, never the address. Never rejects.
+async function recordAlertRequest(email: string): Promise<void> {
+  try {
+    const stamped = (await boundedQuery(
+      getSupabase()
+        .from('waitlist')
+        .update(alertRequestColumns())
+        .eq('email', email)
+        .select('disruption_alerts, disruption_alerts_confirm_sent_at'),
+      ALERT_REQUEST_TIMEOUT_MS,
+    )) as {
+      data: { disruption_alerts?: boolean | null; disruption_alerts_confirm_sent_at?: string | null }[] | null;
+      error: { code?: string; message?: string } | null;
+    };
+    if (stamped.error) {
+      if (isMissingAlertColumns(stamped.error)) console.warn(MISSING_ALERT_COLUMNS_WARNING);
+      else console.error(`alert-confirm: failed (request: ${addressFreeCode(stamped.error)})`);
+      return;
+    }
+    const row = Array.isArray(stamped.data) ? stamped.data[0] : null;
+    if (!row || confirmationDue(row) !== 'due') return;
+    // No sender configured: the confirmation stays owed; the hourly job sends it once there is one.
+    if (!process.env.RESEND_API_KEY) return;
+    if ((await confirmationAllowance()) <= 0) {
+      console.warn('alert-confirm: deferred (daily email cap); the hourly job sends it');
+      return;
+    }
+    const result = await sendAlertConfirmation(email, row.disruption_alerts_confirm_sent_at ?? null);
+    if (result.outcome === 'sent') console.log('alert-confirm: sent');
+    else if (result.outcome === 'skipped') console.log(`alert-confirm: skipped (${result.reason})`);
+    else console.warn(`alert-confirm: failed (${result.reason}); the hourly job retries`);
+  } catch (e: any) {
+    console.error(`alert-confirm: failed (threw ${String(e?.name ?? 'Error').replace(/[^A-Za-z0-9_]+/g, '_').slice(0, 30)})`);
+  }
+}
+
+function queueAlertRequest(email: string): void {
+  const task = recordAlertRequest(email);
+  try {
+    waitUntil(task);
+  } catch {
+    /* no request context (tests, local scripts) */
+  }
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // CORS. An absent Origin is refused too (see isAllowedOrigin).
   const origin = req.headers?.origin || '';
@@ -312,7 +375,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).json({ error: 'Too many submissions — try again later' });
   }
 
-  const { email, source, featureRequest } = req.body || {};
+  const { email, source, featureRequest, alerts } = req.body || {};
 
   const trimmedEmail = typeof email === 'string' ? email.trim() : '';
   if (!trimmedEmail || trimmedEmail.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(trimmedEmail)) {
@@ -323,6 +386,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const safeSource = typeof source === 'string' && VALID_SOURCES.has(source) ? source : 'popup';
   const safeFeatureRequest =
     typeof featureRequest === 'string' ? featureRequest.slice(0, 500) : null;
+  const alertsYes = alertsRequested(alerts);
 
   try {
     // Atomic classification: use the upsert's returned created_at to decide if
@@ -340,7 +404,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           {
             email: normalizedEmail,
             source: rowSource,
-            feature_request: safeFeatureRequest,
+            // Only when the body carries one: the form stopped sending it (Dec 2026), and writing
+            // null would wipe the request an address already on the list sent earlier.
+            ...(safeFeatureRequest !== null ? { feature_request: safeFeatureRequest } : {}),
           },
           { onConflict: 'email' }
         )
@@ -361,8 +427,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const createdAtMs = data?.created_at ? new Date(data.created_at).getTime() : 0;
     const isNewSignup = createdAtMs > 0 && Date.now() - createdAtMs < NEW_SIGNUP_WINDOW_MS;
 
-    // Not awaited: see queueWelcomeEmail.
-    if (isNewSignup) {
+    // Not awaited, either way: the answer below is identical for a new and an existing address.
+    // A flagged request (new or existing) gets only the confirmation path; without the flag, a new
+    // address gets the welcome, as before.
+    if (alertsYes) {
+      queueAlertRequest(normalizedEmail);
+    } else if (isNewSignup) {
       queueWelcomeEmail(normalizedEmail);
     }
 

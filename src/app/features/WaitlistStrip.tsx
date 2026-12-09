@@ -1,18 +1,22 @@
 /**
- * "✈ Stay in the loop" as a STRIP, not a popup (Oct 2026).
+ * The email ask as a STRIP, not a popup (Oct 2026): since Dec 2026 it says "Email me when
+ * United has a major disruption", the one promise every email ask makes (words in
+ * `src/lib/alert-signup.js`; it was "✈ Stay in the loop", for launch updates, until then).
  *
  * The waitlist modal used to open by itself after five minutes of use (T1) or once a visitor
  * passed the click threshold (T2) — on a phone, straight over the schedule board they were
  * reading (QA, Oct 3 2026). Jonah's call: the passive ask becomes this slim, dismissible line
  * in the engagement slot below the panel, above the mobile nav. It never covers the board or
  * the navigation, and it waits for the visitor rather than interrupting them. The dialog
- * still opens — but only when someone asks: this strip's "Get updates" button, or the
+ * still opens — but only when someone asks: this strip's "Sign up" button, or the
  * `?waitlist=1` link.
  *
- * It has to be SEEN, though: 188 of the 192 signups to date came through the popup. So the
+ * It has to be SEEN, though: nearly every signup before Oct 2026 came through the popup. So the
  * strip is a filled primary button on the primary-tinted band rather than a muted footnote,
  * and on a phone it outranks the news and tip lines for the one engagement row the slot shows
- * there (`Dashboard.tsx`).
+ * there (`Dashboard.tsx`). The promise is too long for one line on a phone, and cut off it would
+ * not be the promise, so the band grows to two lines there instead of truncating, the way the
+ * support strip's does (`min-h-10`, the mail icon from `sm`).
  *
  * The rules — triggered, not submitted, not dismissed within 30 days — live in
  * `shouldShowWaitlistStrip()` (`src/lib/waitlist-gate.js`), which reads the dialog's own two
@@ -38,6 +42,12 @@ import { Mail, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import {
+  ALERT_SIGNUP_DISMISS_LABEL,
+  ALERT_SIGNUP_STRIP_BUTTON,
+  ALERT_SIGNUP_STRIP_DETAIL,
+  ALERT_SIGNUP_TITLE,
+} from '@/lib/alert-signup.js';
 import { track } from '@/lib/track.js';
 import { shouldShowWaitlistStrip } from '@/lib/waitlist-gate.js';
 import { deepUseAskThisVisit, useDeepUseTrigger } from '../state/deep-use';
@@ -94,15 +104,14 @@ export default function WaitlistStrip() {
   return (
     <div
       data-no-engagement
-      className="flex h-10 shrink-0 items-center gap-2 border-t border-primary/40 bg-primary/10 px-3 text-xs"
+      className="flex min-h-10 shrink-0 items-center gap-2 border-t border-primary/40 bg-primary/10 px-3 py-1 text-xs"
     >
-      <Mail aria-hidden="true" className="size-4 shrink-0 text-primary" />
-      <p className="min-w-0 flex-1 truncate">
-        <span className="font-semibold">Stay in the loop</span>
-        <span className="text-muted-foreground sm:hidden"> — no spam</span>
+      <Mail aria-hidden="true" className="hidden size-4 shrink-0 text-primary sm:block" />
+      <p className="min-w-0 flex-1 text-balance leading-snug">
+        <span className="font-semibold">{ALERT_SIGNUP_TITLE}</span>
         <span className="hidden text-muted-foreground sm:inline">
-          {' '}
-          — get launch updates and new-feature announcements, no spam.
+          {' — '}
+          {ALERT_SIGNUP_STRIP_DETAIL}
         </span>
       </p>
       {/* 32 px buttons in a 40 px band; each keeps a 44 px hit area through its `after:` box. */}
@@ -111,12 +120,12 @@ export default function WaitlistStrip() {
         className="relative h-8 shrink-0 px-3 text-xs after:absolute after:inset-x-0 after:-inset-y-1.5"
         onClick={open}
       >
-        Get updates
+        {ALERT_SIGNUP_STRIP_BUTTON}
       </Button>
       <Button
         variant="ghost"
         size="sm"
-        aria-label="Dismiss the updates sign-up"
+        aria-label={ALERT_SIGNUP_DISMISS_LABEL}
         className="relative h-8 min-w-11 shrink-0 px-2 after:absolute after:inset-x-0 after:-inset-y-1.5"
         onClick={dismiss}
       >

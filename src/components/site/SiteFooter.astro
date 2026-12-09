@@ -13,17 +13,31 @@
  */
 import { supportUrl } from '../../lib/support-link.js';
 import { HELP_COVER_LABEL } from '../../lib/cover-a-day.js';
+import { DELAYS_PATH, DELAYS_SHELL_PATH } from '../../lib/delays-page.js';
 
 const linkClass =
   'inline-flex min-h-11 items-center underline underline-offset-2 hover:text-foreground pointer-fine:md:min-h-0';
+
+// /delays is served from the shell built at /delays-shell (api/delays-page.ts), so on that page
+// the footer's own link is the current page, not a link back to it.
+const path = Astro.url.pathname.replace(/\.html$/, '');
+const onDelays = path === DELAYS_PATH || path === DELAYS_SHELL_PATH;
 ---
 <footer class="mt-10 border-t border-border bg-background">
   <div
     class="mx-auto flex max-w-5xl flex-col items-center gap-1.5 px-4 py-5 text-center text-xs text-muted-foreground pointer-fine:md:gap-2"
   >
-    {/* Five links wrap on a phone, so each `·` rides with the link after it, as in the rows below. */}
+    {/* Six links wrap on a phone, so each `·` rides with the link after it, as in the rows below,
+        and a line never ends on a stranded `·`. */}
     <nav aria-label="Footer" class="flex flex-wrap items-center justify-center gap-x-1.5">
       <a href="/" class={linkClass}>The Blue Board</a>
+      <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
+        ><span aria-hidden="true">·</span><a
+          href={DELAYS_PATH}
+          aria-current={onDelays ? 'page' : undefined}
+          class={linkClass}>United delays today</a
+        ></span
+      >
       <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
         ><span aria-hidden="true">·</span><a href="/about" class={linkClass}>About</a></span
       >

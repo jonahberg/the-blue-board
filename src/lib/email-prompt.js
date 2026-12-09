@@ -1,7 +1,8 @@
 // ═══ DEEP-USE EMAIL PROMPT — WHEN IT MAY BE THE ASK ═══
 // Owner, Oct 28 2026: heavy users are asked to donate a bit more than half the time and to
 // sign up for email a bit less than half the time (`chooseDeepUseAsk`, deep-use-ask.js).
-// The email ask is the existing "Stay in the loop" dialog (`WaitlistDialog.tsx`), opened
+// The email ask is the existing email dialog (`WaitlistDialog.tsx`, "Email me when United has a
+// major disruption" since Dec 2026), opened
 // with the deep-use modal manners: after a pause, never over another dialog, never into a
 // hidden tab (`donatePromptMayOpen`). The Oct 2026 donation modal set them; since Nov 2026 the
 // support ask is a strip (`SupportStrip.tsx`) and this is the only modal that keeps them.

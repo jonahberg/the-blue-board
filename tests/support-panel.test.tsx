@@ -425,8 +425,8 @@ function asksTree() {
 }
 
 const supportStrip = () => document.querySelector('a[data-support="deep-use-prompt"]');
-const emailStrip = () => screen.queryByRole('button', { name: 'Get updates' });
-const emailDialog = () => screen.queryByRole('dialog', { name: /Stay in the loop/ });
+const emailStrip = () => screen.queryByRole('button', { name: 'Sign up' });
+const emailDialog = () => screen.queryByRole('dialog', { name: /Email me when United has a major disruption/ });
 const events = (name: string) => track.mock.calls.filter(([n]) => n === name).map(([, data]) => data);
 
 async function fakeOpenPanel() {

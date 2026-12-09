@@ -1,0 +1,55 @@
+---
+/**
+ * /alerts/expired — where the confirm page (/alerts/confirm) goes when its button cannot confirm: the
+ * token is unknown (a newer sign-up replaced it, or it was mistyped) or the email is 14 days old or
+ * more (api/alerts-confirm.ts answered `expired`). The confirm page shows the same words itself when
+ * its address carries no usable token. Static, `noindex`, not in the sitemap, no script, nothing from the
+ * request. Words from src/lib/alert-signup.js.
+ *
+ * "Sign up again" opens the dashboard's sign-up (`/?waitlist=1`). In a browser that has already
+ * submitted it, that dialog never opens again (the submitted flag outranks every open, a rule this
+ * change keeps), so the page also gives the way that always works: write in from the address.
+ */
+import BaseLayout from '../../components/site/BaseLayout.astro';
+import {
+  ALERT_EXPIRED_PAGE_FALLBACK,
+  ALERT_EXPIRED_PAGE_TEXT,
+  ALERT_EXPIRED_PAGE_TITLE,
+  ALERT_SIGNUP_CONTACT,
+} from '../../lib/alert-signup.js';
+
+const title = 'Link expired | The Blue Board';
+const description = 'That confirmation link has expired. Sign up again for a fresh one.';
+const [fallbackBefore, fallbackAfter] = ALERT_EXPIRED_PAGE_FALLBACK.split(ALERT_SIGNUP_CONTACT);
+---
+
+<BaseLayout title={title} description={description} canonical="/alerts/expired" noindex>
+  <div class="mx-auto max-w-4xl px-4 py-8 md:py-12">
+    <h1 class="text-2xl font-bold tracking-tight text-foreground">{ALERT_EXPIRED_PAGE_TITLE}</h1>
+
+    <div class="mt-5 max-w-2xl space-y-4 text-sm leading-relaxed text-muted-foreground">
+      <p>{ALERT_EXPIRED_PAGE_TEXT}</p>
+      <p>
+        {fallbackBefore}<a
+          href={`mailto:${ALERT_SIGNUP_CONTACT}?subject=${encodeURIComponent('Disruption emails')}`}
+          class="text-foreground underline underline-offset-2 hover:text-primary">{ALERT_SIGNUP_CONTACT}</a
+        >{fallbackAfter}
+      </p>
+    </div>
+
+    <div class="mt-8 flex flex-wrap gap-3">
+      <a
+        href="/?waitlist=1"
+        class="inline-flex min-h-11 items-center rounded-md bg-primary-fill px-6 text-xs font-semibold text-primary-foreground hover:bg-primary-fill/90"
+      >
+        Sign up again
+      </a>
+      <a
+        href="/"
+        class="inline-flex min-h-11 items-center rounded-md border border-border px-6 text-xs font-semibold text-foreground hover:border-primary"
+      >
+        ← Back to the live map
+      </a>
+    </div>
+  </div>
+</BaseLayout>

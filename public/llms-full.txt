@@ -45,6 +45,7 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 | Job | URL |
 |-----|-----|
 | Live dashboard | `https://theblueboard.co/` |
+| Is United delayed right now? (plain-English brief, checked every 10 minutes) | `https://theblueboard.co/delays` |
 | Deep-link one flight | `https://theblueboard.co/?flight=UA1234` |
 | Hub status | `https://theblueboard.co/hubs/{ord\|den\|iah\|ewr\|sfo\|iad\|lax\|nrt\|gum}` |
 | Newark operations center | `https://theblueboard.co/newark` |
@@ -88,6 +89,9 @@ The primary interface with 8 tabs, each with its own URL hash (#myflight, #live,
 7. **Stats**: Fleet utilization (% of fleet airborne), airborne phase breakdown (climb/cruise/descent), hub-to-hub traffic flow matrix, top routes, and average fleet age by aircraft type.
 
 8. **Sources**: Data source attribution and credits.
+
+### United Airlines Delays Today (https://theblueboard.co/delays)
+The live ops brief as a server-rendered page: a short, plain-English read of where United is running late and why (FAA ground stops and delay programs, hub on-time figures, cancellations), written from live FAA and flight data and checked every 10 minutes. Every sentence cites the facts it was checked against, linked to the dashboard view that shows them. When the latest brief is more than 30 minutes old, or missing, the page says it cannot confirm United's status and gives the last known time instead of repeating it.
 
 ### Fleet Database (https://theblueboard.co/fleet)
 Dedicated page for the complete United Airlines fleet database. 1,154 mainline aircraft across 19 types. Overview of all aircraft types with links to individual type guides. Searchable interactive database with aircraft type, tail number, seat configuration, WiFi type, and Starlink status. Includes Dataset and ItemList schema markup.

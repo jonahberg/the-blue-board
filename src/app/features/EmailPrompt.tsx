@@ -1,11 +1,12 @@
 /**
- * The deep-use EMAIL ask (Oct 28 2026): opens the existing "Stay in the loop" dialog
- * (`WaitlistDialog.tsx`) for a heavy user, on the visits the deep-use latch picks email.
+ * The deep-use EMAIL ask (Oct 28 2026): opens the existing email dialog
+ * (`WaitlistDialog.tsx`; since Dec 2026 "Email me when United has a major disruption") for a
+ * heavy user, on the visits the deep-use latch picks email.
  *
  * Owner, Oct 28 2026: heavy users should be asked to donate a bit more than half the time
  * and to sign up for email a bit less than half the time (`chooseDeepUseAsk`,
  * src/lib/deep-use-ask.js — 60/40 while both are eligible). Email signups had been zero
- * since Oct 5: the auto-opening dialog brought in 188 of the first 192, and its replacement
+ * since Oct 5: the auto-opening dialog had brought in nearly all of them, and its replacement
  * strip almost never showed once the donation modal (Oct 2026; since Nov 2026 the "cover a day"
  * support strip, `SupportStrip.tsx`) took the deep-use moment.
  *

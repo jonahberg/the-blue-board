@@ -10,6 +10,12 @@ import { resolveTag } from '../data/news/index.js';
 import { newsSeo } from '../lib/page-seo.js';
 import { supportUrl } from '../lib/support-link.js';
 import { HELP_COVER_LABEL, NEWS_SUPPORT_LINE } from '../lib/cover-a-day.js';
+import {
+  ALERT_SIGNUP_DESCRIPTION,
+  ALERT_SIGNUP_FINE_PRINT,
+  ALERT_SIGNUP_LINK,
+  ALERT_SIGNUP_TITLE,
+} from '../lib/alert-signup.js';
 
 const { article } = Astro.props;
 const slug: string = article.slug;
@@ -165,11 +171,14 @@ const newsArticleSchema = {
         </HighlightBox>
       </div>
 
+      {/* The email ask, in the words every ask uses (src/lib/alert-signup.js, Dec 2026). The link
+          opens the dashboard's signup dialog; it replaced a "Coming Soon: Blue Board Pro … Join
+          the waitlist" card that promised something the dialog no longer offers. */}
       <div class="bb-content mt-4 rounded-lg border border-border bg-card px-4 py-3 text-xs">
         <p class="mb-0 text-xs">
-          <strong>Coming Soon: Blue Board Pro</strong> &mdash; Personalized delay predictions for
-          your flights, push notifications when risk spikes, and more. <a href="/?waitlist=1"
-            >Join the waitlist &rarr;</a
+          <strong class="block text-foreground">{ALERT_SIGNUP_TITLE}</strong>
+          {ALERT_SIGNUP_DESCRIPTION} {ALERT_SIGNUP_FINE_PRINT}{' '}<a href="/?waitlist=1"
+            >{ALERT_SIGNUP_LINK} &rarr;</a
           >
         </p>
       </div>

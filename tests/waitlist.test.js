@@ -31,11 +31,21 @@ async function flushBackground() {
   while (background.tasks.length) await Promise.all(background.tasks.splice(0));
 }
 
+// The contacts API (the disruption-email segment sync, api/_alert-signup-list.ts) is mocked too:
+// no test reaches Resend.
+const mockContactsCreate = vi.fn();
+const mockSegmentsAdd = vi.fn();
+const mockContactsUpdate = vi.fn();
 vi.mock('resend', () => ({
   Resend: vi.fn(function () {
     return {
       emails: {
         send: mockEmailSend,
+      },
+      contacts: {
+        create: mockContactsCreate,
+        update: mockContactsUpdate,
+        segments: { add: mockSegmentsAdd },
       },
     };
   }),
@@ -44,6 +54,7 @@ vi.mock('resend', () => ({
 import handler, { WELCOME_EMAIL_DAILY_CAP } from '../api/waitlist.js';
 import { waitUntil } from '@vercel/functions';
 import { supportUrl } from '../src/lib/support-link.js';
+import { buildEmailFooterHtml } from '../api/_email-footer.js';
 
 // Use unique IPs per test to avoid rate limiter collisions
 let ipCounter = 100;
@@ -60,6 +71,38 @@ let mockUpsert;
 let countResult;
 let mockCountGte;
 let mockCountSelect;
+// The alert updates: from('waitlist').update(cols).eq('email', e).eq('disruption_alerts', false).select('id').
+// The confirmation-count half of the cap: select('*', {count, head}).gte('disruption_alerts_confirm_sent_at', since).
+let confirmCountResult;
+// The alert updates go through a chainable builder that records every call; `results[kind]` answers:
+//   request   update({disruption_alerts_requested_at}).eq('email').select(state)
+//   claim     update({token_hash, confirm_sent_at}).eq('email').eq('disruption_alerts', false).is|lt(...).select('id')
+//   release   update({confirm_sent_at: null}).eq('email').eq('disruption_alerts_token_hash', hash)
+let mockUpdate;
+let updates;
+let results;
+function kindOf(payload) {
+  if ('disruption_alerts_requested_at' in payload) return 'request';
+  if ('disruption_alerts_token_hash' in payload) return 'claim';
+  if (payload.disruption_alerts_confirm_sent_at === null) return 'release';
+  return 'other';
+}
+function updateBuilder(payload) {
+  const record = { kind: kindOf(payload), payload, filters: [] };
+  updates.push(record);
+  const b = {
+    eq: (col, val) => { record.filters.push(['eq', col, val]); return b; },
+    is: (col, val) => { record.filters.push(['is', col, val]); return b; },
+    lt: (col, val) => { record.filters.push(['lt', col, val]); return b; },
+    select: (cols) => { record.select = cols; return b; },
+    then: (resolve, reject) => {
+      const r = results[record.kind];
+      return (typeof r === 'function' ? r(record) : Promise.resolve(r)).then(resolve, reject);
+    },
+  };
+  return b;
+}
+const pending = () => new Promise(() => {});
 
 function makeReq(overrides = {}) {
   return {
@@ -95,17 +138,30 @@ describe('waitlist API', () => {
     mockUpsertSelect = vi.fn(() => ({ single: mockSingle }));
     mockUpsert = vi.fn(() => ({ select: mockUpsertSelect }));
     countResult = { count: 1, error: null };
-    mockCountGte = vi.fn(() => Promise.resolve(countResult));
+    confirmCountResult = { count: 0, error: null };
+    mockCountGte = vi.fn((column) => Promise.resolve(column === 'created_at' ? countResult : confirmCountResult));
     mockCountSelect = vi.fn(() => ({ gte: mockCountGte }));
-    mockFrom.mockReturnValue({ upsert: mockUpsert, select: mockCountSelect });
+    updates = [];
+    results = {
+      request: { data: [{ disruption_alerts: false, disruption_alerts_confirm_sent_at: null }], error: null },
+      claim: { data: [{ id: 1 }], error: null },
+      release: { data: null, error: null },
+      other: { data: null, error: null },
+    };
+    mockUpdate = vi.fn((payload) => updateBuilder(payload));
+    mockFrom.mockReturnValue({ upsert: mockUpsert, select: mockCountSelect, update: mockUpdate });
     background.tasks.length = 0;
+    mockContactsCreate.mockResolvedValue({ data: { id: 'ct_1', object: 'contact' }, error: null, headers: null });
+    mockSegmentsAdd.mockResolvedValue({ data: { id: 'seg_alerts' }, error: null, headers: null });
 
     delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_ALERTS_SEGMENT_ID;
   });
 
   afterEach(async () => {
     await flushBackground();
     delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_ALERTS_SEGMENT_ID;
     delete process.env.EMAIL_POSTAL_ADDRESS;
   });
 
@@ -152,6 +208,29 @@ describe('waitlist API', () => {
     // Handler uses the returning-row's created_at to classify as new vs repeat.
     expect(mockUpsertSelect).toHaveBeenCalledWith('created_at');
     expect(res._status).toBe(200);
+  });
+
+  it('leaves feature_request out of the row when the body has none, so a re-sign-up keeps the stored one', async () => {
+    // A conflict (an address already on the list) then leaves the stored value alone; an insert
+    // takes the column default. The form stopped sending one in Dec 2026.
+    for (const row of [
+      { data: { created_at: new Date(Date.now() - 86_400_000).toISOString(), id: 7 }, error: null },
+      { data: { created_at: new Date().toISOString(), id: 1 }, error: null },
+    ]) {
+      upsertResult = row;
+      mockUpsert.mockClear();
+      const res = makeRes();
+      await handler(makeReq({ body: { email: 'old@example.com', source: 'dashboard', alerts: true } }), res);
+      expect(res._status).toBe(200);
+      expect(mockUpsert.mock.calls[0][0]).toEqual({ email: 'old@example.com', source: 'dashboard' });
+      expect(mockUpsert.mock.calls[0][0]).not.toHaveProperty('feature_request');
+    }
+  });
+
+  it('a body that carries a feature request still writes it', async () => {
+    const res = makeRes();
+    await handler(makeReq({ body: { email: 'a@b.com', featureRequest: 'Dark mode' } }), res);
+    expect(mockUpsert.mock.calls[0][0]).toEqual({ email: 'a@b.com', source: 'popup', feature_request: 'Dark mode' });
   });
 
   it('returns 500 on Supabase error', async () => {
@@ -620,6 +699,261 @@ describe('waitlist API', () => {
       expect(res._status).toBe(200);
       expect(mockCountSelect).not.toHaveBeenCalled();
       expect(mockEmailSend).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── Dec 2026: "Email me when United has a major disruption", CONFIRMED opt-in ──
+  // The form records a request and sends a confirmation email; the click on its link
+  // (api/alerts-confirm.ts) is the consent. Nothing here ever sets disruption_alerts.
+
+  const PGRST204 = {
+    data: null,
+    error: { code: 'PGRST204', message: "Could not find the 'disruption_alerts_requested_at' column of 'waitlist' in the schema cache" },
+  };
+  const existingRow = () => ({ data: { created_at: new Date(Date.now() - 86_400_000).toISOString(), id: 7 }, error: null });
+  const newRow = () => ({ data: { created_at: new Date().toISOString(), id: 1 }, error: null });
+  const CONFIRM_SUBJECT = 'Confirm: email me when United has a major disruption';
+  const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+  const kinds = () => updates.map((u) => u.kind);
+
+  async function signup(body, row = newRow()) {
+    upsertResult = row;
+    const res = makeRes();
+    await handler(makeReq({ body }), res);
+    await flushBackground();
+    return res;
+  }
+
+  describe('disruption emails: the form records a request, never consent', () => {
+    beforeEach(() => {
+      process.env.RESEND_API_KEY = 're_test_key';
+    });
+
+    it('the upsert never names an alert column, with or without the flag', async () => {
+      for (const alerts of [true, undefined]) {
+        mockUpsert.mockClear();
+        const res = await signup({ email: 'Flyer@Example.com', source: 'deep-use', alerts });
+        expect(res._status).toBe(200);
+        expect(mockUpsert.mock.calls[0]).toEqual([
+          { email: 'flyer@example.com', source: 'deep-use' },
+          { onConflict: 'email' },
+        ]);
+      }
+    });
+
+    it('the form alone never sets disruption_alerts, for a new or an existing address', async () => {
+      for (const row of [newRow(), existingRow()]) {
+        await signup({ email: 'a@b.com', alerts: true }, row);
+      }
+      expect(updates.length).toBeGreaterThan(0);
+      for (const { payload } of updates) {
+        expect(payload).not.toHaveProperty('disruption_alerts');
+        expect(payload).not.toHaveProperty('disruption_alerts_at');
+      }
+    });
+
+    it('a flagged NEW signup: the request is stamped and only the confirmation email goes out, not a welcome', async () => {
+      const before = Date.now();
+      const res = await signup({ email: 'Flyer@Example.com', alerts: true });
+      expect(res._status).toBe(200);
+      expect(kinds()).toEqual(['request', 'claim']);
+      const [request, claim] = updates;
+      expect(Object.keys(request.payload)).toEqual(['disruption_alerts_requested_at']);
+      expect(Date.parse(request.payload.disruption_alerts_requested_at)).toBeGreaterThanOrEqual(before);
+      expect(request.filters).toEqual([['eq', 'email', 'flyer@example.com']]);
+      expect(request.select).toBe('disruption_alerts, disruption_alerts_confirm_sent_at');
+      expect(claim.filters).toEqual([
+        ['eq', 'email', 'flyer@example.com'],
+        ['eq', 'disruption_alerts', false],
+        ['is', 'disruption_alerts_confirm_sent_at', null],
+      ]);
+      expect(mockEmailSend).toHaveBeenCalledTimes(1);
+      expect(mockEmailSend.mock.calls[0][0]).toMatchObject({ to: 'flyer@example.com', subject: CONFIRM_SUBJECT });
+    });
+
+    it('a flagged EXISTING address takes the same path and gets the same confirmation', async () => {
+      await signup({ email: 'old@example.com', alerts: true }, existingRow());
+      expect(kinds()).toEqual(['request', 'claim']);
+      expect(mockEmailSend).toHaveBeenCalledTimes(1);
+      expect(mockEmailSend.mock.calls[0][0].subject).toBe(CONFIRM_SUBJECT);
+    });
+
+    it('the token is stored only as its hash', async () => {
+      await signup({ email: 'a@b.com', alerts: true });
+      const hash = updates.find((u) => u.kind === 'claim').payload.disruption_alerts_token_hash;
+      expect(hash).toMatch(/^[0-9a-f]{64}$/);
+      const token = mockEmailSend.mock.calls[0][0].text.match(/alerts\/confirm\?t=([A-Za-z0-9_-]{43})/)[1];
+      expect(JSON.stringify(updates)).not.toContain(token);
+      expect(JSON.stringify(mockUpsert.mock.calls)).not.toContain(token);
+    });
+
+    it('already confirmed: the request is stamped, nothing more', async () => {
+      results.request = { data: [{ disruption_alerts: true, disruption_alerts_confirm_sent_at: hoursAgo(500) }], error: null };
+      await signup({ email: 'a@b.com', alerts: true }, existingRow());
+      expect(kinds()).toEqual(['request']);
+      expect(mockEmailSend).not.toHaveBeenCalled();
+      expect(mockCountSelect).not.toHaveBeenCalled();
+    });
+
+    it('one confirmation per address per 24 hours', async () => {
+      results.request = { data: [{ disruption_alerts: false, disruption_alerts_confirm_sent_at: hoursAgo(2) }], error: null };
+      await signup({ email: 'a@b.com', alerts: true }, existingRow());
+      expect(kinds()).toEqual(['request']);
+      expect(mockEmailSend).not.toHaveBeenCalled();
+
+      // After 24 hours a new one may go, claimed only while the old send time is still older than a day.
+      updates.length = 0;
+      results.request = { data: [{ disruption_alerts: false, disruption_alerts_confirm_sent_at: hoursAgo(25) }], error: null };
+      await signup({ email: 'a@b.com', alerts: true }, existingRow());
+      expect(kinds()).toEqual(['request', 'claim']);
+      const lt = updates[1].filters.find(([op]) => op === 'lt');
+      expect(lt[1]).toBe('disruption_alerts_confirm_sent_at');
+      expect(Date.now() - Date.parse(lt[2])).toBeGreaterThanOrEqual(24 * 3600_000 - 5000);
+      expect(mockEmailSend).toHaveBeenCalledTimes(1);
+    });
+
+    it('two requests racing for one address: only the one whose claim matches sends', async () => {
+      results.claim = { data: [], error: null };
+      await signup({ email: 'a@b.com', alerts: true });
+      expect(kinds()).toEqual(['request', 'claim']);
+      expect(mockEmailSend).not.toHaveBeenCalled();
+    });
+
+    it('over the daily email cap (signups plus confirmations): deferred, nothing claimed, so the hourly job sends it', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      countResult = { count: 30, error: null };
+      confirmCountResult = { count: WELCOME_EMAIL_DAILY_CAP - 30, error: null };
+      const res = await signup({ email: 'a@b.com', alerts: true });
+      expect(res._status).toBe(200);
+      expect(kinds()).toEqual(['request']);
+      expect(mockEmailSend).not.toHaveBeenCalled();
+      expect(mockCountGte.mock.calls.map(([column]) => column)).toEqual(['created_at', 'disruption_alerts_confirm_sent_at']);
+      expect(warn).toHaveBeenCalledWith('alert-confirm: deferred (daily email cap); the hourly job sends it');
+      warn.mockRestore();
+    });
+
+    it('a cap count that cannot be read defers too (fails closed)', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      confirmCountResult = { count: null, error: { message: 'timeout' } };
+      await signup({ email: 'a@b.com', alerts: true });
+      expect(kinds()).toEqual(['request']);
+      expect(mockEmailSend).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+      warn.mockRestore();
+    });
+
+    it('no RESEND_API_KEY: the request is stamped, the confirmation stays owed', async () => {
+      delete process.env.RESEND_API_KEY;
+      await signup({ email: 'a@b.com', alerts: true });
+      expect(kinds()).toEqual(['request']);
+      expect(mockCountSelect).not.toHaveBeenCalled();
+    });
+
+    it('a failed send gives the slot back so the hourly job retries it', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockEmailSend.mockResolvedValue({ data: null, error: { name: 'application_error', statusCode: 500, message: 'a@b.com failed' }, headers: null });
+      await signup({ email: 'a@b.com', alerts: true });
+      expect(kinds()).toEqual(['request', 'claim', 'release']);
+      expect(updates[2].payload).toEqual({ disruption_alerts_confirm_sent_at: null });
+      expect(warn).toHaveBeenCalledWith('alert-confirm: failed (send: application_error 500); the hourly job retries');
+      warn.mockRestore();
+    });
+
+    it('before sql/027: one warning naming the migration, the signup kept, nothing sent', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      results.request = PGRST204;
+      const res = await signup({ email: 'a@b.com', alerts: true });
+      expect(res._status).toBe(200);
+      expect(res._json).toEqual({ success: true });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/sql\/027_waitlist_disruption_alerts\.sql/);
+      expect(mockEmailSend).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('anything but a strict true: no alert update, and a new address gets the welcome as before', async () => {
+      for (const alerts of [undefined, false, 'true', 1, 'yes', null, {}, [true]]) {
+        updates.length = 0;
+        mockEmailSend.mockClear();
+        const res = await signup({ email: 'a@b.com', alerts });
+        expect(res._status, JSON.stringify(alerts)).toBe(200);
+        expect(updates, JSON.stringify(alerts)).toEqual([]);
+        expect(mockEmailSend.mock.calls.map(([p]) => p.subject), JSON.stringify(alerts)).toEqual(['Welcome aboard ✈️']);
+      }
+    });
+
+    it('without the flag an existing address gets nothing, exactly as before', async () => {
+      await signup({ email: 'old@example.com' }, existingRow());
+      expect(updates).toEqual([]);
+      expect(waitUntil).not.toHaveBeenCalled();
+      expect(mockEmailSend).not.toHaveBeenCalled();
+    });
+
+    it('the answer is identical for a new and an existing address, and waits for nothing after the upsert', async () => {
+      vi.useFakeTimers();
+      try {
+        results.request = () => pending();
+        mockCountGte.mockImplementation(() => pending());
+        const answer = async (row, alerts) => {
+          upsertResult = row;
+          const res = makeRes();
+          await handler(makeReq({ body: { email: 'someone@example.com', source: 'dashboard', alerts } }), res);
+          return { status: res._status, body: res._json, headers: res._headers };
+        };
+        for (const alerts of [true, undefined]) {
+          const fresh = await answer(newRow(), alerts);
+          const existing = await answer(existingRow(), alerts);
+          expect(fresh, String(alerts)).toEqual(existing);
+          expect(JSON.stringify(fresh.body)).toBe(JSON.stringify({ success: true }));
+        }
+      } finally {
+        background.tasks.length = 0; // the hung tasks are abandoned, as the platform would
+        vi.useRealTimers();
+      }
+    });
+
+    it('no log line ever holds the address', async () => {
+      const email = 'secret.flyer@example.com';
+      const spies = ['log', 'warn', 'error', 'info'].map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+      mockEmailSend.mockResolvedValueOnce({ data: null, error: { name: 'validation_error', statusCode: 422, message: `${email} rejected` }, headers: null });
+      await signup({ email, alerts: true });
+      results.request = { data: null, error: { code: '57014', message: `timeout for ${email}` } };
+      await signup({ email, alerts: true }, existingRow());
+      results.request = PGRST204;
+      await signup({ email, alerts: true });
+      const lines = spies.flatMap((spy) => spy.mock.calls.map((args) => args.map(String).join(' ')));
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) expect(line).not.toContain(email);
+      spies.forEach((spy) => spy.mockRestore());
+    });
+
+    it('the handler never touches the Resend contacts API, in any case', async () => {
+      process.env.RESEND_ALERTS_SEGMENT_ID = 'seg_alerts';
+      const quiet = ['log', 'warn', 'error'].map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+      for (const [row, alerts] of [[newRow(), true], [newRow(), undefined], [existingRow(), true], [existingRow(), undefined]]) {
+        await signup({ email: 'a@b.com', alerts }, row);
+      }
+      results.request = { data: [{ disruption_alerts: true, disruption_alerts_confirm_sent_at: hoursAgo(1) }], error: null };
+      await signup({ email: 'a@b.com', alerts: true }, existingRow());
+      expect(mockSegmentsAdd).not.toHaveBeenCalled();
+      expect(mockContactsCreate).not.toHaveBeenCalled();
+      expect(mockContactsUpdate).not.toHaveBeenCalled();
+      quiet.forEach((spy) => spy.mockRestore());
+    });
+  });
+
+  describe('the welcome email (no flag) is today\'s, word for word', () => {
+    it('subject, body and the default footer', async () => {
+      process.env.RESEND_API_KEY = 're_test_key';
+      await signup({ email: 'a@b.com' });
+      expect(mockEmailSend).toHaveBeenCalledTimes(1);
+      const sent = mockEmailSend.mock.calls[0][0];
+      expect(sent.subject).toBe('Welcome aboard ✈️');
+      expect(sent.html).toContain('Here\'s what\'s live right now:');
+      expect(sent.html).toContain('You can shape what gets built next.');
+      expect(sent.html).toContain(buildEmailFooterHtml('transactional'));
+      expect(sent.html).toContain("Ignore this email and you won't hear from us again");
     });
   });
 });
