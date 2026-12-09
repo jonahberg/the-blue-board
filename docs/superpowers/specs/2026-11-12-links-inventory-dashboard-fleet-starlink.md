@@ -1,6 +1,6 @@
 # Linkability inventory: dashboard Fleet, Starlink, My Flights tabs and overlays
 
-Repo: `/Users/jonahberg-ganzarain/bb-nov11/r128` (v1.28.1, origin/main). Read-only audit, Nov 12 2026.
+Repo: `~/bb-nov11/r128` (v1.28.1, origin/main). Read-only audit, Nov 12 2026.
 
 Each Today cell starts with a status letter:
 

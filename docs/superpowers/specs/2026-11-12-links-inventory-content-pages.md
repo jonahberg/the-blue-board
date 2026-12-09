@@ -1,7 +1,7 @@
 # Content pages: link inventory (The Blue Board v1.28.1, worktree `bb-nov11/r128`)
 
 Read-only audit of every content page outside the dashboard island. All paths are relative to
-`/Users/jonahberg-ganzarain/bb-nov11/r128`. Line numbers are from origin/main at v1.28.1.
+`~/bb-nov11/r128`. Line numbers are from origin/main at v1.28.1.
 
 **Today codes** (the first letter of every Today cell):
 - **a**: a real `<a>`, with its href pattern. "a (card)" means the text sits inside a card made clickable by a stretched link (`after:absolute after:inset-0`), so a click on it follows that link.

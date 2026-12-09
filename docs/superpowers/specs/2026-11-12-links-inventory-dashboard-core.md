@@ -1,6 +1,6 @@
 # Linkability inventory: dashboard core (Live, Schedule, Stats, Weather, shell, Sources)
 
-Repo: `/Users/jonahberg-ganzarain/bb-nov11/r128` (v1.28.1). This is a read-only audit. Every file in the slice was read whole, including `ErrorBoundary.tsx` and `touch-target.ts`.
+Repo: `~/bb-nov11/r128` (v1.28.1). This is a read-only audit. Every file in the slice was read whole, including `ErrorBoundary.tsx` and `touch-target.ts`.
 The `src/app/map/*` rows were grepped, not read whole: LiveMap and RadarMap paint inside Live and Weather, and no other agent's slice lists them.
 Example strings tagged "illustrative" follow a template that was read in the code. The exact values were not captured from a fixture.
 
