@@ -1,0 +1,99 @@
+---
+/**
+ * /about, one of the three trust pages with /contact and /privacy (src/lib/trust-pages.js).
+ *
+ * Every sentence restates something the site already says: what it is and who it is for
+ * (public/llms.txt), what not to use it for (llms.txt, the About dialog), where the data comes
+ * from (the About dialog, the Sources tab, the homepage Markdown twin), independence (the
+ * About dialog) and how it is paid for (src/lib/cover-a-day.js). A new claim belongs in one of
+ * those first. The builder is named as the footer names him, linked to his site.
+ */
+import Breadcrumbs from '../components/site/Breadcrumbs.astro';
+import BaseLayout from '../components/site/BaseLayout.astro';
+import { HUB_LINE_LONG } from '../data/facts.js';
+import { ABOUT_PAGE_ASK_LINE, ABOUT_PAGE_COST_LINE } from '../lib/cover-a-day.js';
+import { CONTACT_EMAIL, TRUST_PAGES, trustPageJsonLd } from '../lib/trust-pages.js';
+
+const page = TRUST_PAGES.about;
+const linkClass = 'underline underline-offset-2 hover:text-foreground';
+// The 404 page's section pills: links to other pages are bordered pills, 44 px on touch.
+const pillClass =
+  'inline-flex min-h-11 items-center rounded-md border border-border bg-card px-3 text-[11px] text-muted-foreground hover:border-primary hover:text-foreground';
+const sections = [
+  { href: '/', label: 'Live dashboard' },
+  { href: '/hubs', label: 'Hub status' },
+  { href: '/fleet', label: 'Fleet database' },
+  { href: '/trackers', label: 'Trackers' },
+  { href: '/news', label: 'News' },
+  { href: '/newark', label: 'Newark ops' },
+];
+---
+
+<BaseLayout
+  title={page.title}
+  description={page.description}
+  canonical={page.path}
+  jsonLd={[trustPageJsonLd('about')]}
+>
+  <div class="mx-auto max-w-4xl px-4 py-8">
+    <Breadcrumbs items={[{ label: 'About' }]} />
+
+    <header class="mt-6 border-b border-border pb-5">
+      <h1 class="text-2xl font-bold tracking-tight text-foreground">About The Blue Board</h1>
+    </header>
+
+    <div class="mt-6 max-w-2xl space-y-4 text-sm leading-relaxed text-muted-foreground">
+      <p>
+        The Blue Board is a free, independent, real-time operations dashboard for United Airlines
+        flights, built for the United community by one person, <a
+          href="https://jonahberg.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          class={linkClass}>Jonah Berg</a
+        >. It tracks every United flight in the air on a live map updated every 30 seconds, and
+        monitors delays, cancellations and ground stops at {HUB_LINE_LONG}. It also checks which
+        aircraft have Starlink WiFi, and carries fleet data, schedules and weather radar.
+      </p>
+
+      <h2 class="pt-4 text-base font-bold text-foreground">Who it is for</h2>
+      <p>
+        United frequent flyers, AvGeeks who follow United's fleet and operations, and travelers
+        checking whether a United flight is on time. It is United-only, and not for booking or
+        ticket changes. For a flight about to depart, united.com and the airport display are the
+        systems of record. Data may be delayed.
+      </p>
+
+      <h2 class="pt-4 text-base font-bold text-foreground">Where the data comes from</h2>
+      <p>
+        Flight positions come from the Flightradar24 ADS-B network, schedules from AeroDataBox,
+        delays and ground stops from the FAA's National Airspace System status, weather from the
+        Aviation Weather Center (METAR) and Iowa State (NEXRAD radar), and fleet data from publicly
+        available records. The dashboard's <a href="/#sources" class={linkClass}>Sources tab</a> lists
+        each one.
+      </p>
+
+      <h2 class="pt-4 text-base font-bold text-foreground">Independent</h2>
+      <p>
+        The Blue Board is a fan-built project and is not affiliated with, endorsed by, or connected
+        to United Airlines, Inc.
+      </p>
+
+      <h2 class="pt-4 text-base font-bold text-foreground">How it is paid for</h2>
+      <p>{ABOUT_PAGE_COST_LINE} {ABOUT_PAGE_ASK_LINE}</p>
+
+      <h2 class="pt-4 text-base font-bold text-foreground">Contact and privacy</h2>
+      <p>
+        Write to <a href={`mailto:${CONTACT_EMAIL}`} class={linkClass}>{CONTACT_EMAIL}</a>, or see
+        the <a href="/contact" class={linkClass}>Contact page</a>. The <a
+          href="/privacy"
+          class={linkClass}>Privacy Policy</a
+        > says what the site collects and how to have it deleted.
+      </p>
+
+      <h2 class="pt-4 text-base font-bold text-foreground">Around the site</h2>
+      <nav aria-label="Site sections" class="flex flex-wrap gap-2">
+        {sections.map((s) => <a href={s.href} class={pillClass}>{s.label}</a>)}
+      </nav>
+    </div>
+  </div>
+</BaseLayout>

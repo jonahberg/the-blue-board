@@ -56,6 +56,52 @@ describe('author credit in the static sources', () => {
   });
 });
 
+// The public name is "Jonah Berg", and only that. A hyphenated surname must never reach the
+// site or this repo's sources: not in copy, alt text, JSON-LD, comments or tests, and not as a
+// local path pasted into a comment. tests/home-seo.test.js checks the homepage copy with the
+// same pattern; this walks every text file under the folders that ship or document the site.
+// The patterns never spell the surname out, so this file cannot trip them.
+const HYPHENATED_SURNAME = [/\bBerg-[A-Z][a-z]+/, /jonahberg-[a-z]/i];
+const NAME_SCAN_DIRS = ['src', 'public', 'api', 'scripts', 'tests', 'sql', 'docs', '.github'];
+const NAME_SCAN_FILES = [
+  'README.md', 'CHANGELOG.md', 'DESIGN.md', 'CLAUDE.md', 'MAINTENANCE.md', 'TODOS.md',
+  'package.json', 'vercel.json', 'middleware.ts', 'astro.config.mjs', 'LICENSE',
+];
+const TEXT_FILE = /\.(?:astro|tsx?|m?js|json|txt|md|css|html|xml|svg|sql|csv|ya?ml|webmanifest)$/;
+
+function textFilesUnder(dir) {
+  const root = resolve(__dirname, '..', dir);
+  if (!existsSync(root)) return [];
+  const found = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const rel = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...textFilesUnder(rel));
+    else if (TEXT_FILE.test(entry.name)) found.push(rel);
+  }
+  return found;
+}
+
+describe('the public name only', () => {
+  it('no source file carries a hyphenated form of the surname', () => {
+    const files = [...NAME_SCAN_DIRS.flatMap(textFilesUnder), ...NAME_SCAN_FILES];
+    expect(files.length).toBeGreaterThan(300);
+    const hits = [];
+    for (const rel of files) {
+      const source = read(rel);
+      for (const pattern of HYPHENATED_SURNAME) if (pattern.test(source)) hits.push(`${rel} ${pattern}`);
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it('the patterns catch both forms', () => {
+    const [capitalised, path] = HYPHENATED_SURNAME;
+    // Built by concatenation, so this file holds no hyphenated form for the scan above to find.
+    expect(capitalised.test('Jonah Berg' + '-Example')).toBe(true);
+    expect(path.test('/Users/jonahberg' + '-example/repo')).toBe(true);
+    expect(HYPHENATED_SURNAME.some((p) => p.test('Built by Jonah Berg · github.com/jonahberg/the-blue-board'))).toBe(false);
+  });
+});
+
 const DIST = resolve(__dirname, '..', 'dist');
 const hasDist = existsSync(join(DIST, 'index.html'));
 

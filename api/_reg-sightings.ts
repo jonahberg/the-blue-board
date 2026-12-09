@@ -1,5 +1,5 @@
 // ═══ REG SIGHTINGS — server-side flight→tail ledger (Supabase) ═══
-// Phase 2 (spec: docs/superpowers/specs/2026-07-04-schedule-phase2-design.md).
+// Phase 2 (spec: docs/specs/schedule-phase2.md).
 // WRITE: api/fr24-feed.ts (waitUntil side effect, throttled here) and the warm cron
 // backstop. READ: api/schedule.ts at serve time via the same non-blocking peek+kick
 // contract as the FAA disruption context (api/faa.ts kickDisruptionRefresh) — a serve

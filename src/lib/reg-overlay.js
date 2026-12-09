@@ -1,5 +1,5 @@
 // ═══ REG OVERLAY — pure merge logic for server-side sighting enrichment ═══
-// Phase 2 (spec: docs/superpowers/specs/2026-07-04-schedule-phase2-design.md). Shared by
+// Phase 2 (spec: docs/specs/schedule-phase2.md). Shared by
 // api/_reg-sightings.ts (row shaping), api/schedule.ts (serve-time board merge) and tests.
 // Pure functions only — no I/O, no Date.now() defaults; callers inject time.
 //

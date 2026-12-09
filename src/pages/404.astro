@@ -5,7 +5,8 @@
  * `tests/agent-readiness.test.js` reads THIS SOURCE FILE and asserts the
  * literal `href="…"` strings below: the four machine-readable indexes
  * (/sitemap.xml, /llms.txt, /llms-full.txt, /feed.xml) and the four section
- * indexes (/fleet, /hubs, /trackers, /news). Keep them written out.
+ * indexes (/fleet, /hubs, /trackers, /news), plus /about and /contact (a reader who hit a
+ * dead link can say so). Keep them written out.
  */
 import { hubOrder, hubNavLabels } from '../data/hubs/index.js';
 import BaseLayout from '../components/site/BaseLayout.astro';
@@ -51,6 +52,8 @@ const labelClass =
       <a href="/trackers" class={linkClass}>Trackers</a>
       <a href="/news" class={linkClass}>News</a>
       <a href="/newark" class={linkClass}>Newark ops</a>
+      <a href="/about" class={linkClass}>About</a>
+      <a href="/contact" class={linkClass}>Contact</a>
     </nav>
 
     <p class="mt-8 max-w-lg text-[11px] leading-loose text-muted-foreground">

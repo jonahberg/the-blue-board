@@ -4,6 +4,24 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.3] - 2026-12-09
+
+**The site now has an About page and a Contact page, linked from the footer of every content page.**
+
+### Added
+- **`/about` says what The Blue Board is,** who it is for and what not to use it for, where its data comes from, that it is not affiliated with United Airlines, Inc., and how it is paid for. Every sentence restates something the site already says (llms.txt, the dashboard's About dialog and Sources tab, the "cover a day" lines); the cost sentences come from `src/lib/cover-a-day.js`, and the page links no payment of its own.
+- **`/contact` gives the one address, hello@theblueboard.co, as a plain email link,** with what to write about (bug reports, data corrections, feature requests, press), the city the site's structured data already gives (Los Angeles, California), and the privacy page for unsubscribing or deletion. No form, no phone number, no promised reply time.
+- **Both pages are in the sitemap, the footer and the 404 page,** and in the URL tables of llms.txt, llms-full.txt and the homepage's Markdown version. Each carries an AboutPage or ContactPage node that points at the existing Organization (`src/lib/trust-pages.js`).
+- **Why:** the site's "Is Agentic" audit scored 100 with one partial check, "Trust anchor pages", which found only the privacy page and asked for real About and Contact pages of at least 500 characters each. Both were 404s. This is not expected to move traffic.
+
+### Changed
+- **The footer's first row has five links,** The Blue Board, About, Contact, Privacy and Open Dashboard. On a phone it wraps, and each separator stays with the link after it.
+
+### Removed
+- **`docs/` is cut from 37 files to 11:** the five screenshots the README shows, the push-alert setup guide, and five specs the code points at. The planning notes, link inventories, hand-off note and review write-up are gone; nothing in the code or the tests read them.
+- **Two of the specs moved into `docs/specs/`** as `schedule-phase2.md` and `links-everywhere.md`, and the eight comments and `DESIGN.md` rows that name them now give the new paths.
+- **Three of the removed notes named a folder on the build machine by its full local path.** The name test in `tests/author-credit.test.js` now reads `docs/` too, so a pasted local path fails the suite.
+
 ## [1.37.2] - 2026-12-09
 
 **"Why might this flight be late?" now records what each answer cost to write.**
