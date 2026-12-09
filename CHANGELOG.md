@@ -26,6 +26,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 - Apply `sql/026_major_events.sql` and `sql/027_waitlist_disruption_alerts.sql`. Until 026 is applied the major-event check logs one line and sends nothing; until 027 is applied a sign-up succeeds but no confirmation is sent.
 - Optional: `EVENT_ALERT_TO` (where the owner's email goes; default is the site's contact address), and `RESEND_ALERTS_SEGMENT_ID` plus `EMAIL_POSTAL_ADDRESS` to get subscriber drafts.
 
+## [1.37.2] - 2026-12-09
+
+**"Why might this flight be late?" now records what each answer cost to write.**
+
+### Added
+- **Each delay explanation logs its token counts and how the reply ended.** The brief and "Ask the board" already record tokens and stop reason for every model call. The delay explanation recorded neither, so its cost, and the share of its replies that reach the length limit, could not be counted. One log line per model call now holds the model, whether the fact sheet was sent, the input and output tokens, and the stop reason. It holds counts only, never the flight's facts or the explanation. An answer served from the cache logs nothing, because no model was called. Nothing a visitor sees changes. (`api/delay-explain.ts`)
+
 ## [1.37.1] - 2026-12-02
 
 **A My Flights card no longer sits on "LOADING…" when the site already has the flight's times.**

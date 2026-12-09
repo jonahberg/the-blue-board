@@ -15,6 +15,7 @@ vi.mock('@anthropic-ai/sdk', () => ({ default: MockAnthropic }));
 import handler, { __resetDelayExplainForTests } from '../api/delay-explain.js';
 import { __resetRateLimitersForTests } from '../api/_rate-limit.js';
 import { DELAY_EXPLAIN_SYSTEM_PROMPT } from '../src/lib/delay-explain-prompt.js';
+import { DELAY_EXPLAIN_MODEL_ID } from '../src/lib/delay-explain-reply.js';
 
 function createRes() {
   return {
@@ -133,6 +134,40 @@ describe('delay-explain API', () => {
     expect(res.body.explanation).toBe('This flight is delayed due to weather.');
     expect(res.body.cached).toBe(false);
     expect(mockCreate).toHaveBeenCalledOnce();
+  });
+
+  // The ask and brief routes record tokens and stop reason for every model call; until Dec 2026
+  // this route recorded neither, so its cost and its cut-off replies could not be counted.
+  it('logs the tokens and stop reason of the model call, and none of its text', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockCreate.mockResolvedValue({
+      content: [{ type: 'text', text: 'This flight is delayed due to weather.' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 812, output_tokens: 41 },
+    });
+    const res = createRes();
+    await handler(makeReq(), res);
+
+    expect(res.statusCode).toBe(200);
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(logSpy).toHaveBeenCalledWith('Delay explain usage', {
+      model: DELAY_EXPLAIN_MODEL_ID,
+      path: 'legacy',
+      input_tokens: 812,
+      output_tokens: 41,
+      stop_reason: 'end_turn',
+    });
+    expect(JSON.stringify(logSpy.mock.calls)).not.toContain('delayed due to weather');
+  });
+
+  it('a served-from-cache explanation logs no model usage, because no model was called', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const req = makeReq();
+    await handler(req, createRes());
+    await handler({ ...req }, createRes());
+
+    expect(mockCreate).toHaveBeenCalledOnce();
+    expect(logSpy).toHaveBeenCalledTimes(1);
   });
 
   it('passes context fields to the AI prompt', async () => {
