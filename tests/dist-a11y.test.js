@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import axe from 'axe-core';
 
 // Accessibility gate over the BUILT static pages (dist/**/*.html), so every page type — home,
-// 404, hubs, fleet, news, trackers, newark, privacy — is checked in CI, not only by the manual
+// 404, hubs, fleet, news, trackers, newark, privacy, about, contact — is checked in CI, not only by the manual
 // `bun run ui-audit`. Runs axe-core inside jsdom against the exact HTML Vercel serves.
 //
 // jsdom has no layout, so `color-contrast` is disabled here (contrast needs computed colours
@@ -53,7 +53,7 @@ describe.skipIf(!hasDist)('built pages pass axe (structural rules)', () => {
 
   it('finds every page type in dist/', () => {
     const rel = pages.map((p) => relative(DIST, p));
-    for (const expected of ['index.html', '404.html', 'hubs.html', 'fleet.html', 'news.html', 'privacy.html', 'newark.html', 'trackers.html']) {
+    for (const expected of ['index.html', '404.html', 'hubs.html', 'fleet.html', 'news.html', 'privacy.html', 'about.html', 'contact.html', 'newark.html', 'trackers.html']) {
       expect(rel).toContain(expected);
     }
     expect(rel.some((p) => p.startsWith('hubs/'))).toBe(true);
