@@ -1,10 +1,12 @@
 -- 027: confirmed opt-in for "Email me when United has a major disruption" (Dec 2026).
 --
--- NOT APPLIED. Apply it in the Supabase SQL editor (this repo keeps migrations in sql/, not
--- supabase/migrations/), ideally BEFORE deploying the release whose dashboard sends
--- `alerts: true`. Until it is applied, api/waitlist.ts still saves every signup (its upsert names
--- none of these columns); the request's follow-up update fails on them (PostgREST PGRST204, or
--- Postgres 42703) and logs one warning naming this file, so no confirmation is sent; the hourly job
+-- APPLIED to production Dec 9 2026 (owner's approval Dec 9), before the release whose dashboard
+-- sends `alerts: true` was deployed: seven columns and the index exist, and none of the 213 rows
+-- then on the list was enrolled. To apply it anywhere else, use the Supabase SQL editor (this repo
+-- keeps migrations in sql/, not supabase/migrations/). Where it is not applied, api/waitlist.ts
+-- still saves every signup (its upsert names none of these columns); the request's follow-up update
+-- fails on them (PostgREST PGRST204, or Postgres 42703) and logs one warning naming this file, so no
+-- confirmation is sent; the hourly job
 -- api/cron/sync-alert-list.ts says the same and does nothing.
 --
 -- THE MODEL. The public form never enrols anyone. A signup that asks (`alerts: true`) records the

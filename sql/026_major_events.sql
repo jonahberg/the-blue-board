@@ -1,8 +1,10 @@
 -- 026: major_events — the rare, widely felt United disruptions the owner is emailed about, so he
 -- can post about them while they are happening (docs/major-event-alerts.md).
 --
--- APPLY MANUALLY via the Supabase dashboard SQL editor (this repo keeps migrations in sql/, not
--- supabase/migrations/). Additive only: one new table, nothing that exists changes. Idempotent: safe
+-- APPLIED to production Dec 9 2026 (owner's approval Dec 9): the table exists with 0 rows, row level
+-- security on, no policies and no anon or authenticated grants. To apply it anywhere else, use the
+-- Supabase dashboard SQL editor (this repo keeps migrations in sql/, not supabase/migrations/).
+-- Additive only: one new table, nothing that exists changes. Idempotent: safe
 -- to re-run. The code deploys safely before this file is applied: the brief cron publishes as
 -- before, and the major-event check sends nothing and logs one line saying sql/026 is not applied.
 --
