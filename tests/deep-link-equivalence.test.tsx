@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The spec's third guard: a dashboard address opened cold and the same address clicked in place
- * end in the same state (docs/superpowers/specs/2026-11-12-links-everywhere-design.md, "Guards").
+ * end in the same state (docs/specs/links-everywhere.md, "Guards").
  *
  * Both arms run the dashboard's real stores and readers:
  *  - the real UiProvider and ScheduleProvider (tab, Schedule board, aircraft dialog, Fleet link),

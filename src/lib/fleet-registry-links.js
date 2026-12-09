@@ -1,6 +1,6 @@
 // ═══ FLEET TYPE PAGES — WHAT A REGISTRY ROW LINKS TO ═══
 // The /fleet/{type} registry lists every aircraft of the type (about 1,150 rows across 19 pages).
-// Links everywhere (Nov 2026; spec docs/superpowers/specs/2026-11-12-links-everywhere-design.md):
+// Links everywhere (Nov 2026; spec docs/specs/links-everywhere.md):
 //   - the registration → the dashboard's aircraft dialog (`tailLink`, /?aircraft=N12345). A tail
 //     has no page of its own, so the content side crosses to the dashboard. Link colour: the row
 //     is about the tail.

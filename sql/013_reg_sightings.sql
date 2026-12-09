@@ -1,4 +1,4 @@
--- Phase 2 (spec: docs/superpowers/specs/2026-07-04-schedule-phase2-design.md):
+-- Phase 2 (spec: docs/specs/schedule-phase2.md):
 -- server-side flight→tail sightings harvested from the free FR24 live feed.
 -- One row per normalized mainline flight number; latest sighting wins (upsert).
 -- Rolling window: readers ignore rows older than 36h, so the table stays ~≤1,500 rows.
