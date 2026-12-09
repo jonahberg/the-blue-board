@@ -305,6 +305,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       clearTimeout(anthropicTimer);
     }
 
+    // Counts only, as api/_ask-model.ts and api/_brief-model.ts record them, so this route's
+    // tokens and stop reasons can be read from the function logs. Never the sheet or the reply.
+    console.log('Delay explain usage', {
+      model: DELAY_EXPLAIN_MODEL_ID,
+      path: sheet ? 'sheet' : 'legacy',
+      input_tokens: message?.usage?.input_tokens ?? null,
+      output_tokens: message?.usage?.output_tokens ?? null,
+      stop_reason: message?.stop_reason ?? null,
+    });
+
     // A refusal or an empty reply is not an explanation. Serve the calm message, and neither cache
     // it nor open the circuit: it is about this one request, not an outage. (Before Dec 2026 a
     // reply with no text was cached for five minutes as "Unable to generate analysis.")
