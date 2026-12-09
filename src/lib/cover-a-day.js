@@ -473,6 +473,13 @@ export const THANKS_COUNT_LINE = `I count what comes in as days: every ${COST} c
 export const THANKS_WHERE_LINE = "The dashboard's About section (ⓘ → About on a computer, More → About on a phone) shows this month's days.";
 
 /**
+ * /about, "How it is paid for" (Dec 9 2026): the news line, then the figures /thanks gives. The
+ * page links no payment of its own; its last line points at the footer's "Help cover a day".
+ */
+export const ABOUT_PAGE_COST_LINE = `${NEWS_SUPPORT_LINE} It costs about $${MONTHLY_COST_USD} a month to run, about ${COST} a day: the live flight and schedule data, the servers, and the AI delay explanations.`;
+export const ABOUT_PAGE_ASK_LINE = `Any amount counts toward a day, through “${HELP_COVER_LABEL}” at the foot of this page.`;
+
+/**
  * The button: "Cover today · $17" / "Cover tomorrow · $17" / "Cover Nov 15 · $17" when it can say
  * which day $17 would cover right now, otherwise "Help cover a day" (status unknown, or nothing
  * open within a year).

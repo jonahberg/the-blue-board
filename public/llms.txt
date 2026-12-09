@@ -40,6 +40,7 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 | Trackers | `https://theblueboard.co/trackers` |
 | Tracker open data | `/trackers/atc.json` · `/trackers/atc.csv` · `/trackers/united-hubs.json` · `/trackers/united-hubs.csv` |
 | Every indexable URL | `https://theblueboard.co/sitemap.xml` |
+| About · Contact · Privacy | `https://theblueboard.co/about` · `https://theblueboard.co/contact` · `https://theblueboard.co/privacy` |
 | This summary · full documentation | `/llms.txt` · `/llms-full.txt` |
 
 Send `Accept: text/markdown` and the site returns a clean Markdown representation of the
@@ -174,6 +175,9 @@ The Blue Board is the only flight tracker built exclusively for United Airlines 
 - https://theblueboard.co/trackers/atc/{iah|iad|sfo|den|ord|ewr|lax} — Focused, sourced FAA electronic-flight-strip status for each United hub in the 89-airport TFDM program
 - https://theblueboard.co/trackers/united-hubs/{iah|iad|sfo|den|ord|ewr|lax|gum} — Focused construction, club, terminal, and gate tracker for one United hub
 - Tracker data downloads: https://theblueboard.co/trackers/atc.csv, https://theblueboard.co/trackers/atc.json, https://theblueboard.co/trackers/united-hubs.csv, https://theblueboard.co/trackers/united-hubs.json
+- https://theblueboard.co/about: About The Blue Board. What it is, who it is for, where its data comes from, and how it is paid for
+- https://theblueboard.co/contact: Contact. Email hello@theblueboard.co with bug reports, data corrections, feature requests and press
+- https://theblueboard.co/privacy: Privacy Policy. What the site collects, and how to unsubscribe or have it deleted
 
 ## URL
 
