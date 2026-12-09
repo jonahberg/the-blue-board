@@ -71,6 +71,7 @@ Everything below is a plain HTTPS GET. There is no API key and no authentication
 | Site summary for models | \`https://theblueboard.co/llms.txt\` |
 | Full documentation for models | \`https://theblueboard.co/llms-full.txt\` |
 | Every indexable URL | \`https://theblueboard.co/sitemap.xml\` |
+| About · Contact · Privacy | \`https://theblueboard.co/about\` · \`https://theblueboard.co/contact\` · \`https://theblueboard.co/privacy\` |
 
 Send \`Accept: text/markdown\` to get this Markdown representation instead of the HTML
 dashboard. The JSON and CSV endpoints under \`/trackers/\` are the only structured-data
@@ -109,6 +110,7 @@ from public aviation databases and United fleet records.
 ## Contact
 
 - Email: hello@theblueboard.co
+- Contact page: https://theblueboard.co/contact
 - Built by Jonah Berg — https://jonahberg.com
 - X/Twitter: https://x.com/theblueboard
 
@@ -239,6 +241,7 @@ export function notFoundMarkdown(pathname) {
 - **Fleet database:** https://theblueboard.co/fleet
 - **Trackers and open data:** https://theblueboard.co/trackers
 - **News and RSS:** https://theblueboard.co/news · https://theblueboard.co/feed.xml
+- **About · Contact:** https://theblueboard.co/about · https://theblueboard.co/contact
 
 ## Common shapes
 

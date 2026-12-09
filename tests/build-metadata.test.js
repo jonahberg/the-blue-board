@@ -4,6 +4,8 @@ vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
 
 import { execFileSync } from 'node:child_process';
 import {
+  aboutLastmodPaths,
+  contactLastmodPaths,
   xmlEscape,
   getFleetRouteLastmodPaths,
   getHubRouteLastmodPaths,
@@ -123,6 +125,14 @@ describe('static lastmod path arrays', () => {
   it('fleetIndexLastmodPaths includes fleet page and data', () => {
     expect(fleetIndexLastmodPaths).toContain('src/pages/fleet/index.astro');
     expect(fleetIndexLastmodPaths).toContain('public/data/fleet.json');
+  });
+
+  it('aboutLastmodPaths and contactLastmodPaths track their page and the shared trust-pages module', () => {
+    expect(aboutLastmodPaths).toContain('src/pages/about.astro');
+    expect(contactLastmodPaths).toContain('src/pages/contact.astro');
+    for (const paths of [aboutLastmodPaths, contactLastmodPaths]) {
+      expect(paths).toContain('src/lib/trust-pages.js');
+    }
   });
 
   it('hubIndexLastmodPaths includes hubs page', () => {

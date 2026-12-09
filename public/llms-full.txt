@@ -54,6 +54,7 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 | Trackers | `https://theblueboard.co/trackers` |
 | Tracker open data | `/trackers/atc.json` · `/trackers/atc.csv` · `/trackers/united-hubs.json` · `/trackers/united-hubs.csv` |
 | Every indexable URL | `https://theblueboard.co/sitemap.xml` |
+| About · Contact · Privacy | `https://theblueboard.co/about` · `https://theblueboard.co/contact` · `https://theblueboard.co/privacy` |
 | This summary · full documentation | `/llms.txt` · `/llms-full.txt` |
 
 Send `Accept: text/markdown` and the site returns a clean Markdown representation of the
@@ -148,6 +149,11 @@ Living, data-driven pages that follow aviation's long-running stories with a map
 - **https://theblueboard.co/trackers/united-hubs** — United Hub Tracker: United's ground-infrastructure buildout across IAH, IAD, SFO, DEN, ORD, EWR, LAX, and GUM. Every club, Polaris lounge, terminal, and gate project with status (open / under construction / announced / rumored), sizes, costs, target dates, and builder attribution (United vs airport authority).
 - **Focused hub pages** — `/trackers/united-hubs/{code}` isolates every sourced project at one of the eight United hubs. `/trackers/atc/{code}` isolates FAA TFDM status for the seven domestic United hubs in the published 89-airport program. Each page has its own canonical metadata, source disclosures, FAQs, and direct cross-links between tower and terminal construction.
 - **Open data** — Both tracker datasets are available as crawlable CSV and JSON downloads at `/trackers/atc.{csv|json}` and `/trackers/united-hubs.{csv|json}`. The Dataset structured data points to the same distributions.
+
+### About, Contact and Privacy
+- **https://theblueboard.co/about**: what The Blue Board is, who it is for, where its data comes from, that it is independent of United Airlines, Inc., and how it is paid for.
+- **https://theblueboard.co/contact**: email hello@theblueboard.co for bug reports, data corrections, feature requests and press.
+- **https://theblueboard.co/privacy**: what the site collects (an email address, if you sign up), where it lives, and how to unsubscribe or have it deleted.
 
 ---
 

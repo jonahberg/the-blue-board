@@ -93,6 +93,18 @@ export const privacyLastmodPaths = [
   'src/components/site/BaseLayout.astro',
 ];
 
+export const aboutLastmodPaths = [
+  'src/pages/about.astro',
+  'src/lib/trust-pages.js',
+  'src/components/site/BaseLayout.astro',
+];
+
+export const contactLastmodPaths = [
+  'src/pages/contact.astro',
+  'src/lib/trust-pages.js',
+  'src/components/site/BaseLayout.astro',
+];
+
 export const trackersIndexLastmodPaths = [
   'src/pages/trackers/index.astro',
   'src/data/trackers/index.js',

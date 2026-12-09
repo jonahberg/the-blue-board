@@ -1,0 +1,98 @@
+---
+/**
+ * /contact, one of the three trust pages with /about and /privacy (src/lib/trust-pages.js).
+ *
+ * One plain mailto link, no form and no script. The address and the city are the homepage
+ * Organization JSON-LD's (the city only, never a street address). The page promises no reply
+ * time. The other ways in it names are links the site already carries: GitHub issues (the
+ * dashboard's "Support / Feedback" and "Suggest a feature"), each tracker's "Report a
+ * correction", and the privacy page's unsubscribe and deletion route.
+ */
+import Breadcrumbs from '../components/site/Breadcrumbs.astro';
+import BaseLayout from '../components/site/BaseLayout.astro';
+import { CONTACT_CITY, CONTACT_EMAIL, TRUST_PAGES, trustPageJsonLd } from '../lib/trust-pages.js';
+
+const page = TRUST_PAGES.contact;
+const linkClass = 'underline underline-offset-2 hover:text-foreground';
+---
+
+<BaseLayout
+  title={page.title}
+  description={page.description}
+  canonical={page.path}
+  jsonLd={[trustPageJsonLd('contact')]}
+>
+  <div class="mx-auto max-w-4xl px-4 py-8">
+    <Breadcrumbs items={[{ label: 'Contact' }]} />
+
+    <header class="mt-6 border-b border-border pb-5">
+      <h1 class="text-2xl font-bold tracking-tight text-foreground">Contact</h1>
+    </header>
+
+    <div class="mt-6 max-w-2xl space-y-4 text-sm leading-relaxed text-muted-foreground">
+      <p>
+        The Blue Board is a free, ad-free United Airlines ops dashboard built by one person, based
+        in {CONTACT_CITY}. To reach it, write to <a
+          href={`mailto:${CONTACT_EMAIL}`}
+          class={linkClass}>{CONTACT_EMAIL}</a
+        >.
+      </p>
+
+      <h2 class="pt-4 text-base font-bold text-foreground">What to write about</h2>
+      <ul class="list-disc space-y-1 pl-5">
+        <li>
+          <strong class="font-semibold text-foreground">Bug reports</strong>: something on the
+          dashboard or a page that looks broken. Say which page, what you saw, and on what device.
+        </li>
+        <li>
+          <strong class="font-semibold text-foreground">Data corrections</strong>: a tail, a seat
+          count, a hub detail or a tracker status that is wrong or out of date. A link to a source
+          helps.
+        </li>
+        <li>
+          <strong class="font-semibold text-foreground">Feature requests</strong>: something you
+          would like the board to show.
+        </li>
+        <li>
+          <strong class="font-semibold text-foreground">Press</strong>: questions about The Blue
+          Board and how it works.
+        </li>
+      </ul>
+      <p>
+        Bug reports and feature requests can also go to the project's <a
+          href="https://github.com/jonahberg/the-blue-board/issues"
+          target="_blank"
+          rel="noopener noreferrer"
+          class={linkClass}>GitHub issues</a
+        >, and each tracker has a "Report a correction" link.
+      </p>
+
+      <h2 class="pt-4 text-base font-bold text-foreground">Email updates and your data</h2>
+      <p>
+        To unsubscribe from email updates or have your data deleted, write to the same address, or
+        reply "unsubscribe" to any email from The Blue Board. The <a
+          href="/privacy"
+          class={linkClass}>Privacy Policy</a
+        > says what is collected and where it lives.
+      </p>
+
+      <h2 class="pt-4 text-base font-bold text-foreground">Not United Airlines</h2>
+      <p>
+        The Blue Board is not affiliated with United Airlines, Inc. and cannot change a booking or
+        a ticket. For a flight you are about to board, <a
+          href="https://www.united.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          class={linkClass}>united.com</a
+        > and the airport display are the systems of record.
+      </p>
+
+      <p>
+        More about the site, its data sources and how it is paid for is on the <a
+          href="/about"
+          class={linkClass}>About page</a
+        >.
+      </p>
+    </div>
+  </div>
+</BaseLayout>

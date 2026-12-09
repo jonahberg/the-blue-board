@@ -2,6 +2,8 @@ import { fleetOrder, fleetTypes } from '../data/fleet/index.js';
 import { hubOrder } from '../data/hubs/index.js';
 import { articles } from '../data/news/index.js';
 import {
+  aboutLastmodPaths,
+  contactLastmodPaths,
   fleetIndexLastmodPaths,
   getFleetRouteLastmodPaths,
   getHubRouteLastmodPaths,
@@ -54,6 +56,8 @@ export function GET() {
       renderUrl(`/hubs/${key}`, getLastModified(getHubRouteLastmodPaths(key)), 'weekly', '0.8')
     ),
     renderUrl('/newark', getLastModified(newarkLastmodPaths), 'weekly', '0.8'),
+    renderUrl('/about', getLastModified(aboutLastmodPaths), 'yearly', '0.3'),
+    renderUrl('/contact', getLastModified(contactLastmodPaths), 'yearly', '0.3'),
     renderUrl('/privacy', getLastModified(privacyLastmodPaths), 'yearly', '0.3'),
     renderUrl('/trackers', getLastModified(trackersIndexLastmodPaths), 'weekly', '0.9'),
     ...trackerOrder.map((slug: string) =>

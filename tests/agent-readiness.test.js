@@ -27,6 +27,7 @@ import { hubs } from '../src/data/hubs/index.js';
 //   3. Accept: text/markdown negotiates, with Vary: Accept
 //   4. llms.txt states when to use the site and how to call it
 //   5. Organization JSON-LD carries contactPoint + address
+//   6. the trust anchor pages (/about, /contact, /privacy) exist and are linked (Dec 2026)
 
 // The homepage is an Astro page that mounts a client:only React island, so every string a
 // crawler reads is rendered from src/lib/home-seo.js. These pins therefore read the module
@@ -39,6 +40,7 @@ const vercelJson = JSON.parse(readFileSync(new URL('../vercel.json', import.meta
 const middlewareSource = readFileSync(new URL('../middleware.ts', import.meta.url), 'utf8');
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const robotsTxt = readFileSync(new URL('../public/robots.txt', import.meta.url), 'utf8');
+const siteFooter = readFileSync(new URL('../src/components/site/SiteFooter.astro', import.meta.url), 'utf8');
 
 /** The homepage's structured data, as the page renders it through <JsonLd />. */
 function jsonLdBlocks() {
@@ -163,7 +165,7 @@ describe('2. agent-friendly 404s', () => {
   });
 
   it('does not 404 a real page just because it has no Markdown twin', () => {
-    for (const path of ['/hubs/ord', '/fleet/737-800', '/news/anything', '/trackers/atc/iah']) {
+    for (const path of ['/hubs/ord', '/fleet/737-800', '/news/anything', '/trackers/atc/iah', '/about', '/contact', '/privacy']) {
       expect(resolveAgentResponse({ pathname: path, accept: 'text/markdown' }), path)
         .toEqual({ kind: 'html' });
     }
@@ -418,6 +420,60 @@ describe('5. Organization schema completeness', () => {
     expect(jsonLdBlocks().length).toBeGreaterThanOrEqual(6);
     for (const node of jsonLdBlocks()) {
       expect(() => JSON.parse(JSON.stringify(node)), String(node['@type'])).not.toThrow();
+    }
+  });
+});
+
+describe('6. trust anchor pages (/about, /contact, /privacy)', () => {
+  // The Dec 2026 "Is Agentic" audit scored 100 with one partial check: "Only Privacy page
+  // verified - missing: About, Contact", each to carry at least 500 characters of content.
+  const TRUST_PATHS = ['/about', '/contact', '/privacy'];
+
+  /** The template's own words: no frontmatter, comments, tags or `{expressions}`. A floor, since
+   * imported sentences do not count here; tests/trust-pages.test.js measures the built `<main>`. */
+  function templateText(path) {
+    const source = readFileSync(new URL(`../src/pages${path}.astro`, import.meta.url), 'utf8');
+    return source
+      .replace(/^---[\s\S]*?\n---\n/, '')
+      .replace(/\{\/\*[\s\S]*?\*\/\}|<!--[\s\S]*?-->/g, ' ')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\{[^}]*\}/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  it('each page exists with more than 500 characters of its own text', () => {
+    for (const path of TRUST_PATHS) {
+      expect(existsSync(new URL(`../src/pages${path}.astro`, import.meta.url)), path).toBe(true);
+      expect(templateText(path).length, path).toBeGreaterThan(500);
+    }
+  });
+
+  it('the sitemap publishes all three, and the route surface knows them', async () => {
+    const xml = await getSitemap().text();
+    for (const path of TRUST_PATHS) {
+      expect(xml, path).toContain(`<loc>https://theblueboard.co${path}</loc>`);
+      expect(isKnownRoutePath(path), path).toBe(true);
+    }
+  });
+
+  it('the site footer links all three', () => {
+    for (const path of TRUST_PATHS) expect(siteFooter, path).toContain(`href="${path}"`);
+  });
+
+  it('the HTML and Markdown 404s offer About and Contact', () => {
+    for (const path of ['/about', '/contact']) {
+      expect(notFoundPage, path).toContain(`href="${path}"`);
+      expect(notFoundMarkdown('/nope'), path).toContain(`https://theblueboard.co${path}`);
+    }
+  });
+
+  it('llms.txt, llms-full.txt and the homepage Markdown twin list all three', () => {
+    for (const [name, source] of [['llms.txt', llmsTxt], ['llms-full.txt', llmsFullTxt], ['home.md', agentMarkdown['/']]]) {
+      const callTable = source.slice(source.search(/## How an agent should call it/i)).split('\n## ')[0];
+      for (const path of TRUST_PATHS) {
+        expect(callTable, `${name} ${path}`).toContain(`https://theblueboard.co${path}`);
+      }
     }
   });
 });
