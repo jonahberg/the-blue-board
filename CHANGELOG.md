@@ -17,8 +17,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 ### Changed
 - **The footer's first row has five links,** The Blue Board, About, Contact, Privacy and Open Dashboard. On a phone it wraps, and each separator stays with the link after it.
 
-### Fixed
-- **Three planning notes under `docs/` named a folder on the build machine by its full local path.** They now use `~/`, and the name test in `tests/author-credit.test.js` reads `docs/` too, so a pasted local path fails the suite.
+### Removed
+- **`docs/` is cut from 37 files to 11:** the five screenshots the README shows, the push-alert setup guide, and five specs the code points at. The planning notes, link inventories, hand-off note and review write-up are gone; nothing in the code or the tests read them.
+- **Two of the specs moved into `docs/specs/`** as `schedule-phase2.md` and `links-everywhere.md`, and the eight comments and `DESIGN.md` rows that name them now give the new paths.
+- **Three of the removed notes named a folder on the build machine by its full local path.** The name test in `tests/author-credit.test.js` now reads `docs/` too, so a pasted local path fails the suite.
 
 ## [1.37.2] - 2026-12-09
 
