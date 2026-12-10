@@ -250,7 +250,7 @@ describe('link colour and underline only on links and buttons (links everywhere)
   // Every dashboard view that prints names, and the overlays, panels and shell pieces that do:
   // each tab's view and its folder, the watch panel and banner, the hub strip and the ticker, the
   // flight sheet, the aircraft, FR24 and delay dialogs, the search palette, the brief's panel and
-  // sheet, and the shared pieces a row prints (the livery badge, jargon terms, the ask chips).
+  // sheet, and the shared pieces a row prints (the livery badge, jargon terms).
   // Plus the class maps in the view folders' `.ts` modules (`classMapOffenders`).
   const tsxIn = (dir) =>
     readdirSync(resolve(ROOT, dir))
@@ -272,7 +272,6 @@ describe('link colour and underline only on links and buttons (links everywhere)
       'BriefSheet',
       'SpecialLiveryBadge',
       'JargonTerm',
-      'AskChips',
     ].map((name) => `src/app/features/${name}.tsx`),
   ];
   // The view folders' plain `.ts` modules, whose class maps a view applies (`tone.ts`).
@@ -344,14 +343,13 @@ describe('link colour and underline only on links and buttons (links everywhere)
       'src/app/features/SearchPalette.tsx',
       'src/app/features/SpecialLiveryBadge.tsx',
       'src/app/features/JargonTerm.tsx',
-      'src/app/features/AskChips.tsx',
       'src/app/shell/HubHealthStrip.tsx',
       'src/app/shell/Ticker.tsx',
     ]) {
       expect(SCOPE).toContain(file);
     }
     for (const file of SCOPE) expect(statSync(resolve(ROOT, file)).isFile(), file).toBe(true);
-    expect(SCOPE.length).toBeGreaterThanOrEqual(72);
+    expect(SCOPE.length).toBeGreaterThanOrEqual(71);
   });
 
   it('catches link colour or an underline on an element that is not a link or button', () => {

@@ -305,7 +305,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       clearTimeout(anthropicTimer);
     }
 
-    // Counts only, as api/_ask-model.ts and api/_brief-model.ts record them, so this route's
+    // Counts only, as api/_brief-model.ts records them, so this route's
     // tokens and stop reasons can be read from the function logs. Never the sheet or the reply.
     console.log('Delay explain usage', {
       model: DELAY_EXPLAIN_MODEL_ID,

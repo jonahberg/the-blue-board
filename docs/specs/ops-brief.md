@@ -405,8 +405,8 @@ endpoints, 405 for non-GET. It never 5xxes. `nextUpdateAt` is the next 10-minute
 ## Spend guard
 
 `feature_spend_daily (feature, day, usd, calls, input_tokens, output_tokens)`, incremented atomically
-by `increment_feature_spend()` (the `sql/009` shape), one row per feature per UTC day, so "ask" and
-"flight-read" can each carry their own cap later. Before every call the cron reads today's `brief` row
+by `increment_feature_spend()` (the `sql/009` shape), one row per feature per UTC day, so a later
+metered feature can carry its own cap. Before every call the cron reads today's `brief` row
 and refuses when `spent + this call's worst case > BRIEF_DAILY_USD_CAP` (default $0.50). After the
 call it books the actual cost from `usage`, or the worst case when a call timed out or the connection
 dropped after it may have been billed; 4xx refusals book nothing. An unreadable counter fails closed

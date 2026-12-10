@@ -4,6 +4,19 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.6] - 2026-12-09
+
+**"Ask the board" is removed. The search box goes back to finding a flight, a tail or a route.**
+
+### Removed
+- **The "Ask: …" row, its example questions and the answer chips are gone** from the ⌘K search and from the Live, Schedule, Fleet and Starlink tabs. Searching by flight number, tail number or route works as before, and so does every filter.
+- **`/api/ask` and its model call are gone,** with `scripts/ask-eval.mjs` and the `ASK_MODEL`, `ASK_DAILY_USD_CAP` and `ASK_MODEL_ID` settings. The brief and the delay explanation keep their own settings.
+- **The privacy page's sentence about typed questions is removed** with the feature it described.
+- **Why:** in the 30 days to Dec 8 it was used 20 times by 14 visitors, and 11 of those 20 questions were ones it could not answer. It was about 4,200 lines of code and tests.
+
+### Changed
+- **The rule that hides the on-time percentage while the Status filter picks the rows now lives in `src/lib/board-stats.js`.** It sat in an Ask file. Its behaviour is unchanged.
+
 ## [1.37.3] - 2026-12-09
 
 **The site now has an About page and a Contact page, linked from the footer of every content page.**
