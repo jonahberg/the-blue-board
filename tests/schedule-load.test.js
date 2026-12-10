@@ -25,6 +25,7 @@ import {
   emptyBoardReason,
   staleFollowUpDelayMs,
   STALE_FOLLOW_UP_MS,
+  STALE_SERVE_CDN_SECONDS,
 } from '../src/lib/schedule-load.js';
 
 describe('cache + storage keys are the shipped strings', () => {
@@ -460,7 +461,7 @@ describe('staleFollowUpDelayMs (F16)', () => {
   it('re-requests a stale or >1h-old TODAY board once, after the 60s stale CDN object expires', () => {
     expect(staleFollowUpDelayMs({ day: 0, stale: true, dataAge: 3720 })).toBe(STALE_FOLLOW_UP_MS);
     expect(staleFollowUpDelayMs({ day: 0, stale: false, dataAge: 62690 })).toBe(STALE_FOLLOW_UP_MS);
-    expect(STALE_FOLLOW_UP_MS).toBeGreaterThan(60_000);
+    expect(STALE_FOLLOW_UP_MS).toBeGreaterThan(STALE_SERVE_CDN_SECONDS * 1000);
   });
 
   it('leaves fresh boards, other days, and the follow-up itself alone', () => {

@@ -398,17 +398,21 @@ export function emptyBoardReason({ rawCount, partial, deferred }) {
   return partial ? 'upstream' : 'none';
 }
 
+/** Seconds the CDN keeps an old board api/schedule.ts serves; F16's re-request must come after. */
+export const STALE_SERVE_CDN_SECONDS = 60;
+
 /**
  * F16: the first viewer of a today board older than the 1h TTL is served that old board while
  * the server refreshes it in the background — and, with no polling on the board, kept looking at
- * it. Re-request such a board once, after the stale serve's 60s CDN object has expired, so the
+ * it. Re-request such a board once, 15 s after the stale serve's CDN object has expired (the
+ * server sends it with no stale-while-revalidate, so the re-request reaches the server), so the
  * viewer picks up the refresh their own visit triggered.
  *
  * @param {{day: number, stale?: boolean, dataAge?: number, followUp?: boolean}} input
  *   `followUp` marks a load that is itself the re-request (never chain them).
  * @returns {number|null}  delay in ms, or null for no re-request.
  */
-export const STALE_FOLLOW_UP_MS = 75_000;
+export const STALE_FOLLOW_UP_MS = (STALE_SERVE_CDN_SECONDS + 15) * 1000;
 export function staleFollowUpDelayMs({ day, stale, dataAge, followUp = false }) {
   if (followUp || day !== 0) return null;
   const old = Number(dataAge) > 3600;

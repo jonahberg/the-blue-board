@@ -20,6 +20,7 @@ import { __resetRateLimitersForTests } from '../api/_rate-limit.js';
 import { recordAdbUnits, isAdbOrganicRefreshGated, getAdbPacedAllowance, __resetAdbSpendForTests } from '../api/_cost-state.js';
 import { getStartOfHubDay } from '../src/lib/hubTz.js';
 import { classifySchedStatus } from '../src/lib/schedule-status.js';
+import { staleFollowUpDelayMs, STALE_FOLLOW_UP_MS } from '../src/lib/schedule-load.js';
 import { isHost } from './helpers/url-host.js';
 
 function formatForFR24Test(date) {
@@ -2536,5 +2537,175 @@ describe('first load of a board with no copy anywhere', () => {
 
     expect(providerCalled).toBe(true);
     expect(res.body.meta.providerDeferred).toBeUndefined();
+  });
+});
+
+// F16 (src/lib/schedule-load.js): when today's board comes back old, the page asks for it once more
+// STALE_FOLLOW_UP_MS later, to pick up the refresh its own visit started. Seen live Dec 10 2026:
+// every old answer went out with stale-while-revalidate=600, so the CDN handed that re-ask the same
+// old copy, and a page left open across Tokyo's midnight still showed "(16h old)" 17 minutes later.
+// An answer the page will ask about again must not be handed out again by the CDN when it asks.
+describe('an old board the page will ask about again is not re-served by the CDN (F16)', () => {
+  const SECRET = 'test-cron-secret-1234';
+  const refused = () => ({ ok: false, status: 403, headers: { get: () => null }, text: async () => 'blocked', json: async () => ({}) });
+
+  beforeEach(() => {
+    resetScheduleTestState();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => refused()); // nothing leaves the test
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-05T18:00:00Z'));
+  });
+
+  afterEach(async () => {
+    // The background refreshes these serves start finish here, not in the next test.
+    await Promise.allSettled(vercelFunctionMocks.waitUntil.mock.calls.map((c) => c[0]));
+    vi.useRealTimers();
+    delete process.env.SCHEDULE_LIVE_FEED_FALLBACK_ENABLED;
+    delete scheduleSnapshotMocks.isSnapshotCandidateBetter;
+    cleanupScheduleTestEnv();
+  });
+
+  const todayQuery = (hub = 'ORD') => ({ hub, dir: 'departures', timestamp: String(getStartOfHubDay(hub, 0)) });
+  async function ask(query = todayQuery(), headers = { origin: 'http://localhost:3000' }) {
+    const res = createRes();
+    await handler({ method: 'GET', headers, query }, res);
+    expect(res.statusCode).toBe(200);
+    return res;
+  }
+  // The cron's warm skips every serve tier in front of the fetch, so its partial result meets the
+  // copies behind it: the one fixture route to the two serves right after a partial fetch.
+  function forceWarm() {
+    process.env.CRON_SECRET = SECRET;
+    return ask(
+      { ...todayQuery(), officialFallback: '0', providerFallback: '1', scraperFallback: '0', forceRefresh: '1' },
+      { authorization: `Bearer ${SECRET}` },
+    );
+  }
+  function providerFails() {
+    process.env.AERODATABOX_API_KEY = 'adb-test-key';
+    globalThis.fetch.mockImplementation(async () => ({ ...refused(), status: 500, text: async () => 'boom' }));
+  }
+  const storedCopy = ({ ageMs, partial = false }) => ({
+    data: { flights: [], total: 412, partial, meta: { completeness: partial ? 0.5 : 1 } },
+    refreshedAt: Date.now() - ageMs,
+  });
+  // The page's own rule (staleFollowUpDelayMs) asks for this board again, so the CDN copy must be
+  // gone by then, with no stale-while-revalidate window to hand it out from.
+  function expectReaskReachesServer(res) {
+    expect(staleFollowUpDelayMs({ day: 0, stale: res.body.stale, dataAge: res.body.meta?.dataAge })).toBe(STALE_FOLLOW_UP_MS);
+    expect(res.headers['Cache-Control']).toBe('s-maxage=60');
+  }
+
+  it('the in-memory copy just past its hour', async () => {
+    mockProviderBoard();
+    expect((await ask()).body.cached).toBe(false); // a fresh board, kept an hour in memory
+    vi.setSystemTime(Date.now() + 61 * 60_000); // expired, inside the 2-minute grace
+    const res = await ask();
+    expect(res.body.stale).toBe(true);
+    expect(res.body.meta.fallbackScope).toBeUndefined();
+    expectReaskReachesServer(res);
+  });
+
+  it('the last complete copy in memory, two hours old', async () => {
+    mockProviderBoard();
+    await ask();
+    vi.setSystemTime(Date.now() + 2 * 3600_000); // the hour's entry is gone; the last complete copy is not
+    const res = await ask();
+    expect(res.body.meta.fallbackScope).toBe('exact');
+    expectReaskReachesServer(res);
+  });
+
+  it("a stored copy 16 hours old: the new day's board at Tokyo's midnight", async () => {
+    scheduleSnapshotMocks.loadScheduleSnapshot.mockResolvedValue(storedCopy({ ageMs: 16 * 3600_000 }));
+    const res = await ask(todayQuery('NRT'));
+    expect(res.body.meta.fallbackScope).toBe('persistent');
+    expectReaskReachesServer(res);
+  });
+
+  it('the partial copy in memory, when the stored-copy read runs out of time', async () => {
+    process.env.SCHEDULE_LIVE_FEED_FALLBACK_ENABLED = 'false';
+    globalThis.fetch.mockImplementation(async (url) => {
+      const page = Number(/page=(\d+)/.exec(String(url))?.[1] || 1);
+      if (page === 2) return { ...refused(), status: 429, text: async () => 'Too Many Requests' };
+      const flight = {
+        airline: { code: { iata: 'UA' } },
+        identification: { number: { default: 'UA81' } },
+        time: { scheduled: { departure: 1783270800, arrival: 1783285200 } },
+        airport: { origin: { code: { iata: 'ORD' } }, destination: { code: { iata: 'LAX' } } },
+      };
+      return { ok: true, headers: { get: () => null }, json: async () => ({ result: { response: { airport: { pluginData: { schedule: {
+        departures: { page: { current: page, total: 2 }, data: [{ flight }] },
+      } } } } } }) };
+    });
+    expect((await ask()).body.partial).toBe(true); // a partial board, kept 60 s in memory
+    vi.setSystemTime(Date.now() + 90_000);
+    scheduleSnapshotMocks.loadScheduleSnapshot.mockImplementation(async (_key, opts) => {
+      opts?.onTimeout?.();
+      return null;
+    });
+    const res = await ask();
+    expect(res.body.partial).toBe(true);
+    expect(res.body.stale).toBe(true);
+    expectReaskReachesServer(res);
+  });
+
+  it('the last complete copy in memory, after a fetch that came back partial', async () => {
+    mockProviderBoard();
+    await ask();
+    vi.setSystemTime(Date.now() + 2 * 3600_000);
+    providerFails();
+    const res = await forceWarm();
+    expect(res.body.meta.fallbackScope).toBe('exact');
+    expectReaskReachesServer(res);
+  });
+
+  it('a stored complete copy, after a fetch that came back partial', async () => {
+    providerFails();
+    scheduleSnapshotMocks.loadScheduleSnapshot.mockResolvedValue(storedCopy({ ageMs: 2 * 3600_000 }));
+    const res = await forceWarm();
+    expect(res.body.meta.fallbackScope).toBe('persistent');
+    expectReaskReachesServer(res);
+  });
+
+  it('a stored partial copy that outranks the partial board just fetched', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    providerFails(); // with a provider key a fetch can recover the board now, so it runs
+    scheduleSnapshotMocks.loadScheduleSnapshot.mockResolvedValue(storedCopy({ ageMs: 20 * 60_000, partial: true }));
+    // The snapshot mock carries only the two I/O functions; this serve also asks the snapshot
+    // ranking, and without it the request would land on the error path below instead.
+    scheduleSnapshotMocks.isSnapshotCandidateBetter = () => false;
+    const res = await ask();
+    expect(errors.mock.calls.filter(([message]) => message === 'Schedule API error:')).toEqual([]);
+    expect(res.body.degraded).toBe(true);
+    expect(res.body.meta.fallbackScope).toBe('persistent_partial');
+    expectReaskReachesServer(res);
+  });
+
+  it('a stored copy served from the error path', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    scheduleSnapshotMocks.loadScheduleSnapshot
+      .mockRejectedValueOnce(new Error('snapshot read failed')) // the read in front of the fetch throws
+      .mockResolvedValue(storedCopy({ ageMs: 2 * 3600_000 })); // the error path's own read answers
+    const res = await ask();
+    expect(res.body.meta.fallbackScope).toBe('persistent');
+    expectReaskReachesServer(res);
+  });
+
+  it('the seconds the CDN may hand out an old copy end before the page asks again', async () => {
+    scheduleSnapshotMocks.loadScheduleSnapshot.mockResolvedValue(storedCopy({ ageMs: 16 * 3600_000 }));
+    const res = await ask(todayQuery('NRT'));
+    const cacheControl = String(res.headers['Cache-Control']);
+    const seconds = (name) => Number(new RegExp(`(?:^|[\\s,])${name}=(\\d+)`).exec(cacheControl)?.[1] ?? 0);
+    expect(seconds('s-maxage')).toBeGreaterThan(0);
+    expect(seconds('s-maxage') + seconds('stale-while-revalidate')).toBeLessThan(STALE_FOLLOW_UP_MS / 1000);
+  });
+
+  it('a complete copy under an hour old, which the page does not ask about again, keeps its header', async () => {
+    scheduleSnapshotMocks.loadScheduleSnapshot.mockResolvedValue(storedCopy({ ageMs: 10 * 60_000 }));
+    const res = await ask();
+    expect(res.body.meta.fallbackScope).toBe('persistent');
+    expect(staleFollowUpDelayMs({ day: 0, stale: res.body.stale, dataAge: res.body.meta.dataAge })).toBeNull();
+    expect(res.headers['Cache-Control']).toBe('s-maxage=60, stale-while-revalidate=600');
   });
 });

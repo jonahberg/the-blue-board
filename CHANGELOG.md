@@ -4,6 +4,18 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.14] - 2026-12-11
+
+**A board that opens out of date now updates on its own after about a minute, instead of staying old until a reload.**
+
+### Fixed
+- **The page's second ask got the same old board.** When the server answers with an old board, the page asks once more 75 seconds later, so the visitor picks up the refresh their own visit started. The server sent those answers with `s-maxage=60, stale-while-revalidate=600`, so for ten more minutes Vercel's CDN handed the second ask the same old copy, and the "Statuses as of … (Nh old)" box stayed until a reload. Seen on Dec 10: a board built 16 hours earlier stayed on screen 17 minutes after the server had rebuilt it.
+- **An old-board answer the page will ask about again now goes out with `s-maxage=60` and no `stale-while-revalidate`.** The server decides per answer with the page's own rule (`staleFollowUpDelayMs`: the answer is flagged stale, or is over an hour old), whatever day the board is for. A complete copy under an hour old keeps its header.
+- **The CDN's 60 seconds and the page's 75 now come from one constant** (`STALE_SERVE_CDN_SECONDS`), and a test pins that the CDN's window ends before the page asks again.
+
+### Not changed
+- **How often the paid schedule provider is called.** The gates on rebuilds are untouched. When the server declines to rebuild because the day's spend is ahead of its pace line, the second ask still gets the old board.
+
 ## [1.37.9] - 2026-12-09
 
 **The dashboard now counts, anonymously, which tabs people open and which hub boards they look at.**
