@@ -65,17 +65,19 @@ export function clicksReachedThreshold(clicks, triggerClicks) {
 // The deep-use email ask: on a visit the deep-use latch gives to email (src/lib/deep-use-ask.js),
 // the passive triggers (T1: five minutes of use, T2: the click threshold) reveal a slim strip in
 // the engagement slot below the panel. Nothing opens by itself; the modal opens only because
-// someone asked for it (`?waitlist=1`, or the strip's own button). This gate is the strip's own
-// "still wanted" check, re-read on every render: the storage keys are the dialog's —
-// `bb_waitlist_submitted` and `bb_waitlist_dismissed` — so a dismissal of either surface, or a
-// signup, takes the strip away. A strip that sits in view until dismissed is a bigger ask than a
-// one-off modal, so a "no" is honoured for 30 days, not the modal's 7.
+// someone asked for it (`?waitlist=1`, or the strip's own button). Its storage gate,
+// `shouldShowWaitlistStrip`, reads the dialog's keys — `bb_waitlist_submitted` and
+// `bb_waitlist_dismissed` — so a "no" to either surface quiets both; the latch reads it when it
+// chooses the visit's ask. A strip that sits in view until dismissed is a bigger ask than a
+// one-off modal, so a "no" is honoured for 30 days, not the modal's 7. Within the visit,
+// `emailStripShows` decides: it never arrives after the dialog has been open (a `?waitlist=1`
+// visitor has already seen the ask), and once there it stays until its ✕ or a sign-up.
 
 /** A dismissed or closed waitlist ask stays away from the strip for 30 days. */
 export const WAITLIST_STRIP_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
- * Should the strip be on screen?
+ * Does storage leave the strip's gate open?
  *
  * Fails CLOSED on a store that throws: without somewhere to record a dismissal the strip
  * would come back on every page view, which is exactly the nagging this replaced.
@@ -97,4 +99,22 @@ export function shouldShowWaitlistStrip(storage, opts = {}) {
     return false;
   }
   return true;
+}
+
+/**
+ * Should the email strip be on the page now?
+ *
+ * Only on a visit whose latched ask is 'email', once T1 or T2 has fired, and never after its ✕ or a
+ * sign-up. It does not ARRIVE once the sign-up dialog has been open this visit (`dialogSeen`): a
+ * `?waitlist=1` visitor has seen the ask already, and a strip mounted behind that modal would be
+ * counted unseen. A strip that has arrived (`arrived`) stays when the dialog it opened closes
+ * without an address, so the visitor can still dismiss it and focus can go back to its button.
+ *
+ * @param {{ask: 'donate'|'email'|null|undefined, triggered: boolean, submitted: boolean,
+ *   dismissed: boolean, dialogSeen: boolean, arrived: boolean}} s
+ * @returns {boolean}
+ */
+export function emailStripShows({ ask, triggered, submitted, dismissed, dialogSeen, arrived }) {
+  if (ask !== 'email' || !triggered || submitted || dismissed) return false;
+  return arrived || !dialogSeen;
 }

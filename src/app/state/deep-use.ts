@@ -7,13 +7,14 @@
  *
  * `deepUseAskThisVisit()` latches which ask that moment brings up — 'donate' (the "cover a day"
  * support strip, `features/SupportStrip.tsx`), 'email' (the "Stay in the loop" strip,
- * `features/WaitlistStrip.tsx`) or null (neither is eligible) (`chooseDeepUseAsk`,
- * src/lib/deep-use-ask.js) — once per page load, so answering one ask does not bring another up
- * in the same visit. The dice for the donate/email split are rolled inside the latch, once.
+ * `features/WaitlistStrip.tsx`) or null (no ask) (`chooseDeepUseAsk`, src/lib/deep-use-ask.js) —
+ * once per page load, so answering one ask does not bring another up in the same visit. The dice
+ * for the donate/email split are rolled inside the latch, once.
  *
  * Both asks are strips below the board, so neither waits for a pause; nothing here opens a
- * dialog. They do wait for one thing: they never arrive while the desktop header's "Cover a day"
- * panel is open (`useHeldWhileSupportPanelOpen`, state/support-sheet.ts).
+ * dialog. They never arrive while the desktop header's "Cover a day" panel is open
+ * (`useHeldWhileSupportPanelOpen`, state/support-sheet.ts), and each reports `shown` only once it
+ * could be seen (`useAskSeen`: a visible tab, no dialog or sheet open).
  *
  * The support strip alone may come sooner (`useSupportStripMoment`, rules in
  * src/lib/support-moment.js): two seconds after the second flight's panel is closed (two or more
@@ -26,7 +27,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import { chooseDeepUseAsk } from '@/lib/deep-use-ask.js';
+import { askCanBeSeen, chooseDeepUseAsk } from '@/lib/deep-use-ask.js';
 import { TRIGGER_TIME_MS } from '@/lib/engagement.js';
 import { arrivedFromPost, firstTrigger, flightsMomentArmed, stripTimeTriggerMs } from '@/lib/support-moment.js';
 import { clicksReachedThreshold } from '@/lib/waitlist-gate.js';
@@ -178,4 +179,36 @@ export function useSupportStripMoment(distinctFlights: number, flightOpen: boole
 
   // `deep` stands in for the one render before its effect records it (nothing fired earlier).
   return first ?? deep;
+}
+
+/** How often a strip that is on the page but not yet seen checks again. */
+const SEEN_POLL_MS = 1000;
+
+function dialogOpen(): boolean {
+  return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+}
+
+/**
+ * True once a strip that is on the page (`onPage`) could be seen: the tab visible and no dialog or
+ * sheet open (`askCanBeSeen`). Checked when the strip arrives, again on every `visibilitychange`
+ * and once a second while it waits; it stays true for the life of the strip, so its `shown` is
+ * reported once. A strip that arrives in a background tab or under an overlay reports `shown` when
+ * that ends.
+ */
+export function useAskSeen(onPage: boolean): boolean {
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (!onPage || seen) return undefined;
+    const check = () => {
+      if (askCanBeSeen({ hidden: document.visibilityState === 'hidden', dialogOpen: dialogOpen() })) setSeen(true);
+    };
+    check();
+    const poll = setInterval(check, SEEN_POLL_MS);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(poll);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [onPage, seen]);
+  return seen;
 }

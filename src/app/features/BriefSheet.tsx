@@ -5,8 +5,9 @@
  *
  * Modal, unlike the flight panel: a flight sits beside a map the visitor keeps using, whereas
  * the brief is something to read and then leave, and every chip in it navigates away. Modal
- * gives the focus trap, Escape, a tap on the dimmed map to close, and keeps the deep-use asks
- * from opening over it (they wait while any `role="dialog"` is open).
+ * gives the focus trap, Escape and a tap on the dimmed map to close. A deep-use strip that
+ * arrives under it is not counted as `shown` until it closes (`useAskSeen` waits while any
+ * `role="dialog"` is open).
  *
  * One-handed: the body is 16 px, the sheet stops at 85dvh and scrolls, and a full-width Close
  * sits at the end of the text, where the thumb already is when the reading is done.

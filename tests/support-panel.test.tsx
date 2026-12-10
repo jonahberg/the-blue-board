@@ -442,6 +442,12 @@ async function reachDeepUse() {
   await flush();
 }
 
+/** A strip that arrives as the panel closes is counted `shown` within a second, once nothing covers it. */
+async function seenPoll() {
+  act(() => vi.advanceTimersByTime(1000));
+  await flush();
+}
+
 describe('SupportPanel — no deep-use ask arrives while it is open', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -480,6 +486,7 @@ describe('SupportPanel — no deep-use ask arrives while it is open', () => {
     expect(events('donate_prompt')).toEqual([]);
     await fakeEscape();
     expect(supportStrip()).not.toBeNull();
+    await seenPoll();
     expect(events('donate_prompt')).toEqual([{ action: 'shown', trigger: 'time' }]);
   });
 
@@ -497,6 +504,7 @@ describe('SupportPanel — no deep-use ask arrives while it is open', () => {
     expect(events('donate_prompt')).toEqual([]);
     await fakeEscape();
     expect(supportStrip()).not.toBeNull();
+    await seenPoll();
     expect(events('donate_prompt')).toEqual([{ action: 'shown', trigger: 'clicks' }]);
   });
 
@@ -522,6 +530,9 @@ describe('SupportPanel — no deep-use ask arrives while it is open', () => {
     expect(localStorage.getItem('bb_email_prompt')).toBeNull();
     await fakeEscape();
     expect(emailStrip()).not.toBeNull();
+    await seenPoll();
     expect(events('email_prompt')).toEqual([{ action: 'shown' }]);
+    // Seen now, so the email ask counts as asked from this moment.
+    expect(localStorage.getItem('bb_email_prompt')).toBe(`later:${Date.now()}`);
   });
 });

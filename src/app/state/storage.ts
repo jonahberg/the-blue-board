@@ -23,11 +23,14 @@ export const STORAGE_KEYS = {
   waitlistDismissed: 'bb_waitlist_dismissed',
   bmacDismissed: 'bb-bmac-dismissed',
   /**
-   * The deep-use support ask's record (not a legacy key): `later` once the "cover a day" strip has
-   * been shown or dismissed, `donate` after a tap on its button (src/lib/donate-prompt.js).
+   * The deep-use support ask's answer (not a legacy key): `later` after a dismiss of the "cover a
+   * day" strip, `donate` after a tap on its button (src/lib/donate-prompt.js).
    */
   donatePrompt: 'bb_donate_prompt',
-  /** The deep-use email ask's record (not a legacy key): `later` once its strip has been shown. */
+  /**
+   * The deep-use email ask's `later:<ms>` record (not a legacy key), stored when its strip has been
+   * seen: the email ask stays out of the 60/40 choice for 30 days (src/lib/email-prompt.js).
+   */
   emailPrompt: 'bb_email_prompt',
   newsDismissedSlug: 'news_dismissed_slug',
   schedPreloadTs: 'bb_sched_preload_ts',

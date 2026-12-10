@@ -13,12 +13,15 @@
  *     rolled then (`chooseDeepUseAsk`, weighted 60/40 against the email strip); on a visit it
  *     gives to email, nothing shows early and the email strip waits for T1/T2.
  *   - One ask per visit, and quiet periods in one key (`bb_donate_prompt`,
- *     src/lib/donate-prompt.js): shown counts as asked, so the strip stores `later` when it
- *     appears and stays away for 30 days even if it is left alone; a dismiss stores `later`
- *     again, and a tap on the button `donate`, 90 days.
+ *     src/lib/donate-prompt.js): the email strip counts as asked once it has been seen; this one
+ *     does not, so a strip left alone may come back on a later page load; a dismiss stores
+ *     `later`, 30 days, and a tap on the button `donate`, 90.
  *   - Analytics: `donate_prompt` shown / donate / later, each with `trigger` ('time', 'clicks',
  *     'flights' or 'post', never a URL or a flight number), and the link's
- *     `data-support="deep-use-prompt"` counted as a `support_click` like every placement.
+ *     `data-support="deep-use-prompt"` counted as a `support_click` like every placement. `shown`
+ *     waits until the strip could be seen (`useAskSeen`: a visible tab, no dialog or sheet open),
+ *     so a strip that arrives in a background tab or under an overlay is counted when that ends,
+ *     or when it is answered if that comes first.
  *
  * What it says comes from src/lib/cover-a-day.js and is true or absent. A payment covers the day
  * it is given, or the next open day after it, so the button names that day: "Cover today · $17"
@@ -35,8 +38,8 @@
  * The same page-load count is the second-flight moment above.
  *
  * It never arrives while the desktop header's "Cover a day" panel is open: the visitor is already
- * reading the amounts there. A moment that comes then waits for the panel to close, and `shown`
- * (with its record) is counted when the strip actually appears. A strip already on screen stays.
+ * reading the amounts there. A moment that comes then waits for the panel to close. A strip already
+ * on screen stays.
  *
  * No live region: a strip arriving below the board is not news (DESIGN.md's inventory).
  * `data-no-engagement` keeps its buttons from advancing the click counter that summoned it.
@@ -51,7 +54,7 @@ import { donatePromptRecord } from '@/lib/donate-prompt.js';
 import { supportStripMayShow } from '@/lib/support-moment.js';
 import { track } from '@/lib/track.js';
 import { readFlightCount, recordFlightOpen } from '@/lib/usage-count.js';
-import { deepUseAskThisVisit, useSupportStripMoment } from '../state/deep-use';
+import { deepUseAskThisVisit, useAskSeen, useSupportStripMoment } from '../state/deep-use';
 import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
 import { useHeldWhileSupportPanelOpen } from '../state/support-sheet';
 import { useSupportStatus } from '../state/support-status';
@@ -94,24 +97,30 @@ export default function SupportStrip() {
   const status = useSupportStatus(asking);
   const ready = asking && status ? supportStripCopy(status, { flightsThisMonth: readFlightCount(safeLocalStorage()) }) : null;
   // Never arrives while the desktop "Cover a day" panel is open; it comes when the panel closes
-  // (state/support-sheet.ts). No `shown` is counted, and nothing stored, while it waits.
+  // (state/support-sheet.ts).
   const copy = useHeldWhileSupportPanelOpen(ready !== null) ? ready : null;
+  const seen = useAskSeen(copy !== null);
 
+  // Once a visit: when the strip could be seen, or at the latest when it is answered (a strip
+  // beside a non-modal panel can be answered before the panel closes).
   const shownTracked = useRef(false);
-  useEffect(() => {
-    if (!copy || !trigger || shownTracked.current) return;
+  const reportShown = useCallback(() => {
+    if (!trigger || shownTracked.current) return;
     shownTracked.current = true;
-    writeString(STORAGE_KEYS.donatePrompt, donatePromptRecord('later'));
     track('donate_prompt', { action: 'shown', trigger });
-  }, [copy, trigger]);
+  }, [trigger]);
+  useEffect(() => {
+    if (seen) reportShown();
+  }, [seen, reportShown]);
 
   const answer = useCallback(
     (outcome: 'later' | 'donate') => {
+      reportShown();
       writeString(STORAGE_KEYS.donatePrompt, donatePromptRecord(outcome));
       track('donate_prompt', trigger ? { action: outcome, trigger } : { action: outcome });
       setAnswered(true);
     },
-    [trigger],
+    [trigger, reportShown],
   );
 
   if (!copy) return null;

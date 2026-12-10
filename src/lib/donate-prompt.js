@@ -8,16 +8,15 @@
 // picks the support strip or the email strip, weighted 60/40 while both are eligible, and the
 // caller latches that choice for the page's life.
 //
-// Shown counts as asked. The strip stores `later` when it appears, so one the visitor neither
-// dismisses nor taps stays away for 30 days, as a dismiss (which stores `later` again) does. A tap
-// on its button stores `donate`: 90 days, since the dashboard cannot see whether they paid. Every
-// answer lives under one key (`bb_donate_prompt`) in one `<outcome>:<epoch ms>` format, and every
-// record in it is read the same way.
+// Only an answer is stored: the email strip counts as asked once it has been seen, this one does
+// not, so a strip the visitor leaves alone may come back on a later page load. A dismiss stores `later`: 30 days. A tap on its button stores
+// `donate`: 90 days, since the dashboard cannot see whether they paid. Both live under one key
+// (`bb_donate_prompt`) in one `<outcome>:<epoch ms>` format.
 
 /** Stored as `<outcome>:<epoch ms>`, e.g. `later:1791300000000`. */
 export const DONATE_PROMPT_STORAGE_KEY = 'bb_donate_prompt';
 
-/** `later` (shown, or dismissed) quiets the support ask for 30 days. */
+/** A dismiss (stored as `later`) quiets the support ask for 30 days. */
 export const DONATE_LATER_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** A tap on its button (`donate`) quiets it for 90: the dashboard cannot see whether they paid. */
@@ -36,7 +35,7 @@ export function parseDonatePromptRecord(raw) {
 }
 
 /**
- * What to store when the strip appears or is dismissed (`later`), or its button is tapped (`donate`).
+ * What to store when the strip is dismissed (`later`) or its button is tapped (`donate`).
  * @param {'later'|'donate'} outcome
  * @param {number} [now]
  */

@@ -4,19 +4,20 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.37.8] - 2026-12-09
+## [1.37.8] - 2026-12-10
 
-**The email pop-up no longer opens by itself, and the money and email asks are quieter.**
+**The email pop-up no longer opens by itself. It is now a one-line strip under the board.**
 
 ### Changed
 - **The "Stay in the loop" pop-up is now a one-line strip under the board.** It appears at the moment the pop-up used to open, and the sign-up form opens only when a visitor taps "Get updates". Nothing covers the board any more.
-- **An ask that was shown counts as asked.** Each strip now stays away for 30 days once it has appeared, even when nobody touches it. Before, a strip left alone came back on the next page load.
+- **The email strip counts as asked once it has been on screen.** It then stays away for 30 days, as the pop-up did after it was closed. A strip that loads in a background tab, or under an open dialog or panel, does not count until it can be seen.
 - **Both strips' buttons are outline buttons, not filled blue,** and both strips sit in one shared band of the same height (`src/app/features/engagement-band.ts`).
-- **`email_prompt` analytics:** `shown` now means the strip appeared, a new `open` means the button was tapped, `later` is the strip's ✕, `submit` is unchanged. `waitlist_strip` no longer fires.
+- **Closing the sign-up form with Escape returns focus to "Get updates".** After a sign-up, focus goes to "Find a flight".
+- **`email_prompt` analytics:** `shown` now means the strip was on screen, a new `open` means the button was tapped, `later` is the strip's ✕, `submit` is unchanged. `waitlist_strip` no longer fires. `donate_prompt` `shown` also waits until its strip can be seen, so it no longer counts background tabs.
 - **Why:** in the 30 days to Dec 8 the pop-up opened 252 times, was dismissed 165 times and collected 8 addresses; the money strip was shown 914 times and its button tapped 6 times. The owner asked for both asks to stay but be less prominent. Expect fewer sign-ups than the pop-up's 8 a month.
 
 ### Unchanged
-- When the asks appear, the 60/40 split between them, one ask per visit, the 90 days after a tap on the money button, and every other support link (header, flight page, landed toast).
+- **How often each ask appears.** A daily reader who ignores both sees the money strip 29 times and the email ask once in 30 days, before and after. The 60/40 split, one ask per visit, the 30 days after a ✕, the 90 days after a tap on the money button, and every other support link (header, flight page, landed toast) are as they were.
 
 ### Removed
 - **`EmailPrompt.tsx`** and the rule that held the money strip back while the pop-up was open.

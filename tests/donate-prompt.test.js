@@ -30,7 +30,7 @@ describe('donatePromptEligible', () => {
     expect(donatePromptEligible(store('garbage'), now)).toBe(true);
   });
 
-  it('stays quiet 30 days after `later` (shown or dismissed) and 90 after a tap on the button', () => {
+  it('stays quiet 30 days after a dismiss (`later`) and 90 after a tap on the button (`donate`)', () => {
     expect(DONATE_LATER_COOLDOWN_MS).toBe(30 * DAY);
     expect(DONATE_TAPPED_COOLDOWN_MS).toBe(90 * DAY);
     expect(donatePromptEligible(answered('later', 29), now)).toBe(false);

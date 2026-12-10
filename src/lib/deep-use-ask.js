@@ -11,16 +11,20 @@
 //   yes             | yes            | 'donate' with DEEP_USE_DONATE_WEIGHT, else 'email'
 //   yes             | no             | 'donate'
 //   no              | yes            | 'email'
-//   no              | no             | null — no ask this visit
+//   no              | no             | 'email' while the strip's own gate is open, else null
 //   no store        |                | null
 //
 // Both asks are strips in the engagement slot, below the board. 'donate' is the "cover a day"
 // support strip (`SupportStrip.tsx`, eligibility `donatePromptEligible`); 'email' is the "Stay in
-// the loop" strip (`WaitlistStrip.tsx`, eligibility `emailPromptEligible`), whose button opens
-// the sign-up dialog. Each goes quiet for 30 days once it has been shown.
+// the loop" strip (`WaitlistStrip.tsx`), whose button opens the sign-up dialog. The email ask's own
+// eligibility (`emailPromptEligible`) also reads `bb_email_prompt`; when only that record keeps it
+// out, the strip's gate (`shouldShowWaitlistStrip`: no sign-up, no "no" within 30 days) is still
+// open, and the strip shows. The email strip counts as asked once it has been seen; the money strip
+// does not (it stores only an answer: a dismiss or a tap on its button).
 
 import { donatePromptEligible } from './donate-prompt.js';
 import { emailPromptEligible } from './email-prompt.js';
+import { shouldShowWaitlistStrip } from './waitlist-gate.js';
 
 /** The share of two-way choices that go to the support ask (the strip); the rest go to email. */
 export const DEEP_USE_DONATE_WEIGHT = 0.6;
@@ -40,5 +44,17 @@ export function chooseDeepUseAsk(storage, now = Date.now(), { random = Math.rand
   if (donate && email) return random() < DEEP_USE_DONATE_WEIGHT ? 'donate' : 'email';
   if (donate) return 'donate';
   if (email) return 'email';
-  return null;
+  return shouldShowWaitlistStrip(storage, { triggered: true, submitted, now }) ? 'email' : null;
+}
+
+/**
+ * Could the visitor see an ask strip now? Only in a visible tab with no dialog or sheet open over
+ * the page. A strip that mounts in a background tab or under an overlay reports `shown` once this
+ * turns true, not before.
+ *
+ * @param {{hidden: boolean, dialogOpen: boolean}} s
+ * @returns {boolean}
+ */
+export function askCanBeSeen({ hidden, dialogOpen }) {
+  return !hidden && !dialogOpen;
 }

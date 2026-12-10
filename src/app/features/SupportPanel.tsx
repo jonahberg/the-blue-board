@@ -19,8 +19,7 @@
  * The control's tooltip does not open for that handed-back focus (`QUIET_FOCUS_ATTR`): at the
  * icon-only widths it popped up "Help cover a day" after a click elsewhere on the page.
  *
- * It is not modal. While it is open the email dialog does not open (its pause rule waits while any
- * `role="dialog"` is on the page, this panel included) and the engagement slot's asks wait
+ * It is not modal. While it is open the engagement slot's asks do not arrive
  * (`useHeldWhileSupportPanelOpen`, state/support-sheet.ts). If the window narrows below `md` while
  * it is open, it closes: its control is hidden there and the phone icon takes over.
  */

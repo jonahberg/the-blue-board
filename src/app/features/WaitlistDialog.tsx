@@ -56,10 +56,12 @@ export default function WaitlistDialog() {
   }, [waitlistOpen]);
 
   /**
-   * Every close path — ✕, Escape, backdrop — writes the dismissal timestamp. The strip reads
-   * it as a 30-day "not now" (`shouldShowWaitlistStrip`, which takes the strip away), and so
-   * does the deep-use email ask (`emailPromptEligible`); `?waitlist=1` deliberately ignores it,
-   * because arriving on that link is the request.
+   * Every close path — ✕, Escape, backdrop — writes the dismissal timestamp: a 30-day "not now"
+   * for the email ask on later visits (`emailPromptEligible`, `shouldShowWaitlistStrip`). A strip
+   * that opened the dialog stays for this visit, and focus goes back to its button (the wrapper in
+   * `components/ui/dialog.tsx`); after a sign-up the strip is gone and focus falls back to the
+   * header's "Find a flight". `?waitlist=1` deliberately ignores the dismissal, because arriving
+   * on that link is the request.
    */
   const close = useCallback(() => {
     setWaitlistOpen(false);

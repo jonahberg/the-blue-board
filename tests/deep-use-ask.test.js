@@ -1,20 +1,22 @@
 /**
  * The deep-use ask chooser: among the asks eligible right now, donate with probability 0.6 and
- * email with 0.4; one eligible → that one; none, or no store → no ask. Plus the email ask's own
- * eligibility rules.
+ * email with 0.4; one eligible → that one; neither → the email strip when its own gate is still
+ * open, otherwise no ask; no store → no ask. Plus the email ask's own eligibility rules, and when
+ * an ask on screen counts as seen.
  */
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { DEEP_USE_DONATE_WEIGHT, chooseDeepUseAsk } from '../src/lib/deep-use-ask.js';
+import { DEEP_USE_DONATE_WEIGHT, askCanBeSeen, chooseDeepUseAsk } from '../src/lib/deep-use-ask.js';
 import { DONATE_PROMPT_STORAGE_KEY, donatePromptRecord } from '../src/lib/donate-prompt.js';
 import {
   EMAIL_PROMPT_COOLDOWN_MS,
   EMAIL_PROMPT_STORAGE_KEY,
   emailPromptEligible,
-  emailPromptRecord,
+  emailStripSeenRecords,
   parseEmailPromptRecord,
 } from '../src/lib/email-prompt.js';
+import { shouldShowWaitlistStrip } from '../src/lib/waitlist-gate.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = 1_800_000_000_000;
@@ -23,17 +25,40 @@ const throwing = { getItem: () => { throw new Error('denied'); } };
 
 /** Donate in its 30-day "Maybe later" quiet. */
 const donateQuiet = { [DONATE_PROMPT_STORAGE_KEY]: donatePromptRecord('later', now - 3 * DAY) };
+/** A `later:<ms>` record under the email ask's key. */
+const emailRecord = (at) => ({ [EMAIL_PROMPT_STORAGE_KEY]: `later:${at}` });
 /** Email in its 30-day quiet. */
-const emailQuiet = { [EMAIL_PROMPT_STORAGE_KEY]: emailPromptRecord(now - 3 * DAY) };
+const emailQuiet = emailRecord(now - 3 * DAY);
+/** A "no" to the strip or the dialog, 3 days ago. */
+const dismissed = { bb_waitlist_dismissed: String(now - 3 * DAY) };
 
 const dice = (value) => vi.fn(() => value);
 
-describe('emailPromptRecord', () => {
-  it('round-trips and rejects anything else', () => {
-    expect(parseEmailPromptRecord(emailPromptRecord(now))).toEqual({ outcome: 'later', at: now });
+describe('parseEmailPromptRecord', () => {
+  it('reads a `later:<ms>` record and rejects anything else', () => {
+    expect(parseEmailPromptRecord(`later:${now}`)).toEqual({ outcome: 'later', at: now });
     for (const raw of [null, undefined, '', 'later', 'later:', 'donate:123', 'later:0', '1800000000000']) {
       expect(parseEmailPromptRecord(raw)).toBeNull();
     }
+  });
+});
+
+describe('emailStripSeenRecords', () => {
+  it('are the two records a close of the old dialog stored: the email ask and its strip stay away 30 days', () => {
+    const records = emailStripSeenRecords(now);
+    expect(records).toEqual([
+      [EMAIL_PROMPT_STORAGE_KEY, `later:${now}`],
+      ['bb_waitlist_dismissed', String(now)],
+    ]);
+    const after = (days) => store(Object.fromEntries(records));
+    expect(emailPromptEligible(after(), now + 29 * DAY)).toBe(false);
+    expect(shouldShowWaitlistStrip(after(), { triggered: true, now: now + 29 * DAY })).toBe(false);
+    expect(emailPromptEligible(after(), now + 30 * DAY)).toBe(true);
+    expect(shouldShowWaitlistStrip(after(), { triggered: true, now: now + 30 * DAY })).toBe(true);
+  });
+
+  it('never touch a sign-up', () => {
+    expect(emailStripSeenRecords(now).map(([key]) => key)).not.toContain('bb_waitlist_submitted');
   });
 });
 
@@ -43,9 +68,9 @@ describe('emailPromptEligible', () => {
     expect(emailPromptEligible(store({ [EMAIL_PROMPT_STORAGE_KEY]: 'garbage' }), now)).toBe(true);
   });
 
-  it('stays quiet for 30 days after the email strip was shown: every `later` record counts the same', () => {
+  it('a `later:<ms>` record already stored keeps the email ask quiet for its 30 days', () => {
     expect(EMAIL_PROMPT_COOLDOWN_MS).toBe(30 * DAY);
-    const at = (daysAgo) => store({ [EMAIL_PROMPT_STORAGE_KEY]: emailPromptRecord(now - daysAgo * DAY) });
+    const at = (daysAgo) => store(emailRecord(now - daysAgo * DAY));
     expect(emailPromptEligible(at(29), now)).toBe(false);
     expect(emailPromptEligible(at(30), now)).toBe(true);
   });
@@ -61,7 +86,7 @@ describe('emailPromptEligible', () => {
     expect(emailPromptEligible(store({ bb_waitlist_submitted: 'true' }), now)).toBe(false);
     expect(emailPromptEligible(store(), now, { submitted: true })).toBe(false);
     // Not even 30+ days on.
-    const long = store({ bb_waitlist_submitted: 'true', [EMAIL_PROMPT_STORAGE_KEY]: emailPromptRecord(now - 400 * DAY) });
+    const long = store({ bb_waitlist_submitted: 'true', ...emailRecord(now - 400 * DAY) });
     expect(emailPromptEligible(long, now)).toBe(false);
   });
 
@@ -114,10 +139,14 @@ describe('chooseDeepUseAsk', () => {
     expect(random).not.toHaveBeenCalled();
   });
 
-  it('neither eligible → no ask this visit', () => {
+  it('neither eligible → the email strip while its own gate is open, otherwise no ask', () => {
     const random = dice(0.5);
-    expect(chooseDeepUseAsk(store({ ...donateQuiet, ...emailQuiet }), now, { random })).toBeNull();
+    // An email-ask record with no "no" and no sign-up: the strip's own gate is still open.
+    expect(chooseDeepUseAsk(store({ ...donateQuiet, ...emailQuiet }), now, { random })).toBe('email');
+    expect(chooseDeepUseAsk(store({ ...donateQuiet, ...emailQuiet, ...dismissed }), now, { random })).toBeNull();
+    expect(chooseDeepUseAsk(store({ ...donateQuiet, ...dismissed }), now, { random })).toBeNull();
     expect(chooseDeepUseAsk(store({ ...donateQuiet, bb_waitlist_submitted: 'true' }), now, { random })).toBeNull();
+    expect(chooseDeepUseAsk(store({ ...donateQuiet, ...emailQuiet }), now, { random, submitted: true })).toBeNull();
     expect(random).not.toHaveBeenCalled();
   });
 
@@ -127,5 +156,14 @@ describe('chooseDeepUseAsk', () => {
 
   it('asks nothing without a store', () => {
     expect(chooseDeepUseAsk(null, now, { random: dice(0) })).toBeNull();
+  });
+});
+
+describe('askCanBeSeen', () => {
+  it('only in a visible tab with no dialog or sheet open', () => {
+    expect(askCanBeSeen({ hidden: false, dialogOpen: false })).toBe(true);
+    expect(askCanBeSeen({ hidden: true, dialogOpen: false })).toBe(false);
+    expect(askCanBeSeen({ hidden: false, dialogOpen: true })).toBe(false);
+    expect(askCanBeSeen({ hidden: true, dialogOpen: true })).toBe(false);
   });
 });
