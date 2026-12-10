@@ -2,17 +2,18 @@
 // data (tests/fixtures/ua564-2026-12-09.js).
 import { describe, expect, it } from 'vitest';
 
-import { boardRowLeg, flightLegHref, flightLegPath, legMatches, legQuery, liveFlightIsLeg, parseLegPin, readLegParams, writeLegParams } from '../src/lib/flight-leg.js';
+import { archiveRowLeg, boardRowLeg, flightLegHref, flightLegPath, legDay, legDayLabel, legMatches, legQuery, liveFlightIsLeg, parseLegPin, readLegParams, timesAreLeg, writeLegParams } from '../src/lib/flight-leg.js';
+import { liveFlightMatchesLeg } from '../src/lib/my-flights.js';
 import { flightPageMeta } from '../src/lib/flight-page-seo.js';
 import { flightPageView, otherLegsView } from '../src/lib/flight-page-view.js';
-import { historyLegs, legRegistration, pickCurrentLeg } from '../src/lib/flight-page-data.js';
+import { historyLegs, legChoices, legRegistration, pickCurrentLeg } from '../src/lib/flight-page-data.js';
 import { buildScheduleRow } from '../src/lib/schedule-row-model.js';
 import { NOW_SEC, ORD_DEC10_DAY_START, ORD_IAH_DEC10_BOARD_ROW, UA564_HISTORY, UA564_SIGHTING } from './fixtures/ua564-2026-12-09.js';
 
 const THURSDAY_ORD_IAH = { from: 'ORD', to: 'IAH', date: '2026-12-10' };
 
 describe('a board row carries its leg', () => {
-  it("Thursday's ORD → IAH row is UA564 ORD → IAH on Dec 10, by the archive's own key", () => {
+  it("Thursday's ORD → IAH row is UA564 ORD → IAH on Dec 10, the day it leaves Chicago", () => {
     expect(boardRowLeg(ORD_IAH_DEC10_BOARD_ROW, { hub: 'ORD', dir: 'departures' })).toEqual({ ...THURSDAY_ORD_IAH, dep: 1796903100 });
   });
 
@@ -197,5 +198,70 @@ describe('the leg on the share card and in the dashboard address', () => {
     writeLegParams(params, null);
     expect(params.toString()).toBe('flight=UA564');
     expect(readLegParams(params, 1796903100)).toBeNull();
+  });
+});
+
+describe('the day rule never guesses', () => {
+  it('a row or archive row with no scheduled departure is no leg (its link is the plain page)', () => {
+    const arrivalOnly = { ...SAN_EWR_ROW, time: { scheduled: { departure: null, arrival: SAN_EWR_DEP + 19200 }, real: {}, estimated: {} } };
+    expect(boardRowLeg(arrivalOnly, { hub: 'EWR', dir: 'arrivals' })).toBeNull();
+    expect(archiveRowLeg({ flight_no: 'UA1234', service_date: '2026-12-10', origin: 'SAN', dest: 'EWR', sched_dep: null, dep_at: SAN_EWR_DEP / 60 })).toBeNull();
+  });
+
+  it('Guam and Tokyo days are their own local dates', () => {
+    expect(legDay('GUM', Date.parse('2026-12-10T14:30:00Z') / 1000)).toBe('2026-12-11');
+    expect(legDay('NRT', Date.parse('2026-12-10T14:55:00Z') / 1000)).toBe('2026-12-10');
+    expect(legDay('NRT', Date.parse('2026-12-10T15:05:00Z') / 1000)).toBe('2026-12-11');
+    expect(legDay('HNL', Date.parse('2026-12-10T06:30:00Z') / 1000)).toBe('2026-12-09');
+  });
+
+  it('the list of legs holds each leg once, by its day', () => {
+    const a = { history: { flight_no: 'UA1234', service_date: '2026-12-10', origin: 'SAN', dest: 'EWR', sched_dep: SAN_EWR_DEP / 60 }, schedDep: SAN_EWR_DEP };
+    const b = { history: { ...a.history, service_date: '2026-12-09' }, schedDep: SAN_EWR_DEP };
+    expect(legChoices([a, b], a)).toEqual([{ from: 'SAN', to: 'EWR', date: '2026-12-09', dep: SAN_EWR_DEP, selected: true }]);
+  });
+});
+
+describe('one live-aircraft matcher, strict or lenient on purpose', () => {
+  const leg = { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796903100 };
+  it('lenient is the old route-only rule: an empty end or a late leg still matches', () => {
+    for (const [live, now] of [
+      [{ origin: '', dest: 'IAH' }, leg.dep],
+      [{ origin: 'ORD', dest: '' }, leg.dep],
+      [{ origin: 'ORD', dest: 'IAH' }, leg.dep + 21 * 3600],
+    ]) {
+      expect(liveFlightIsLeg(live, leg, now, { lenient: true })).toBe(true);
+      expect(liveFlightIsLeg(live, leg, now)).toBe(false);
+      expect(liveFlightMatchesLeg(live, 'ORD', 'IAH')).toBe(true);
+    }
+    expect(liveFlightIsLeg({ origin: 'IAH', dest: 'YYC' }, leg, leg.dep, { lenient: true })).toBe(false);
+    expect(liveFlightMatchesLeg({ origin: 'IAH', dest: 'YYC' }, 'ORD', 'IAH')).toBe(false);
+    expect(liveFlightMatchesLeg(null, 'ORD', 'IAH')).toBe(false);
+  });
+});
+
+describe('the dashboard address and the panel keep to the leg', () => {
+  it('closing the panel removes only the leg, never a watch link\'s own departure', () => {
+    const p = new URLSearchParams('flight=UA1&watch=UA9&dep=123');
+    writeLegParams(p, null);
+    expect(p.toString()).toBe('flight=UA1&watch=UA9&dep=123');
+    const q = new URLSearchParams('flight=UA1&from=ORD&to=IAH&date=2026-12-10&dep=1796903100');
+    writeLegParams(q, null);
+    expect(q.toString()).toBe('flight=UA1');
+  });
+
+  it('a times answer is shown only when it is the leg asked for (a stale departure falls back to the day)', () => {
+    const times = { origin: { iata: 'ORD' }, destination: { iata: 'IAH' }, departure: { gate: { scheduled: '2026-12-10T11:45:00.000Z' } } };
+    expect(timesAreLeg(times, { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 0 })).toBe(true);
+    expect(timesAreLeg(times, { from: 'ORD', to: 'IAH', date: '2026-12-01', dep: 0 })).toBe(false);
+    expect(timesAreLeg(times, { from: 'IAH', to: 'YYC', date: '2026-12-10', dep: 0 })).toBe(false);
+    expect(timesAreLeg(times, null)).toBe(true);
+  });
+
+  it("names the leg's day only when it is not today at the origin, in the flight page's words", () => {
+    const now = Date.parse('2026-12-10T16:00:00Z') / 1000; // Thu 10 AM in Chicago
+    expect(legDayLabel({ from: 'ORD', date: '2026-12-09' }, now)).toBe('Wed, Dec 9');
+    expect(legDayLabel({ from: 'ORD', date: '2026-12-10' }, now)).toBe('');
+    expect(legDayLabel(null, now)).toBe('');
   });
 });

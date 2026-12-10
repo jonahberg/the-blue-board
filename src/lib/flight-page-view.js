@@ -32,7 +32,7 @@ import { haversineNm } from './geo.js';
 import { liveArrivalEstimate } from './my-flights.js';
 import { ACTUAL_LINE_THRESHOLD_MINUTES } from './schedule-row-model.js';
 import { SEAT_BAR_COLORS } from './special-aircraft.js';
-import { flightLegPath, legDay } from './flight-leg.js';
+import { flightLegPath, legDay, legDayWords } from './flight-leg.js';
 import { airportTz } from './time-format.js';
 import { formatDataAge, dataAgeSeverity } from './data-age.js';
 
@@ -109,16 +109,11 @@ function routeLine(row) {
   const sched = Number(row.time?.scheduled?.departure) || Number(row.time?.real?.departure) || 0;
   // The leg's day by the one rule (src/lib/flight-leg.js), UTC only for an airport we have no zone for.
   const day = legDay(o?.code?.iata, sched, sched ? new Date(sched * 1000).toISOString().slice(0, 10) : '');
-  return [`${placeName(o)} to ${placeName(d)}`, day ? dayWords(day) : ''].filter(Boolean).join(' · ');
+  return [`${placeName(o)} to ${placeName(d)}`, day ? legDayWords(day) : ''].filter(Boolean).join(' · ');
 }
 
-/** 'YYYY-MM-DD' → "Thu, Dec 10" (a leg's day is a calendar date, read in UTC). */
-function dayWords(date) {
-  const t = Date.parse(`${date}T12:00:00Z`);
-  return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
-}
 
-const legWords = (l) => `${cityFor(l.from) || l.from} to ${cityFor(l.to) || l.to} · ${dayWords(l.date)}`;
+const legWords = (l) => `${cityFor(l.from) || l.from} to ${cityFor(l.to) || l.to} · ${legDayWords(l.date)}`;
 
 /**
  * The number's other legs, yesterday through tomorrow, in departure order, each a link to its own

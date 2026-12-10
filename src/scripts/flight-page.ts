@@ -477,13 +477,14 @@ if (root) {
     try {
       const flights = parseFr24Feed(await getJson('/api/fr24-feed?airline=UAL'));
       const row = findLiveFlight(flights, ident);
-      // The panel's rule (src/lib/flight-leg.js): this leg's route, while this leg could be flying.
+      // One matcher (src/lib/flight-leg.js): a page for one leg is strict (this leg's route, while
+      // it could be flying); a plain page keeps its lenient route-only rule.
       const leg = {
         from: view.trip.origin.code,
         to: view.trip.dest.code,
         dep: Number((payload as any)?.leg?.row?.time?.scheduled?.departure) || 0,
       };
-      live = row && liveFlightIsLeg(row, leg, Date.now() / 1000) ? row : null;
+      live = row && liveFlightIsLeg(row, leg, Date.now() / 1000, { lenient: !legParams }) ? row : null;
     } catch {
       live = null;
     }

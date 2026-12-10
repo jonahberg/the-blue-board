@@ -49,13 +49,27 @@ export function phoneTimeChange(actualLine) {
 export const TAIL_PENDING_WORDS = 'Tail not in feed yet';
 
 /**
+ * The aircraft line of a board row as the phone row prints it (tail · type), with the row's own
+ * "not in feed yet" decision (`row.regPending`). A panel opened from the row shows exactly this.
+ * Null when the row names neither a tail nor a type and is not waiting for one.
+ *
+ * @param {{reg?: string, acCode?: string, acShort?: string, regPending?: boolean, fleet?: any}} row
+ * @returns {{tail: string, pending: boolean, type: string} | null}
+ */
+export function rowAircraftLine(row) {
+  const { tail, type } = phoneAircraftLine(row);
+  const pending = !tail && !!row?.regPending;
+  return tail || type || pending ? { tail, pending, type } : null;
+}
+
+/**
  * The same tail · type words as the board's phone row, for a flight known only from its schedule:
  * an /api/flight-times answer (the flight panel with no live aircraft). "Not in feed yet" follows
  * the board's own rule (`isTailPending`): no tail, the flight has not moved (`phaseOfStatusText`,
  * the status-word reader the watches use) and its best departure time is not behind the clock.
  * Null when the answer names neither a tail nor a type.
  *
- * @param {{aircraft?: string|null, registration?: string|null, status?: string, cancelled?: boolean,
+ * @param {{aircraft?: string|null, aircraftCode?: string|null, registration?: string|null, status?: string, cancelled?: boolean,
  *   departure?: {gate?: {scheduled?: string|null, estimated?: string|null, actual?: string|null},
  *   takeoff?: {actual?: string|null}}} | null} times
  * @param {number} nowSec
@@ -64,7 +78,8 @@ export const TAIL_PENDING_WORDS = 'Tail not in feed yet';
 export function scheduledAircraftLine(times, nowSec) {
   if (!times) return null;
   const reg = String(times.registration || '').trim().toUpperCase();
-  const { acCode, acShort } = aircraftCell({ aircraft: { model: { text: String(times.aircraft || '').trim() } } });
+  // The board's own aircraftCell on the row's own code and text, so the type reads as the row does.
+  const { acCode, acShort } = aircraftCell({ aircraft: { model: { code: String(times.aircraftCode || '').trim(), text: String(times.aircraft || '').trim() } } });
   const { tail, type } = phoneAircraftLine({ reg, acCode, acShort, fleet: null });
   const phase = phaseOfStatusText(times.cancelled ? 'canceled' : times.status);
   const moved = !(phase === 'scheduled' || phase === 'unknown')

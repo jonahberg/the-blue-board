@@ -19,7 +19,8 @@
 
 import { useMemo } from 'react';
 
-import type { FlightLeg } from '../../state/ui';
+import type { FlightLeg, RowAircraft } from '../../state/ui';
+import { rowAircraftLine } from '@/lib/schedule-phone-row.js';
 
 import { INTL_AIRPORTS } from '@/lib/airport-metadata.js';
 import { computeScheduleStatCounts } from '@/lib/board-stats.js';
@@ -184,9 +185,15 @@ export type RowModel = {
   effectiveTime: number;
 };
 
-/** The flight panel's selection for a tapped row: that row's number AND its leg. Null with no number. */
-export function rowFlightSelection(row: Pick<RowModel, 'ident' | 'leg'>): { kind: 'ident'; ident: string; leg: FlightLeg | null } | null {
-  return row.ident && row.ident !== '—' ? { kind: 'ident', ident: row.ident, leg: row.leg } : null;
+/**
+ * The flight panel's selection for a tapped row: that row's number, its leg, and its aircraft line
+ * as the row prints it (so the panel says what the row says). Null with no number.
+ */
+export function rowFlightSelection(
+  row: Pick<RowModel, 'ident' | 'leg' | 'reg' | 'acCode' | 'acShort' | 'fleet'> & { regPending?: boolean },
+): { kind: 'ident'; ident: string; leg: FlightLeg | null; aircraft: RowAircraft | null } | null {
+  if (!row.ident || row.ident === '—') return null;
+  return { kind: 'ident', ident: row.ident, leg: row.leg, aircraft: rowAircraftLine(row) as RowAircraft | null };
 }
 
 export type BoardModel = {

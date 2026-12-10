@@ -18,11 +18,16 @@
 //
 // ZERO PER-REQUEST COST, BY CONSTRUCTION. Crawlers load flight pages and the schedule provider is
 // metered, so this function only READS what the site already stores:
-//   1. flight_history (the archive, sql/021) for the number — one primary-key range read; for the
-//      tail's recent legs — one read narrowed by date; a number with no archive rows answers
-//      not-found without reading anything else;
-//   2. at most two schedule snapshot rows (the leg's departures and arrivals boards), through the
-//      same loadScheduleSnapshot() /api/hub-board uses, memoized per board for 5 minutes;
+//   1. flight_history (the archive, sql/021) for the number — one primary-key range read, memoized
+//      per number for a minute; for the tail's recent legs — one read narrowed by date; a number
+//      with no archive rows answers not-found without reading anything else, unless the address
+//      names a leg a board can hold (below);
+//   2. schedule snapshot rows (hub boards), through the same loadScheduleSnapshot() /api/hub-board
+//      uses: only boards this function keeps — each hub's departures for yesterday through
+//      tomorrow and its arrivals for yesterday through the day after (BOARD_KEYS_MAX = 63) — each
+//      memoized for 5 minutes in a memo that holds all of them. So an instance reads at most 63
+//      boards in any 5 minutes (plus, at a hub's midnight, that hub's two new days), whatever
+//      visitors ask for; a leg that names no hub, or a day no kept board covers, reads none;
 //   3. the reg_sightings cache (awaitRegSightings, the read-only overlay /api/irops uses);
 //   4. the Starlink roster from the stored tracker snapshot (starlink_snapshot, one JSON path), or
 //      the committed public/data/starlink.json; and public/data/fleet.json from the bundle.
@@ -34,7 +39,8 @@
 // Public, unauthenticated, identical for every visitor → CDN-cached 60 s + SWR. Junk query strings
 // and made-up legs that bust the CDN do not multiply Supabase reads: the archive read is memoized
 // per flight number, a leg's payload sits in its own bounded memo (it cannot push out a number's),
-// a leg outside the days the page can show reads nothing more, and boards are memoized per board.
+// a leg outside the days the page can show reads nothing more, and board reads have the ceiling
+// above. A leg is canonical before it is a key (parseLegPin: `ord` and `ORD` are one leg).
 
 import { createRequire } from 'node:module';
 import type { VercelRequest, VercelResponse } from './_types.js';
@@ -43,7 +49,7 @@ import { createRateLimiter } from './_rate-limit.js';
 import { getSupabaseAdmin, loadScheduleSnapshot, type PersistedScheduleSnapshot } from './_schedule-snapshots.js';
 import { awaitRegSightings, type SightingRecord } from './_reg-sightings.js';
 import { normalizeFlightNum } from '../src/lib/reg-ledger.js';
-import { HUB_TZ } from '../src/lib/hubTz.js';
+import { HUB_TZ, getStartOfHubDay } from '../src/lib/hubTz.js';
 import { localDate } from '../src/lib/flight-history.js';
 import { applyVerifiedStarlinkOverrides } from '../src/lib/starlink-overrides.js';
 import { addDays, HISTORY_WINDOW_DAYS, parseFlightIdent, pickScheduleLeg, sortTailLegs } from '../src/lib/flight-page.js';
@@ -86,6 +92,23 @@ const LEG_MEMO_MAX = 100;
 const historyMemo = new Map<string, { at: number; value: { data: any; error: any } }>();
 const HISTORY_MEMO_MAX = 300;
 const snapshotMemo = new Map<string, { at: number; value: PersistedScheduleSnapshot | null }>();
+
+const HUB_CODES = Object.keys(HUB_TZ);
+/** The boards this function reads at all: per hub, departures for 3 days and arrivals for 4. */
+export const BOARD_KEYS_MAX = HUB_CODES.length * (3 + 4);
+/** The board memo holds every kept board, plus each hub's next day at its midnight. */
+const SNAPSHOT_MEMO_MAX = BOARD_KEYS_MAX + 2 * HUB_CODES.length;
+
+/** The keys of every board this function may read at `nowSec` (BOARD_KEYS_MAX of them). */
+export function boardKeysKept(nowSec: number): Set<string> {
+  const now = new Date(nowSec * 1000);
+  const keys = new Set<string>();
+  for (const hub of HUB_CODES) {
+    for (const off of [-1, 0, 1]) keys.add(`agg:${hub}:departures:${getStartOfHubDay(hub, off, now)}`);
+    for (const off of [-1, 0, 1, 2]) keys.add(`agg:${hub}:arrivals:${getStartOfHubDay(hub, off, now)}`);
+  }
+  return keys;
+}
 const snapshotInFlight = new Map<string, Promise<PersistedScheduleSnapshot | null>>();
 let rosterMemo: { at: number; map: Map<string, any> } | null = null;
 let fleetCache: any[] | null = null;
@@ -156,8 +179,10 @@ async function readSnapshot(key: string, nowMs: number): Promise<PersistedSchedu
   if (pending) return pending;
   const read = loadScheduleSnapshot(key)
     .then((value) => {
-      if (snapshotMemo.size > 60) snapshotMemo.delete(snapshotMemo.keys().next().value as string);
-      snapshotMemo.set(key, { at: Date.now(), value });
+      const at = Date.now();
+      for (const [k, v] of snapshotMemo) if (at - v.at >= SNAPSHOT_MEMO_MS) snapshotMemo.delete(k);
+      if (snapshotMemo.size >= SNAPSHOT_MEMO_MAX) snapshotMemo.delete(snapshotMemo.keys().next().value as string);
+      snapshotMemo.set(key, { at, value });
       return value;
     })
     .finally(() => snapshotInFlight.delete(key));
@@ -166,8 +191,10 @@ async function readSnapshot(key: string, nowMs: number): Promise<PersistedSchedu
 }
 
 async function readBoards(keys: { key: string; hub: string; dir: 'departures' | 'arrivals' }[], nowMs: number) {
+  // Never a board outside the kept set: no request can widen what is read.
+  const kept = boardKeysKept(Math.floor(nowMs / 1000));
   const boards = await Promise.all(
-    keys.map(async (k) => {
+    keys.filter((k) => kept.has(k.key)).map(async (k) => {
       const snap = await readSnapshot(k.key, nowMs);
       return snap ? { dir: k.dir, hub: k.hub, data: snap.data, refreshedAt: snap.refreshedAt } : null;
     }),
@@ -204,6 +231,24 @@ function legOnBoards(pin: LegPin, nowSec: number): boolean {
   if (!isHub(pin.from) && !isHub(pin.to)) return false;
   const tz = airportTz(pin.from) || HUB_ZONES[pin.from] || HUB_ZONES[pin.to];
   return Math.abs(daysBetween(pin.date, localDate(tz, nowSec))) <= 1;
+}
+
+/**
+ * The boards that can hold a named leg: its origin hub's departures board for its day (noon UTC
+ * falls inside the same calendar date at every hub), and its destination hub's arrivals boards
+ * for every hub day it can land on — from the half day before to a day and a half after (a
+ * Honolulu to Guam leg leaving Wednesday evening lands on Guam's Friday). The kept set filters
+ * them (readBoards).
+ */
+function legBoardKeys(pin: LegPin) {
+  const noon = Date.parse(`${pin.date}T12:00:00Z`) / 1000;
+  const keys = [
+    ...(isHub(pin.from) ? boardKeysForLeg({ origin: pin.from, dest: '', schedDepSec: noon, schedArrSec: 0 }) : []),
+    ...(isHub(pin.to)
+      ? [-12, 0, 12, 24, 36].flatMap((h) => boardKeysForLeg({ origin: '', dest: pin.to, schedDepSec: 0, schedArrSec: noon + h * 3600 }))
+      : []),
+  ];
+  return keys.filter((k, i, all) => all.findIndex((o) => o.key === k.key) === i);
 }
 
 async function readHistory(supabase: any, ident: string, nowMs: number): Promise<{ data: any; error: any }> {
@@ -293,13 +338,9 @@ async function buildBody(ident: string, nowMs: number, pin: LegPin | null): Prom
     const boards = await readBoards(keys, nowMs);
     boardLeg = boardRowForLeg(boards, { ident, origin: h.origin, dest: h.dest, schedDepSec: (Number(h.sched_dep) || Number(h.dep_at) || 0) * 60 }, nowSec, sightings);
   } else if (!current && (!pin || pinOnBoards)) {
-    // Noon UTC falls inside the same calendar date at every hub, so it names the leg's board day;
-    // the destination's arrivals board of the next day too (an overnight leg lands on it).
-    const atSec = pin && pinOnBoards ? Date.parse(`${pin.date}T12:00:00Z`) / 1000 : nowSec;
-    const keys = [
-      ...boardKeysForLeg({ origin: route.origin, dest: route.dest, schedDepSec: atSec, schedArrSec: atSec }),
-      ...(pin ? boardKeysForLeg({ origin: route.origin, dest: route.dest, schedDepSec: 0, schedArrSec: atSec + 86400 }) : []),
-    ].filter((k, i, all) => all.findIndex((o) => o.key === k.key) === i);
+    const keys = pin && pinOnBoards
+      ? legBoardKeys(pin)
+      : boardKeysForLeg({ origin: route.origin, dest: route.dest, schedDepSec: nowSec, schedArrSec: nowSec });
     const boards = await readBoards(keys, nowMs);
     const candidates = boards.flatMap((b) =>
       (Array.isArray(b.data?.flights) ? b.data.flights : [])

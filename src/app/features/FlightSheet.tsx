@@ -49,7 +49,7 @@ import { matchAircraft, unmatchedAircraftNote } from '@/lib/fleet-match.js';
 import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { getFlightPopupMetrics } from '@/lib/flight-popup.js';
 import { modalityOf, openFocusOptions } from '@/lib/input-modality.js';
-import { flightLegPath, liveFlightIsLeg, writeLegParams } from '@/lib/flight-leg.js';
+import { flightLegPath, legDay, legDayLabel, legDayWords, liveFlightIsLeg, timesAreLeg, writeLegParams } from '@/lib/flight-leg.js';
 import { parseFlightIdent } from '@/lib/flight-page.js';
 import { unmatchedTailLinks } from '@/lib/name-links.js';
 import { STARLINK_TAB_HREF } from '@/lib/starlink-link.js';
@@ -108,7 +108,9 @@ function resolveTime(triple: TimeTriple | undefined, tz: string | null | undefin
 
   let delta: { label: string; tone: 'ok' | 'late' | 'early' } | null = null;
   let scheduledText: string | null = null;
-  if (triple.scheduled && chosen !== triple.scheduled) {
+  // One badge rule: an actual or an expected time is measured against the schedule (On time within
+  // five minutes, else the difference); the schedule itself gets no badge.
+  if (triple.scheduled && (triple.actual || triple.estimated)) {
     const diffMin = Math.round(
       (Date.parse(chosen) - Date.parse(triple.scheduled)) / 60000,
     );
@@ -362,7 +364,18 @@ export function FlightSheet() {
     : null;
   const reg = (aircraft?.r as string | undefined) ?? expressAircraft?.r ?? flight?.reg ?? '';
   /** With no live aircraft: the tail and type the schedule names, as the board row words them. */
-  const scheduledAircraft = flight ? null : scheduledAircraftLine(times.data, Date.now() / 1000);
+  // The times answer, only when it is the leg this panel shows (a stale or missing departure pin
+  // must not put another day's times under this leg).
+  const legTimes = times.data && timesAreLeg(times.data, leg) ? times.data : null;
+  // No live aircraft: the row's own aircraft line when a row opened the panel, else the answer's.
+  const scheduledAircraft = flight
+    ? null
+    : (selection?.kind === 'ident' ? selection.aircraft : null) ?? scheduledAircraftLine(legTimes, Date.now() / 1000);
+  // The leg's day, named when it is not today at the origin: the leg's own, else the answer's.
+  const dayLabel = legDayLabel(
+    leg ?? (legTimes ? { from: legTimes.origin?.iata ?? '', date: legDay(legTimes.origin?.iata ?? '', Date.parse(legTimes.departure?.gate?.scheduled || '') / 1000) } : null),
+    Date.now() / 1000,
+  );
   /** Per-cabin blocks, in the database's own order (NJ / NPP / NE+ / NY etc). */
   const seats = Object.entries(
     (aircraft?.seats as Record<string, number> | undefined) ?? {},
@@ -382,9 +395,9 @@ export function FlightSheet() {
   const watched = ident ? watch.isWatched(ident) : false;
   // F11: label times in the AIRPORT's clock. Most tiers send no zone; the airport table knows it.
   const originTz =
-    times.data?.origin?.tz || airportTz(times.data?.origin?.iata || route.originIata) || undefined;
+    legTimes?.origin?.tz || airportTz(legTimes?.origin?.iata || route.originIata) || undefined;
   const destTz =
-    times.data?.destination?.tz || airportTz(times.data?.destination?.iata || route.destIata) || undefined;
+    legTimes?.destination?.tz || airportTz(legTimes?.destination?.iata || route.destIata) || undefined;
 
   return (
     <Sheet
@@ -427,8 +440,8 @@ export function FlightSheet() {
             ) : (
               <Badge variant="outline">Not in the live feed</Badge>
             )}
-            {times.data?.cancelled ? <Badge variant="destructive">Cancelled</Badge> : null}
-            {times.data?.diverted ? <Badge variant="destructive">Diverted</Badge> : null}
+            {legTimes?.cancelled ? <Badge variant="destructive">Cancelled</Badge> : null}
+            {legTimes?.diverted ? <Badge variant="destructive">Diverted</Badge> : null}
             {!wide ? (
               <Button
                 size="sm"
@@ -443,7 +456,7 @@ export function FlightSheet() {
           </div>
           <SheetDescription>
             {route.originIata || route.destIata
-              ? `${cityFor(route.originIata) || route.originIata || '?'} → ${cityFor(route.destIata) || route.destIata || '?'}`
+              ? `${cityFor(route.originIata) || route.originIata || '?'} → ${cityFor(route.destIata) || route.destIata || '?'}${dayLabel ? ` · ${dayLabel}` : ''}`
               : 'Flight details'}
           </SheetDescription>
           {/* Who actually flies it, from the callsign (the feed's airline field is always UAL).
@@ -696,37 +709,39 @@ export function FlightSheet() {
                 <Skeleton className="h-5" />
                 <Skeleton className="h-5" />
               </div>
-            ) : times.data ? (
+            ) : legTimes ? (
               <div className="space-y-1.5">
                 <TimeRow
                   label="Gate departure"
-                  triple={times.data.departure?.gate}
+                  triple={legTimes.departure?.gate}
                   tz={originTz}
                 />
                 <TimeRow
                   label="Takeoff"
-                  triple={times.data.departure?.takeoff}
+                  triple={legTimes.departure?.takeoff}
                   tz={originTz}
                 />
                 <TimeRow
                   label="Landing"
-                  triple={times.data.arrival?.landing}
+                  triple={legTimes.arrival?.landing}
                   tz={destTz}
                 />
                 <TimeRow
                   label="Gate arrival"
-                  triple={times.data.arrival?.gate}
+                  triple={legTimes.arrival?.gate}
                   tz={destTz}
                 />
                 <p className="pt-1 text-[11px] text-muted-foreground">
                   Times from{' '}
-                  {TIMES_SOURCE_LABEL[times.data.source ?? ''] ?? times.data.source ?? 'AeroDataBox'} —
+                  {TIMES_SOURCE_LABEL[legTimes.source ?? ''] ?? legTimes.source ?? 'AeroDataBox'} —
                   check united.com or the airport display before you travel.
                 </p>
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">
-                {times.error ?? 'No schedule data for this flight today.'}
+                {times.data && !legTimes && leg
+                  ? `No schedule data for this flight on ${legDayWords(leg.date)}.`
+                  : (times.error ?? 'No schedule data for this flight today.')}
               </p>
             )}
           </div>

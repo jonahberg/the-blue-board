@@ -431,6 +431,8 @@ function scheduleLegPayload(flightNum: string, match: any) {
       },
     },
     aircraft: match.aircraft?.model?.text || match.aircraft?.model?.code || '',
+    // The board row's own type code (B39M, CRJ9, E75L): what the board prints for the type.
+    aircraftCode: match.aircraft?.model?.code || '',
     registration: match.aircraft?.registration || '',
     status: generic.text || '',
     cancelled: match.status?.generic?.type === 'canceled' || generic.text === 'canceled',

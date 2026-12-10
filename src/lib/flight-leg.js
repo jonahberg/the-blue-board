@@ -7,14 +7,17 @@
 // airport's own time zone, the date on the ticket (`legDay`). The board row, the address, the API
 // and the page's words all use it. The archive (flight_history, sql/021) files a leg from a
 // non-hub airport under the destination hub's ARRIVAL day instead, so an archive row is read
-// through the same rule (`archiveRowLeg`), never compared by its service_date.
+// through the same rule (`archiveRowLeg`), never compared by its service_date. With no scheduled
+// departure, or an origin whose zone is unknown, there is no leg: the day is never guessed.
 //
 //   board row → leg            `boardRowLeg`
 //   leg → flight page          `flightLegPath`, `flightLegHref`   /flight/UA564?from=ORD&to=IAH&date=2026-12-10
 //   address → leg              `parseLegPin`     (strict: anything malformed is no leg at all)
 //   archive row → leg          `archiveRowLeg`, `legMatches`
 //   dashboard ?flight= address `writeLegParams`, `readLegParams` (the leg plus its departure)
-//   live aircraft ↔ leg        `liveFlightIsLeg`
+//   live aircraft ↔ leg        `liveFlightIsLeg` (strict, or lenient on purpose)
+//   the leg's day in words     `legDayWords`, `legDayLabel`
+//   a times answer ↔ leg       `timesAreLeg`
 // An address without a leg (/flight/UA564) still works: the page then picks the leg by its stated
 // rule (flight-page-data.js `pickCurrentLeg`).
 //
@@ -30,7 +33,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * A leg's day: the date of its scheduled departure at the origin airport, 'YYYY-MM-DD'.
- * `fallback` (the archive's service day) only when the origin's zone or the time is unknown.
+ * `fallback` when the origin's zone or the time is unknown (the page's own UTC wording only:
+ * identity never takes a fallback).
  *
  * @param {string} origin  IATA code.
  * @param {number} depSec  scheduled departure, epoch seconds.
@@ -54,10 +58,9 @@ export function legDay(origin, depSec, fallback = '') {
 export function boardRowLeg(flight, { hub, dir }) {
   const { row } = observeFlight(flight, { dir, hub, observedAtSec: 0 });
   if (!row) return null;
-  const t = flight?.time || {};
-  const dep = Number(t.scheduled?.departure) || 0;
-  const when = dep || Number(t.real?.departure) || Number(t.estimated?.departure) || 0;
-  return { from: row.origin, to: row.dest, date: legDay(row.origin, when, row.service_date), dep };
+  const dep = Number(flight?.time?.scheduled?.departure) || 0;
+  const date = legDay(row.origin, dep);
+  return date ? { from: row.origin, to: row.dest, date, dep } : null;
 }
 
 /** The archive's service day for a board row (the day its record is kept under), or ''. */
@@ -74,8 +77,8 @@ export function boardRowServiceDate(flight, { hub, dir }) {
 export function archiveRowLeg(row) {
   if (!row) return null;
   const dep = (Number(row.sched_dep) || 0) * 60;
-  const when = dep || (Number(row.dep_at) || 0) * 60;
-  return { from: row.origin, to: row.dest, date: legDay(row.origin, when, row.service_date), dep };
+  const date = legDay(row.origin, dep);
+  return date ? { from: row.origin, to: row.dest, date, dep } : null;
 }
 
 /** Whether two legs are the same leg (route and day). */
@@ -146,7 +149,9 @@ const DEP_WINDOW_SEC = 4 * 86400;
  * @param {{from: string, to: string, date: string, dep?: number} | null} leg
  */
 export function writeLegParams(params, leg) {
-  for (const k of ['from', 'to', 'date', 'dep']) params.delete(k);
+  // `dep` is also the `?watch=` link's own parameter: it goes only with a leg it belongs to.
+  if (params.has('from') || params.has('to') || params.has('date')) params.delete('dep');
+  for (const k of ['from', 'to', 'date']) params.delete(k);
   const pin = leg ? parseLegPin(leg) : null;
   if (!pin) return;
   for (const [k, v] of Object.entries(pin)) params.set(k, v);
@@ -183,9 +188,53 @@ const LIVE_LATE_SEC = 20 * 3600;
  * @param {{from: string, to: string, dep?: number} | null} leg
  * @param {number} nowSec
  */
-export function liveFlightIsLeg(live, leg, nowSec) {
+export function liveFlightIsLeg(live, leg, nowSec, { lenient = false } = {}) {
   if (!live || !leg) return false;
-  if (String(live.origin || '').toUpperCase() !== leg.from || String(live.dest || '').toUpperCase() !== leg.to) return false;
+  const up = (v) => String(v || '').toUpperCase();
+  const lo = up(live.origin);
+  const ld = up(live.dest);
+  const from = up(leg.from);
+  const to = up(leg.to);
+  // Lenient: the route-only rule of a page or card that names no leg — an end the feed or the
+  // leg does not know is no contradiction, and there is no time window.
+  if (lenient) return !(lo && from && lo !== from) && !(ld && to && ld !== to);
+  if (lo !== from || ld !== to) return false;
   const dep = Number(leg.dep) || 0;
   return !dep || (nowSec >= dep - LIVE_EARLY_SEC && nowSec <= dep + LIVE_LATE_SEC);
+}
+
+/** 'YYYY-MM-DD' → "Thu, Dec 10" (a leg's day is a calendar date, read in UTC). */
+export function legDayWords(date) {
+  const t = Date.parse(`${date}T12:00:00Z`);
+  return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
+}
+
+/**
+ * The leg's day in words when it is not today at its origin ("Wed, Dec 9"), else ''. A panel that
+ * shows yesterday's leg must not read as today's.
+ *
+ * @param {{from: string, date: string} | null} leg
+ * @param {number} nowSec
+ */
+export function legDayLabel(leg, nowSec) {
+  if (!leg?.date || !leg.from) return '';
+  const today = legDay(leg.from, nowSec);
+  return today && leg.date !== today ? legDayWords(leg.date) : '';
+}
+
+/**
+ * Whether an /api/flight-times answer is this leg: its route, and its day by the day rule. A leg
+ * pinned by its departure (`dep`) is trusted to the endpoint's own pin when the answer carries no
+ * day. Without a leg any answer stands.
+ *
+ * @param {any} times
+ * @param {{from: string, to: string, date: string, dep?: number} | null} leg
+ */
+export function timesAreLeg(times, leg) {
+  if (!leg) return true;
+  if (!times) return false;
+  if (String(times.origin?.iata || '').toUpperCase() !== leg.from || String(times.destination?.iata || '').toUpperCase() !== leg.to) return false;
+  const iso = times.departure?.gate?.scheduled || times.departure?.takeoff?.scheduled || '';
+  const day = legDay(leg.from, Date.parse(iso) / 1000);
+  return day ? day === leg.date : Number(leg.dep) > 0;
 }

@@ -241,18 +241,23 @@ export function legRegistration(row, historyRow) {
  * @param {{history: any}|null} selected  the page's leg, when the archive has it.
  */
 export function legChoices(legs, selected) {
-  const key = (h) => `${h.service_date}|${h.origin}|${h.dest}`;
+  // Each leg once, by its route and its day (the day rule, not the archive's filing day); a row the
+  // rule cannot date (no scheduled departure) is no leg to offer.
+  const keyOf = (l) => {
+    const g = archiveRowLeg(l?.history);
+    return g ? `${g.date}|${g.from}|${g.to}` : '';
+  };
   const byKey = new Map();
-  for (const l of [...(legs || []), ...(selected ? [selected] : [])]) byKey.set(key(l.history), l);
-  const mine = selected ? key(selected.history) : '';
-  return [...byKey.values()]
-    .map((l) => ({
-      from: l.history.origin,
-      to: l.history.dest,
-      date: archiveRowLeg(l.history)?.date || l.history.service_date,
-      dep: l.schedDep || (Number(l.history.dep_at) || 0) * 60,
-      selected: key(l.history) === mine,
-    }))
+  for (const l of [...(legs || []), ...(selected ? [selected] : [])]) {
+    const k = keyOf(l);
+    if (k) byKey.set(k, l);
+  }
+  const mine = selected ? keyOf(selected) : '';
+  return [...byKey.entries()]
+    .map(([k, l]) => {
+      const g = archiveRowLeg(l.history);
+      return { from: g.from, to: g.to, date: g.date, dep: g.dep, selected: !!mine && k === mine };
+    })
     .sort((a, b) => a.dep - b.dep || a.date.localeCompare(b.date));
 }
 

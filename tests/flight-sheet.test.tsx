@@ -474,11 +474,12 @@ describe('FlightSheet times for a flight that has not left, and one that has', (
   const empty = { scheduled: '', estimated: '', actual: '' };
   const row = (label: string) => (screen.getByText(label).parentElement as HTMLElement).textContent ?? '';
 
-  async function openTimes(times: unknown) {
+  async function openTimes(times: any) {
     viewport(390);
     h.times = times;
     Object.assign(ui, {
-      selection: { kind: 'ident', ident: 'UA564', leg: { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796903100 } },
+      // The leg the answer is: its departure day in Chicago (the panel shows only that leg's times).
+      selection: { kind: 'ident', ident: 'UA564', leg: { from: 'ORD', to: 'IAH', date: times.departure.gate.scheduled.slice(0, 10), dep: Date.parse(times.departure.gate.scheduled) / 1000 } },
       select: () => {},
       focusOn: h.focusOn,
       openAircraft: () => {},
@@ -533,7 +534,7 @@ describe('FlightSheet aircraft line for a flight with no live aircraft', () => {
       ...times,
     };
     Object.assign(ui, {
-      selection: { kind: 'ident', ident: 'UA564', leg: { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796903100 } },
+      selection: { kind: 'ident', ident: 'UA564', leg: null },
       select: () => {}, focusOn: h.focusOn, openAircraft: () => {}, announce: () => {},
     });
     feed.flights = [];
@@ -665,5 +666,90 @@ describe('FlightSheet aircraft line keeps one height and baseline', () => {
     }
     expect(classes[0]).toBe(classes[1]);
     expect(classes[0]).toMatch(/min-h-11/);
+  });
+});
+
+// A panel opened from a board row prints the row's own aircraft cell (the board's aircraftCell), so
+// an Express type reads as the board reads it: CRJ9, E75L — never "Canadair Regional Je" or "175".
+describe('FlightSheet aircraft line is the board row\'s own', () => {
+  const later = () => new Date(Date.now() + 6 * 3600e3).toISOString();
+  const empty = { scheduled: '', estimated: '', actual: '' };
+  const aircraftLine = () => (screen.getByText('Aircraft').parentElement as HTMLElement).querySelector('p')?.textContent ?? '';
+  async function openWith(selection: Record<string, unknown>, times: Record<string, unknown>) {
+    viewport(390);
+    h.times = {
+      success: true, flight: 'UA5410', source: 'schedule-cache',
+      origin: { iata: 'ORD', name: '', terminal: '', gate: '', tz: 'America/Chicago' },
+      destination: { iata: 'GRR', name: '', terminal: '', gate: '', tz: 'America/Detroit' },
+      departure: { gate: { scheduled: later(), estimated: '', actual: '' }, takeoff: empty },
+      arrival: { landing: empty, gate: empty },
+      status: 'scheduled', registration: '',
+      ...times,
+    };
+    Object.assign(ui, { selection, select: () => {}, focusOn: h.focusOn, openAircraft: () => {}, announce: () => {} });
+    feed.flights = [];
+    await act(async () => {
+      render(<FlightSheet />);
+    });
+  }
+
+  for (const [code, text] of [['CRJ9', 'Canadair Regional Jet 900'], ['E75L', 'Embraer 175']] as const) {
+    it(`from a row: ${text} prints ${code}, as the row does`, async () => {
+      const { buildScheduleRow } = await import('../src/lib/schedule-row-model.js');
+      const { rowFlightSelection } = await import('../src/app/views/schedule/useBoardModel');
+      const dep = Math.floor(Date.now() / 1000) + 6 * 3600;
+      const boardRow = buildScheduleRow({
+        identification: { number: { default: 'UA5410' } },
+        status: { text: 'expected', generic: { status: { text: 'scheduled' } } },
+        time: { scheduled: { departure: dep, arrival: dep + 3600 }, real: {}, estimated: {} },
+        airport: { origin: { code: { iata: 'ORD' }, info: {} }, destination: { code: { iata: 'GRR' }, info: {} } },
+        aircraft: { model: { code, text } },
+      }, { hub: 'ORD', dir: 'departures', dayStartSec: dep - 12 * 3600, timeZone: 'America/Chicago', status: { key: 'scheduled', text: 'Scheduled' }, nowMs: Date.now() });
+      await openWith(rowFlightSelection(boardRow as any) as Record<string, unknown>, { aircraft: text });
+      expect(aircraftLine()).toBe(`Tail not in feed yet · ${code}`);
+    });
+  }
+
+  it('from a link (no row): the times answer\'s own type code, read the same way', async () => {
+    await openWith({ kind: 'ident', ident: 'UA5410', leg: null }, { aircraft: 'Embraer 175', aircraftCode: 'E75L' });
+    expect(aircraftLine()).toBe('Tail not in feed yet · E75L');
+  });
+});
+
+describe('FlightSheet time labels and the leg\'s day', () => {
+  const ORD = { iata: 'ORD', name: '', terminal: '', gate: '', tz: 'America/Chicago' };
+  const IAH = { iata: 'IAH', name: '', terminal: '', gate: '', tz: 'America/Chicago' };
+  const empty = { scheduled: '', estimated: '', actual: '' };
+  const row = (label: string) => (screen.getByText(label).parentElement as HTMLElement).textContent ?? '';
+  async function openTimes(departure: Record<string, string>, leg: Record<string, unknown> | null = null) {
+    viewport(390);
+    h.times = { success: true, flight: 'UA564', source: 'schedule-cache', origin: ORD, destination: IAH, departure: { gate: departure, takeoff: empty }, arrival: { landing: empty, gate: empty } };
+    Object.assign(ui, { selection: { kind: 'ident', ident: 'UA564', leg }, select: () => {}, focusOn: h.focusOn, openAircraft: () => {}, announce: () => {} });
+    feed.flights = [];
+    await act(async () => {
+      render(<FlightSheet />);
+    });
+  }
+
+  it('an expected time equal to the schedule is labelled Expected and says On time; no expected time is Scheduled', async () => {
+    await openTimes({ scheduled: '2026-12-10T11:45:00.000Z', estimated: '2026-12-10T11:45:00.000Z', actual: '' });
+    expect(row('Gate departure')).toBe('Gate departure5:45 AM CSTExpectedOn time');
+    cleanup();
+    await openTimes({ scheduled: '2026-12-10T11:45:00.000Z', estimated: '', actual: '' });
+    expect(row('Gate departure')).toBe('Gate departure5:45 AM CSTScheduled');
+  });
+
+  it("names the leg's day when it is not today at the origin", async () => {
+    const yesterday = new Date(Date.now() - 86400e3).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+    const words = new Date(`${yesterday}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const dep = Date.parse(`${yesterday}T17:00:00Z`) / 1000;
+    await openTimes({ scheduled: new Date(dep * 1000).toISOString(), estimated: '', actual: '' }, { from: 'ORD', to: 'IAH', date: yesterday, dep });
+    expect(dialog().textContent).toContain(`Chicago O'Hare → Houston · ${words}`);
+  });
+
+  it('a stale departure: times for another day are not shown under this leg', async () => {
+    await openTimes({ scheduled: '2026-12-10T11:45:00.000Z', estimated: '', actual: '' }, { from: 'ORD', to: 'IAH', date: '2026-12-01', dep: 0 });
+    expect(screen.queryByText('Gate departure')).toBeNull();
+    expect(dialog().textContent).toContain('No schedule data for this flight on Tue, Dec 1.');
   });
 });

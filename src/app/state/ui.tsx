@@ -24,8 +24,9 @@ import { fleetDeepLinksFrom } from '@/lib/fleet-address.js';
 import type { FleetDeepLinks } from './deep-links';
 
 /**
- * One leg of a flight number (src/lib/flight-leg.js): origin, destination and the archive's service
- * day, plus its scheduled departure (epoch s, 0 when unknown), which /api/flight-times pins a leg by.
+ * One leg of a flight number (src/lib/flight-leg.js): origin, destination and its day (the date of
+ * its scheduled departure at the origin), plus that departure (epoch s, 0 when unknown), which
+ * /api/flight-times pins a leg by.
  */
 export type FlightLeg = { from: string; to: string; date: string; dep: number };
 
@@ -36,8 +37,11 @@ export type FlightLeg = { from: string; to: string; date: string; dep: number };
  */
 export type Selection =
   | { kind: 'flight'; flight: Flight }
-  | { kind: 'ident'; ident: string; leg?: FlightLeg | null }
+  | { kind: 'ident'; ident: string; leg?: FlightLeg | null; aircraft?: RowAircraft | null }
   | null;
+
+/** A board row's aircraft line as the row prints it (schedule-phone-row.js `rowAircraftLine`). */
+export type RowAircraft = { tail: string; pending: boolean; type: string };
 
 /** A map "look here" request. `key` makes repeated focuses on the same point distinct. */
 export type MapFocus = { lat: number; lon: number; key: number } | null;

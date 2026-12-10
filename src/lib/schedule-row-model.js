@@ -710,8 +710,8 @@ export function buildScheduleRow(flight, ctx) {
     // v1.12.1: what the Flight column should PRINT — the provider's letter suffix stripped
     // ("UA526H" → "UA526"). `ident` stays raw: it is the row key, the watch target, the deep link.
     identDisplay: displayFlightIdent(ident),
-    // Which leg of the number this row is (flight number, from, to, service day: the archive's key,
-    // src/lib/flight-leg.js). The row's link and its sheet carry it, so the page and the sheet show
+    // Which leg of the number this row is (flight number, from, to, and its day: the date of its
+    // scheduled departure at the origin, src/lib/flight-leg.js). The row's link and its sheet carry it, so the page and the sheet show
     // THIS leg, not whichever leg of the number their own rule picks. Null for
     // a row that cannot be dated or routed: its link is the plain flight page.
     leg: boardRowLeg(flight, { hub, dir }),
