@@ -13,12 +13,15 @@
 // or yesterday's leg being compared with today's. Both used to push.
 
 import { isLikelyCanceledText } from './cancellation.js';
+import { NO_UPDATE } from './schedule-status.js';
 
 /** @typedef {'scheduled'|'likely_canceled'|'departed'|'landed'|'cancelled'|'diverted'|'unknown'} WatchPhase */
 
+const NO_UPDATE_WORD = NO_UPDATE.text.toLowerCase();
+
 /**
  * The phase a status WORD describes, in every vocabulary a watch sees: the board's display labels
- * ("Expected", "En Route", "Arrived"), /api/flight-times' generic text ("en-route",
+ * ("Expected", "En Route", "Arrived", "No update"), /api/flight-times' generic text ("en-route",
  * "canceled_uncertain"), and the "Likely Canceled" an older saved watch may hold.
  *
  * "estimated" is pre-departure: api/schedule.ts's FR24 normalizer maps estimated/delayed to it, and
@@ -31,7 +34,7 @@ import { isLikelyCanceledText } from './cancellation.js';
 export function phaseOfStatusText(text) {
   const s = String(text || '').trim().toLowerCase();
   if (!s || s === 'unknown' || s === 'n/a' || s === 'scheduled?' || s === '—' || s === '-') return 'unknown';
-  if (isLikelyCanceledText(s)) return 'likely_canceled';
+  if (s === NO_UPDATE_WORD || isLikelyCanceledText(s)) return 'likely_canceled';
   if (s.includes('cancel')) return 'cancelled';
   if (s.includes('divert')) return 'diverted';
   if (s.includes('landed') || s.includes('arrived')) return 'landed';

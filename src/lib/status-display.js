@@ -10,6 +10,8 @@
 //    title-cased defensively.
 
 /** True when a status string looks like a raw machine token rather than display text. */
+import { NO_UPDATE } from './schedule-status.js';
+
 export function looksRawStatusText(text) {
   if (!text || typeof text !== 'string') return true;
   if (/_/.test(text)) return true;
@@ -58,7 +60,7 @@ export function displayScheduleStatus(status) {
   const presumed = !!(status.presumed ?? status.inferred);
 
   // 'canceled_uncertain' is the key an older stored classification carries: the same "No update".
-  if (key === 'canceled_uncertain') return { text: 'No update', cls: 'scheduled', presumed: false, asOf: true };
+  if (key === 'canceled_uncertain') return { text: NO_UPDATE.text, cls: NO_UPDATE.cls, presumed: false, asOf: true };
   if (key === 'unknown') {
     // A provider gap, not a real state: the flight is on the schedule and there is no live update.
     // It reads "Scheduled", or the classifier's label ("No update" when the provider has no word on

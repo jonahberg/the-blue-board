@@ -16,7 +16,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 - **Such a row reads "No update" in neutral grey** on the boards, the hub pages, the flight page and saved watches. It is never presumed departed or landed from the clock alone, and never scored as a delay from the clock alone.
 - **Only confirmed cancellations count** on the board's Canceled card, the Delays tab, the hub pages, the brief and the disruption score.
 - **The schedule stat strip has an "N no update" chip** beside "presumed departed", for rows whose time has passed with no word. The cards and chips still add up to the board total.
-- **A watch saved while a flight read "Likely Canceled" now reads "No update".** Entering that state never sent an alert, and still does not.
+- **A watch saved while a flight read "Likely Canceled" now reads "No update".** Entering that state never sent an alert, and still does not. When the provider's word comes back the watch shows it ("Expected", "Departed"), as it did before.
 
 ### Removed
 - **`cancellationsLikely` and `likelyCanceledSeenFlying` are gone from `/api/irops`,** with the "+N unconfirmed" line and the footnote on the Delays tab, the "likely canceled (unconfirmed)" figure on hub pages, and the "Possibly canceled, not confirmed" wording on the flight page.

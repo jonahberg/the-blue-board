@@ -16,7 +16,7 @@ describe('watch-rules: phases', () => {
       departed: ['Departed', 'departed', 'En Route', 'En route', 'en-route', 'Enroute', 'Approaching', 'airborne', 'active'],
       landed: ['Landed', 'landed', 'Arrived', 'arrived'],
       cancelled: ['Canceled', 'cancelled', 'CANCELED'],
-      likely_canceled: ['Likely Canceled', 'canceled_uncertain', 'CanceledUncertain'],
+      likely_canceled: ['No update', 'no update', 'Likely Canceled', 'canceled_uncertain', 'CanceledUncertain'],
       diverted: ['Diverted'],
       unknown: ['', 'Unknown', 'N/A', '—', null, undefined],
     };

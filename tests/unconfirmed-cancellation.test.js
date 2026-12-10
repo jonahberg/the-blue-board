@@ -14,7 +14,14 @@ import { phaseOfStatusText, isSilentPhase } from '../src/lib/watch-rules.js';
 import { buildScheduleRow } from '../src/lib/schedule-row-model.js';
 import { flightVerdict } from '../src/lib/flight-verdict.js';
 import { hubBoardTotals } from '../src/lib/hub-board.js';
-import { readWatched } from '../src/lib/watch-utils.js';
+import {
+  applyWatchChanges,
+  evaluateWatchObservation,
+  isSignificantStatusChange,
+  observationFromBoardRow,
+  observationFromFlightTimes,
+  readWatched,
+} from '../src/lib/watch-utils.js';
 import { computeMetrics } from '../api/irops.js';
 
 // When the comparison with the other source was made.
@@ -167,5 +174,100 @@ describe('rows the provider has no word on (CanceledUncertain)', () => {
     const board = applySightingsToBoard({ dir: 'departures', flights: [fl] }, sightings, SAMPLE_SEC * 1000);
     expect(shown(board.flights[0]).text).toBe('Departed');
     expect(cancellationKind(board.flights[0])).toBeNull();
+  });
+});
+
+// A watch follows a flight through the provider's no-word state the way it followed "Likely
+// Canceled" before v1.37.4: the state is never news, the provider's word coming back replaces it
+// quietly, and a departure or a confirmed cancellation from it alerts once. Only the word differs.
+describe('a watch on a flight the provider has no word on', () => {
+  const fl = ua5090();
+  const dep = fl.time.scheduled.departure;
+  const now = beforeItsTime(fl); // the flight is still ahead
+  const nowMs = now * 1000;
+  const saved = (status) => [{ flight: 'UA5090', route: 'DEN→SHR', status, ts: nowMs - 60_000, dep }];
+  const withStatus = (generic, text, time = fl.time) => ({
+    ...fl,
+    time,
+    status: { generic: { status: { text: generic, diverted: false }, type: generic }, text, icon: '', live: false },
+  });
+  const expected = withStatus('scheduled', 'expected');
+  const canceled = withStatus('canceled', 'canceled');
+  /** The board path: a row, classified, as the Schedule tab hands it to the watch. */
+  const boardSays = (row, nowSec = now) => observationFromBoardRow(row, classifySchedStatus(row, 'departures', nowSec));
+  /** The My Flights path: the flight as /api/flight-times answers for it. */
+  const flightTimes = (status, atMs = nowMs) => observationFromFlightTimes({
+    success: true, flight: 'UA5090', status, cancelled: status === 'canceled', diverted: false,
+    origin: { iata: 'DEN', gate: '', tz: 'America/Denver' }, destination: { iata: 'SHR', tz: 'America/Denver' },
+    departure: { gate: { scheduled: new Date(dep * 1000).toISOString(), estimated: '', actual: '' }, takeoff: {} },
+    arrival: { gate: { scheduled: new Date(fl.time.scheduled.arrival * 1000).toISOString(), estimated: '', actual: '' }, landing: {} },
+    registration: '',
+  }, null, atMs);
+  /** Each observation through the in-tab rule, as the watch provider applies it: what it said, what it stored. */
+  function follow(list, observations, atMs = nowMs) {
+    const steps = [];
+    for (const obs of observations) {
+      const r = evaluateWatchObservation(list[0], obs, atMs);
+      if (r.change) list = applyWatchChanges(list, [r.change], atMs);
+      steps.push([r.notify, list[0].status]);
+    }
+    return steps;
+  }
+
+  it('made from a "No update" row, it reads "Expected" once the board says so, without an alert', () => {
+    const word = shown(fl, now).text; // what the row's watch button saves
+    expect(word).toBe('No update');
+    expect(follow(saved(word), [boardSays(expected)])).toEqual([[null, 'Expected']]);
+  });
+
+  it('on the My Flights path: Expected, then no word, then Scheduled, ends on "Scheduled"', () => {
+    expect(follow(saved('Expected'), [flightTimes('canceled_uncertain'), flightTimes('scheduled')]))
+      .toEqual([[null, 'No update'], [null, 'Scheduled']]);
+  });
+
+  it('saved as "Likely Canceled" by an older build, it reads "No update", then "Expected" when the word comes back', () => {
+    const list = readWatched({ getItem: () => JSON.stringify(saved('Likely Canceled')) });
+    expect(list[0].status).toBe('No update');
+    expect(follow(list, [boardSays(expected)])).toEqual([[null, 'Expected']]);
+  });
+
+  it('never alerts on entering the state, on leaving it for the provider\'s word, or on an old "Likely Canceled" read as "No update"', () => {
+    // Scheduled → no word, on both paths.
+    expect(follow(saved('Expected'), [boardSays(fl)]).map(([n]) => n)).toEqual([null]);
+    expect(follow(saved('Expected'), [flightTimes('canceled_uncertain')]).map(([n]) => n)).toEqual([null]);
+    // No word → scheduled, on both paths.
+    expect(follow(saved('No update'), [boardSays(expected)]).map(([n]) => n)).toEqual([null]);
+    expect(follow(saved('No update'), [flightTimes('scheduled')]).map(([n]) => n)).toEqual([null]);
+    // An old "Likely Canceled", first read, while the provider still has no word.
+    const old = readWatched({ getItem: () => JSON.stringify(saved('Likely Canceled')) });
+    expect(follow(old, [boardSays(fl), flightTimes('canceled_uncertain')]).map(([n]) => n)).toEqual([null, null]);
+    expect(isSignificantStatusChange('Likely Canceled', 'No update')).toBe(false);
+  });
+
+  it('a departure from it alerts once: an actual time on the row, or the live feed seeing it fly', () => {
+    const atSec = dep + 15 * 60;
+    const timed = { ...fl, time: { ...fl.time, real: { departure: dep + 600, arrival: null } } };
+    expect(follow(saved('No update'), [boardSays(timed, atSec), boardSays(timed, atSec)], atSec * 1000))
+      .toEqual([['status', 'Departed'], [null, 'Departed']]);
+
+    const airborneMs = atSec * 1000;
+    const sightings = new Map([['UA5090', { reg: 'N964SW', origin: 'DEN', dest: 'SHR', seenAtMs: airborneMs, airborneAtMs: airborneMs }]]);
+    const seen = applySightingsToBoard({ dir: 'departures', flights: [fl] }, sightings, SAMPLE_SEC * 1000).flights[0];
+    expect(follow(saved('No update'), [boardSays(seen, SAMPLE_SEC), boardSays(seen, SAMPLE_SEC)], SAMPLE_SEC * 1000))
+      .toEqual([['status', 'Departed'], [null, 'Departed']]);
+  });
+
+  it('a confirmed cancellation from it alerts once, on the board and on the My Flights path', () => {
+    expect(follow(saved('No update'), [boardSays(canceled), boardSays(canceled)]))
+      .toEqual([['status', 'Canceled'], [null, 'Canceled']]);
+    expect(follow(saved('No update'), [flightTimes('canceled'), flightTimes('canceled')]))
+      .toEqual([['status', 'Canceled'], [null, 'Canceled']]);
+  });
+
+  it('the board\'s no-word row is the no-word state to a watch, as the "Likely Canceled" row was', () => {
+    expect(boardSays(fl)).toMatchObject({ flight: 'UA5090', phase: 'likely_canceled', text: 'No update', dep });
+    expect(follow(saved('Expected'), [boardSays(fl)])).toEqual([[null, 'No update']]);
+    // A row that only says "Unknown" is still pipeline noise, not the provider's no-word state.
+    expect(boardSays(withStatus('', 'unknown'))).toBeNull();
   });
 });

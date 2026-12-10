@@ -81,8 +81,9 @@ function cap(text) {
 }
 
 // The provider has no word on the flight (its "CanceledUncertain"). Neutral, and never presumed
-// departed or landed from the clock: some of these flights have not left.
-const NO_UPDATE = Object.freeze({ text: 'No update', label: 'No update', cls: 'scheduled', key: 'unknown' });
+// departed or landed from the clock: some of these flights have not left. Its words are also the
+// watch's (src/lib/watch-rules.js, src/lib/watch-utils.js).
+export const NO_UPDATE = Object.freeze({ text: 'No update', label: 'No update', cls: 'scheduled', key: 'unknown' });
 
 // Base classification from provider status text. Mirrors the original inline
 // classifySchedStatus logic exactly; the time-aware override is layered on top below.

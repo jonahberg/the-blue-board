@@ -1,5 +1,5 @@
 // v1.12.0 — /api/irops scores boards with the seen-airborne override applied, using sightings it
-// WAITS for (a cold lambda must not count every seen-flying Likely Canceled as a cancellation).
+// WAITS for (a cold lambda must not miss that a "No update" flight the feed saw fly departed).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const sightingsMock = vi.hoisted(() => ({ map: new Map(), calls: 0 }));
@@ -38,7 +38,7 @@ describe('/api/irops — seen-airborne override', () => {
     });
     sightingsMock.map = new Map([
       ['UA1094', { reg: 'N12345', origin: 'ORD', dest: 'SFO', seenAtMs: (schedDep + 3 * 3600) * 1000, airborneAtMs: (schedDep + 3 * 3600) * 1000 }],
-      // Seen at ORD after its departure time, but only ever on the ground: still a likely cancellation.
+      // Seen at ORD after its departure time, but only ever on the ground: still "No update".
       ['UA2000', { reg: 'N54321', origin: 'ORD', dest: 'SFO', seenAtMs: (schedDep + 1 * 3600) * 1000, airborneAtMs: null }],
     ]);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
@@ -58,5 +58,8 @@ describe('/api/irops — seen-airborne override', () => {
     expect(res.body.hubMetrics.ORD).toMatchObject({ cancellations: 0 });
     expect(res.body.hubMetrics.ORD).not.toHaveProperty('likelyCanceledSeenFlying');
     expect(res.body.score).toBe(0);
+    // The overlay ran: the one the feed saw fly is now a departure (with no provider time); the
+    // unseen one is still "No update", which counts nowhere. Without the overlay this is 0.
+    expect(res.body.hubMetrics.ORD.departedWithoutTime).toBe(1);
   });
 });
