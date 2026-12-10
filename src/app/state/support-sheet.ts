@@ -79,12 +79,10 @@ export function useSupportSheet(): SupportSheetFrom | null {
  * desktop panel is open, and lets it in when the panel closes. One already on screen when the
  * panel opens stays (taking it away would move the map under the visitor's pointer).
  *
- * Dec 2 2026: the phone sheet is modal, and `useDeepUsePause` already keeps the email dialog from
- * opening over any open dialog, the panel included (its content is a `role="dialog"`). The two
- * strips in the engagement slot (the support strip and the email strip, the deep-use asks) check
- * nothing of the kind: on their moment they would arrive at the foot of the window while the
- * visitor is reading the amounts at its top. They ask this instead. Keyed on the desktop panel
- * alone, so nothing changes under the phone sheet.
+ * The two strips in the engagement slot (the support strip and the email strip, the deep-use
+ * asks) would otherwise arrive at the foot of the window on their moment while the visitor is
+ * reading the amounts at its top. They ask this. Keyed on the desktop panel alone: the phone
+ * sheet is modal, so nothing changes under it.
  */
 export function useHeldWhileSupportPanelOpen(ready: boolean): boolean {
   const panelOpen = useSupportSheet() === 'desktop-header';

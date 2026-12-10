@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
- * The deep-use support ask as a STRIP (Nov 2026; it replaced the Oct 2026 donation modal), with
- * the real store, trigger, latch, email strip and UI provider, and a stubbed /api/support-status:
- *   1. same moment, same latch, same quiet periods and key, same `donate_prompt` events and
- *      `deep-use-prompt` label as the modal had;
+ * The deep-use support ask, a STRIP in the engagement slot, with the real store, trigger, latch,
+ * email strip and UI provider, and a stubbed /api/support-status:
+ *   1. the deep-use moment and latch, the `bb_donate_prompt` quiet periods (30 days once shown or
+ *      dismissed, 90 after a tap), the `donate_prompt` events and the `deep-use-prompt` label; a
+ *      quiet outline button;
  *   2. its words are true or absent: not covered / covered / unknown, and no strip at all when
  *      every day of the month is covered;
  *   3. the personal count: counted from flight-panel opens, deduped per page load, shown only
@@ -37,7 +38,6 @@ import {
   donatePromptRecord,
   parseDonatePromptRecord,
 } from '../src/lib/donate-prompt.js';
-import { EMAIL_PROMPT_STORAGE_KEY, emailPromptRecord } from '../src/lib/email-prompt.js';
 import { TRIGGER_TIME_MS } from '../src/lib/engagement.js';
 import { supportAmountUrl, supportUrl } from '../src/lib/support-link.js';
 import { POST_TRIGGER_TIME_MS } from '../src/lib/support-moment.js';
@@ -194,6 +194,42 @@ describe('SupportStrip — the moment and the manners it kept', () => {
     expect(emailStrip()).toBeNull();
   });
 
+  it('shown counts as asked: a strip left alone stores `later` when it appears and stays away from the next page loads for 30 days', async () => {
+    render(tree());
+    await reachDeepUse();
+    expect(ask()).not.toBeNull();
+    const shownAt = Date.now();
+    // Neither dismissed nor tapped: the record is already there.
+    expect(stored()).toEqual({ outcome: 'later', at: shownAt });
+
+    // The next page load, a minute later, and its own deep-use moment: no support strip.
+    cleanup();
+    resetDeepUseAsk(() => 0);
+    resetEngagement();
+    resetSupportStatus();
+    render(tree());
+    await reachDeepUse();
+    expect(ask()).toBeNull();
+    expect(donateEvents()).toEqual(['shown']);
+
+    // Thirty days after it was shown, it may come back.
+    cleanup();
+    vi.setSystemTime(shownAt + DONATE_LATER_COOLDOWN_MS);
+    localStorage.setItem('bb_waitlist_submitted', 'true');
+    resetDeepUseAsk(() => 0);
+    resetEngagement();
+    resetSupportStatus();
+    render(tree());
+    await reachDeepUse();
+    expect(ask()).not.toBeNull();
+  });
+
+  it('its button is a quiet secondary control: an outline button, not the filled primary', async () => {
+    render(tree());
+    await reachDeepUse();
+    expect(ask()!.getAttribute('data-variant')).toBe('outline');
+  });
+
   it('the button stores `donate` (90 days) and reports donate', async () => {
     render(tree());
     await reachDeepUse();
@@ -204,14 +240,20 @@ describe('SupportStrip — the moment and the manners it kept', () => {
     expect(donateEvents()).toEqual(['shown', 'donate']);
   });
 
-  it('honours the modal\'s quiet periods already stored under bb_donate_prompt', async () => {
+  it('honours the quiet periods already stored under bb_donate_prompt, a tap\'s and a dismiss\'s', async () => {
     expect(STORAGE_KEYS.donatePrompt).toBe(DONATE_PROMPT_STORAGE_KEY);
-    localStorage.setItem(DONATE_PROMPT_STORAGE_KEY, donatePromptRecord('donate', Date.now() - 60 * DAY));
-    localStorage.setItem(EMAIL_PROMPT_STORAGE_KEY, emailPromptRecord(Date.now() - 3 * DAY));
-    render(tree());
-    await reachDeepUse();
-    expect(ask()).toBeNull();
-    expect(emailStrip()).not.toBeNull();
+    for (const record of [donatePromptRecord('donate', Date.now() - 60 * DAY), `later:${Date.now() - 20 * DAY}`]) {
+      cleanup();
+      localStorage.clear();
+      resetDeepUseAsk(() => 0);
+      resetEngagement();
+      localStorage.setItem(DONATE_PROMPT_STORAGE_KEY, record);
+      render(tree());
+      await reachDeepUse();
+      expect(ask()).toBeNull();
+      // The email strip is the ask instead.
+      expect(emailStrip()).not.toBeNull();
+    }
     expect(donateEvents()).toEqual([]);
   });
 
@@ -392,7 +434,7 @@ describe('SupportStrip — the early moments (Nov 22 2026)', () => {
     expect(stored()?.outcome).toBe('later');
   });
 
-  it('a post visit whose latch picked the email ask: no strip early, and no other ask early either', async () => {
+  it('a post visit whose latch picked the email ask: nothing early; the email strip at T1', async () => {
     arriveOn('/?utm_medium=social', 0.99);
     render(tree());
     act(() => vi.advanceTimersByTime(POST_TRIGGER_TIME_MS));
@@ -401,8 +443,9 @@ describe('SupportStrip — the early moments (Nov 22 2026)', () => {
     expect(deepUseAskThisVisit()).toBe('email');
     expect(ask()).toBeNull();
     expect(emailStrip()).toBeNull();
-    act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
+    act(() => vi.advanceTimersByTime((TRIGGER_TIME_MS as number) - POST_TRIGGER_TIME_MS));
     await flush();
+    expect(emailStrip()).not.toBeNull();
     expect(ask()).toBeNull();
     expect(donateEvents()).toEqual([]);
   });
@@ -484,16 +527,15 @@ describe('SupportStrip — the early moments (Nov 22 2026)', () => {
     expect(ask()).toBeNull();
   });
 
-  it('a waitlist visit: the second flight brings up nothing; the email strip still waits for T1', async () => {
+  it('an email visit: the second flight brings up nothing; the email strip still waits for T1', async () => {
     localStorage.setItem(DONATE_PROMPT_STORAGE_KEY, donatePromptRecord('later', Date.now() - 3 * DAY));
-    localStorage.setItem(EMAIL_PROMPT_STORAGE_KEY, emailPromptRecord(Date.now() - 3 * DAY));
     render(tree());
     act(() => selectFlight(flight(1)));
     act(() => selectFlight(flight(2)));
     act(() => selectFlight(null));
     act(() => vi.advanceTimersByTime(T2_SETTLE_MS));
     await flush();
-    expect(deepUseAskThisVisit()).toBe('waitlist');
+    expect(deepUseAskThisVisit()).toBe('email');
     expect(ask()).toBeNull();
     expect(emailStrip()).toBeNull();
     act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));

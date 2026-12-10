@@ -13,8 +13,8 @@
  *   3. focus goes to the panel on open, and back to the control on Escape, on a second click on
  *      the control and on a click outside onto nothing focusable; About is one click away;
  *   4. the tooltip stays shut while the panel is open; narrowing below `md` closes it;
- *   5. while it is open no deep-use ask arrives beside it (the support strip, the email strip) or
- *      over it (the email dialog); each comes once it closes, and a strip already showing stays.
+ *   5. while it is open no deep-use ask arrives beside it (the support strip, the email strip);
+ *      each comes once it closes, and a strip already showing stays.
  * No Stripe URL is typed here: every expected href comes from the helpers that build them.
  */
 
@@ -39,8 +39,6 @@ const { SUPPORT_PANEL_QUERY } = await import('../src/app/features/SupportPanel')
 const { default: DisclaimerDialog } = await import('../src/app/features/DisclaimerDialog');
 const { default: SupportStrip } = await import('../src/app/features/SupportStrip');
 const { default: WaitlistStrip } = await import('../src/app/features/WaitlistStrip');
-const { default: WaitlistDialog } = await import('../src/app/features/WaitlistDialog');
-const { default: EmailPrompt } = await import('../src/app/features/EmailPrompt');
 const { UiProvider } = await import('../src/app/state/ui');
 const { PrefsProvider } = await import('../src/app/state/prefs');
 const { resetSupportSheet, useSupportSheet } = await import('../src/app/state/support-sheet');
@@ -50,8 +48,7 @@ const { resetEngagement } = await import('../src/app/state/engagement');
 const { HELP_COVER_LABEL, supportStatusFromRows } = await import('../src/lib/cover-a-day.js');
 const { supportAmountUrl, supportUrl } = await import('../src/lib/support-link.js');
 const { SUPPORT_CLICK_EVENT, installSupportClickTracking } = await import('../src/lib/support-tracking.js');
-const { DONATE_PROMPT_STORAGE_KEY, DONATE_QUIET_MS, donatePromptRecord } = await import('../src/lib/donate-prompt.js');
-const { EMAIL_PROMPT_STORAGE_KEY } = await import('../src/lib/email-prompt.js');
+const { DONATE_PROMPT_STORAGE_KEY, donatePromptRecord } = await import('../src/lib/donate-prompt.js');
 const { TRIGGER_TIME_MS } = await import('../src/lib/engagement.js');
 
 // Nov 10 2026, noon Central.
@@ -401,9 +398,7 @@ describe('SupportPanel — the desktop header opens the amounts', () => {
   });
 });
 
-// ── Item 8: nothing pounces beside or over the open panel ──
-
-const EMAIL = 0.61;
+// ── Item 8: nothing pounces beside the open panel ──
 
 function asksTree() {
   return (
@@ -416,8 +411,6 @@ function asksTree() {
           </button>
           <SupportStrip />
           <WaitlistStrip />
-          <WaitlistDialog />
-          <EmailPrompt />
         </UiProvider>
       </PrefsProvider>
     </TooltipProvider>
@@ -426,7 +419,6 @@ function asksTree() {
 
 const supportStrip = () => document.querySelector('a[data-support="deep-use-prompt"]');
 const emailStrip = () => screen.queryByRole('button', { name: 'Get updates' });
-const emailDialog = () => screen.queryByRole('dialog', { name: /Stay in the loop/ });
 const events = (name: string) => track.mock.calls.filter(([n]) => n === name).map(([, data]) => data);
 
 async function fakeOpenPanel() {
@@ -443,12 +435,6 @@ async function fakeEscape() {
   act(() => vi.advanceTimersByTime(0));
   await flush();
   expect(panel()).toBeNull();
-}
-
-/** The pause the email dialog waits for, plus one poll and Radix's open. */
-function pause() {
-  act(() => vi.advanceTimersByTime(DONATE_QUIET_MS + 1000));
-  act(() => vi.advanceTimersByTime(0));
 }
 
 async function reachDeepUse() {
@@ -523,34 +509,19 @@ describe('SupportPanel — no deep-use ask arrives while it is open', () => {
     expect(events('donate_prompt')).toEqual([{ action: 'shown', trigger: 'time' }]);
   });
 
-  it('the email dialog does not open over the panel, and opens after a pause once it has closed', async () => {
-    resetDeepUseAsk(() => EMAIL);
-    render(asksTree());
-    await fakeOpenPanel();
-    await reachDeepUse();
-    for (let i = 0; i < 10; i += 1) pause();
-    expect(deepUseAskThisVisit()).toBe('email');
-    expect(emailDialog()).toBeNull();
-    expect(events('email_prompt')).toEqual([]);
-    await fakeEscape();
-    pause();
-    expect(emailDialog()).not.toBeNull();
-    expect(events('email_prompt')).toEqual([{ action: 'shown' }]);
-  });
-
-  it('the email strip waits for the panel to close', async () => {
-    localStorage.setItem(EMAIL_PROMPT_STORAGE_KEY, `later:${Date.now()}`);
+  it('the email strip waits for the panel to close, and only then counts as shown', async () => {
     localStorage.setItem(DONATE_PROMPT_STORAGE_KEY, donatePromptRecord('later', Date.now() - 3 * DAY));
     render(asksTree());
     await fakeOpenPanel();
     await reachDeepUse();
     act(() => vi.advanceTimersByTime(60_000));
     await flush();
-    expect(deepUseAskThisVisit()).toBe('waitlist');
+    expect(deepUseAskThisVisit()).toBe('email');
     expect(emailStrip()).toBeNull();
-    expect(events('waitlist_strip')).toEqual([]);
+    expect(events('email_prompt')).toEqual([]);
+    expect(localStorage.getItem('bb_email_prompt')).toBeNull();
     await fakeEscape();
     expect(emailStrip()).not.toBeNull();
-    expect(events('waitlist_strip')).toEqual([{ action: 'shown' }]);
+    expect(events('email_prompt')).toEqual([{ action: 'shown' }]);
   });
 });

@@ -1,22 +1,19 @@
-// ═══ DEEP-USE EMAIL PROMPT — WHEN IT MAY BE THE ASK ═══
-// Owner, Oct 28 2026: heavy users are asked to donate a bit more than half the time and to
-// sign up for email a bit less than half the time (`chooseDeepUseAsk`, deep-use-ask.js).
-// The email ask is the existing "Stay in the loop" dialog (`WaitlistDialog.tsx`), opened
-// with the deep-use modal manners: after a pause, never over another dialog, never into a
-// hidden tab (`donatePromptMayOpen`). The Oct 2026 donation modal set them; since Nov 2026 the
-// support ask is a strip (`SupportStrip.tsx`) and this is the only modal that keeps them.
+// ═══ DEEP-USE EMAIL ASK — WHEN IT MAY BE THE ASK ═══
+// Heavy users are asked to cover a day a bit more than half the time and to sign up for email a
+// bit less than half the time (`chooseDeepUseAsk`, deep-use-ask.js). The email ask is the "Stay
+// in the loop" strip in the engagement slot (`WaitlistStrip.tsx`). Nothing opens by itself: the
+// sign-up dialog (`WaitlistDialog.tsx`) opens only on request, from the strip's button or the
+// `?waitlist=1` link.
 //
-// Why it came back as a modal: the auto-opening dialog brought in 188 of the first 192
-// signups. From Oct 4 the passive triggers revealed a strip instead, and from Oct 6 the
-// donation modal took the deep-use moment whenever it was eligible, so the strip almost
-// never showed (0 opens in 191 showings from Oct 7) and signups stopped at zero.
+// Shown counts as asked: the strip stores this ask's record when it appears, so one the visitor
+// leaves alone stays away for 30 days, as a "no" does.
 
 import { WAITLIST_STRIP_COOLDOWN_MS } from './waitlist-gate.js';
 
 /** Stored as `<outcome>:<epoch ms>`, e.g. `later:1791300000000` — `bb_donate_prompt`'s shape. */
 export const EMAIL_PROMPT_STORAGE_KEY = 'bb_email_prompt';
 
-/** Closing the email ask without signing up quiets it for 30 days. */
+/** Once the email strip has been shown, the email ask stays quiet for 30 days. */
 export const EMAIL_PROMPT_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
@@ -32,8 +29,9 @@ export function parseEmailPromptRecord(raw) {
 }
 
 /**
- * What to store when the email ask closes without a signup. (A signup needs no record of
- * its own: `bb_waitlist_submitted` already retires every email ask for good.)
+ * What to store when the email strip appears. It keeps the `later` outcome, so every record of
+ * this key counts the same. (A signup needs no record of its own: `bb_waitlist_submitted` already
+ * retires every email ask for good.)
  * @param {number} [now]
  */
 export function emailPromptRecord(now = Date.now()) {
@@ -45,13 +43,12 @@ export function emailPromptRecord(now = Date.now()) {
  *
  *   - never once the visitor has given an email — `bb_waitlist_submitted`, or the
  *     in-memory `submitted` flag, which outlives a failed storage write;
- *   - not within 30 days of closing this ask (`bb_email_prompt`);
- *   - not within 30 days of saying no to the strip or to a dialog they opened themselves
- *     (`bb_waitlist_dismissed`, the strip's own window): "a dismissal of either surface
- *     silences both", and a "no" on the quiet strip must not be answered with a modal.
+ *   - not within 30 days of the strip being shown (`bb_email_prompt`);
+ *   - not within 30 days of saying no to the strip or to the dialog (`bb_waitlist_dismissed`,
+ *     the strip's own window): a dismissal of either surface silences both.
  *
  * Fails CLOSED, like `donatePromptEligible`: without a working store there is nowhere to
- * remember a "no", and an ask that can't remember one would open on every visit.
+ * remember a "no", and an ask that can't remember one would show on every visit.
  *
  * @param {{getItem: Function}|null|undefined} storage
  * @param {number} [now]

@@ -23,11 +23,11 @@ export const STORAGE_KEYS = {
   waitlistDismissed: 'bb_waitlist_dismissed',
   bmacDismissed: 'bb-bmac-dismissed',
   /**
-   * The deep-use support ask's answer (Oct 2026, new — not a legacy key): written by the donation
-   * modal until Nov 2026, by the "cover a day" strip since, same key and format.
+   * The deep-use support ask's record (not a legacy key): `later` once the "cover a day" strip has
+   * been shown or dismissed, `donate` after a tap on its button (src/lib/donate-prompt.js).
    */
   donatePrompt: 'bb_donate_prompt',
-  /** The deep-use email ask's "not now" (Oct 28 2026, new — not a legacy key). */
+  /** The deep-use email ask's record (not a legacy key): `later` once its strip has been shown. */
   emailPrompt: 'bb_email_prompt',
   newsDismissedSlug: 'news_dismissed_slug',
   schedPreloadTs: 'bb_sched_preload_ts',

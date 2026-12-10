@@ -21,7 +21,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import BmacToast from './features/BmacToast';
-import EmailPrompt from './features/EmailPrompt';
 import LegalPopover from './features/LegalPopover';
 import NewsBanner from './features/NewsBanner';
 import SupportStrip from './features/SupportStrip';
@@ -191,9 +190,8 @@ function DashboardShell() {
           the ticker and the hub strip.
 
           The slot shows ONE line at a time, at every width, the first one present in this
-          order: the "cover a day" support strip (the deep-use ask on the visits it is chosen),
-          the waitlist strip (once its triggers fire, on visits when neither the support strip
-          nor the email dialog is the ask), the news, the tip. The others wait their turn and
+          order: the "cover a day" support strip and the "Stay in the loop" waitlist strip (the
+          two deep-use asks, one per visit), the news, the tip. The others wait their turn and
           come back as the one above is dismissed. Three stacked lines were ~100 px of a 780 px phone (audit
           Oct 3 2026), so phones got the rule first; on a 900 px desktop the news, the tip and
           the attribution were ~110 px under the map (Nov 2026), so it now holds everywhere.
@@ -230,9 +228,6 @@ function DashboardShell() {
       </Suspense>
       <LegalPopover />
       <BmacToast />
-      {/* The deep-use asks: ONE per visit, on the email strip's trigger — the support strip
-          in the slot above, or (EmailPrompt) the waitlist dialog, opened after a pause. */}
-      <EmailPrompt />
       <IropsAnnouncer />
     </div>
   );

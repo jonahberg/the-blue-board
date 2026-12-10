@@ -4,6 +4,23 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.8] - 2026-12-09
+
+**The email pop-up no longer opens by itself, and the money and email asks are quieter.**
+
+### Changed
+- **The "Stay in the loop" pop-up is now a one-line strip under the board.** It appears at the moment the pop-up used to open, and the sign-up form opens only when a visitor taps "Get updates". Nothing covers the board any more.
+- **An ask that was shown counts as asked.** Each strip now stays away for 30 days once it has appeared, even when nobody touches it. Before, a strip left alone came back on the next page load.
+- **Both strips' buttons are outline buttons, not filled blue,** and both strips sit in one shared band of the same height (`src/app/features/engagement-band.ts`).
+- **`email_prompt` analytics:** `shown` now means the strip appeared, a new `open` means the button was tapped, `later` is the strip's ✕, `submit` is unchanged. `waitlist_strip` no longer fires.
+- **Why:** in the 30 days to Dec 8 the pop-up opened 252 times, was dismissed 165 times and collected 8 addresses; the money strip was shown 914 times and its button tapped 6 times. The owner asked for both asks to stay but be less prominent. Expect fewer sign-ups than the pop-up's 8 a month.
+
+### Unchanged
+- When the asks appear, the 60/40 split between them, one ask per visit, the 90 days after a tap on the money button, and every other support link (header, flight page, landed toast).
+
+### Removed
+- **`EmailPrompt.tsx`** and the rule that held the money strip back while the pop-up was open.
+
 ## [1.37.3] - 2026-12-09
 
 **The site now has an About page and a Contact page, linked from the footer of every content page.**

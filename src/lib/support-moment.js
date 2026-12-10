@@ -1,6 +1,6 @@
 // ═══ THE SUPPORT STRIP'S EARLY MOMENTS (Nov 22 2026) ═══
 // The deep-use trigger (`state/deep-use.ts`: T1, five minutes of use; T2, 20/30 engagement
-// clicks) latches ONE ask per page load: the "cover a day" support strip, the email dialog or the
+// clicks) latches ONE ask per page load: the "cover a day" support strip or the
 // email strip (`chooseDeepUseAsk`, src/lib/deep-use-ask.js). From Nov 12 to Nov 22 2026 about
 // 4,100 visitors came; the strip was shown to 374 of them (9%), tapped 4 times, and 2 paid, both
 // $17, both during a network meltdown, when the site was most useful: the five-minute and click
@@ -19,8 +19,8 @@
 //
 // Nothing else moves. The same latch is rolled (same dice, same eligibility, the same
 // `bb_donate_prompt` quiet periods), only possibly sooner. If it lands on 'donate', an early moment
-// shows the strip now and that is this visit's one ask. If it lands on 'email' or 'waitlist', the
-// early moments do nothing, and that ask waits for T1/T2 with all its manners.
+// shows the strip now and that is this visit's one ask. If it lands on 'email', the early moments
+// do nothing, and the email strip waits for T1/T2.
 //
 // The strip's `donate_prompt` events carry which moment brought it up (`trigger`): one of
 // SUPPORT_STRIP_TRIGGERS, never a URL, a referrer or a flight number.
@@ -118,9 +118,9 @@ export function firstTrigger(current, next) {
 /**
  * May the support strip show now? Only when this visit's latched ask is the strip ('donate') and
  * one of its moments has fired. An early moment ('flights', 'post') never brings up another ask:
- * the email dialog and the email strip wait for T1/T2 on their own.
+ * the email strip waits for T1/T2 on its own.
  *
- * @param {{ask: 'donate'|'email'|'waitlist'|null|undefined, trigger: string|null|undefined}} s
+ * @param {{ask: 'donate'|'email'|null|undefined, trigger: string|null|undefined}} s
  * @returns {boolean}
  */
 export function supportStripMayShow({ ask, trigger }) {

@@ -37,14 +37,12 @@ const WELCOME_EMAIL_WINDOW_MS = 24 * 60 * 60 * 1000;
 // break); the DB is the backstop for any writer that bypasses the API.
 // sql/020 revoked the anon grants and dropped the anon INSERT policy, but the waitlist_source_enum CHECK still binds every writer, so 019's constraint half still matters.
 //
-// Existing callers: 'popup' (the waitlist dialog opened by the ?waitlist=1
-// link — and, before Oct 2026, by its passive timers), 'dashboard' (the
-// dialog opened from the dashboard's "Stay in the loop" strip, which replaced
-// the passive popup; see src/app/features/WaitlistStrip.tsx) and 'deep-use'
-// (the dialog the dashboard opens by itself for a heavy user after a pause,
-// Oct 28 2026; see src/app/features/EmailPrompt.tsx). If you add a new
-// callsite that passes a different source, add it here AND in a sql/
-// migration (006, then 019 for 'deep-use') — both must allow it.
+// Callers: 'popup' (the waitlist dialog opened by the ?waitlist=1 link) and
+// 'deep-use' (the dialog opened from the dashboard's "Stay in the loop" strip,
+// the deep-use email ask; see src/app/features/WaitlistStrip.tsx). 'dashboard'
+// stays valid for rows and cached pages from before the strip sent 'deep-use'.
+// If you add a new callsite that passes a different source, add it here AND in
+// a sql/ migration (006, then 019 for 'deep-use') — both must allow it.
 const VALID_SOURCES = new Set([
   'popup',
   'hero',

@@ -1,7 +1,7 @@
 /**
- * The deep-use ask chooser (Oct 28 2026): among the asks eligible right now, donate with
- * probability 0.6 and email with 0.4; one eligible → that one; none → the strip; no store →
- * nothing. Plus the email ask's own eligibility rules.
+ * The deep-use ask chooser: among the asks eligible right now, donate with probability 0.6 and
+ * email with 0.4; one eligible → that one; none, or no store → no ask. Plus the email ask's own
+ * eligibility rules.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -43,7 +43,7 @@ describe('emailPromptEligible', () => {
     expect(emailPromptEligible(store({ [EMAIL_PROMPT_STORAGE_KEY]: 'garbage' }), now)).toBe(true);
   });
 
-  it('stays quiet for 30 days after the email ask is closed without a signup', () => {
+  it('stays quiet for 30 days after the email strip was shown: every `later` record counts the same', () => {
     expect(EMAIL_PROMPT_COOLDOWN_MS).toBe(30 * DAY);
     const at = (daysAgo) => store({ [EMAIL_PROMPT_STORAGE_KEY]: emailPromptRecord(now - daysAgo * DAY) });
     expect(emailPromptEligible(at(29), now)).toBe(false);
@@ -114,15 +114,15 @@ describe('chooseDeepUseAsk', () => {
     expect(random).not.toHaveBeenCalled();
   });
 
-  it('neither eligible → the strip, whose own gate (shouldShowWaitlistStrip) still decides', () => {
+  it('neither eligible → no ask this visit', () => {
     const random = dice(0.5);
-    expect(chooseDeepUseAsk(store({ ...donateQuiet, ...emailQuiet }), now, { random })).toBe('waitlist');
-    expect(chooseDeepUseAsk(store({ ...donateQuiet, bb_waitlist_submitted: 'true' }), now, { random })).toBe('waitlist');
+    expect(chooseDeepUseAsk(store({ ...donateQuiet, ...emailQuiet }), now, { random })).toBeNull();
+    expect(chooseDeepUseAsk(store({ ...donateQuiet, bb_waitlist_submitted: 'true' }), now, { random })).toBeNull();
     expect(random).not.toHaveBeenCalled();
   });
 
-  it('a store that throws on read fails both asks closed and falls back to the strip, whose gate also fails closed', () => {
-    expect(chooseDeepUseAsk(throwing, now, { random: dice(0) })).toBe('waitlist');
+  it('a store that throws on read fails both asks closed: no ask', () => {
+    expect(chooseDeepUseAsk(throwing, now, { random: dice(0) })).toBeNull();
   });
 
   it('asks nothing without a store', () => {

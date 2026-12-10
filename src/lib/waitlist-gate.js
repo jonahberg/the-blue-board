@@ -61,15 +61,15 @@ export function clicksReachedThreshold(clicks, triggerClicks) {
   return clicks === triggerClicks;
 }
 
-// ═══ THE "STAY IN THE LOOP" STRIP (Oct 2026) ═══
-// The passive triggers (T1: five minutes of use, T2: the click threshold) used to open the
-// waitlist as a MODAL over whatever the visitor was reading — the board, mid-scroll (phone
-// QA, Oct 3 2026). They now reveal a slim strip in the engagement slot below the panel
-// instead; the modal only ever opens because someone asked for it (`?waitlist=1`, or the
-// strip's own button). The storage keys are the dialog's — `bb_waitlist_submitted` and
-// `bb_waitlist_dismissed` — so a dismissal of either surface silences both. What changes is
-// the window: a strip that sits in view until dismissed is a bigger ask than a one-off modal,
-// so a "no" is honoured for 30 days, not the modal's 7.
+// ═══ THE "STAY IN THE LOOP" STRIP ═══
+// The deep-use email ask: on a visit the deep-use latch gives to email (src/lib/deep-use-ask.js),
+// the passive triggers (T1: five minutes of use, T2: the click threshold) reveal a slim strip in
+// the engagement slot below the panel. Nothing opens by itself; the modal opens only because
+// someone asked for it (`?waitlist=1`, or the strip's own button). This gate is the strip's own
+// "still wanted" check, re-read on every render: the storage keys are the dialog's —
+// `bb_waitlist_submitted` and `bb_waitlist_dismissed` — so a dismissal of either surface, or a
+// signup, takes the strip away. A strip that sits in view until dismissed is a bigger ask than a
+// one-off modal, so a "no" is honoured for 30 days, not the modal's 7.
 
 /** A dismissed or closed waitlist ask stays away from the strip for 30 days. */
 export const WAITLIST_STRIP_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
