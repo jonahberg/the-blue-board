@@ -1,6 +1,6 @@
 // ═══ HOME AIRPORT ═══
 // The viewer's home hub: drives the initial map centre/zoom, the Schedule tab's
-// default hub, the 🏠 marker in the hub-health bar and the tracker briefing.
+// default hub and the 🏠 marker in the hub-health bar.
 //
 // Extracted verbatim from src/dashboard/main.js (:298-309 read/write, :7577-7584 the
 // header-button cycle). Storage is injected so the module stays DOM-free.

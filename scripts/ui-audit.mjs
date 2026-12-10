@@ -23,7 +23,7 @@ import {
 // is (a `chromium_headless_shell-*/…/chrome-headless-shell` under ~/Library/Caches/ms-playwright).
 const BASE_URL = process.env.AUDIT_URL || 'https://theblueboard.co';
 
-// One page of every type the site ships (hubs + trackers + fleet + news + static pages).
+// One page of every type the site ships (hubs + fleet + news + static pages).
 // Slugs are real routes from the build; update them if a slug is retired.
 const PAGES = [
   { name: 'index',    path: '/' },
@@ -37,11 +37,6 @@ const PAGES = [
   { name: 'hubs-lax', path: '/hubs/lax' },
   { name: 'hubs-nrt', path: '/hubs/nrt' },
   { name: 'hubs-gum', path: '/hubs/gum' },
-  { name: 'trackers',        path: '/trackers' },
-  { name: 'tracker-atc',     path: '/trackers/atc' },
-  { name: 'tracker-united',  path: '/trackers/united-hubs' },
-  { name: 'tracker-atc-iah', path: '/trackers/atc/iah' },
-  { name: 'tracker-united-iah', path: '/trackers/united-hubs/iah' },
   { name: 'fleet',      path: '/fleet' },
   { name: 'fleet-type', path: '/fleet/787-9-dreamliner' },
   { name: 'news',       path: '/news' },

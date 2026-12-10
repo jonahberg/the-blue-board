@@ -8,18 +8,13 @@ import {
   getFleetRouteLastmodPaths,
   getHubRouteLastmodPaths,
   getLastModified,
-  getTrackerRouteLastmodPaths,
-  getTrackerDetailRouteLastmodPaths,
   homeLastmodPaths,
   hubIndexLastmodPaths,
   newarkLastmodPaths,
   newsIndexLastmodPaths,
   privacyLastmodPaths,
-  trackersIndexLastmodPaths,
   xmlEscape,
 } from '../lib/buildMetadata.js';
-import { trackerOrder } from '../data/trackers/index.js';
-import { atcHubDetailCodes, unitedHubDetailCodes } from '../lib/tracker-detail.js';
 import { SITE_URL as BASE_URL } from '../lib/site.js';
 
 function renderUrl(path: string, lastmod: string, changefreq: string, priority: string) {
@@ -54,26 +49,6 @@ export function GET() {
     renderUrl('/about', getLastModified(aboutLastmodPaths), 'yearly', '0.3'),
     renderUrl('/contact', getLastModified(contactLastmodPaths), 'yearly', '0.3'),
     renderUrl('/privacy', getLastModified(privacyLastmodPaths), 'yearly', '0.3'),
-    renderUrl('/trackers', getLastModified(trackersIndexLastmodPaths), 'weekly', '0.9'),
-    ...trackerOrder.map((slug: string) =>
-      renderUrl(`/trackers/${slug}`, getLastModified(getTrackerRouteLastmodPaths(slug)), 'weekly', '0.8')
-    ),
-    ...atcHubDetailCodes.map((code: string) =>
-      renderUrl(
-        `/trackers/atc/${code.toLowerCase()}`,
-        getLastModified(getTrackerDetailRouteLastmodPaths('atc')),
-        'weekly',
-        '0.7'
-      )
-    ),
-    ...unitedHubDetailCodes.map((code: string) =>
-      renderUrl(
-        `/trackers/united-hubs/${code.toLowerCase()}`,
-        getLastModified(getTrackerDetailRouteLastmodPaths('united-hubs')),
-        'weekly',
-        '0.7'
-      )
-    ),
     renderUrl('/news', getLastModified(newsIndexLastmodPaths), 'daily', '0.9'),
     // Per-article lastmod — the article's own date, so each entry has a distinct value: the day
     // it was last updated (`updated`, an "Update, …" note) or else its publication date. The

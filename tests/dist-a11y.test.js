@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import axe from 'axe-core';
 
 // Accessibility gate over the BUILT static pages (dist/**/*.html), so every page type — home,
-// 404, hubs, fleet, news, trackers, newark, privacy, about, contact — is checked in CI, not only by the manual
+// 404, hubs, fleet, news, newark, privacy, about, contact — is checked in CI, not only by the manual
 // `bun run ui-audit`. Runs axe-core inside jsdom against the exact HTML Vercel serves.
 //
 // jsdom has no layout, so `color-contrast` is disabled here (contrast needs computed colours
@@ -53,13 +53,12 @@ describe.skipIf(!hasDist)('built pages pass axe (structural rules)', () => {
 
   it('finds every page type in dist/', () => {
     const rel = pages.map((p) => relative(DIST, p));
-    for (const expected of ['index.html', '404.html', 'hubs.html', 'fleet.html', 'news.html', 'privacy.html', 'about.html', 'contact.html', 'newark.html', 'trackers.html']) {
+    for (const expected of ['index.html', '404.html', 'hubs.html', 'fleet.html', 'news.html', 'privacy.html', 'about.html', 'contact.html', 'newark.html']) {
       expect(rel).toContain(expected);
     }
     expect(rel.some((p) => p.startsWith('hubs/'))).toBe(true);
     expect(rel.some((p) => p.startsWith('fleet/'))).toBe(true);
     expect(rel.some((p) => p.startsWith('news/'))).toBe(true);
-    expect(rel.some((p) => p.startsWith('trackers/atc/'))).toBe(true);
   });
 
   it('the harness really runs axe (a known violation is reported)', async () => {
@@ -91,7 +90,7 @@ describe.skipIf(!hasDist)('share cards', () => {
     return out;
   }
 
-  // Seo.astro used to hard-code image/png while every hub/fleet/news/tracker page's og:image
+  // Seo.astro used to hard-code image/png while every hub/fleet/news page's og:image
   // is a .jpg (F40); it now derives the type from the file (src/lib/og-image-type.js).
   it('og:image:type matches the og:image file type on every page', () => {
     expect(mismatches()).toEqual([]);

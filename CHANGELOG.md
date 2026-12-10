@@ -4,6 +4,20 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.7] - 2026-12-09
+
+**The Trackers section is removed. Its old addresses forward to the hub pages.**
+
+### Removed
+- **`/trackers` and the pages under it are gone:** the hub projects tracker, the control tower tracker, their per-hub pages and their CSV and JSON downloads, with the data files and components behind them.
+- **The "Infrastructure watch" card is gone from the Delays tab,** and the "Construction & Modernization" box from each hub page.
+- **The Trackers link is gone** from the header, the phone menu, About, the 404 page, the legal popover, the sitemap, the RSS feed, llms.txt and the Markdown version of the homepage.
+- **Why:** the section took 116 of about 9,600 page views in the 30 days to Dec 8. It was about 7,900 lines of pages, data and tests.
+
+### Changed
+- **Old tracker addresses redirect permanently.** A per-hub tracker page goes to that hub's page, and everything else under `/trackers` goes to `/hubs`.
+- **`isIsoDay` moved to `src/lib/iso-day.js`,** because the news pages use it too.
+
 ## [1.37.3] - 2026-12-09
 
 **The site now has an About page and a Contact page, linked from the footer of every content page.**

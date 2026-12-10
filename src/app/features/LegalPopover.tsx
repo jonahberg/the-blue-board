@@ -117,9 +117,6 @@ export function LegalMenu() {
           <a href="/news" className="underline-offset-2 hover:underline">
             News
           </a>
-          <a href="/trackers" className="underline-offset-2 hover:underline">
-            Trackers
-          </a>
         </nav>
 
         <p className="mt-2.5 border-t pt-2.5 text-[10px] leading-relaxed text-muted-foreground">

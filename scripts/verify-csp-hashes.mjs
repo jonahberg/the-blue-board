@@ -12,8 +12,7 @@
 //
 // A <script> whose `type` is not a JavaScript MIME type is a DATA BLOCK, not script: the
 // browser never executes it and CSP's script-src does not apply. That covers the JSON-LD
-// blocks and the trackers' `type="application/json" data-trk-config` payload. Tags with a
-// `src=` attribute are external and already covered by 'self'.
+// blocks. Tags with a `src=` attribute are external and already covered by 'self'.
 
 import { readFile, readdir } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';

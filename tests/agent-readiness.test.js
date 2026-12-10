@@ -137,7 +137,7 @@ describe('2. agent-friendly 404s', () => {
   });
 
   it('offers the section indexes as recovery links', () => {
-    for (const target of ['/fleet', '/hubs', '/trackers', '/news']) {
+    for (const target of ['/fleet', '/hubs', '/news']) {
       expect(notFoundPage, target).toContain(`href="${target}"`);
     }
   });
@@ -165,7 +165,7 @@ describe('2. agent-friendly 404s', () => {
   });
 
   it('does not 404 a real page just because it has no Markdown twin', () => {
-    for (const path of ['/hubs/ord', '/fleet/737-800', '/news/anything', '/trackers/atc/iah', '/about', '/contact', '/privacy']) {
+    for (const path of ['/hubs/ord', '/fleet/737-800', '/news/anything', '/about', '/contact', '/privacy']) {
       expect(resolveAgentResponse({ pathname: path, accept: 'text/markdown' }), path)
         .toEqual({ kind: 'html' });
     }
@@ -334,7 +334,7 @@ describe('4. agent instruction / when-to-use', () => {
       expect(source).toContain('## How An Agent Should Call It');
       // Specific jobs, not marketing copy.
       expect(source).toContain('?flight=UA1234');
-      expect(source).toContain('/trackers/atc.json');
+      expect(source).toContain('https://theblueboard.co/hubs/{ord');
       expect(source).toContain('Accept: text/markdown');
       // And an explicit statement of what it is NOT for.
       expect(source).toContain('Do **not** use The Blue Board');

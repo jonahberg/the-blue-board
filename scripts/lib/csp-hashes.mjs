@@ -21,7 +21,7 @@ export function inlineScripts(html) {
     for (const script of dom.window.document.querySelectorAll('script')) {
       // External scripts are covered by 'self'.
       if (script.hasAttribute('src')) continue;
-      // A non-JavaScript type is a data block (JSON-LD, the trackers' config): never executed.
+      // A non-JavaScript type is a data block (JSON-LD): never executed.
       const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
       const executable = !type || type === 'module' || /(java|ecma)script/.test(type);
       if (!executable) continue;

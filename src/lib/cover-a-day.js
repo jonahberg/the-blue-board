@@ -404,7 +404,7 @@ export function coverTarget(status) {
 //
 //   - one verb, "cover"; one unit, a day, $17 (always DAILY_COST_USD, never typed);
 //   - one reason, the core line: free because flyers (on the dashboard, flight pages and toast)
-//     or readers (on news, fleet, hub and tracker pages) cover it, one day at a time;
+//     or readers (on news, fleet and hub pages) cover it, one day at a time;
 //   - "I", never "we", where a person speaks; the owner signs as "Jonah";
 //   - no ask says "donate", "donation", "support the project", "server costs", "consider",
 //     "chip in" or "coffee" (tests/support-voice.test.js);
@@ -420,7 +420,7 @@ const COST = `$${DAILY_COST_USD}`;
 
 /** The one reason, on the dashboard, the flight pages and the landed toast. */
 export const CORE_LINE_FLYERS = 'The Blue Board is free because flyers cover it, one day at a time.';
-/** The one reason, on the news, fleet, hub and tracker pages. */
+/** The one reason, on the news, fleet and hub pages. */
 export const CORE_LINE_READERS = 'The Blue Board is free because readers cover it, one day at a time.';
 /** What one day pays for. */
 export const UNIT_LINE = `${COST} pays for one day of live flight data, schedules and servers.`;

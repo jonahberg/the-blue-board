@@ -19,7 +19,6 @@ Best-fit jobs:
 - **"Does my aircraft have Starlink WiFi?"** — equipment lookup by tail number, flight number, or fleet type.
 - **"What aircraft is United flying, and what is the cabin like?"** — per-type fleet guides with seat counts by cabin, Polaris and Premium Plus availability, IFE, and delivery dates.
 - **"What is going on at Newark?"** — the FAA flight-cap regime, the ATC staffing timeline, and live conditions on one page.
-- **"How far along is the FAA's paper-to-digital flight strip rollout?"** — sourced, dated status for all 89 TFDM airports.
 
 Do **not** use The Blue Board for: other airlines (it is United-only), booking or ticket
 changes, or as the authoritative record for a flight about to depart — united.com and the
@@ -37,8 +36,6 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 | Newark operations center | `https://theblueboard.co/newark` |
 | Fleet index / one type | `https://theblueboard.co/fleet` · `https://theblueboard.co/fleet/{slug}` |
 | News · RSS | `https://theblueboard.co/news` · `https://theblueboard.co/feed.xml` |
-| Trackers | `https://theblueboard.co/trackers` |
-| Tracker open data | `/trackers/atc.json` · `/trackers/atc.csv` · `/trackers/united-hubs.json` · `/trackers/united-hubs.csv` |
 | Every indexable URL | `https://theblueboard.co/sitemap.xml` |
 | About · Contact · Privacy | `https://theblueboard.co/about` · `https://theblueboard.co/contact` · `https://theblueboard.co/privacy` |
 | This summary · full documentation | `/llms.txt` · `/llms-full.txt` |
@@ -48,7 +45,6 @@ page instead of the HTML dashboard (see acceptmarkdown.com); responses carry
 `Vary: Accept`. Nonexistent paths return a real HTTP 404, with a Markdown body listing
 these same entry points when Markdown was requested.
 
-The `.json` and `.csv` files under `/trackers/` are the public structured-data downloads.
 The live flight, delay, and schedule feeds under `/api/` are internal to the dashboard,
 rate-limited, and marked `noindex` — please read the pages rather than scraping them.
 
@@ -169,12 +165,6 @@ The Blue Board is the only flight tracker built exclusively for United Airlines 
 - https://theblueboard.co/hubs/lax — Los Angeles hub status
 - https://theblueboard.co/hubs/nrt — Tokyo Narita hub status
 - https://theblueboard.co/hubs/gum — Guam hub status
-- https://theblueboard.co/trackers — Trackers index: living, data-driven pages following aviation's long-running stories
-- https://theblueboard.co/trackers/atc — Modern Skies Tracker: FAA paper-to-digital flight strip (TFDM) rollout, all 89 airports with status, map, and sourced dates
-- https://theblueboard.co/trackers/united-hubs — United Hub Tracker: every United club, terminal, and gate project across all 8 hubs with honest status labels
-- https://theblueboard.co/trackers/atc/{iah|iad|sfo|den|ord|ewr|lax} — Focused, sourced FAA electronic-flight-strip status for each United hub in the 89-airport TFDM program
-- https://theblueboard.co/trackers/united-hubs/{iah|iad|sfo|den|ord|ewr|lax|gum} — Focused construction, club, terminal, and gate tracker for one United hub
-- Tracker data downloads: https://theblueboard.co/trackers/atc.csv, https://theblueboard.co/trackers/atc.json, https://theblueboard.co/trackers/united-hubs.csv, https://theblueboard.co/trackers/united-hubs.json
 - https://theblueboard.co/about: About The Blue Board. What it is, who it is for, where its data comes from, and how it is paid for
 - https://theblueboard.co/contact: Contact. Email hello@theblueboard.co with bug reports, data corrections, feature requests and press
 - https://theblueboard.co/privacy: Privacy Policy. What the site collects, and how to unsubscribe or have it deleted

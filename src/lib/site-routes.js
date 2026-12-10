@@ -18,7 +18,7 @@ export const HTML_ROUTE_PATHS = ['/', '/404', '/about', '/contact', '/newark', '
  * `/flight` is the lookup page and every per-flight page (/flight/UA929, served by
  * api/flight-page.ts through a vercel.json rewrite, so it never appears in the sitemap).
  */
-export const HTML_ROUTE_PREFIXES = ['/flight', '/fleet', '/hubs', '/news', '/trackers'];
+export const HTML_ROUTE_PREFIXES = ['/flight', '/fleet', '/hubs', '/news'];
 
 /**
  * Directories served verbatim out of dist/ (public/ assets + Astro's build output).

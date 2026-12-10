@@ -28,8 +28,8 @@ The Blue Board tracks every airborne United Airlines flight on a live map refres
 30 seconds, and monitors delays, cancellations, and ground stops across all 8 United hubs
 plus the Tokyo-Narita gateway. It also carries a searchable database of 1,154 United
 mainline airframes with seat configuration, WiFi type, and in-flight entertainment detail,
-hub departure and arrival boards with equipment-swap detection, NEXRAD radar and METAR
-weather, and long-running aviation trackers.
+hub departure and arrival boards with equipment-swap detection, and NEXRAD radar and METAR
+weather.
 
 ## When to use this site
 
@@ -46,8 +46,6 @@ and needs an answer from the last few minutes rather than a schedule published m
   type guides with seat counts, Polaris/Premium Plus availability, and IFE detail.
 - **"What is happening at Newark?"** — the FAA flight-cap regime, the ATC staffing
   timeline, and current conditions in one place.
-- **"How far along is the FAA's paper-to-digital flight strip rollout at a given
-  airport?"** — sourced, dated status for all 89 TFDM airports.
 
 Do **not** use The Blue Board for other airlines (it is United-only), for booking or
 ticket changes, or as the authoritative record for a flight you are about to board —
@@ -65,16 +63,13 @@ Everything below is a plain HTTPS GET. There is no API key and no authentication
 | Newark operations center | \`https://theblueboard.co/newark\` |
 | Fleet index / one fleet type | \`https://theblueboard.co/fleet\` · \`https://theblueboard.co/fleet/{slug}\` |
 | United news · RSS | \`https://theblueboard.co/news\` · \`https://theblueboard.co/feed.xml\` |
-| Trackers index | \`https://theblueboard.co/trackers\` |
-| Tracker open data | \`/trackers/atc.json\` · \`/trackers/atc.csv\` · \`/trackers/united-hubs.json\` · \`/trackers/united-hubs.csv\` |
 | Site summary for models | \`https://theblueboard.co/llms.txt\` |
 | Full documentation for models | \`https://theblueboard.co/llms-full.txt\` |
 | Every indexable URL | \`https://theblueboard.co/sitemap.xml\` |
 | About · Contact · Privacy | \`https://theblueboard.co/about\` · \`https://theblueboard.co/contact\` · \`https://theblueboard.co/privacy\` |
 
 Send \`Accept: text/markdown\` to get this Markdown representation instead of the HTML
-dashboard. The JSON and CSV endpoints under \`/trackers/\` are the only structured-data
-downloads; the live flight, delay, and schedule feeds are internal to the dashboard and
+dashboard. The live flight, delay, and schedule feeds are internal to the dashboard and
 are not a public API, so please read the pages rather than scraping \`/api/\`.
 
 ## Coverage
@@ -84,8 +79,6 @@ are not a public API, so please read the pages rather than scraping \`/api/\`.
   (IAD), Los Angeles (LAX), Guam (GUM) — plus the Tokyo Narita (NRT) gateway.
   9 tracked boards in total.
 - **Fleet:** 1,154 United mainline airframes across 19 types.
-- **Trackers:** all 89 airports in the FAA's TFDM electronic-flight-strip program, and
-  every club, terminal, and gate project across United's hubs.
 
 ## Data freshness
 
@@ -153,26 +146,6 @@ programs, current weather, and the day's departure and arrival boards.
 ${DISCLAIMER}
 `;
 
-const TRACKERS = `# Trackers — The Blue Board
-
-Living, sourced, data-driven pages that follow aviation's long-running stories. Every
-status label carries a date and a citation.
-
-- Trackers index: https://theblueboard.co/trackers
-- **Modern Skies Tracker** — the FAA's paper-to-digital flight strip (TFDM) rollout across
-  all 89 program airports: https://theblueboard.co/trackers/atc
-- **United Hub Tracker** — every United club, terminal, and gate project across the hubs:
-  https://theblueboard.co/trackers/united-hubs
-
-Open data downloads (no key required):
-
-- https://theblueboard.co/trackers/atc.json · https://theblueboard.co/trackers/atc.csv
-- https://theblueboard.co/trackers/united-hubs.json ·
-  https://theblueboard.co/trackers/united-hubs.csv
-
-${DISCLAIMER}
-`;
-
 const NEWS = `# United Airlines News — The Blue Board
 
 Curated coverage of United fleet, route, and operations news, each story written up with
@@ -195,7 +168,6 @@ export const agentMarkdown = Object.freeze({
   '/fleet': FLEET,
   '/hubs': HUBS,
   '/news': NEWS,
-  '/trackers': TRACKERS,
 });
 
 /**
@@ -238,7 +210,6 @@ export function notFoundMarkdown(pathname) {
 - **Live dashboard:** https://theblueboard.co/
 - **Hub status:** https://theblueboard.co/hubs
 - **Fleet database:** https://theblueboard.co/fleet
-- **Trackers and open data:** https://theblueboard.co/trackers
 - **News and RSS:** https://theblueboard.co/news · https://theblueboard.co/feed.xml
 - **About · Contact:** https://theblueboard.co/about · https://theblueboard.co/contact
 

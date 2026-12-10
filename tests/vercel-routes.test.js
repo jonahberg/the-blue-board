@@ -65,6 +65,33 @@ describe('redirects', () => {
     expect(redirectFor(path)).toEqual({ status: 308, location: '/hubs' });
   });
 
+  it.each([
+    '/trackers',
+    '/trackers/',
+    '/trackers/atc',
+    '/trackers/united-hubs',
+    '/trackers/atc.csv',
+    '/trackers/atc.json',
+    '/trackers/united-hubs.csv',
+    '/trackers/united-hubs.json',
+    '/trackers/atc/bos',
+    '/trackers/united-hubs/nrt',
+  ])('%s → /hubs (308, trackers removed)', (path) => {
+    expect(redirectFor(path)).toEqual({ status: 308, location: '/hubs' });
+  });
+
+  it.each(['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax', 'gum'])(
+    "/trackers/united-hubs/%s → that hub's page (308)",
+    (hub) => {
+      expect(hubs).toHaveProperty(hub);
+      expect(redirectFor(`/trackers/united-hubs/${hub}`)).toEqual({ status: 308, location: `/hubs/${hub}` });
+    },
+  );
+
+  it.each(['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax'])("/trackers/atc/%s → that hub's page (308)", (hub) => {
+    expect(redirectFor(`/trackers/atc/${hub}`)).toEqual({ status: 308, location: `/hubs/${hub}` });
+  });
+
   it('does not redirect /hubs or a hub page (no loop)', () => {
     expect(redirectFor('/hubs')).toBeNull();
     expect(redirectFor('/hubs/ord')).toBeNull();

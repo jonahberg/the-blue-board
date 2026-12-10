@@ -24,6 +24,10 @@
         { "source": "/apple-touch-icon-:size(\\d+x\\d+)-precomposed.png", "destination": "/icons/icon-192.png", "permanent": false },
         { "source": "/tsa", "destination": "/hubs", "permanent": true },
         { "source": "/tsa/(.*)", "destination": "/hubs", "permanent": true },
+        { "source": "/trackers/united-hubs/:hub(ord|den|iah|ewr|sfo|iad|lax|gum)", "destination": "/hubs/:hub", "permanent": true },
+        { "source": "/trackers/atc/:hub(ord|den|iah|ewr|sfo|iad|lax)", "destination": "/hubs/:hub", "permanent": true },
+        { "source": "/trackers", "destination": "/hubs", "permanent": true },
+        { "source": "/trackers/(.*)", "destination": "/hubs", "permanent": true },
         { "source": "/sitemap-index.xml", "destination": "/sitemap.xml", "permanent": true },
         { "source": "/starlink", "destination": "/#starlink", "permanent": true },
         { "source": "/starlink/", "destination": "/#starlink", "permanent": true },
@@ -128,12 +132,6 @@
     },
     {
       "source": "/hubs/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=600" }
-      ]
-    },
-    {
-      "source": "/trackers/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=600" }
       ]
