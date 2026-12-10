@@ -20,12 +20,7 @@
 import { useEffect, useMemo } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import {
-  IROPS_CANCELLATION_TOOLTIP,
-  iropsCancellationNote,
-  splitCancellations,
-  unconfirmedFigure,
-} from '@/lib/cancellation-display.js';
+import { IROPS_CANCELLATION_TOOLTIP } from '@/lib/cancellation-display.js';
 import { iropsCoverageLine } from '@/lib/hub-health.js';
 import { classifySchedStatus } from '@/lib/schedule-status.js';
 import { countIropsFromBoards } from '@/lib/irops-client.js';
@@ -44,34 +39,27 @@ const SCORE_TONE: Record<string, string> = {
 };
 
 // The bands come from irops-score.js (IROPS_BANDS_TEXT), never retyped here — v1.12.0 moved them.
-// The cancellation sentence comes from cancellation-display.js (Nov 2026): the Canceled figure
-// is confirmed-only, the score still counts the unconfirmed ones, and the tooltip says both.
+// The cancellation sentence comes from cancellation-display.js: the Canceled figure and the score
+// both count confirmed cancellations only.
 const SERVER_TOOLTIP = `Network-wide severity across all United hubs, weighting cancellations (×3), diversions (×2), 60min+ delays (×2) and 30–60min delays (×1) — including flights held past schedule — per 100 scheduled flights: ${IROPS_BANDS_TEXT}. ${IROPS_CANCELLATION_TOOLTIP}`;
 
 const CLIENT_TOOLTIP = `Estimated from the schedule boards loaded in your session (server IROPS feed unavailable). Severity weights cancellations (×3), diversions (×2), 60min+ delays (×2) and 30–60min delays (×1) per 100 scheduled flights: ${IROPS_BANDS_TEXT}. ${IROPS_CANCELLATION_TOOLTIP}`;
 
 type Counts = {
   cancellations: number | null;
-  /** The unconfirmed ("Likely Canceled") part of `cancellations`; null on an old server payload. */
-  cancellationsLikely: number | null;
-  /** "Likely Canceled" flights seen flying, not counted; null on an old server payload. */
-  likelyCanceledSeenFlying: number | null;
   delayed30: number;
   delayed60: number;
   diversions: number;
   total: number;
 };
 
-function Metric({ label, value, note }: { label: string; value: number | string; note?: string | null }) {
+function Metric({ label, value }: { label: string; value: number | string }) {
   // Counts are facts, not verdicts: the score beside them carries the severity, so the
   // numbers stay in body colour instead of five decorative hues (audit F72).
   return (
-    // Top-aligned, so the Canceled figure (the one with a note under it) sits on the same line
-    // as the other four instead of riding higher.
     <div className="flex flex-col items-center justify-start px-0.5 sm:px-2">
       <span className="font-mono text-sm font-semibold tabular-nums text-foreground">{value}</span>
       <span className="text-[9px] uppercase tracking-wide text-muted-foreground">{label}</span>
-      {note ? <span className="font-mono text-[9px] text-muted-foreground">{note}</span> : null}
     </div>
   );
 }
@@ -121,8 +109,6 @@ export function IropsSection() {
   const counts: Counts | null = usingServer
     ? {
         cancellations: server!.cancellations ?? null,
-        cancellationsLikely: server!.cancellationsLikely ?? null,
-        likelyCanceledSeenFlying: server!.likelyCanceledSeenFlying ?? null,
         delayed30: server!.delayed30,
         delayed60: server!.delayed60,
         diversions: server!.diversions,
@@ -151,17 +137,6 @@ export function IropsSection() {
 
   const faaLines = useMemo(() => faaAlertLines(faaIndex) as string[], [faaIndex]);
 
-  // Nov 2026: the figure labelled Canceled is CONFIRMED cancellations only. The unconfirmed
-  // ("Likely Canceled") ones — every one of the 53 on Nov 10, beside NORMAL OPERATIONS — get a
-  // quieter figure of their own, and the footnote says the score still counts them. The score
-  // itself is untouched (irops-score.js / api/irops.ts, Oct 3 2026 calibration).
-  const cancellations = splitCancellations(counts?.cancellations, counts?.cancellationsLikely);
-  const footnote = counts
-    ? iropsCancellationNote({
-        unconfirmed: cancellations.split ? cancellations.unconfirmed : 0,
-        seenFlying: counts.likelyCanceledSeenFlying,
-      })
-    : null;
 
   // v1.28.0: how many hub boards behind the score are current ("8 of 9 hub boards current · LAX
   // board 3 h old"). Server path only, and only from a payload that carries the coverage fields
@@ -238,21 +213,13 @@ export function IropsSection() {
               {/* A phone spreads the five figures across the card; from `sm` they sit right,
                   ruled apart. */}
               <div className="flex w-full items-start justify-between sm:ml-auto sm:w-auto sm:items-stretch sm:justify-end sm:divide-x sm:divide-border">
-                <Metric
-                  label="Canceled"
-                  value={cancellations.confirmed ?? '—'}
-                  note={unconfirmedFigure(cancellations)}
-                />
+                <Metric label="Canceled" value={counts.cancellations ?? '—'} />
                 <Metric label=">30m" value={counts.delayed30} />
                 <Metric label=">60m" value={counts.delayed60} />
                 <Metric label="Diversions" value={counts.diversions} />
                 <Metric label="Total Flights" value={counts.total} />
               </div>
             </div>
-
-            {footnote ? (
-              <p className="border-t px-3 py-1.5 text-[10px] text-muted-foreground">{footnote}</p>
-            ) : null}
 
             {usingServer && coverage ? (
               <p className="border-t px-3 py-1.5 text-[10px] text-muted-foreground">{coverage}</p>

@@ -27,7 +27,7 @@ describe('/api/irops — seen-airborne override', () => {
     sightingsMock.calls = 0;
   });
 
-  it('a Likely Canceled ORD departure the feed saw fly is not a cancellation; the unseen one is, and is reported as likely', async () => {
+  it('a "No update" ORD departure the feed saw fly is a departure; neither it nor the unseen one is a cancellation', async () => {
     const nowSec = Math.floor(Date.now() / 1000);
     const schedDep = nowSec - 5 * 3600;
     const row = (ident, origin) => ({
@@ -51,10 +51,12 @@ describe('/api/irops — seen-airborne override', () => {
     expect(res.statusCode).toBe(200);
     expect(sightingsMock.calls).toBe(1);
     expect(res.body.totalFlights).toBe(2);
-    expect(res.body.cancellations).toBe(1);
-    expect(res.body.cancellationsLikely).toBe(1);
-    expect(res.body.likelyCanceledSeenFlying).toBe(1);
-    expect(res.body.hubMetrics.ORD).toMatchObject({ cancellations: 1, cancellationsLikely: 1, likelyCanceledSeenFlying: 1 });
-    expect(res.body.score).toBe(150); // (1×3)/2 — before v1.12.0: (2×3)/2 = 300
+    // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
+    expect(res.body.cancellations).toBe(0);
+    expect(res.body).not.toHaveProperty('cancellationsLikely');
+    expect(res.body).not.toHaveProperty('likelyCanceledSeenFlying');
+    expect(res.body.hubMetrics.ORD).toMatchObject({ cancellations: 0 });
+    expect(res.body.hubMetrics.ORD).not.toHaveProperty('likelyCanceledSeenFlying');
+    expect(res.body.score).toBe(0);
   });
 });

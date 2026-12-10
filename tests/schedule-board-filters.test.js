@@ -87,10 +87,10 @@ describe('matchesScheduleFilters', () => {
     });
   });
 
-  it('status filter groups canceled_uncertain under canceled', () => {
+  it('the Canceled filter holds confirmed cancellations only, never a "No update" row', () => {
     const fv = { ...NONE, statusFilter: 'canceled' };
-    const ctx = makeCtx({ classify: () => ({ key: 'canceled_uncertain' }) });
-    expect(matchesScheduleFilters({}, fv, ctx)).toBe(true);
+    expect(matchesScheduleFilters({}, fv, makeCtx({ classify: () => ({ key: 'canceled' }) }))).toBe(true);
+    expect(matchesScheduleFilters({}, fv, makeCtx({ classify: () => ({ key: 'unknown', label: 'No update' }) }))).toBe(false);
   });
 });
 

@@ -64,20 +64,10 @@ describe('no padding when something is wrong', () => {
   }
 });
 
-describe('the unconfirmed "likely canceled" count', () => {
+describe('cancellations', () => {
   for (const name of names) {
-    it(`${name}: ranks below every program and planned hub program, and never leads the template`, () => {
-      const facts = factsFor(name);
-      const unconfirmed = facts.find((f) => f.id === 'cxl.unconfirmed');
-      if (unconfirmed) {
-        // Tomorrow's possible hub programs rank below every fact about now, this one included.
-        for (const f of facts.filter((x) => x.kind === 'faa' && /^faa\.active\.[A-Z]{3}\./.test(x.id) || (x.kind === 'faa_planned' && x.hub && !x.later))) {
-          expect(unconfirmed.severity, f.id).toBeLessThan(f.severity);
-        }
-      }
-      const t = buildTemplateBrief(facts);
-      expect(t.items[0].fact_ids).not.toContain('cxl.unconfirmed');
-      expect(t.headline_fact_ids).not.toContain('cxl.unconfirmed');
+    it(`${name}: no fact ever states the provider's unconfirmed state`, () => {
+      expect(factsFor(name).map((f) => f.id)).not.toContain('cxl.unconfirmed');
     });
   }
 });

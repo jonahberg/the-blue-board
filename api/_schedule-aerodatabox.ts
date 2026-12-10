@@ -123,9 +123,8 @@ export function mapAeroStatus(status: any) {
     text = 'canceled';
     icon = 'red';
   } else if (s === 'CanceledUncertain') {
-    // SOFT state: the provider suspects a cancellation but has not confirmed it. Keep it
-    // distinct from hard 'canceled' so classifySchedStatus can render "Likely Canceled" (warn)
-    // instead of red Canceled — the UI used to show the raw string "Canceleduncertain".
+    // The provider has no word on the flight. NOT a cancellation (src/lib/cancellation.js): the
+    // boards show "No update". Kept distinct from 'canceled' so nothing reads it as one.
     type = 'canceled_uncertain';
     text = 'canceled_uncertain';
     icon = 'yellow';

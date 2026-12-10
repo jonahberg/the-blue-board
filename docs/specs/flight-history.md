@@ -53,8 +53,8 @@ Columns are declared in packing order (4-byte, then 1-byte, then text).
 | `dep_at`, `arr_at` | int4 min | the best time known for each side. |
 | `dep_basis`, `arr_basis` | text | what that time is: `gate` (a gate time distinct from the runway time) > `actual` (a provider actual with no runway time to compare) > `runway` (runway time, no distinct gate time — the delay may include taxi) > `estimate`. Exactly the labels `src/lib/board-delay.js` puts on the board's delay cell. Null together with the time (check constraint). |
 | `airborne_at` | int4 min | the earliest live-feed airborne fix of this instance (`_source.track` / `_source.seenAirborne`). Proof it flew; also an upper bound on the departure, which is what board-delay uses to reject an impossible "actual". |
-| `status` | text | the provider's status word, lowercased, the most settled one seen. A seen-flying Likely Canceled keeps `canceleduncertain` here; the outcome says it flew. |
-| `outcome` | text | derived: `operated` / `canceled` (confirmed) / `canceled_unconfirmed` (Likely Canceled, not seen flying) / `diverted` / `unknown`. |
+| `status` | text | the provider's status word, lowercased, the most settled one seen. A row the provider had no word on that the live feed saw fly keeps `canceleduncertain` here; the outcome says it flew. |
+| `outcome` | text | derived: `operated` / `canceled` (confirmed) / `diverted` / `unknown`. Rows written earlier may hold `canceled_unconfirmed`; it is read as no data, never a cancellation. |
 | `final` | bool | settled — see Finality. |
 | `registration` | text | tail the schedule provider sent (live-feed backfills excluded: they are matched on number + window, not reported). |
 | `aircraft_code` | text | provider type code when present (blank on ~30% of rows). |
@@ -114,8 +114,7 @@ IANA zone (`HUB_TZ`; SQL: `(to_timestamp(s) at time zone tz)::date`, the same va
   (`isPlausibleDelta`: −3 h … +16 h), labelled exactly as board-delay labels it; else its estimate
   if plausible (−3 h … +6 h); else nothing.
 - Outcome: diverted if the provider says so; operated if there is a real time, a moving status
-  (departed / en route / landed) or an airborne fix; else canceled (confirmed) or
-  canceled_unconfirmed (`cancellationKind() === 'likely'`); else unknown.
+  (departed / en route / landed) or an airborne fix; else canceled (confirmed); else unknown.
 - Several rows on one board with the same key: the one with the best evidence wins, in
   `board-dedupe.js`'s order (a real board-side time, any real time, a distinct gate time, real ≠
   scheduled, a provider schedule, how many times it carries, the earlier schedule); ties keep board

@@ -129,7 +129,7 @@ describe('observeFlight — one board row, one candidate archive row', () => {
 
   it('derives the outcome: confirmed vs unconfirmed cancellation, diverted, unknown', () => {
     expect(observe(flight({ sd: ORD_DAY + 8 * H, status: CANCELED }), depCtx())).toMatchObject({ outcome: 'canceled', final: true });
-    expect(observe(flight({ sd: ORD_DAY + 8 * H, status: LIKELY }), depCtx())).toMatchObject({ outcome: 'canceled_unconfirmed', final: false, status: 'canceleduncertain' });
+    expect(observe(flight({ sd: ORD_DAY + 8 * H, status: LIKELY }), depCtx())).toMatchObject({ outcome: 'unknown', final: false, status: 'canceleduncertain' }); // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
     expect(observe(flight({ sd: ORD_DAY + 8 * H, rd: ORD_DAY + 8 * H, status: DIVERTED }), depCtx())).toMatchObject({ outcome: 'diverted', final: true });
     expect(observe(flight({ sd: ORD_DAY + 8 * H }), depCtx())).toMatchObject({ outcome: 'unknown', final: false });
   });
@@ -151,7 +151,7 @@ describe('canceled_uncertain and the seen-airborne evidence (reg-overlay.js)', (
   it('seen only on the ground → still canceled_unconfirmed', () => {
     const overlaid = applySightingsToBoard(board(likely()), sighting(null), NOW.getTime(), { dir: 'departures' });
     const [row] = archiveRowsFromBoard(overlaid, depCtx()).rows;
-    expect(row).toMatchObject({ outcome: 'canceled_unconfirmed', airborne_at: null });
+    expect(row).toMatchObject({ outcome: 'unknown', airborne_at: null }); // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
   });
 
   it('a later board that lost the evidence (cold overlay) cannot un-fly it', () => {

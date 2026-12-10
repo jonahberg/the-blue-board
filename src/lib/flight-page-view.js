@@ -47,7 +47,6 @@ export const TONE_TEXT = Object.freeze({
 export const DAY_CLASSES = Object.freeze({
   ok: 'border-bb-ok/40 bg-bb-ok/20 text-bb-ok',
   warn: 'border-bb-warn/50 bg-bb-warn/20 text-bb-warn',
-  'warn-soft': 'border-dashed border-bb-warn/60 text-bb-warn',
   bad: 'border-destructive/50 bg-destructive/20 text-destructive',
   none: 'border-border text-muted-foreground',
 });
@@ -210,8 +209,8 @@ export function timelineSteps(leg, row, nowSec, { inbound = null, live = null } 
   const gate = row.airport?.origin?.info?.gate;
   const terminal = row.airport?.origin?.info?.terminal;
   const where = [terminal ? `Terminal ${terminal}` : '', gate ? `gate ${gate}` : ''].filter(Boolean).join(', ');
-  if (state === 'canceled' || state === 'likely-canceled') {
-    push(schedDep, oTz, state === 'canceled' ? 'Scheduled departure, canceled' : 'Scheduled departure, likely canceled (unconfirmed)', 'plan');
+  if (state === 'canceled') {
+    push(schedDep, oTz, 'Scheduled departure, canceled', 'plan');
     return finishSteps(steps);
   }
   push(schedDep, oTz, `Scheduled departure${where ? `, ${where}` : ''}`, 'plan');

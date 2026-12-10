@@ -147,7 +147,6 @@ export function flightLegState(row, nowSec) {
   else if (keys.includes('diverted')) state = 'diverted';
   else if (arr.key === 'landed') state = 'landed';
   else if (arr.key === 'enroute' || dep.key === 'departed' || dep.key === 'enroute') state = 'in-air';
-  else if (keys.includes('canceled_uncertain')) state = 'likely-canceled';
   else if (/board/i.test(String(row?.status?.text || '')) || /gate ?closed/i.test(String(row?.status?.text || ''))) state = 'boarding';
   else {
     const minutes = deltaMinutes(depEv);
@@ -165,10 +164,10 @@ export function flightLegState(row, nowSec) {
 function departurePhrase(leg, origin, tz, nowSec) {
   const { dep, depEv } = leg;
   const t = (sec) => when(sec, tz, nowSec);
-  // The seen-airborne override (a Likely Canceled the feed saw fly) has no departure time of its
+  // The seen-airborne override (a "No update" row the feed saw fly) has no departure time of its
   // own: its only evidence is the sighting, said in words.
   if (dep.seen && !(depEv.basis === 'sighting' && depEv.bound === 'upper')) {
-    return { text: `The schedule listed it as likely canceled, but the live feed saw it leave ${origin}`, timed: false };
+    return { text: `The schedule had no update, but the live feed saw it leave ${origin}`, timed: false };
   }
   if (depEv.hasRealTime && depEv.actualTimeSec > 0) {
     switch (depEv.basis) {
@@ -240,11 +239,6 @@ export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays =
         { text: ` The schedule lists ${what} as canceled.` },
       ], [{ text: 'Canceled', tone: 'bad' }], schedDep ? `Was due to leave ${origin} at ${depAt(schedDep)}` : '');
     }
-    case 'likely-canceled':
-      return finish('likely-canceled', [
-        { text: 'Possibly canceled, not confirmed.', tone: 'warn' },
-        { text: ` The schedule lists ${schedDep ? `the ${depAt(schedDep)} departure from ${origin}` : 'it'} as likely canceled and the live feed has not seen it fly; most flights listed this way still operate, so check with United.` },
-      ], [{ text: 'Possibly canceled', tone: 'warn' }, { text: ' · not confirmed' }], schedDep ? `Scheduled ${depAt(schedDep)} from ${origin}` : '');
     case 'diverted':
       return finish('diverted', [
         { text: 'Diverted.', tone: 'warn' },
@@ -316,11 +310,14 @@ export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays =
         { text: ` Now expected to leave ${origin} about ${depAt(depEv.actualTimeSec)} instead of ${formatLocalTime(schedDep, oTz)}${arrBit}.` },
       ], [{ text: `Delayed about ${minutesPhrase(minutes)}`, tone: delayTone(minutes) }], `Leaves ${origin} about ${depAt(depEv.actualTimeSec)}`);
     }
-    case 'overdue':
+    case 'overdue': {
+      // The provider having no word on the flight ("No update" on the board) is neutral, not a warning.
+      const tone = leg.dep.key === 'unknown' ? null : 'warn';
       return finish('overdue', [
-        { text: 'Past its departure time, no update yet.', tone: 'warn' },
+        { text: 'Past its departure time, no update yet.', tone },
         { text: ` It was due to leave ${origin} at ${depAt(schedDep)}; the schedule has not said whether it left.` },
-      ], [{ text: 'No update yet', tone: 'warn' }], `Was due to leave ${origin} at ${depAt(schedDep)}`);
+      ], [{ text: 'No update yet', tone }], `Was due to leave ${origin} at ${depAt(schedDep)}`);
+    }
     case 'boarding': {
       const gate = row.airport?.origin?.info?.gate;
       return finish('boarding', [

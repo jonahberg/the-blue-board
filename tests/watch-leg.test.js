@@ -29,7 +29,8 @@ describe('watch-rules: phases', () => {
     expect(['departed', 'enroute'].map(phaseOfStatusKey)).toEqual(['departed', 'departed']);
     expect(phaseOfStatusKey('landed')).toBe('landed');
     expect(phaseOfStatusKey('canceled')).toBe('cancelled');
-    expect(phaseOfStatusKey('canceled_uncertain')).toBe('likely_canceled');
+    // The classifier never returns a 'canceled_uncertain' key: its "No update" row is 'unknown'.
+    expect(phaseOfStatusKey('canceled_uncertain')).toBe('unknown');
     expect(phaseOfStatusKey('unknown')).toBe('unknown');
   });
   it('forward only; never into or out of unknown; terminal is terminal', () => {

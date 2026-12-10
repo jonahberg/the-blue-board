@@ -43,7 +43,7 @@ const { IropsSection } = await import('../src/app/views/weather/IropsSection');
 function hub(ageH: number, over: Record<string, unknown> = {}) {
   const generatedAt = NOW_SEC - ageH * H;
   return {
-    total: 300, operated: 150, onTime: 130, cancellations: 1, cancellationsLikely: 0, likelyCanceledSeenFlying: 0,
+    total: 300, operated: 150, onTime: 130, cancellations: 1,
     delayed30: 10, delayed60: 4, diversions: 0,
     generatedAt, dataAgeSec: ageH * H, ageSec: ageH * H,
     coverageGapSec: ageH * H, boardDayOffset: 0, boardDayEndSec: NOW_SEC + 6 * H,
@@ -54,7 +54,7 @@ function hub(ageH: number, over: Record<string, unknown> = {}) {
 
 function payload(hubMetrics: Record<string, ReturnType<typeof hub> | Record<string, unknown>>): IropsData {
   return {
-    score: 8.4, cancellations: 3, cancellationsLikely: 0, likelyCanceledSeenFlying: 0,
+    score: 8.4, cancellations: 3,
     delayed30: 30, delayed60: 12, diversions: 0, totalFlights: 900,
     hubMetrics: hubMetrics as IropsHubMetrics,
   };

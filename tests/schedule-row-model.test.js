@@ -369,7 +369,7 @@ describe('delayCell — facts beat predictions', () => {
   });
 
   it('shows nothing at all for a terminal row', () => {
-    for (const statusKey of ['canceled', 'canceled_uncertain', 'diverted']) {
+    for (const statusKey of ['canceled', 'diverted']) {
       expect(delayCell({ ...base, statusKey })).toEqual({ kind: 'none' });
     }
   });
