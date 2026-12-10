@@ -1,33 +1,38 @@
 /**
- * "Going deep on the site": the trigger shared by the deep-use asks.
+ * "Going deep on the site": the trigger shared by the deep-use asks (Oct 2026).
  *
  * T1 is five minutes of use; T2 is the click threshold (20 new / 30 returning), counted by
  * the engagement store's document-level listener with navigation clicks excluded. Equality
- * ARMS T2 once; it fires after the clicking stops for `T2_SETTLE_MS`.
+ * ARMS T2 once; it fires after the clicking stops for `T2_SETTLE_MS`. This was
+ * `WaitlistStrip`'s own trigger until the donation prompt needed the same moment.
  *
- * `deepUseAskThisVisit()` latches which ask that moment brings up — 'donate' (the "cover a day"
- * support strip, `features/SupportStrip.tsx`), 'email' (the "Stay in the loop" strip,
- * `features/WaitlistStrip.tsx`) or null (no ask) (`chooseDeepUseAsk`, src/lib/deep-use-ask.js) —
- * once per page load, so answering one ask does not bring another up in the same visit. The dice
- * for the donate/email split are rolled inside the latch, once.
+ * `deepUseAskThisVisit()` latches which ask that moment brings up — 'donate' (since Nov 2026
+ * the "cover a day" support STRIP, `features/SupportStrip.tsx`, which replaced the Oct 2026
+ * donation modal), or 'email' or 'waitlist' (the "Stay in the loop" strip, `WaitlistStrip.tsx`)
+ * (`chooseDeepUseAsk`, src/lib/deep-use-ask.js) — once per page load, so answering one ask
+ * does not bring another up in the same visit. The dice for the donate/email split are rolled
+ * inside the latch, once.
  *
- * Both asks are strips below the board, so neither waits for a pause; nothing here opens a
- * dialog. They never arrive while the desktop header's "Cover a day" panel is open
- * (`useHeldWhileSupportPanelOpen`, state/support-sheet.ts), and each reports `shown` only once it
- * could be seen (`useAskSeen`: a visible tab, no dialog or sheet open).
+ * `useDeepUsePause()` is the manners the email strip keeps before it arrives: wait for a pause,
+ * never arrive under another dialog, sheet or popover, never into a hidden tab
+ * (`donatePromptMayOpen`). The support strip does not need it: it sits below the board. Since
+ * Dec 2 2026 it waits for one thing: it never arrives while the desktop header's "Cover a day"
+ * panel is open (`useHeldWhileSupportPanelOpen`, state/support-sheet.ts). The panel is a
+ * `role="dialog"`, so the email strip's pause already waits for it.
  *
- * The support strip alone may come sooner (`useSupportStripMoment`, rules in
+ * Since Nov 22 2026 the support strip alone may come sooner (`useSupportStripMoment`, rules in
  * src/lib/support-moment.js): two seconds after the second flight's panel is closed (two or more
  * distinct flights opened on this page load, none open now), or after 60 s instead of five minutes
  * on a visit that arrived from a social post
  * (`arrivedFromPostThisVisit`, read once when this module loads, before anything can rewrite the
- * address). Such a moment rolls the same latch; on an 'email' visit it does nothing, and the
- * email strip still waits for T1/T2 (`useDeepUseTrigger`).
+ * address). Such a moment rolls the same latch; on 'email' and 'waitlist' visits it does nothing,
+ * and those asks still wait for T1/T2 (`useDeepUseTrigger`, unchanged).
  */
 
 import { useEffect, useRef, useState } from 'react';
 
-import { askCanBeSeen, chooseDeepUseAsk } from '@/lib/deep-use-ask.js';
+import { chooseDeepUseAsk } from '@/lib/deep-use-ask.js';
+import { donatePromptMayOpen } from '@/lib/donate-prompt.js';
 import { TRIGGER_TIME_MS } from '@/lib/engagement.js';
 import { arrivedFromPost, firstTrigger, flightsMomentArmed, stripTimeTriggerMs } from '@/lib/support-moment.js';
 import { clicksReachedThreshold } from '@/lib/waitlist-gate.js';
@@ -40,7 +45,7 @@ import { safeLocalStorage } from './storage';
  */
 export const T2_SETTLE_MS = 2000;
 
-export type DeepUseAsk = 'donate' | 'email' | null;
+export type DeepUseAsk = 'donate' | 'email' | 'waitlist' | null;
 
 /** What brought the support strip up: `trigger` on its `donate_prompt` events. */
 export type SupportStripTrigger = 'time' | 'clicks' | 'flights' | 'post';
@@ -181,34 +186,46 @@ export function useSupportStripMoment(distinctFlights: number, flightOpen: boole
   return first ?? deep;
 }
 
-/** How often a strip that is on the page but not yet seen checks again. */
-const SEEN_POLL_MS = 1000;
+/** How often a waiting ask re-checks for a pause. */
+const POLL_MS = 1000;
 
-function dialogOpen(): boolean {
+const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchmove', 'scroll'] as const;
+
+function otherDialogOpen(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
 
 /**
- * True once a strip that is on the page (`onPage`) could be seen: the tab visible and no dialog or
- * sheet open (`askCanBeSeen`). Checked when the strip arrives, again on every `visibilitychange`
- * and once a second while it waits; it stays true for the life of the strip, so its `shown` is
- * reported once. A strip that arrives in a background tab or under an overlay reports `shown` when
- * that ends.
+ * While `waiting`, call `onPause` once the visitor has paused (`DONATE_QUIET_MS` with no
+ * tap, key or scroll), no other dialog, sheet or popover is up, and the tab is visible.
+ * Every tap, key and scroll restarts the pause; the clock starts when waiting begins, so an
+ * ask never lands on the very click that summoned it. The caller stops waiting by flipping
+ * `waiting` off (normally from inside `onPause`).
  */
-export function useAskSeen(onPage: boolean): boolean {
-  const [seen, setSeen] = useState(false);
+export function useDeepUsePause(waiting: boolean, onPause: () => void): void {
+  const lastActivity = useRef(0);
+  const callback = useRef(onPause);
+  callback.current = onPause;
+
   useEffect(() => {
-    if (!onPage || seen) return undefined;
-    const check = () => {
-      if (askCanBeSeen({ hidden: document.visibilityState === 'hidden', dialogOpen: dialogOpen() })) setSeen(true);
+    if (!waiting) return;
+    lastActivity.current = Date.now();
+    const mark = () => {
+      lastActivity.current = Date.now();
     };
-    check();
-    const poll = setInterval(check, SEEN_POLL_MS);
-    document.addEventListener('visibilitychange', check);
+    for (const name of ACTIVITY_EVENTS) window.addEventListener(name, mark, { capture: true, passive: true });
+    const poll = setInterval(() => {
+      const may = donatePromptMayOpen({
+        now: Date.now(),
+        lastActivity: lastActivity.current,
+        otherDialogOpen: otherDialogOpen(),
+        hidden: document.visibilityState === 'hidden',
+      });
+      if (may) callback.current();
+    }, POLL_MS);
     return () => {
       clearInterval(poll);
-      document.removeEventListener('visibilitychange', check);
+      for (const name of ACTIVITY_EVENTS) window.removeEventListener(name, mark, { capture: true });
     };
-  }, [onPage, seen]);
-  return seen;
+  }, [waiting]);
 }

@@ -3,10 +3,9 @@
  * The deep-use support ask, a STRIP in the engagement slot, with the real store, trigger, latch,
  * email strip and UI provider, and a stubbed /api/support-status:
  *   1. the deep-use moment and latch, the `bb_donate_prompt` quiet periods (the email strip counts
- *      as asked once it has been seen; the money strip does not: nothing is stored when it is seen,
- *      30 days after a dismiss, 90 after a tap), the `donate_prompt` events (`shown` only once the
- *      strip could be seen: a visible tab, no dialog or sheet open) and the `deep-use-prompt`
- *      label; a quiet outline button;
+ *      as asked once it has arrived; the money strip does not: nothing is stored when it appears,
+ *      30 days after a dismiss, 90 after a tap), the `donate_prompt` events (`shown` when it
+ *      appears, a flight panel open or not) and the `deep-use-prompt` label; a quiet outline button;
  *   2. its words are true or absent: not covered / covered / unknown, and no strip at all when
  *      every day of the month is covered;
  *   3. the personal count: counted from flight-panel opens, deduped per page load, shown only
@@ -32,11 +31,13 @@ import { STORAGE_KEYS } from '../src/app/state/storage';
 import { resetSupportStatus } from '../src/app/state/support-status';
 import { UiProvider, useUi } from '../src/app/state/ui';
 import type { Selection } from '../src/app/state/ui';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../src/components/ui/sheet';
 import { supportStatusFromRows } from '../src/lib/cover-a-day.js';
 import {
   DONATE_LATER_COOLDOWN_MS,
   DONATE_PROMPT_STORAGE_KEY,
   DONATE_TAPPED_COOLDOWN_MS,
+  DONATE_QUIET_MS,
   donatePromptRecord,
   parseDonatePromptRecord,
 } from '../src/lib/donate-prompt.js';
@@ -101,6 +102,12 @@ async function flush() {
 /** T1, then let the status request resolve. */
 async function reachDeepUse() {
   act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
+  await flush();
+}
+
+/** The pause the email strip waits for before it arrives, plus one poll. */
+async function emailPause() {
+  act(() => vi.advanceTimersByTime(DONATE_QUIET_MS + 1000));
   await flush();
 }
 
@@ -214,62 +221,20 @@ describe('SupportStrip — the moment and the manners it kept', () => {
     expect(localStorage.getItem(DONATE_PROMPT_STORAGE_KEY)).toBeNull();
   });
 
-  it('in a hidden tab it arrives but reports and stores nothing until the tab is visible, then `shown` once', async () => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-    try {
-      render(tree());
-      await reachDeepUse();
-      expect(ask()).not.toBeNull();
-      act(() => vi.advanceTimersByTime(60_000));
-      expect(donateEvents()).toEqual([]);
-      expect(localStorage.getItem(DONATE_PROMPT_STORAGE_KEY)).toBeNull();
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
-      act(() => {
-        document.dispatchEvent(new Event('visibilitychange'));
-      });
-      expect(track.mock.calls.filter(([name]) => name === 'donate_prompt').map(([, data]) => data)).toEqual([
-        { action: 'shown', trigger: 'time' },
-      ]);
-      act(() => vi.advanceTimersByTime(60_000));
-      expect(donateEvents()).toEqual(['shown']);
-      expect(localStorage.getItem(DONATE_PROMPT_STORAGE_KEY)).toBeNull();
-    } finally {
-      delete (document as { visibilityState?: string }).visibilityState;
-    }
-  });
-
-  it('under an open dialog or sheet it reports `shown` only once that has gone', async () => {
-    const sheet = document.createElement('div');
-    sheet.setAttribute('role', 'dialog');
-    document.body.append(sheet);
-    try {
-      render(tree());
-      await reachDeepUse();
-      expect(ask()).not.toBeNull();
-      act(() => vi.advanceTimersByTime(30_000));
-      expect(donateEvents()).toEqual([]);
-    } finally {
-      sheet.remove();
-    }
-    act(() => vi.advanceTimersByTime(1000));
+  it('reports `shown` when it appears, with a flight panel open beside it as without', async () => {
+    render(tree());
+    render(
+      <Sheet open modal={false}>
+        <SheetContent side="right" showOverlay={false}>
+          <SheetTitle>UA929</SheetTitle>
+          <SheetDescription>Chicago to Tokyo</SheetDescription>
+        </SheetContent>
+      </Sheet>,
+    );
+    await reachDeepUse();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(ask()).not.toBeNull();
     expect(donateEvents()).toEqual(['shown']);
-  });
-
-  it('answered beside a non-modal panel before it was counted: `shown` first, then the answer, once each', async () => {
-    const panel = document.createElement('div');
-    panel.setAttribute('role', 'dialog');
-    document.body.append(panel);
-    try {
-      render(tree());
-      await reachDeepUse();
-      expect(donateEvents()).toEqual([]);
-      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-      expect(donateEvents()).toEqual(['shown', 'later']);
-    } finally {
-      panel.remove();
-    }
-    act(() => vi.advanceTimersByTime(5000));
-    expect(donateEvents()).toEqual(['shown', 'later']);
   });
 
   it('a visitor who already gave an email gets the support strip when it is eligible, whatever the dice', async () => {
@@ -309,6 +274,7 @@ describe('SupportStrip — the moment and the manners it kept', () => {
       localStorage.setItem(DONATE_PROMPT_STORAGE_KEY, record);
       render(tree());
       await reachDeepUse();
+      await emailPause();
       expect(ask()).toBeNull();
       // The email strip is the ask instead.
       expect(emailStrip()).not.toBeNull();
@@ -493,7 +459,7 @@ describe('SupportStrip — the early moments (Nov 22 2026)', () => {
     expect(stored()?.outcome).toBe('later');
   });
 
-  it('a post visit whose latch picked the email ask: nothing early; the email strip at T1', async () => {
+  it('a post visit whose latch picked the email ask: nothing early; the email strip after T1 and its pause', async () => {
     arriveOn('/?utm_medium=social', 0.99);
     render(tree());
     act(() => vi.advanceTimersByTime(POST_TRIGGER_TIME_MS));
@@ -504,6 +470,7 @@ describe('SupportStrip — the early moments (Nov 22 2026)', () => {
     expect(emailStrip()).toBeNull();
     act(() => vi.advanceTimersByTime((TRIGGER_TIME_MS as number) - POST_TRIGGER_TIME_MS));
     await flush();
+    await emailPause();
     expect(emailStrip()).not.toBeNull();
     expect(ask()).toBeNull();
     expect(donateEvents()).toEqual([]);
@@ -599,6 +566,7 @@ describe('SupportStrip — the early moments (Nov 22 2026)', () => {
     expect(emailStrip()).toBeNull();
     act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
     await flush();
+    await emailPause();
     expect(emailStrip()).not.toBeNull();
     expect(ask()).toBeNull();
   });

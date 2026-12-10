@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   DONATE_LATER_COOLDOWN_MS,
   DONATE_PROMPT_STORAGE_KEY,
+  DONATE_QUIET_MS,
   DONATE_TAPPED_COOLDOWN_MS,
   donatePromptEligible,
+  donatePromptMayOpen,
   donatePromptRecord,
   parseDonatePromptRecord,
 } from '../src/lib/donate-prompt.js';
@@ -30,7 +32,7 @@ describe('donatePromptEligible', () => {
     expect(donatePromptEligible(store('garbage'), now)).toBe(true);
   });
 
-  it('stays quiet 30 days after a dismiss (`later`) and 90 after a tap on the button (`donate`)', () => {
+  it('stays quiet 30 days after "Maybe later" and 90 after a Donate tap', () => {
     expect(DONATE_LATER_COOLDOWN_MS).toBe(30 * DAY);
     expect(DONATE_TAPPED_COOLDOWN_MS).toBe(90 * DAY);
     expect(donatePromptEligible(answered('later', 29), now)).toBe(false);
@@ -45,4 +47,18 @@ describe('donatePromptEligible', () => {
   });
 });
 
-// The deep-use chooser (donate vs email) is pinned in tests/deep-use-ask.test.js.
+// The deep-use chooser (donate vs email vs strip) is pinned in tests/deep-use-ask.test.js.
+
+describe('donatePromptMayOpen', () => {
+  const base = { now, lastActivity: now - DONATE_QUIET_MS, otherDialogOpen: false, hidden: false };
+
+  it('opens once the visitor has paused', () => {
+    expect(donatePromptMayOpen(base)).toBe(true);
+    expect(donatePromptMayOpen({ ...base, lastActivity: now - DONATE_QUIET_MS + 1 })).toBe(false);
+  });
+
+  it('never opens over another dialog or sheet, or into a hidden tab', () => {
+    expect(donatePromptMayOpen({ ...base, otherDialogOpen: true })).toBe(false);
+    expect(donatePromptMayOpen({ ...base, hidden: true })).toBe(false);
+  });
+});

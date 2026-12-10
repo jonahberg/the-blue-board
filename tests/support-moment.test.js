@@ -144,6 +144,7 @@ describe('supportStripMayShow — one ask per visit, the latch decides', () => {
     for (const trigger of SUPPORT_STRIP_TRIGGERS) {
       expect(supportStripMayShow({ ask: 'donate', trigger }), trigger).toBe(true);
       expect(supportStripMayShow({ ask: 'email', trigger }), trigger).toBe(false);
+      expect(supportStripMayShow({ ask: 'waitlist', trigger }), trigger).toBe(false);
       expect(supportStripMayShow({ ask: null, trigger }), trigger).toBe(false);
     }
   });

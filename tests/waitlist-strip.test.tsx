@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 /**
  * The deep-use EMAIL ask is the "Stay in the loop" STRIP. Nothing opens by itself: on a visit the
- * deep-use latch gives to email, T1 (five minutes of use) or T2 (the click threshold) brings up the
- * strip in the engagement slot, and the dialog opens only when the visitor taps "Get updates" (or
- * arrives on `?waitlist=1`). Pinned here with the real store, trigger, latch, gate and Radix dialog:
+ * deep-use latch gives to email, the strip arrives where the self-opening dialog used to open, at
+ * the same moment and with the same manners, and the dialog opens only when the visitor taps "Get
+ * updates" (or arrives on `?waitlist=1`). Pinned here with the real store, trigger, latch, pause,
+ * gate and Radix dialog:
  *   1. navigation clicks (tabs, nav, dialogs) do not advance the T2 counter;
- *   2. T1 and T2 bring up the strip and open NO dialog, however long the visitor stays;
- *   3. the email strip counts as asked once it has been seen; the money strip does not. `shown` is
- *      reported, and the email ask's 30-day records stored (the two a close of the old dialog
- *      stored), only once the strip could be seen (a visible tab, no dialog or sheet open); a
- *      strip nobody could see stores nothing and may come back;
+ *   2. after T1 or T2, it waits for 3 quiet seconds with no dialog, sheet or popover open and the
+ *      tab visible (`useDeepUsePause`); activity restarts the wait; no dialog ever opens by itself;
+ *   3. at that moment it checks the ask again (another tab may have signed up or been asked), and
+ *      only then arrives: it reports `shown` and stores the two 30-day records a close of the old
+ *      dialog stored. The email strip counts as asked once it has arrived; the money strip does not;
  *   4. "Get updates" opens the dialog with the email focused, and the signup is sent with
  *      `source: 'deep-use'`, while `?waitlist=1` keeps `popup` and brings no strip and no
  *      `email_prompt` event, during or after that dialog;
@@ -30,11 +31,11 @@ vi.mock('../src/app/data/api', () => ({ postWaitlist }));
 const track = vi.hoisted(() => vi.fn());
 vi.mock('../src/lib/track.js', () => ({ track }));
 
-import { donatePromptRecord } from '../src/lib/donate-prompt.js';
-import { EMAIL_PROMPT_STORAGE_KEY, parseEmailPromptRecord } from '../src/lib/email-prompt.js';
+import { DONATE_QUIET_MS, donatePromptRecord } from '../src/lib/donate-prompt.js';
+import { EMAIL_PROMPT_STORAGE_KEY, emailStripSeenRecords, parseEmailPromptRecord } from '../src/lib/email-prompt.js';
 import { TRIGGER_TIME_MS } from '../src/lib/engagement.js';
 import { FOCUS_FALLBACK_ATTR } from '../src/lib/focus-return.js';
-import { WAITLIST_STRIP_COOLDOWN_MS, emailStripShows, shouldShowWaitlistStrip } from '../src/lib/waitlist-gate.js';
+import { WAITLIST_STRIP_COOLDOWN_MS, shouldShowWaitlistStrip } from '../src/lib/waitlist-gate.js';
 import { ENGAGEMENT_BAND } from '../src/app/features/engagement-band';
 import WaitlistDialog from '../src/app/features/WaitlistDialog';
 import WaitlistStrip from '../src/app/features/WaitlistStrip';
@@ -42,6 +43,7 @@ import { T2_SETTLE_MS, deepUseAskThisVisit, resetDeepUseAsk } from '../src/app/s
 import { countsAsEngagement, markWaitlistSubmitted, resetEngagement, useEngagement } from '../src/app/state/engagement';
 import { UiProvider, useUi } from '../src/app/state/ui';
 import type { UiValue } from '../src/app/state/ui';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../src/components/ui/sheet';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -75,6 +77,19 @@ function mount() {
   );
 }
 
+/** The wide flight panel's own primitive: a non-modal right `Sheet` (`FlightSheet`). */
+function flightPanel() {
+  const panel = render(
+    <Sheet open modal={false}>
+      <SheetContent side="right" showOverlay={false} onInteractOutside={(event) => event.preventDefault()}>
+        <SheetTitle>UA929</SheetTitle>
+        <SheetDescription>Chicago to Tokyo</SheetDescription>
+      </SheetContent>
+    </Sheet>,
+  );
+  return () => panel.unmount();
+}
+
 /** A new page load: the latch and the session store start again; storage stays. */
 function nextPageLoad() {
   cleanup();
@@ -92,12 +107,25 @@ function reachDeepUse() {
   act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
 }
 
+/** The pause the strip waits for, plus one poll. */
+function pause() {
+  act(() => vi.advanceTimersByTime(DONATE_QUIET_MS + 1000));
+  act(() => vi.advanceTimersByTime(0));
+}
+
+/** T1, then the pause: the moment the self-opening dialog used to open. */
+function arrive() {
+  reachDeepUse();
+  pause();
+}
+
 const dialogOpen = () => document.querySelector('[role="dialog"]') !== null;
 /** The strip's button. A modal dialog hides the rest of the page from roles, so this is null then. */
 const strip = () => screen.queryByRole('button', { name: 'Get updates' });
 /** The strip itself, found whether or not a modal dialog hides it from roles. */
 const stripEl = () => document.querySelector('[data-no-engagement]');
 const fallback = () => document.querySelector(`[${FOCUS_FALLBACK_ATTR}]`);
+const records = () => [localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY), localStorage.getItem('bb_waitlist_dismissed')];
 
 /** The tab goes to the background (or comes back), as the browser reports it. */
 function setHidden(hidden: boolean) {
@@ -136,7 +164,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   delete (document as { visibilityState?: string }).visibilityState;
-  document.querySelectorAll('[data-test-sheet]').forEach((el) => el.remove());
   vi.useRealTimers();
   vi.restoreAllMocks();
   resetDeepUseAsk();
@@ -187,46 +214,27 @@ describe('shouldShowWaitlistStrip', () => {
   });
 });
 
-describe('emailStripShows', () => {
-  const base = { ask: 'email' as const, triggered: true, submitted: false, dismissed: false, dialogSeen: false, arrived: false };
-
-  it('shows on an email visit once the trigger has fired', () => {
-    expect(emailStripShows(base)).toBe(true);
-    expect(emailStripShows({ ...base, triggered: false })).toBe(false);
-    for (const ask of ['donate', null] as const) expect(emailStripShows({ ...base, ask })).toBe(false);
-  });
-
-  it('goes for good after its ✕ or a sign-up', () => {
-    expect(emailStripShows({ ...base, dismissed: true, arrived: true })).toBe(false);
-    expect(emailStripShows({ ...base, submitted: true, arrived: true })).toBe(false);
-  });
-
-  it('never arrives after the dialog has been open this visit, but a strip already there stays', () => {
-    expect(emailStripShows({ ...base, dialogSeen: true })).toBe(false);
-    expect(emailStripShows({ ...base, dialogSeen: true, arrived: true })).toBe(true);
-  });
-});
-
 describe('the email ask is a strip: nothing opens by itself', () => {
   it('T2: tab switches do not count towards the threshold', () => {
     mount();
     click('tab', 25);
     expect(clicks).toBe(0);
     act(() => vi.advanceTimersByTime(T2_SETTLE_MS * 2));
-    expect(strip()).toBeNull();
+    pause();
+    expect(stripEl()).toBeNull();
     expect(dialogOpen()).toBe(false);
   });
 
-  it('T2: waits for the clicking to pause, then shows the strip — never the modal', () => {
+  it('T2: waits for the clicking to stop, then the pause, then shows the strip — never the modal', () => {
     mount();
     // A first-time visitor's threshold is 20 (bb-visited unset).
     click('content', 20);
     expect(clicks).toBe(20);
     act(() => vi.advanceTimersByTime(T2_SETTLE_MS - 100));
     click('content');
-    act(() => vi.advanceTimersByTime(T2_SETTLE_MS - 100));
-    expect(strip()).toBeNull();
-    act(() => vi.advanceTimersByTime(200));
+    act(() => vi.advanceTimersByTime(T2_SETTLE_MS));
+    expect(stripEl()).toBeNull();
+    pause();
     expect(strip()).not.toBeNull();
     expect(dialogOpen()).toBe(false);
     // The strip's own controls never feed the counter that summoned it.
@@ -235,132 +243,157 @@ describe('the email ask is a strip: nothing opens by itself', () => {
     expect(clicks).toBe(before);
   });
 
-  it('T1: five minutes in, the strip appears; an hour later no dialog has opened', () => {
+  it('T1: arrives after three quiet seconds, reported and stored at that moment; an hour later no dialog has opened', () => {
     mount();
-    act(() => vi.advanceTimersByTime((TRIGGER_TIME_MS as number) - 1000));
-    expect(strip()).toBeNull();
-    act(() => vi.advanceTimersByTime(1000));
+    reachDeepUse();
+    act(() => vi.advanceTimersByTime(DONATE_QUIET_MS - 1000));
+    expect(stripEl()).toBeNull();
+    expect(emailActions()).toEqual([]);
+    expect(records()).toEqual([null, null]);
+    pause();
     expect(deepUseAskThisVisit()).toBe('email');
     expect(strip()).not.toBeNull();
     expect(screen.getByText('Stay in the loop')).toBeTruthy();
+    expect(emailActions()).toEqual(['shown']);
+    const arrivedAt = parseEmailPromptRecord(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY))!.at;
+    expect(Number(localStorage.getItem('bb_waitlist_dismissed'))).toBe(arrivedAt);
     act(() => vi.advanceTimersByTime(60 * 60 * 1000));
     expect(dialogOpen()).toBe(false);
     expect(strip()).not.toBeNull();
     expect(emailActions()).toEqual(['shown']);
+    expect(parseEmailPromptRecord(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY))!.at).toBe(arrivedAt);
   });
 
   it('its button is an outline, the same weight as the money strip\'s, in a band of the same height', () => {
     mount();
-    act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
+    arrive();
     const button = strip()!;
     expect(button.getAttribute('data-variant')).toBe('outline');
     const band = button.closest('[data-no-engagement]')!;
     expect(band.className).toContain(ENGAGEMENT_BAND);
   });
-
 });
 
-describe('the email strip counts as asked once it has been seen', () => {
-  it('seen: it stores the 30-day records a close of the old dialog stored, and the next page loads get no email strip', () => {
+describe('it arrives with the manners the self-opening dialog had', () => {
+  it('a flight panel open at the trigger: nothing arrives, nothing stored or reported; once it closes, the pause, then the strip', () => {
+    mount();
+    const closePanel = flightPanel();
+    reachDeepUse();
+    act(() => vi.advanceTimersByTime(60 * 60 * 1000));
+    expect(stripEl()).toBeNull();
+    expect(records()).toEqual([null, null]);
+    expect(emailActions()).toEqual([]);
+    closePanel();
+    const closedAt = Date.now();
+    pause();
+    expect(strip()).not.toBeNull();
+    const at = parseEmailPromptRecord(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY))!.at;
+    expect(at).toBeGreaterThanOrEqual(closedAt);
+    expect(localStorage.getItem('bb_waitlist_dismissed')).toBe(String(at));
+    expect(emailActions()).toEqual(['shown']);
+  });
+
+  it('a tap, key, wheel or scroll inside the three seconds starts the wait again', () => {
     mount();
     reachDeepUse();
+    for (const name of ['scroll', 'pointerdown', 'keydown', 'wheel', 'touchmove']) {
+      act(() => vi.advanceTimersByTime(DONATE_QUIET_MS - 1000));
+      act(() => {
+        window.dispatchEvent(new Event(name));
+      });
+    }
+    act(() => vi.advanceTimersByTime(DONATE_QUIET_MS - 1000));
+    expect(stripEl()).toBeNull();
+    expect(emailActions()).toEqual([]);
+    pause();
     expect(strip()).not.toBeNull();
-    const seenAt = Date.now();
-    expect(parseEmailPromptRecord(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY))).toEqual({ outcome: 'later', at: seenAt });
-    expect(Number(localStorage.getItem('bb_waitlist_dismissed'))).toBe(seenAt);
+  });
+
+  it('a hidden tab at the trigger: nothing until the tab is visible and the pause has passed', () => {
+    setHidden(true);
+    mount();
+    reachDeepUse();
+    act(() => vi.advanceTimersByTime(60 * 60 * 1000));
+    expect(stripEl()).toBeNull();
+    expect(records()).toEqual([null, null]);
+    expect(emailActions()).toEqual([]);
+    setHidden(false);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(strip()).not.toBeNull();
+    expect(emailActions()).toEqual(['shown']);
+  });
+
+  it('a visit that stays hidden stores nothing, and the next page load can bring the strip', () => {
+    setHidden(true);
+    mount();
+    reachDeepUse();
+    act(() => vi.advanceTimersByTime(60_000));
+    nextPageLoad();
+    setHidden(false);
+    arrive();
+    expect(strip()).not.toBeNull();
+    expect(emailActions()).toEqual(['shown']);
+  });
+
+  it('chosen in a hidden tab, then answered in another tab: when this one comes back, nothing arrives', () => {
+    const answers: Array<[string, () => void]> = [
+      ['a sign-up', () => localStorage.setItem('bb_waitlist_submitted', 'true')],
+      ['the ask arriving there', () => emailStripSeenRecords().forEach(([key, value]) => localStorage.setItem(key, value))],
+      ['its own `bb_email_prompt` record', () => localStorage.setItem(EMAIL_PROMPT_STORAGE_KEY, `later:${Date.now()}`)],
+    ];
+    for (const [, answer] of answers) {
+      cleanup();
+      localStorage.clear();
+      localStorage.setItem('bb_donate_prompt', donatePromptRecord('later', Date.now()));
+      resetDeepUseAsk();
+      resetEngagement();
+      track.mockClear();
+      setHidden(true);
+      mount();
+      reachDeepUse();
+      expect(deepUseAskThisVisit()).toBe('email');
+      answer();
+      setHidden(false);
+      pause();
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(stripEl()).toBeNull();
+      expect(emailActions()).toEqual([]);
+    }
+  });
+});
+
+describe('the email strip counts as asked once it has arrived; the money strip does not', () => {
+  it('it stores the two 30-day records a close of the old dialog stored; the next page loads get no email strip', () => {
+    mount();
+    arrive();
+    expect(strip()).not.toBeNull();
+    const at = parseEmailPromptRecord(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY))!.at;
+    expect(records()).toEqual(emailStripSeenRecords(at).map(([, value]) => value));
 
     nextPageLoad();
-    reachDeepUse();
-    expect(deepUseAskThisVisit()).toBeNull();
+    arrive();
     expect(stripEl()).toBeNull();
     // The money ask is untouched by it: once eligible, it is the ask.
     localStorage.removeItem('bb_donate_prompt');
     nextPageLoad();
-    reachDeepUse();
+    arrive();
     expect(deepUseAskThisVisit()).toBe('donate');
     expect(stripEl()).toBeNull();
 
-    // Thirty days after it was seen (the support ask quiet again), it may come back.
-    vi.setSystemTime(seenAt + 30 * DAY);
+    // Thirty days after it arrived (the support ask quiet again), it may come back.
+    vi.setSystemTime(at + 30 * DAY);
     localStorage.setItem('bb_donate_prompt', donatePromptRecord('later', Date.now()));
     nextPageLoad();
-    reachDeepUse();
+    arrive();
     expect(strip()).not.toBeNull();
     expect(emailActions()).toEqual(['shown', 'shown']);
-  });
-
-  it('in a hidden tab it arrives but reports and stores nothing until the tab is visible, then once', () => {
-    setHidden(true);
-    mount();
-    reachDeepUse();
-    expect(stripEl()).not.toBeNull();
-    act(() => vi.advanceTimersByTime(60_000));
-    expect(emailActions()).toEqual([]);
-    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBeNull();
-    expect(localStorage.getItem('bb_waitlist_dismissed')).toBeNull();
-    setHidden(false);
-    expect(emailActions()).toEqual(['shown']);
-    const seenAt = Date.now();
-    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBe(`later:${seenAt}`);
-    setHidden(true);
-    setHidden(false);
-    act(() => vi.advanceTimersByTime(60_000));
-    expect(emailActions()).toEqual(['shown']);
-    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBe(`later:${seenAt}`);
-  });
-
-  it('a strip that leaves a hidden tab unseen stores nothing, and the next page load can bring it up again', () => {
-    setHidden(true);
-    mount();
-    reachDeepUse();
-    expect(stripEl()).not.toBeNull();
-    nextPageLoad();
-    setHidden(false);
-    reachDeepUse();
-    expect(deepUseAskThisVisit()).toBe('email');
-    expect(strip()).not.toBeNull();
-    expect(emailActions()).toEqual(['shown']);
-  });
-
-  it('under an open dialog or sheet it reports `shown` only once that has gone', () => {
-    const sheet = document.createElement('div');
-    sheet.setAttribute('role', 'dialog');
-    sheet.setAttribute('data-test-sheet', '');
-    document.body.append(sheet);
-    mount();
-    reachDeepUse();
-    expect(stripEl()).not.toBeNull();
-    act(() => vi.advanceTimersByTime(30_000));
-    expect(emailActions()).toEqual([]);
-    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBeNull();
-    sheet.remove();
-    act(() => vi.advanceTimersByTime(1000));
-    expect(emailActions()).toEqual(['shown']);
-    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBe(`later:${Date.now()}`);
-  });
-
-  it('answered beside a non-modal panel before it was counted: `shown` first, then the answer, once each', () => {
-    const panel = document.createElement('div');
-    panel.setAttribute('role', 'dialog');
-    panel.setAttribute('data-test-sheet', '');
-    document.body.append(panel);
-    mount();
-    reachDeepUse();
-    expect(emailActions()).toEqual([]);
-    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBeNull();
-    act(() => fireEvent.click(screen.getByRole('button', { name: 'Dismiss the updates sign-up' })));
-    expect(emailActions()).toEqual(['shown', 'later']);
-    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBe(`later:${Date.now()}`);
-    panel.remove();
-    act(() => vi.advanceTimersByTime(5000));
-    expect(emailActions()).toEqual(['shown', 'later']);
   });
 
   it('the records an earlier dialog close stored (`later:<ms>` and the dismissal) keep it away for 30 days', () => {
     localStorage.setItem(EMAIL_PROMPT_STORAGE_KEY, `later:${Date.now() - 20 * DAY}`);
     localStorage.setItem('bb_waitlist_dismissed', String(Date.now() - 20 * DAY));
     mount();
-    reachDeepUse();
+    arrive();
     expect(stripEl()).toBeNull();
     expect(emailActions()).toEqual([]);
   });
@@ -369,7 +402,7 @@ describe('the email strip counts as asked once it has been seen', () => {
 describe('the strip\'s answers', () => {
   it('"Get updates" opens the dialog with the email focused; a sign-up removes the strip and focus goes to "Find a flight"', async () => {
     mount();
-    reachDeepUse();
+    arrive();
     act(() => fireEvent.click(strip()!));
     act(() => vi.advanceTimersByTime(0));
     expect(dialogOpen()).toBe(true);
@@ -388,18 +421,17 @@ describe('the strip\'s answers', () => {
     expect(events('email_prompt')).toEqual([{ action: 'shown' }, { action: 'open' }, { action: 'submit' }]);
     expect(events('waitlist_strip')).toEqual([]);
 
-    // A sign-up is for good: the seen record expires, the sign-up does not.
-    expect(localStorage.getItem('bb_waitlist_submitted')).toBe('true');
+    // A sign-up is for good: the arrival's records expire, the sign-up does not.
     vi.setSystemTime(Date.now() + 400 * DAY);
     nextPageLoad();
-    reachDeepUse();
+    arrive();
     expect(stripEl()).toBeNull();
     expect(localStorage.getItem('bb_waitlist_submitted')).toBe('true');
   });
 
   it('closing the dialog without an address leaves the strip, with focus back on "Get updates"; `open` counts once', () => {
     mount();
-    reachDeepUse();
+    arrive();
     // A bare click: a tap in Safari does not focus the button, so the strip focuses it itself.
     act(() => fireEvent.click(strip()!));
     act(() => vi.advanceTimersByTime(0));
@@ -408,8 +440,6 @@ describe('the strip\'s answers', () => {
     expect(dialogOpen()).toBe(false);
     expect(strip()).not.toBeNull();
     expect(document.activeElement).toBe(strip());
-    // The close is still a "no" for later visits.
-    expect(Number(localStorage.getItem('bb_waitlist_dismissed'))).toBeGreaterThan(0);
     expect(postWaitlist).not.toHaveBeenCalled();
 
     act(() => fireEvent.click(strip()!));
@@ -421,27 +451,27 @@ describe('the strip\'s answers', () => {
     expect(emailActions()).toEqual(['shown', 'open', 'later']);
 
     nextPageLoad();
-    reachDeepUse();
+    arrive();
     expect(stripEl()).toBeNull();
   });
 
   it('dismissing the strip writes the shared dismissal, reports later once, and nothing follows', () => {
     mount();
-    reachDeepUse();
-    // A second on, so the ✕'s own write is told apart from the one made when the strip was seen.
+    arrive();
+    // A second on, so the ✕'s own write is told apart from the one made when the strip arrived.
     act(() => vi.advanceTimersByTime(1000));
     const before = Date.now();
     act(() => fireEvent.click(screen.getByRole('button', { name: 'Dismiss the updates sign-up' })));
     expect(stripEl()).toBeNull();
     expect(dialogOpen()).toBe(false);
     expect(Number(localStorage.getItem('bb_waitlist_dismissed'))).toBeGreaterThanOrEqual(before);
-    reachDeepUse();
+    arrive();
     expect(stripEl()).toBeNull();
     expect(emailActions()).toEqual(['shown', 'later']);
     expect(events('waitlist_strip')).toEqual([]);
 
     nextPageLoad();
-    reachDeepUse();
+    arrive();
     expect(stripEl()).toBeNull();
   });
 });
@@ -452,7 +482,7 @@ describe('one deep-use ask per visit (the latch)', () => {
     const dice = vi.fn(() => 0.61);
     resetDeepUseAsk(dice);
     mount();
-    reachDeepUse();
+    arrive();
     expect(strip()).not.toBeNull();
     act(() => vi.advanceTimersByTime(60_000));
     deepUseAskThisVisit();
@@ -465,9 +495,10 @@ describe('who never gets the email strip', () => {
   it('a visitor who signed up earlier this visit (in memory only)', () => {
     mount();
     act(() => markWaitlistSubmitted());
-    reachDeepUse();
-    expect(deepUseAskThisVisit()).toBeNull();
-    expect(strip()).toBeNull();
+    arrive();
+    // The latch itself skips email; the strip's own gate, checked at the end of the pause, says no.
+    expect(deepUseAskThisVisit()).toBe('waitlist');
+    expect(stripEl()).toBeNull();
     expect(emailActions()).toEqual([]);
   });
 
@@ -476,30 +507,39 @@ describe('who never gets the email strip', () => {
       throw new Error('denied');
     });
     mount();
-    reachDeepUse();
+    arrive();
     act(() => vi.advanceTimersByTime(60_000));
-    expect(strip()).toBeNull();
+    expect(stripEl()).toBeNull();
     expect(dialogOpen()).toBe(false);
   });
 });
 
 describe('the explicit ?waitlist=1 path still opens the dialog', () => {
-  it('with that dialog open when T1 fires: no strip behind it, nothing reported, and none after it closes', () => {
-    mount();
-    act(() => ui!.setWaitlistOpen(true));
-    act(() => vi.advanceTimersByTime(0));
-    reachDeepUse();
-    // The latch gave this visit to email; the visitor is already looking at the ask.
-    expect(deepUseAskThisVisit()).toBe('email');
-    expect(stripEl()).toBeNull();
-    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBeNull();
-    escape();
-    expect(dialogOpen()).toBe(false);
-    act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
-    click('content', 30);
-    act(() => vi.advanceTimersByTime(60_000));
-    expect(stripEl()).toBeNull();
-    expect(emailActions()).toEqual([]);
+  it('with that dialog open when T1 fires and answered after it: no strip behind it, nothing reported, none after', async () => {
+    for (const answer of ['close', 'submit'] as const) {
+      cleanup();
+      localStorage.clear();
+      localStorage.setItem('bb_donate_prompt', donatePromptRecord('later', Date.now()));
+      resetDeepUseAsk();
+      resetEngagement();
+      track.mockClear();
+      mount();
+      act(() => ui!.setWaitlistOpen(true));
+      act(() => vi.advanceTimersByTime(0));
+      arrive();
+      // The latch gave this visit to email; the visitor is already looking at the ask.
+      expect(deepUseAskThisVisit()).toBe('email');
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(stripEl()).toBeNull();
+      if (answer === 'submit') await signUp();
+      escape();
+      expect(dialogOpen()).toBe(false);
+      pause();
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(stripEl()).toBeNull();
+      expect(emailActions()).toEqual([]);
+      expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBeNull();
+    }
   });
 
   it('keeps autofocus on the email field and the historical popup source, and is no email_prompt', async () => {

@@ -1,27 +1,30 @@
 /**
- * "Cover a day" — the deep-use support ask, a STRIP in the engagement slot.
+ * "Cover a day" — the deep-use support ask, as a STRIP in the engagement slot (Nov 2026).
  *
- * A quiet, dismissible line below the board (DESIGN.md "Engagement surfaces stay quiet"): it
- * never covers the data and never waits to pounce, and its button is an outline control, not the
- * loudest thing on the screen. It just appears in the slot when the moment comes, and it is first
- * in the slot because on the visits it is the ask, it is the one line the slot shows.
+ * It replaced the donation MODAL (`DonatePrompt.tsx`, Oct 2026). From Oct 6 that popup was shown
+ * 417 times, tapped 7 times, and produced at most one donation. The owner approved retiring it.
+ * The bets now are a concrete, finishable unit ($17 covers a day) and the
+ * truth about today, at the moment the site has just been useful. So this is a quiet,
+ * dismissible line below the board (DESIGN.md "Engagement surfaces stay quiet"). It never
+ * covers the data and never waits to pounce. It just appears in the slot when the moment
+ * comes, and it is first in the slot because on the visits it is the ask, it is the one line
+ * the slot shows.
  *
- *   - The moment: the deep-use trigger (`state/deep-use.ts`, T1 or T2) or one of the strip's own
- *     earlier moments (`useSupportStripMoment`, rules in src/lib/support-moment.js): two seconds
- *     after the second flight's panel is closed (two or more distinct flights opened on this page
- *     load, none open now), or after 60 s on a visit that arrived from a social post. The latch is
- *     rolled then (`chooseDeepUseAsk`, weighted 60/40 against the email strip); on a visit it
- *     gives to email, nothing shows early and the email strip waits for T1/T2.
- *   - One ask per visit, and quiet periods in one key (`bb_donate_prompt`,
- *     src/lib/donate-prompt.js): the email strip counts as asked once it has been seen; this one
- *     does not, so a strip left alone may come back on a later page load; a dismiss stores
- *     `later`, 30 days, and a tap on the button `donate`, 90.
- *   - Analytics: `donate_prompt` shown / donate / later, each with `trigger` ('time', 'clicks',
- *     'flights' or 'post', never a URL or a flight number), and the link's
- *     `data-support="deep-use-prompt"` counted as a `support_click` like every placement. `shown`
- *     waits until the strip could be seen (`useAskSeen`: a visible tab, no dialog or sheet open),
- *     so a strip that arrives in a background tab or under an overlay is counted when that ends,
- *     or when it is answered if that comes first.
+ * What it keeps from the modal, so the history stays comparable:
+ *   - the same moment: the deep-use trigger (`state/deep-use.ts`) and this visit's latched ask
+ *     being 'donate' (`chooseDeepUseAsk`, still weighted 60/40 against the email ask);
+ *   - one ask per visit, and the same quiet periods in the same key (`bb_donate_prompt`,
+ *     src/lib/donate-prompt.js): 30 days after a dismiss, 90 after a tap on the button;
+ *   - the same analytics: `donate_prompt` shown / donate / later, and the link's
+ *     `data-support="deep-use-prompt"` counted as a `support_click` like every placement.
+ *
+ * Since Nov 22 2026 it may also come sooner than T1/T2 (`useSupportStripMoment`, rules in
+ * src/lib/support-moment.js): two seconds after the second flight's panel is closed (two or
+ * more distinct flights opened on this page load, none open now), or after 60 s on a visit that
+ * arrived from a social post. The latch is rolled at that
+ * moment, the same dice as ever; on a visit it picks the email ask or the email strip, nothing
+ * shows early and those wait for T1/T2. Each `donate_prompt` event says which moment brought the
+ * strip up: `trigger` is 'time', 'clicks', 'flights' or 'post', never a URL or a flight number.
  *
  * What it says comes from src/lib/cover-a-day.js and is true or absent. A payment covers the day
  * it is given, or the next open day after it, so the button names that day: "Cover today · $17"
@@ -37,9 +40,9 @@
  * selection and adds one per new flight opened (the same flight twice in one page load is one).
  * The same page-load count is the second-flight moment above.
  *
- * It never arrives while the desktop header's "Cover a day" panel is open: the visitor is already
- * reading the amounts there. A moment that comes then waits for the panel to close. A strip already
- * on screen stays.
+ * It never arrives while the desktop header's "Cover a day" panel is open (Dec 2 2026): the visitor
+ * is already reading the amounts there. A moment that comes then waits for the panel to close, and
+ * `shown` is counted when the strip actually appears. A strip already on screen stays.
  *
  * No live region: a strip arriving below the board is not news (DESIGN.md's inventory).
  * `data-no-engagement` keeps its buttons from advancing the click counter that summoned it.
@@ -54,7 +57,7 @@ import { donatePromptRecord } from '@/lib/donate-prompt.js';
 import { supportStripMayShow } from '@/lib/support-moment.js';
 import { track } from '@/lib/track.js';
 import { readFlightCount, recordFlightOpen } from '@/lib/usage-count.js';
-import { deepUseAskThisVisit, useAskSeen, useSupportStripMoment } from '../state/deep-use';
+import { deepUseAskThisVisit, useSupportStripMoment } from '../state/deep-use';
 import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
 import { useHeldWhileSupportPanelOpen } from '../state/support-sheet';
 import { useSupportStatus } from '../state/support-status';
@@ -97,39 +100,29 @@ export default function SupportStrip() {
   const status = useSupportStatus(asking);
   const ready = asking && status ? supportStripCopy(status, { flightsThisMonth: readFlightCount(safeLocalStorage()) }) : null;
   // Never arrives while the desktop "Cover a day" panel is open; it comes when the panel closes
-  // (state/support-sheet.ts).
+  // (Dec 2 2026, state/support-sheet.ts). No `shown` is counted while it waits.
   const copy = useHeldWhileSupportPanelOpen(ready !== null) ? ready : null;
-  const seen = useAskSeen(copy !== null);
 
-  // Once a visit: when the strip could be seen, or at the latest when it is answered (a strip
-  // beside a non-modal panel can be answered before the panel closes).
   const shownTracked = useRef(false);
-  const reportShown = useCallback(() => {
-    if (!trigger || shownTracked.current) return;
+  useEffect(() => {
+    if (!copy || !trigger || shownTracked.current) return;
     shownTracked.current = true;
     track('donate_prompt', { action: 'shown', trigger });
-  }, [trigger]);
-  useEffect(() => {
-    if (seen) reportShown();
-  }, [seen, reportShown]);
+  }, [copy, trigger]);
 
   const answer = useCallback(
     (outcome: 'later' | 'donate') => {
-      reportShown();
       writeString(STORAGE_KEYS.donatePrompt, donatePromptRecord(outcome));
       track('donate_prompt', trigger ? { action: outcome, trigger } : { action: outcome });
       setAnswered(true);
     },
-    [trigger, reportShown],
+    [trigger],
   );
 
   if (!copy) return null;
 
   return (
-    <div
-      data-no-engagement
-      className={ENGAGEMENT_BAND}
-    >
+    <div data-no-engagement className={ENGAGEMENT_BAND}>
       <HandHeart aria-hidden="true" className="hidden size-4 shrink-0 text-primary sm:block" />
       <p className="min-w-0 flex-1 text-balance leading-snug">
         {copy.lead ? <span className="font-semibold">{copy.lead}</span> : null}

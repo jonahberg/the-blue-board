@@ -39,6 +39,7 @@ const { SUPPORT_PANEL_QUERY } = await import('../src/app/features/SupportPanel')
 const { default: DisclaimerDialog } = await import('../src/app/features/DisclaimerDialog');
 const { default: SupportStrip } = await import('../src/app/features/SupportStrip');
 const { default: WaitlistStrip } = await import('../src/app/features/WaitlistStrip');
+const { default: WaitlistDialog } = await import('../src/app/features/WaitlistDialog');
 const { UiProvider } = await import('../src/app/state/ui');
 const { PrefsProvider } = await import('../src/app/state/prefs');
 const { resetSupportSheet, useSupportSheet } = await import('../src/app/state/support-sheet');
@@ -48,7 +49,8 @@ const { resetEngagement } = await import('../src/app/state/engagement');
 const { HELP_COVER_LABEL, supportStatusFromRows } = await import('../src/lib/cover-a-day.js');
 const { supportAmountUrl, supportUrl } = await import('../src/lib/support-link.js');
 const { SUPPORT_CLICK_EVENT, installSupportClickTracking } = await import('../src/lib/support-tracking.js');
-const { DONATE_PROMPT_STORAGE_KEY, donatePromptRecord } = await import('../src/lib/donate-prompt.js');
+const { DONATE_PROMPT_STORAGE_KEY, DONATE_QUIET_MS, donatePromptRecord } = await import('../src/lib/donate-prompt.js');
+const { EMAIL_PROMPT_STORAGE_KEY } = await import('../src/lib/email-prompt.js');
 const { TRIGGER_TIME_MS } = await import('../src/lib/engagement.js');
 
 // Nov 10 2026, noon Central.
@@ -398,7 +400,9 @@ describe('SupportPanel — the desktop header opens the amounts', () => {
   });
 });
 
-// ── Item 8: nothing pounces beside the open panel ──
+// ── Item 8: nothing pounces beside or over the open panel ──
+
+const EMAIL = 0.61;
 
 function asksTree() {
   return (
@@ -411,6 +415,7 @@ function asksTree() {
           </button>
           <SupportStrip />
           <WaitlistStrip />
+          <WaitlistDialog />
         </UiProvider>
       </PrefsProvider>
     </TooltipProvider>
@@ -437,14 +442,14 @@ async function fakeEscape() {
   expect(panel()).toBeNull();
 }
 
-async function reachDeepUse() {
-  act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
-  await flush();
+/** The pause the email strip waits for, plus one poll. */
+function pause() {
+  act(() => vi.advanceTimersByTime(DONATE_QUIET_MS + 1000));
+  act(() => vi.advanceTimersByTime(0));
 }
 
-/** A strip that arrives as the panel closes is counted `shown` within a second, once nothing covers it. */
-async function seenPoll() {
-  act(() => vi.advanceTimersByTime(1000));
+async function reachDeepUse() {
+  act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
   await flush();
 }
 
@@ -486,7 +491,6 @@ describe('SupportPanel — no deep-use ask arrives while it is open', () => {
     expect(events('donate_prompt')).toEqual([]);
     await fakeEscape();
     expect(supportStrip()).not.toBeNull();
-    await seenPoll();
     expect(events('donate_prompt')).toEqual([{ action: 'shown', trigger: 'time' }]);
   });
 
@@ -504,7 +508,6 @@ describe('SupportPanel — no deep-use ask arrives while it is open', () => {
     expect(events('donate_prompt')).toEqual([]);
     await fakeEscape();
     expect(supportStrip()).not.toBeNull();
-    await seenPoll();
     expect(events('donate_prompt')).toEqual([{ action: 'shown', trigger: 'clicks' }]);
   });
 
@@ -517,22 +520,37 @@ describe('SupportPanel — no deep-use ask arrives while it is open', () => {
     expect(events('donate_prompt')).toEqual([{ action: 'shown', trigger: 'time' }]);
   });
 
-  it('the email strip waits for the panel to close, and only then counts as shown', async () => {
+  it('the email strip does not arrive beside the panel, and arrives after a pause once it has closed', async () => {
+    resetDeepUseAsk(() => EMAIL);
+    render(asksTree());
+    await fakeOpenPanel();
+    await reachDeepUse();
+    for (let i = 0; i < 10; i += 1) pause();
+    expect(deepUseAskThisVisit()).toBe('email');
+    expect(emailStrip()).toBeNull();
+    expect(events('email_prompt')).toEqual([]);
+    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBeNull();
+    await fakeEscape();
+    pause();
+    expect(emailStrip()).not.toBeNull();
+    expect(events('email_prompt')).toEqual([{ action: 'shown' }]);
+    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it('the email strip waits for the panel to close', async () => {
+    localStorage.setItem(EMAIL_PROMPT_STORAGE_KEY, `later:${Date.now()}`);
     localStorage.setItem(DONATE_PROMPT_STORAGE_KEY, donatePromptRecord('later', Date.now() - 3 * DAY));
     render(asksTree());
     await fakeOpenPanel();
     await reachDeepUse();
     act(() => vi.advanceTimersByTime(60_000));
     await flush();
-    expect(deepUseAskThisVisit()).toBe('email');
+    expect(deepUseAskThisVisit()).toBe('waitlist');
     expect(emailStrip()).toBeNull();
     expect(events('email_prompt')).toEqual([]);
-    expect(localStorage.getItem('bb_email_prompt')).toBeNull();
     await fakeEscape();
+    pause();
     expect(emailStrip()).not.toBeNull();
-    await seenPoll();
     expect(events('email_prompt')).toEqual([{ action: 'shown' }]);
-    // Seen now, so the email ask counts as asked from this moment.
-    expect(localStorage.getItem('bb_email_prompt')).toBe(`later:${Date.now()}`);
   });
 });
