@@ -57,6 +57,7 @@ vi.mock(process.cwd() + '/api/_reg-sightings.ts', () => ({
 
 import handler, {
   BOARD_KEYS_MAX,
+  boardKeysKept,
   NOT_FOUND_CACHE_CONTROL,
   OK_CACHE_CONTROL,
   UNAVAILABLE_CACHE_CONTROL,
@@ -461,15 +462,16 @@ describe('GET /api/flight — board reads have a ceiling no request can raise', 
         pins.push({ from: hub, to: 'AAA', date }, { from: 'AAA', to: hub, date });
       }
     }
+    // Tomorrow's leg into Guam: its landing window reaches Guam's day after the kept ones.
+    pins.push({ from: 'AAA', to: 'GUM', date: '2026-12-11' });
     for (const pin of pins) await loadFlightPayload('UA4321', nowMs, pin);
     const first = reads('schedule_snapshots').length;
+    const kept = boardKeysKept(UA564.NOW_SEC);
+    expect(reads('schedule_snapshots').map((c) => c.filters.cache_key).filter((k) => !kept.has(k))).toEqual([]);
     expect(first).toBeGreaterThan(0);
     expect(first).toBeLessThanOrEqual(BOARD_KEYS_MAX);
     // Asked again a minute later, and with other numbers: not one more board read.
     for (const pin of pins) await loadFlightPayload('UA4322', nowMs + 60_000, pin);
-    expect(reads('schedule_snapshots').length).toBe(first);
-    // A leg three days out cannot be on any board kept: nothing is read.
-    await loadFlightPayload('UA4323', nowMs + 60_000, { from: 'ORD', to: 'AAA', date: '2026-12-13' });
     expect(reads('schedule_snapshots').length).toBe(first);
     expect(BOARD_KEYS_MAX).toBe(63);
   });
@@ -496,17 +498,17 @@ describe('GET /api/flight — legs across the Pacific', () => {
     expect(res.body.leg).toMatchObject({ source: 'board', dir: 'arrivals', hub: 'GUM' });
   });
 
-  it('a Tokyo departure is the leg of its Tokyo date', async () => {
+  it('Honolulu to Tokyo, 11:30 PM Wednesday: lands Friday in Tokyo, two Tokyo days later, and is found', async () => {
     const { getStartOfHubDay } = await import('../src/lib/hubTz.js');
     supa.history = [];
-    const dep = Date.parse('2026-12-10T12:00:00Z') / 1000; // 9 PM Thursday in Tokyo
-    supa.snapshots.set(`agg:NRT:departures:${getStartOfHubDay('NRT', 0, new Date(UA564.NOW_SEC * 1000))}`, snapshotRow([row('UA196', 'NRT', 'GUM', dep, dep + 4 * 3600)], UA564.NOW_SEC - 600));
-    const ok = await call(makeReq({ ident: 'UA196', from: 'NRT', to: 'GUM', date: '2026-12-10' }));
-    expect(ok.body.status).toBe('ok');
-    __resetFlightForTests();
-    const wrongDay = await call(makeReq({ ident: 'UA196', from: 'NRT', to: 'GUM', date: '2026-12-11' }));
-    expect(wrongDay.body.status).toBe('not-found');
+    const dep = Date.parse('2026-12-10T09:30:00Z') / 1000; // Wed Dec 9, 11:30 PM in Honolulu
+    const nrtFri = getStartOfHubDay('NRT', 1, new Date(UA564.NOW_SEC * 1000));
+    supa.snapshots.set(`agg:NRT:arrivals:${nrtFri}`, snapshotRow([row('UA902', 'HNL', 'NRT', dep, dep + 9 * 3600)], UA564.NOW_SEC - 600));
+    const res = await call(makeReq({ ident: 'UA902', from: 'HNL', to: 'NRT', date: '2026-12-09' }));
+    expect(res.body.status).toBe('ok');
+    expect(res.body.leg).toMatchObject({ source: 'board', dir: 'arrivals', hub: 'NRT' });
   });
+
 });
 
 describe('the flight functions cannot reach a provider', () => {

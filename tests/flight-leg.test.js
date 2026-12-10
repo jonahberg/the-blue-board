@@ -2,7 +2,7 @@
 // data (tests/fixtures/ua564-2026-12-09.js).
 import { describe, expect, it } from 'vitest';
 
-import { archiveRowLeg, boardRowLeg, flightLegHref, flightLegPath, legDay, legDayLabel, legMatches, legQuery, liveFlightIsLeg, parseLegPin, readLegParams, timesAreLeg, writeLegParams } from '../src/lib/flight-leg.js';
+import { archiveRowLeg, boardRowLeg, flightLegHref, flightLegPath, legDay, legDayLabel, legIsCurrent, legMatches, legQuery, liveFlightIsLeg, parseLegPin, readLegParams, timesAreLeg, writeLegParams } from '../src/lib/flight-leg.js';
 import { liveFlightMatchesLeg } from '../src/lib/my-flights.js';
 import { flightPageMeta } from '../src/lib/flight-page-seo.js';
 import { flightPageView, otherLegsView } from '../src/lib/flight-page-view.js';
@@ -193,8 +193,8 @@ describe('the leg on the share card and in the dashboard address', () => {
     writeLegParams(params, { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796903100 });
     expect(params.toString()).toBe('flight=UA564&from=ORD&to=IAH&date=2026-12-10&dep=1796903100');
     expect(readLegParams(params, 1796903100 - 86400)).toEqual({ from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796903100 });
-    // A departure far from now is dropped, never trusted; the leg itself stays.
-    expect(readLegParams(params, 1796903100 + 30 * 86400)).toEqual({ from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 0 });
+    // A leg whose day is over is no leg at all: the address is a plain ?flight= again.
+    expect(readLegParams(params, 1796903100 + 30 * 86400)).toBeNull();
     writeLegParams(params, null);
     expect(params.toString()).toBe('flight=UA564');
     expect(readLegParams(params, 1796903100)).toBeNull();
@@ -241,10 +241,7 @@ describe('one live-aircraft matcher, strict or lenient on purpose', () => {
 });
 
 describe('the dashboard address and the panel keep to the leg', () => {
-  it('closing the panel removes only the leg, never a watch link\'s own departure', () => {
-    const p = new URLSearchParams('flight=UA1&watch=UA9&dep=123');
-    writeLegParams(p, null);
-    expect(p.toString()).toBe('flight=UA1&watch=UA9&dep=123');
+  it('closing the panel removes the leg from the address', () => {
     const q = new URLSearchParams('flight=UA1&from=ORD&to=IAH&date=2026-12-10&dep=1796903100');
     writeLegParams(q, null);
     expect(q.toString()).toBe('flight=UA1');
@@ -256,6 +253,8 @@ describe('the dashboard address and the panel keep to the leg', () => {
     expect(timesAreLeg(times, { from: 'ORD', to: 'IAH', date: '2026-12-01', dep: 0 })).toBe(false);
     expect(timesAreLeg(times, { from: 'IAH', to: 'YYC', date: '2026-12-10', dep: 0 })).toBe(false);
     expect(timesAreLeg(times, null)).toBe(true);
+    // A diversion changes the destination in flight; the leg is still this leg.
+    expect(timesAreLeg({ ...times, destination: { iata: 'AUS' }, diverted: true }, { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796903100 })).toBe(true);
   });
 
   it("names the leg's day only when it is not today at the origin, in the flight page's words", () => {
@@ -263,5 +262,13 @@ describe('the dashboard address and the panel keep to the leg', () => {
     expect(legDayLabel({ from: 'ORD', date: '2026-12-09' }, now)).toBe('Wed, Dec 9');
     expect(legDayLabel({ from: 'ORD', date: '2026-12-10' }, now)).toBe('');
     expect(legDayLabel(null, now)).toBe('');
+  });
+});
+
+describe('a leg is held to its day only while it is yesterday\'s, today\'s or tomorrow\'s', () => {
+  it('by the date at its origin', () => {
+    const now = Date.parse('2026-12-10T16:00:00Z') / 1000; // Thu 10 AM in Chicago
+    expect(['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12'].map((date) => legIsCurrent({ from: 'ORD', date }, now))).toEqual([false, true, true, true, false]);
+    expect(legIsCurrent(null, now)).toBe(false);
   });
 });

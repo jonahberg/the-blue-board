@@ -149,9 +149,7 @@ const DEP_WINDOW_SEC = 4 * 86400;
  * @param {{from: string, to: string, date: string, dep?: number} | null} leg
  */
 export function writeLegParams(params, leg) {
-  // `dep` is also the `?watch=` link's own parameter: it goes only with a leg it belongs to.
-  if (params.has('from') || params.has('to') || params.has('date')) params.delete('dep');
-  for (const k of ['from', 'to', 'date']) params.delete(k);
+  for (const k of ['from', 'to', 'date', 'dep']) params.delete(k);
   const pin = leg ? parseLegPin(leg) : null;
   if (!pin) return;
   for (const [k, v] of Object.entries(pin)) params.set(k, v);
@@ -159,8 +157,22 @@ export function writeLegParams(params, leg) {
 }
 
 /**
- * The leg in a dashboard address, or null. A departure more than four days from now is dropped
- * (0), never trusted; the leg itself stays.
+ * Whether a leg is still held to its day: yesterday's, today's or tomorrow's at its origin. A leg
+ * whose day is over (or too far ahead) is no leg: a watch or a link then answers for the number,
+ * the flight in progress or the next to leave, as it always has.
+ *
+ * @param {{from: string, date: string} | null} leg
+ * @param {number} nowSec
+ */
+export function legIsCurrent(leg, nowSec) {
+  const today = leg?.from ? legDay(leg.from, nowSec) : '';
+  if (!today || !leg?.date) return false;
+  return Math.abs(Date.parse(`${leg.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) <= 86400e3;
+}
+
+/**
+ * The leg in a dashboard address, or null — also null for a leg whose day is over
+ * (`legIsCurrent`). A departure more than four days from now is dropped (0), never trusted.
  *
  * @param {URLSearchParams} params
  * @param {number} nowSec
@@ -168,7 +180,7 @@ export function writeLegParams(params, leg) {
  */
 export function readLegParams(params, nowSec) {
   const pin = parseLegPin(params);
-  if (!pin) return null;
+  if (!pin || !legIsCurrent(pin, nowSec)) return null;
   const text = String(params.get('dep') || '').trim();
   const dep = /^\d{9,11}$/.test(text) ? Number(text) : 0;
   return { ...pin, dep: dep && Math.abs(dep - nowSec) <= DEP_WINDOW_SEC ? dep : 0 };
@@ -223,9 +235,10 @@ export function legDayLabel(leg, nowSec) {
 }
 
 /**
- * Whether an /api/flight-times answer is this leg: its route, and its day by the day rule. A leg
- * pinned by its departure (`dep`) is trusted to the endpoint's own pin when the answer carries no
- * day. Without a leg any answer stands.
+ * Whether an /api/flight-times answer is this leg, by what cannot change in flight: its origin and
+ * its day by the day rule (the number is the one asked for). Never the destination: a diversion
+ * changes it, and a diverted leg is still this leg. A leg pinned by its departure (`dep`) is
+ * trusted to the endpoint's own pin when the answer carries no day. Without a leg any answer stands.
  *
  * @param {any} times
  * @param {{from: string, to: string, date: string, dep?: number} | null} leg
@@ -233,7 +246,7 @@ export function legDayLabel(leg, nowSec) {
 export function timesAreLeg(times, leg) {
   if (!leg) return true;
   if (!times) return false;
-  if (String(times.origin?.iata || '').toUpperCase() !== leg.from || String(times.destination?.iata || '').toUpperCase() !== leg.to) return false;
+  if (String(times.origin?.iata || '').toUpperCase() !== leg.from) return false;
   const iso = times.departure?.gate?.scheduled || times.departure?.takeoff?.scheduled || '';
   const day = legDay(leg.from, Date.parse(iso) / 1000);
   return day ? day === leg.date : Number(leg.dep) > 0;

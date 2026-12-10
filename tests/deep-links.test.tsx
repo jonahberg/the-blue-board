@@ -239,16 +239,44 @@ describe('?flight= / ?q= (latched until the feed answers)', () => {
     expect(deps.openFr24).toHaveBeenCalledWith('UA9999');
   });
 
-  it('with a leg in the address, opens that leg at once, before the feed answers, never a lookup by number', () => {
+  // A leg address: the day is today's in Chicago, whenever the suite runs.
+  const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+  const legAddress = (dep: number) => `/?flight=UA564&from=ORD&to=IAH&date=${today()}&dep=${dep}`;
+
+  it('a leg address whose aircraft is in the feed already selects that live aircraft, so the map draws it', () => {
+    const dep = Math.floor(Date.now() / 1000) - 1800;
+    const mine = { ...flight('UA564', 'UAL564', 'N14524'), origin: 'ORD', dest: 'IAH' } as Flight;
+    const other = { ...flight('UA564', 'UAL564', 'N76523'), origin: 'IAH', dest: 'YYC' } as Flight;
+    const { deps, rerender } = mountAt(legAddress(dep), [other, mine]);
+    rerender([other, mine]);
+    expect(deps.select).toHaveBeenCalledTimes(1);
+    expect(deps.select.mock.calls[0][0]).toMatchObject({ kind: 'flight', flight: { reg: 'N14524' } });
+  });
+
+  it('a leg address waits for the feed, then opens the leg (the live aircraft only when it IS that leg)', () => {
     const dep = Math.floor(Date.now() / 1000) + 6 * 3600;
-    const leg = { from: 'ORD', to: 'IAH', date: '2026-12-10', dep };
-    const { deps, rerender } = mountAt(`/?flight=UA564&from=ORD&to=IAH&date=2026-12-10&dep=${dep}`);
-    expect(deps.select).toHaveBeenCalledWith({ kind: 'ident', ident: 'UA564', leg });
-    // The feed arriving later changes nothing: the panel finds the leg's own aircraft itself.
+    const { deps, rerender } = mountAt(legAddress(dep));
+    expect(deps.select).not.toHaveBeenCalled();
     const other = { ...flight('UA564', 'UAL564', 'N76523'), origin: 'IAH', dest: 'YYC' } as Flight;
     rerender([...FEED, other]);
-    expect(deps.select).toHaveBeenCalledTimes(1);
+    expect(deps.select).toHaveBeenCalledWith({ kind: 'ident', ident: 'UA564', leg: { from: 'ORD', to: 'IAH', date: today(), dep } });
     expect(deps.openFr24).not.toHaveBeenCalled();
+  });
+
+  it('a leg address whose day is over is a plain ?flight=: the number, as on main', () => {
+    const { deps, rerender } = mountAt('/?flight=UA9999&from=ORD&to=IAH&date=2026-11-01&dep=1793000000');
+    rerender(FEED);
+    expect(deps.select).not.toHaveBeenCalled();
+    expect(deps.openFr24).toHaveBeenCalledWith('UA9999');
+  });
+
+  it('a leg address with text that is no flight number opens nothing: it is a plain ?flight= after all', () => {
+    const { deps, rerender } = mountAt(`/?flight=HELLO&from=ORD&to=IAH&date=2026-12-10&dep=${Math.floor(Date.now() / 1000) + 3600}`);
+    expect(deps.select).not.toHaveBeenCalled();
+    rerender(FEED);
+    expect(deps.select).not.toHaveBeenCalled();
+    // Exactly what a bad plain ?flight=HELLO does.
+    expect(deps.openFr24).toHaveBeenCalledWith('HELLO');
   });
 
   it('resolves only once, even as later polls arrive', () => {

@@ -49,7 +49,7 @@ import { matchAircraft, unmatchedAircraftNote } from '@/lib/fleet-match.js';
 import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { getFlightPopupMetrics } from '@/lib/flight-popup.js';
 import { modalityOf, openFocusOptions } from '@/lib/input-modality.js';
-import { flightLegPath, legDay, legDayLabel, legDayWords, liveFlightIsLeg, timesAreLeg, writeLegParams } from '@/lib/flight-leg.js';
+import { flightLegPath, legDay, legDayLabel, legDayWords, legIsCurrent, liveFlightIsLeg, timesAreLeg, writeLegParams } from '@/lib/flight-leg.js';
 import { parseFlightIdent } from '@/lib/flight-page.js';
 import { unmatchedTailLinks } from '@/lib/name-links.js';
 import { STARLINK_TAB_HREF } from '@/lib/starlink-link.js';
@@ -242,8 +242,13 @@ export function FlightSheet() {
   // viewer asks to see the map.
   const wide = useMediaQuery('(min-width: 1024px)');
   const [expanded, setExpanded] = useState(false);
-  /** Which leg of the number, when the opener knew (a Schedule row): the sheet shows only that leg. */
-  const leg = selection?.kind === 'ident' ? (selection.leg ?? null) : null;
+  /**
+   * Which leg of the number, when the opener knew (a Schedule row, a leg address): the sheet shows
+   * only that leg, if it is yesterday's, today's or tomorrow's. A leg whose day is over is no leg:
+   * the panel then answers for the number, as it always has.
+   */
+  const askedLeg = selection?.kind === 'ident' ? (selection.leg ?? null) : null;
+  const leg = askedLeg && legIsCurrent(askedLeg, Date.now() / 1000) ? askedLeg : null;
   const selectionKey =
     selection?.kind === 'flight'
       ? `f:${selection.flight.fr24id}`
@@ -263,10 +268,10 @@ export function FlightSheet() {
       flights.find(
         (f) =>
           (f.flightIATA === selection.ident || f.callsign === selection.ident) &&
-          (!selection.leg || liveFlightIsLeg(f, selection.leg, Date.now() / 1000)),
+          (!leg || liveFlightIsLeg(f, leg, Date.now() / 1000)),
       ) ?? null
     );
-  }, [selection, flights]);
+  }, [selection, flights, leg]);
 
   const ident =
     selection?.kind === 'ident'

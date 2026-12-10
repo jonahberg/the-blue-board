@@ -54,6 +54,10 @@ vi.mock('../src/app/data/api', async (importOriginal) => ({
 
 import { FlightSheet } from '../src/app/features/FlightSheet';
 
+// The legs below are dated Thu Dec 10 2026: the panel holds a leg to its day only while it is
+// yesterday's, today's or tomorrow's, so the clock is that morning (Date only, timers stay real).
+vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-10T08:00:00Z') });
+
 function flight(overrides: Partial<Flight> = {}): Flight {
   return {
     fr24id: '3c9a77d0', icao24: 'a0b7c4', lat: 40.91, lon: -104.62, hdg: 262, alt: 11278,
@@ -747,9 +751,51 @@ describe('FlightSheet time labels and the leg\'s day', () => {
     expect(dialog().textContent).toContain(`Chicago O'Hare → Houston · ${words}`);
   });
 
-  it('a stale departure: times for another day are not shown under this leg', async () => {
+  it("a leg whose day is over is no leg: the panel answers for the number, as it always has", async () => {
     await openTimes({ scheduled: '2026-12-10T11:45:00.000Z', estimated: '', actual: '' }, { from: 'ORD', to: 'IAH', date: '2026-12-01', dep: 0 });
+    expect(screen.getByText('Gate departure')).toBeTruthy();
+    expect(dialog().textContent).not.toMatch(/No schedule data/);
+  });
+
+  it("today's leg answered with another day's flight: those times are not shown under it", async () => {
+    await openTimes({ scheduled: '2026-12-09T11:45:00.000Z', estimated: '', actual: '' }, { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 0 });
     expect(screen.queryByText('Gate departure')).toBeNull();
-    expect(dialog().textContent).toContain('No schedule data for this flight on Tue, Dec 1.');
+    expect(dialog().textContent).toContain('No schedule data for this flight on Thu, Dec 10.');
+  });
+
+  it("a saved watch (number only, its departure long past) opens today's flight, as on main", async () => {
+    await openTimes({ scheduled: '2026-12-10T11:45:00.000Z', estimated: '', actual: '' }, null);
+    expect(screen.getByText('Gate departure')).toBeTruthy();
+    expect(dialog().textContent).not.toMatch(/No schedule data/);
+  });
+
+});
+
+// Whether an answer is the leg is decided by what cannot change in flight: the number, the origin
+// and the day. A diversion changes the destination; the leg keeps its times, aircraft and badge.
+describe('FlightSheet for a diverted leg', () => {
+  it('a row leg ORD → IAH answered as diverted to Austin shows its times, its aircraft and Diverted', async () => {
+    viewport(390);
+    h.times = {
+      success: true, flight: 'UA564', source: 'schedule-cache+fr24', status: 'diverted', diverted: true, cancelled: false,
+      origin: { iata: 'ORD', name: '', terminal: '1', gate: '', tz: 'America/Chicago' },
+      destination: { iata: 'AUS', name: '', terminal: '', gate: '', tz: 'America/Chicago' },
+      departure: { gate: { scheduled: '2026-12-10T11:45:00.000Z', estimated: '', actual: '2026-12-10T11:52:00.000Z' }, takeoff: { scheduled: '', estimated: '', actual: '2026-12-10T12:05:00.000Z' } },
+      arrival: { landing: { scheduled: '', estimated: '', actual: '' }, gate: { scheduled: '2026-12-10T14:41:00.000Z', estimated: '', actual: '' } },
+      aircraft: 'Airbus A320', aircraftCode: 'A320', registration: 'N14524',
+    };
+    Object.assign(ui, {
+      selection: { kind: 'ident', ident: 'UA564', leg: { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796903100 } },
+      select: () => {}, focusOn: h.focusOn, openAircraft: () => {}, announce: () => {},
+    });
+    feed.flights = [];
+    await act(async () => {
+      render(<FlightSheet />);
+    });
+    expect(screen.getByText('Diverted')).toBeTruthy();
+    expect(screen.getByText('Gate departure')).toBeTruthy();
+    expect((screen.getByText('Aircraft').parentElement as HTMLElement).querySelector('p')?.textContent).toBe('N14524 · A320');
+    expect(dialog().textContent).not.toMatch(/No schedule data|No aircraft reported/);
   });
 });
+
