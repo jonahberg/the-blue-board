@@ -61,7 +61,7 @@ import { StalenessBanner } from './schedule/StalenessBanner';
 import type { BoardCondition } from './schedule/StalenessBanner';
 import { SwapSummary } from './schedule/SwapSummary';
 import { useAskSchedule } from './schedule/useAskSchedule';
-import { EMPTY_FILTERS, aircraftOptions, useBoardModel } from './schedule/useBoardModel';
+import { EMPTY_FILTERS, aircraftOptions, rowFlightSelection, useBoardModel } from './schedule/useBoardModel';
 import type { BoardFilters, RowModel, SortColumn } from './schedule/useBoardModel';
 
 /** How long a filter change waits before the board is recomputed. */
@@ -301,12 +301,13 @@ export default function ScheduleView() {
     [watch],
   );
 
-  // A phone row is one big tap target: it opens the flight sheet by flight number, the same
-  // way the search palette and `?flight=` do.
+  // A phone row is one big tap target: it opens the flight sheet for THIS row's leg of the
+  // number (`row.leg`), so a flight number with several legs a day shows the one tapped.
   const { select } = ui;
   const onOpenFlight = useCallback(
     (row: RowModel) => {
-      if (row.ident && row.ident !== '—') select({ kind: 'ident', ident: row.ident });
+      const selection = rowFlightSelection(row);
+      if (selection) select(selection);
     },
     [select],
   );

@@ -18,6 +18,8 @@
 
 import { WIFI_DISPLAY } from './fleet-utils.js';
 import { statusEvidenceNote } from './schedule-row-display.js';
+import { aircraftCell, isTailPending } from './schedule-row-model.js';
+import { phaseOfStatusText } from './watch-rules.js';
 
 /** "12F/42E+/96Y", "50J/24PE/46E+/156Y" — a United cabin layout, never a type name. */
 const SEAT_CONFIG_RE = /^\d+[A-Z]{1,2}\+?(\/\d+[A-Z]{1,2}\+?)+$/;
@@ -41,6 +43,39 @@ export function phoneTimeChange(actualLine) {
   const match = actualLine.text.match(/(\d{1,2}:\d{2})/);
   if (!match) return null;
   return { stamp: match[1], early: Boolean(actualLine.early) };
+}
+
+/** The board's words for a flight whose tail our schedule feed has not named yet (`row.regPending`). */
+export const TAIL_PENDING_WORDS = 'Tail not in feed yet';
+
+/**
+ * The same tail · type words as the board's phone row, for a flight known only from its schedule:
+ * an /api/flight-times answer (the flight panel with no live aircraft). "Not in feed yet" follows
+ * the board's own rule (`isTailPending`): no tail, the flight has not moved (`phaseOfStatusText`,
+ * the status-word reader the watches use) and its best departure time is not behind the clock.
+ * Null when the answer names neither a tail nor a type.
+ *
+ * @param {{aircraft?: string|null, registration?: string|null, status?: string, cancelled?: boolean,
+ *   departure?: {gate?: {scheduled?: string|null, estimated?: string|null, actual?: string|null},
+ *   takeoff?: {actual?: string|null}}} | null} times
+ * @param {number} nowSec
+ * @returns {{tail: string, pending: boolean, type: string} | null}
+ */
+export function scheduledAircraftLine(times, nowSec) {
+  if (!times) return null;
+  const reg = String(times.registration || '').trim().toUpperCase();
+  const { acCode, acShort } = aircraftCell({ aircraft: { model: { text: String(times.aircraft || '').trim() } } });
+  const { tail, type } = phoneAircraftLine({ reg, acCode, acShort, fleet: null });
+  const phase = phaseOfStatusText(times.cancelled ? 'canceled' : times.status);
+  const moved = !(phase === 'scheduled' || phase === 'unknown')
+    || !!(times.departure?.gate?.actual || times.departure?.takeoff?.actual);
+  const gate = times.departure?.gate || {};
+  const bestSec = Date.parse(String(gate.estimated || gate.scheduled || '')) / 1000;
+  const pastDue = Number.isFinite(bestSec) && bestSec < nowSec;
+  // isTailPending's own inputs: a moved flight is "departed" to it, a late one past due.
+  const pending = isTailPending({ reg, statusKey: moved ? 'departed' : 'scheduled', pastDue });
+  if (!tail && !type) return null;
+  return { tail, pending, type };
 }
 
 /**

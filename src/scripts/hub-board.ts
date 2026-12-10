@@ -16,7 +16,7 @@
  */
 
 import { hubBoardRows, hubBoardStamp, hubBoardTruth } from '../lib/hub-board-view.js';
-import { replaceChildrenKeepingFocus, setFlightLink } from './flight-link';
+import { replaceChildrenKeepingFocus } from './flight-link';
 
 type ViewRow = ReturnType<typeof hubBoardRows>[number];
 type Payload = { status?: string; generatedAt?: number | null; timeZone: string; hub: string } & Record<string, unknown>;
@@ -133,10 +133,14 @@ if (root) {
         under.remove();
       }
     }
-    // A number the site has a page for links to it; anything else stays an href-less `<a>`,
-    // which is plain text to every reader (src/scripts/flight-link.ts).
+    // A number the site has a page for links to that row's leg; anything else stays an href-less
+    // `<a>`, which is plain text to every reader.
     const ident = f('ident');
-    if (ident) setFlightLink(ident, row.ident);
+    if (ident) {
+      ident.textContent = row.ident;
+      if (row.flightHref) ident.setAttribute('href', row.flightHref);
+      else ident.removeAttribute('href');
+    }
     // The far end links to its hub page when it is another of the nine hubs; any other airport
     // (and a name sent in place of a code) is an href-less `<a>`, plain text to every reader.
     const dest = f('dest');

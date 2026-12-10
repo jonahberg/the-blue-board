@@ -209,3 +209,17 @@ describe('hubBoardTruth', () => {
     expect(hubBoardRows({ status: 'empty', flights: [] }, NOW_SEC)).toEqual([]);
   });
 });
+
+describe("a hub page row's flight number opens that row's leg", () => {
+  it('links the leg (from, to, departure day); a provider letter-suffix number prints plain with no link', () => {
+    const board = { flights: [
+      makeRow({ ident: 'UA104', sched: cst('14:40'), dest: 'BOS', destName: 'Boston' }),
+      makeRow({ ident: 'UA526H', sched: cst('14:50'), dest: 'DEN', destName: 'Denver' }),
+    ] };
+    const rows = hubBoardRows(payloadFor(board), NOW_SEC);
+    const day = new Date(cst('14:40') * 1000).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+    expect(rows.find((r) => r.ident === 'UA104').flightHref).toBe(`/flight/UA104?from=ORD&to=BOS&date=${day}`);
+    const suffixed = rows.find((r) => r.ident === 'UA526');
+    expect(suffixed.flightHref).toBeNull();
+  });
+});

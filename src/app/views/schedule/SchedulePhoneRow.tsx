@@ -39,6 +39,7 @@ import { memo } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
+  TAIL_PENDING_WORDS,
   phoneAircraftLine,
   phoneStatusLabel,
   phoneSwapText,
@@ -137,10 +138,13 @@ export const SchedulePhoneRow = memo(function SchedulePhoneRow({
           <div className="flex min-w-0 items-center gap-1.5 leading-5">
             {hasIdent ? (
               <FlightLink
-                ident={row.identDisplay}
+                ident={row.ident}
+                leg={row.leg}
                 className="z-10 shrink-0 font-mono text-xs font-semibold"
                 linkClassName="relative"
-              />
+              >
+                {row.identDisplay}
+              </FlightLink>
             ) : (
               <span className="shrink-0 font-mono text-xs text-muted-foreground">—</span>
             )}
@@ -208,7 +212,7 @@ export const SchedulePhoneRow = memo(function SchedulePhoneRow({
               </span>
             ) : row.regPending ? (
               <span className="shrink-0" title="Our schedule feed names the aircraft 1–2 hours before departure; United may have assigned it already">
-                Tail not in feed yet
+                {TAIL_PENDING_WORDS}
               </span>
             ) : null}
             {/* Inert inside the stretched row button: icon + sr-only words, never a control. */}

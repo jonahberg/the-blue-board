@@ -19,6 +19,8 @@
 
 import { useMemo } from 'react';
 
+import type { FlightLeg } from '../../state/ui';
+
 import { INTL_AIRPORTS } from '@/lib/airport-metadata.js';
 import { computeScheduleStatCounts } from '@/lib/board-stats.js';
 import { effectiveRowTime, firstFutureIndex, nowDividerIndex } from '@/lib/board-now.js';
@@ -134,6 +136,8 @@ export type RowModel = {
   ident: string;
   /** What the board PRINTS: a provider letter suffix stripped ("UA526H" → "UA526"). */
   identDisplay: string;
+  /** The leg this row is (src/lib/flight-leg.js `boardRowLeg`): its link and sheet carry it. */
+  leg: FlightLeg | null;
   key: string;
   raw: ScheduleRow;
   timeText: string;
@@ -179,6 +183,11 @@ export type RowModel = {
   watchRoute: string;
   effectiveTime: number;
 };
+
+/** The flight panel's selection for a tapped row: that row's number AND its leg. Null with no number. */
+export function rowFlightSelection(row: Pick<RowModel, 'ident' | 'leg'>): { kind: 'ident'; ident: string; leg: FlightLeg | null } | null {
+  return row.ident && row.ident !== '—' ? { kind: 'ident', ident: row.ident, leg: row.leg } : null;
+}
 
 export type BoardModel = {
   rows: RowModel[];

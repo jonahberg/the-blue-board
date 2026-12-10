@@ -4,6 +4,25 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.5] - 2026-12-09
+
+**Clicking a flight on a board now opens that flight, not another flight with the same number.**
+
+### Fixed
+- **A board row opened the wrong flight.** One flight number is often flown as several flights in a day: UA564 flies Chicago to Houston and also Houston to Calgary. Clicking the Chicago to Houston row opened the Houston to Calgary flight, on another day and another aircraft. A row's link now names its own origin, destination and day (`/flight/UA564?from=ORD&to=IAH&date=2026-12-10`), and the flight page shows that flight or says it has no record of it. The dashboard boards, the hub page boards, the phone panel, Share and its preview card, and Watch all carry it.
+- **The phone panel showed "— → —" and "No aircraft reported"** for a flight whose row gave its route and aircraft type. It now shows the row's route, and its aircraft line says what the board says ("Tail not in feed yet · A320").
+- **The phone panel showed no times for a flight that had not left yet.** An empty "actual" time was read as a time. It now shows the scheduled time and, when it differs, the expected one.
+
+### Added
+- **The flight page lists the other flights with the same number** for yesterday, today and tomorrow, each as a link.
+- **A flight the page has no record of says so** and offers the flights it does have.
+
+### Changed
+- **`/api/flight` accepts `from`, `to` and `date`** and answers for exactly that flight. A flight's day is the date of its scheduled departure in the origin airport's local time.
+- **A plain `/flight/UA564` still opens the flight in progress or the next to leave.** It no longer borrows a tail from another flight with the same number.
+- **A board row whose flight number carries a letter suffix has no flight-page link,** because the plain number is a different flight.
+- **The phone panel's time labels read "Scheduled" and "Expected"** in place of "Sched" and "Est", which read as Eastern time beside "CST". Each time and its note now share one column.
+
 ## [1.37.3] - 2026-12-09
 
 **The site now has an About page and a Contact page, linked from the footer of every content page.**

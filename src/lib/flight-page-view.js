@@ -32,6 +32,7 @@ import { haversineNm } from './geo.js';
 import { liveArrivalEstimate } from './my-flights.js';
 import { ACTUAL_LINE_THRESHOLD_MINUTES } from './schedule-row-model.js';
 import { SEAT_BAR_COLORS } from './special-aircraft.js';
+import { flightLegPath, legDay } from './flight-leg.js';
 import { airportTz } from './time-format.js';
 import { formatDataAge, dataAgeSeverity } from './data-age.js';
 
@@ -106,11 +107,32 @@ function routeLine(row) {
   const o = row.airport?.origin;
   const d = row.airport?.destination;
   const sched = Number(row.time?.scheduled?.departure) || Number(row.time?.real?.departure) || 0;
-  const tz = airportTz(o?.code?.iata) || 'UTC';
-  const date = sched
-    ? new Date(sched * 1000).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz })
-    : '';
-  return [`${placeName(o)} to ${placeName(d)}`, date].filter(Boolean).join(' · ');
+  // The leg's day by the one rule (src/lib/flight-leg.js), UTC only for an airport we have no zone for.
+  const day = legDay(o?.code?.iata, sched, sched ? new Date(sched * 1000).toISOString().slice(0, 10) : '');
+  return [`${placeName(o)} to ${placeName(d)}`, day ? dayWords(day) : ''].filter(Boolean).join(' · ');
+}
+
+/** 'YYYY-MM-DD' → "Thu, Dec 10" (a leg's day is a calendar date, read in UTC). */
+function dayWords(date) {
+  const t = Date.parse(`${date}T12:00:00Z`);
+  return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
+}
+
+const legWords = (l) => `${cityFor(l.from) || l.from} to ${cityFor(l.to) || l.to} · ${dayWords(l.date)}`;
+
+/**
+ * The number's other legs, yesterday through tomorrow, in departure order, each a link to its own
+ * page: "Houston to Calgary · Wed, Dec 9". United flies one number on several legs a day, so the
+ * reader who wanted another one switches here.
+ *
+ * @param {any} payload  /api/flight.
+ * @returns {{text: string, href: string}[]}
+ */
+export function otherLegsView(payload) {
+  const ident = String(payload?.ident || '');
+  return (Array.isArray(payload?.legs) ? payload.legs : [])
+    .filter((l) => !l.selected)
+    .map((l) => ({ text: legWords(l), href: flightLegPath(ident, l) }));
 }
 
 /** The departure side's best time, in words: "Left 4:05 PM CST" / "Expected 4:45 PM CST" / "Scheduled 4:00 PM CST". */
@@ -367,19 +389,28 @@ export function flightPageView(payload, nowSec, { live = null, stableDays = fals
   const row = status === 'ok' ? payload?.leg?.row || null : null;
   const historyView = flightHistoryView(payload?.history || null);
 
+  const otherLegs = otherLegsView(payload);
+
   if (!row) {
     const verdict = flightVerdict(null, nowSec, { ident });
     let text = verdict.text;
+    const asked = payload?.asked || null;
     if (status === 'unavailable') text = `We can't reach our flight data right now. Try again in a minute.`;
+    // A named leg we do not have: say which, never show another leg in its place.
+    else if (asked) text = `We have no record of ${ident} from ${legWords(asked).replace(' · ', ' on ')}.${otherLegs.length ? ` Its other flights are below.` : ''}`;
     else if (payload?.lastSeen) {
       text = `${text} It last flew ${cityFor(payload.lastSeen.origin) || payload.lastSeen.origin} to ${cityFor(payload.lastSeen.dest) || payload.lastSeen.dest} on ${shortDate(payload.lastSeen.date)}.`;
     }
+    const ends = asked && status !== 'unavailable'
+      ? { origin: asked.from, dest: asked.to }
+      : payload?.lastSeen ? { origin: payload.lastSeen.origin, dest: payload.lastSeen.dest } : null;
     return {
       status: status === 'unavailable' ? 'unavailable' : 'not-found',
       ident,
-      routeLine: payload?.lastSeen ? `${payload.lastSeen.origin} → ${payload.lastSeen.dest}` : '',
-      // The last route flown, in codes: its hub ends link. (A flight we have prints city words.)
-      route: payload?.lastSeen ? { origin: airportEnd(payload.lastSeen.origin), dest: airportEnd(payload.lastSeen.dest) } : null,
+      routeLine: ends ? `${ends.origin} → ${ends.dest}` : '',
+      // The leg asked for, else the last route flown, in codes: its hub ends link. (A flight we
+      // have prints city words.)
+      route: ends ? { origin: airportEnd(ends.origin), dest: airportEnd(ends.dest) } : null,
       verdict: { ...verdict, parts: [{ text, tone: null }], text },
       stamp: '',
       note: status === 'unavailable'
@@ -390,6 +421,7 @@ export function flightPageView(payload, nowSec, { live = null, stableDays = fals
       aircraft: null,
       read: null,
       watch: null,
+      otherLegs,
     };
   }
 
@@ -446,5 +478,6 @@ export function flightPageView(payload, nowSec, { live = null, stableDays = fals
     },
     hubForRead: payload?.leg?.hub || null,
     dirForRead: payload?.leg?.dir || 'departures',
+    otherLegs,
   };
 }

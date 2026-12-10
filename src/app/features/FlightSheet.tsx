@@ -49,13 +49,15 @@ import { matchAircraft, unmatchedAircraftNote } from '@/lib/fleet-match.js';
 import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { getFlightPopupMetrics } from '@/lib/flight-popup.js';
 import { modalityOf, openFocusOptions } from '@/lib/input-modality.js';
-import { flightPagePath, parseFlightIdent } from '@/lib/flight-page.js';
+import { flightLegPath, liveFlightIsLeg, writeLegParams } from '@/lib/flight-leg.js';
+import { parseFlightIdent } from '@/lib/flight-page.js';
 import { unmatchedTailLinks } from '@/lib/name-links.js';
 import { STARLINK_TAB_HREF } from '@/lib/starlink-link.js';
 import { liveryForTail } from '@/lib/special-livery.js';
 import { resolveFlightRoute } from '../data/route';
 import { airportTz, formatTimeWithTz } from '@/lib/time-format.js';
 import { flightTimesErrorText } from '@/lib/watch-utils.js';
+import { scheduledAircraftLine, TAIL_PENDING_WORDS } from '@/lib/schedule-phone-row.js';
 import { ApiError, fetchFlightTimes } from '../data/api';
 import { shareUrl } from '../data/share';
 import type { ExpressAircraft, Flight, FlightTimes, TimeTriple } from '../data/types';
@@ -63,33 +65,44 @@ import { useFeed } from '../state/feed';
 import { useFleet } from '../state/fleet';
 import { useMediaQuery } from '../state/hooks';
 import { useUi } from '../state/ui';
+import type { FlightLeg } from '../state/ui';
 import { useWatch } from '../state/watch';
 import { DashLink } from './DashLink';
 import { HubLink, TailLink, TypeLink } from './EntityLinks';
 import { SpecialLiveryBadge } from './SpecialLiveryBadge';
 
 /** Write or clear `?flight=` without adding a history entry. */
-function setFlightParam(ident: string | null) {
-  if (typeof window === 'undefined') return;
-  const url = new URL(window.location.href);
+/** `?flight=` names the flight and, when the panel shows one leg of it, that leg (reloads open it). */
+function flightParams(url: URL, ident: string | null, leg: FlightLeg | null) {
   if (ident) url.searchParams.set('flight', ident);
   else url.searchParams.delete('flight');
+  writeLegParams(url.searchParams, ident ? leg : null);
+}
+
+function setFlightParam(ident: string | null, leg: FlightLeg | null = null) {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  flightParams(url, ident, leg);
   window.history.replaceState(null, '', url);
 }
 
 // The clipboard-with-fallbacks helper moved to `../data/share` when the aircraft dialog
 // needed the same behaviour.
 
-/** actual → estimated → scheduled, with the delta against scheduled when it is material. */
+/**
+ * actual → expected → scheduled, with the delta against scheduled when it is material.
+ * /api/flight-times sends "" for a time it does not have, so the fallback is `||`, never `??`.
+ * The kind is a word, the one the flight page uses ("Expected"; "EST" would read as Eastern time).
+ */
 function resolveTime(triple: TimeTriple | undefined, tz: string | null | undefined) {
   if (!triple) return null;
-  const chosen = triple.actual ?? triple.estimated ?? triple.scheduled ?? null;
+  const chosen = triple.actual || triple.estimated || triple.scheduled || null;
   if (!chosen) return null;
-  const kind: 'Actual' | 'Est' | 'Sched' = triple.actual
+  const kind: 'Actual' | 'Expected' | 'Scheduled' = triple.actual
     ? 'Actual'
     : triple.estimated
-      ? 'Est'
-      : 'Sched';
+      ? 'Expected'
+      : 'Scheduled';
   const text = formatTimeWithTz(chosen, tz ?? undefined) as string | null;
   if (!text) return null;
 
@@ -123,28 +136,32 @@ function TimeRow({
 }) {
   const resolved = resolveTime(triple, tz);
   if (!resolved) return null;
+  // Two columns: every label shares one left edge and every time another, and whatever follows a
+  // time (its kind, the delta, the schedule note) wraps inside the time's column, never under the label.
   return (
-    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
-      <span className="w-28 shrink-0 text-muted-foreground">{label}</span>
-      <span className="font-mono tabular-nums">{resolved.text}</span>
-      <span className="text-[10px] uppercase text-muted-foreground">{resolved.kind}</span>
-      {resolved.delta ? (
-        <Badge
-          variant="outline"
-          className={
-            resolved.delta.tone === 'late'
-              ? 'border-bb-warn/30 text-bb-warn'
-              : resolved.delta.tone === 'early'
-                ? 'border-bb-info/30 text-bb-info'
-                : 'border-bb-ok/30 text-bb-ok'
-          }
-        >
-          {resolved.delta.label}
-        </Badge>
-      ) : null}
-      {resolved.scheduledText ? (
-        <span className="text-[11px] text-muted-foreground">Sched {resolved.scheduledText}</span>
-      ) : null}
+    <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-2 text-xs">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span className="font-mono tabular-nums">{resolved.text}</span>
+        <span className="text-[10px] uppercase text-muted-foreground">{resolved.kind}</span>
+        {resolved.delta ? (
+          <Badge
+            variant="outline"
+            className={
+              resolved.delta.tone === 'late'
+                ? 'border-bb-warn/30 text-bb-warn'
+                : resolved.delta.tone === 'early'
+                  ? 'border-bb-info/30 text-bb-info'
+                  : 'border-bb-ok/30 text-bb-ok'
+            }
+          >
+            {resolved.delta.label}
+          </Badge>
+        ) : null}
+        {resolved.scheduledText ? (
+          <span className="text-[11px] text-muted-foreground">Scheduled {resolved.scheduledText}</span>
+        ) : null}
+      </span>
     </div>
   );
 }
@@ -223,8 +240,14 @@ export function FlightSheet() {
   // viewer asks to see the map.
   const wide = useMediaQuery('(min-width: 1024px)');
   const [expanded, setExpanded] = useState(false);
+  /** Which leg of the number, when the opener knew (a Schedule row): the sheet shows only that leg. */
+  const leg = selection?.kind === 'ident' ? (selection.leg ?? null) : null;
   const selectionKey =
-    selection?.kind === 'flight' ? `f:${selection.flight.fr24id}` : selection ? `i:${selection.ident}` : '';
+    selection?.kind === 'flight'
+      ? `f:${selection.flight.fr24id}`
+      : selection
+        ? `i:${selection.ident}${leg ? `:${leg.from}-${leg.to}-${leg.date}` : ''}`
+        : '';
   useEffect(() => setExpanded(false), [selectionKey]);
 
   /** The freshest row for the selected aircraft, so the panel tracks the poll. */
@@ -233,9 +256,12 @@ export function FlightSheet() {
     if (selection.kind === 'flight') {
       return flights.find((f) => f.fr24id === selection.flight.fr24id) ?? selection.flight;
     }
+    // The feed knows a number, not a leg: for a named leg, only an aircraft that IS that leg.
     return (
       flights.find(
-        (f) => f.flightIATA === selection.ident || f.callsign === selection.ident,
+        (f) =>
+          (f.flightIATA === selection.ident || f.callsign === selection.ident) &&
+          (!selection.leg || liveFlightIsLeg(f, selection.leg, Date.now() / 1000)),
       ) ?? null
     );
   }, [selection, flights]);
@@ -259,10 +285,12 @@ export function FlightSheet() {
   // nothing on a cold load.
   const wasOpen = useRef(false);
   useEffect(() => {
-    if (open && ident) setFlightParam(ident);
+    if (open && ident) setFlightParam(ident, leg);
     else if (wasOpen.current) setFlightParam(null);
     wasOpen.current = open;
-  }, [open, ident]);
+    // `leg` by value, as the times request reads it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, ident, leg?.from, leg?.to, leg?.date, leg?.dep]);
 
   useEffect(() => {
     if (!open || !ident) {
@@ -271,7 +299,7 @@ export function FlightSheet() {
     }
     const controller = new AbortController();
     setTimes({ data: null, error: null, loading: true });
-    fetchFlightTimes(ident, controller.signal).then(
+    fetchFlightTimes(ident, controller.signal, leg?.from, leg?.dep).then(
       (data) =>
         setTimes({
           data: data.success ? data : null,
@@ -288,11 +316,20 @@ export function FlightSheet() {
       },
     );
     return () => controller.abort();
-  }, [open, ident]);
+    // `leg` by value: a re-render with the same leg must not re-ask.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, ident, leg?.from, leg?.dep]);
 
   // Resolved once in src/app/data/route.ts so the map draws exactly the route this panel
   // names — including an estimated one.
-  const route = useMemo(() => resolveFlightRoute(flight), [flight]);
+  // A named leg with no live aircraft is still that leg's route, never "— → —".
+  const route = useMemo(
+    () =>
+      !flight && leg
+        ? { ...resolveFlightRoute(null), originIata: leg.from, destIata: leg.to }
+        : resolveFlightRoute(flight),
+    [flight, leg],
+  );
 
   const aircraft = useMemo(
     () => (flight ? (matchAircraft(flight, fleetByReg) as Record<string, unknown> | null) : null),
@@ -309,10 +346,10 @@ export function FlightSheet() {
     if (!ident) return;
     const url = new URL(window.location.href);
     url.hash = '';
-    url.searchParams.set('flight', ident);
+    flightParams(url, ident, leg);
     const result = await shareUrl(url.toString());
     announce(result === 'copied' ? `Link to ${ident} copied` : `Link to ${ident} ready to copy`);
-  }, [ident, announce]);
+  }, [ident, leg, announce]);
 
   const phase = flight
     ? (getPhase(flight.alt, flight.vr, flight.spd) as { phase: string; icon: string })
@@ -324,6 +361,8 @@ export function FlightSheet() {
     ? (getFlightPopupMetrics(flight) as { altFt: number | null; altPct: number; speedText: string })
     : null;
   const reg = (aircraft?.r as string | undefined) ?? expressAircraft?.r ?? flight?.reg ?? '';
+  /** With no live aircraft: the tail and type the schedule names, as the board row words them. */
+  const scheduledAircraft = flight ? null : scheduledAircraftLine(times.data, Date.now() / 1000);
   /** Per-cabin blocks, in the database's own order (NJ / NPP / NE+ / NY etc). */
   const seats = Object.entries(
     (aircraft?.seats as Record<string, number> | undefined) ?? {},
@@ -600,31 +639,46 @@ export function FlightSheet() {
                 ) : null}
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">
-                {/* "Loading" and "not in the database" are different facts. Asserting the
-                    second while the fleet is still downloading tells a mainline passenger
-                    their aircraft is a United Express jet. The feed's ICAO code stays plain (it
-                    names no one fleet type). The tail links only when the Starlink roster knows
-                    it: otherwise the dialog has nothing this line does not already say
-                    (`unmatchedTailLinks`). Not `fromOverlay`, as the other tails. */}
-                {flight ? (
-                  <>
-                    {flight.acType || 'Unknown type'}
-                    {flight.reg ? (
-                      <>
-                        {' · '}
-                        {unmatchedTailLinks(flight.reg, starlink.aircraft) ? (
-                          <TailLink reg={flight.reg} hit="inline" />
-                        ) : (
-                          flight.reg
-                        )}
-                      </>
-                    ) : null}{' '}
-                    ({fleetLoading ? 'Loading aircraft data…' : unmatchedAircraftNote(flight.acType)})
-                  </>
-                ) : (
-                  'No aircraft reported.'
-                )}
+              // One box in every state: the line is a 44 px touch row whether or not its tail is a
+              // link, so the section keeps its height and the text its baseline.
+              <p className="flex min-h-11 items-center text-sm text-muted-foreground pointer-fine:md:min-h-0">
+                <span>
+                  {/* "Loading" and "not in the database" are different facts. Asserting the
+                      second while the fleet is still downloading tells a mainline passenger
+                      their aircraft is a United Express jet. The feed's ICAO code stays plain (it
+                      names no one fleet type). The tail links only when the Starlink roster knows
+                      it: otherwise the dialog has nothing this line does not already say
+                      (`unmatchedTailLinks`). Not `fromOverlay`, as the other tails. */}
+                  {flight ? (
+                    <>
+                      {flight.acType || 'Unknown type'}
+                      {flight.reg ? (
+                        <>
+                          {' · '}
+                          {unmatchedTailLinks(flight.reg, starlink.aircraft) ? (
+                            <TailLink reg={flight.reg} hit="inline" />
+                          ) : (
+                            flight.reg
+                          )}
+                        </>
+                      ) : null}{' '}
+                      ({fleetLoading ? 'Loading aircraft data…' : unmatchedAircraftNote(flight.acType)})
+                    </>
+                  ) : scheduledAircraft ? (
+                    // No live aircraft: what the schedule names, in the board row's own words.
+                    <>
+                      {scheduledAircraft.tail ? (
+                        <TailLink reg={scheduledAircraft.tail} hit="inline" />
+                      ) : scheduledAircraft.pending ? (
+                        TAIL_PENDING_WORDS
+                      ) : null}
+                      {(scheduledAircraft.tail || scheduledAircraft.pending) && scheduledAircraft.type ? ' · ' : null}
+                      {scheduledAircraft.type}
+                    </>
+                  ) : (
+                    'No aircraft reported.'
+                  )}
+                </span>
               </p>
             )}
             {livery ? <SpecialLiveryBadge livery={livery} className="mt-2" /> : null}
@@ -686,11 +740,12 @@ export function FlightSheet() {
               variant={watched ? 'default' : 'outline'}
               onClick={() => {
                 if (!ident) return;
-                const nowWatched = watch.toggle(
-                  ident,
-                  `${route.originIata}→${route.destIata}`,
-                  phase?.phase ?? '',
-                );
+                const watchRoute = `${route.originIata}→${route.destIata}`;
+                // A panel showing one leg watches THAT leg: it is stored with the leg's departure.
+                const nowWatched =
+                  !watched && leg && leg.dep > 0
+                    ? watch.add(ident, watchRoute, phase?.phase ?? '', leg.dep)
+                    : watch.toggle(ident, watchRoute, phase?.phase ?? '');
                 announce(nowWatched ? `Watching ${ident}` : `Stopped watching ${ident}`);
               }}
               aria-pressed={watched}
@@ -707,7 +762,7 @@ export function FlightSheet() {
             {ident && parseFlightIdent(ident) ? (
               <a
                 className="text-primary underline-offset-2 hover:underline"
-                href={flightPagePath(parseFlightIdent(ident)!.ident)}
+                href={flightLegPath(parseFlightIdent(ident)!.ident, leg)}
               >
                 Open flight page
               </a>

@@ -68,9 +68,10 @@ describe.skipIf(!hasDist)('src/scripts/hub-board.ts on /hubs/ord', () => {
     expect(first.querySelector('[data-f="time"]').textContent).toBe('14:40');
     expect(first.querySelector('[data-f="ident"]').textContent).toBe('UA104');
     // Every flight number is a link to its flight page.
-    expect(first.querySelector('[data-f="ident"]').getAttribute('href')).toBe('/flight/UA104');
+    // That row's own leg: from, to and its departure day (src/lib/flight-leg.js).
+    expect(first.querySelector('[data-f="ident"]').getAttribute('href')).toMatch(/^\/flight\/UA104\?from=ORD&to=BOS&date=\d{4}-\d{2}-\d{2}$/);
     for (const a of board().querySelectorAll('[data-hb-list] [data-f="ident"]')) {
-      expect(a.getAttribute('href')).toBe(`/flight/${a.textContent}`);
+      expect(a.getAttribute('href')).toMatch(new RegExp(`^/flight/${a.textContent}\\?from=ORD&to=[A-Z]{3}&date=\\d{4}-\\d{2}-\\d{2}$`));
     }
     expect(first.querySelector('[data-f="dest"]').textContent).toBe('BOS');
     // Links everywhere (Nov 12 2026): a destination that is one of the nine hubs links to its hub

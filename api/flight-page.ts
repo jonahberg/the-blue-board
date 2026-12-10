@@ -29,6 +29,7 @@ import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { createRateLimiter } from './_rate-limit.js';
 import { flightPagePath, parseFlightIdent } from '../src/lib/flight-page.js';
+import { legQuery, parseLegPin } from '../src/lib/flight-leg.js';
 import { renderFlightShell, renderMissingFlightShell } from '../src/lib/flight-page-seo.js';
 import { SITE_URL } from '../src/lib/site.js';
 
@@ -114,6 +115,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const raw = getQuery(req).ident as unknown;
   const parsed = parseFlightIdent(raw);
+  // The leg the address names (src/lib/flight-leg.js): kept through the redirect and on the card.
+  const leg = parseLegPin(getQuery(req));
+  const legQ = legQuery(leg);
 
   // ua929, UAL929, "UA 929" → one canonical address.
   if (parsed && !parsed.canonical) {
@@ -126,7 +130,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!shell) {
     // Tier 3: the static page, told the flight by query. Short-lived, so a recovered shell wins.
     res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Location', parsed ? `/flight?f=${parsed.ident}` : '/flight');
+    res.setHeader('Location', parsed ? `/flight?f=${parsed.ident}${legQ ? `&${legQ}` : ''}` : '/flight');
     return res.status(307).end();
   }
 
@@ -137,7 +141,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(404).send(renderMissingFlightShell(shell));
   }
 
-  const rendered = renderFlightShell(shell, parsed.ident);
+  const rendered = renderFlightShell(shell, parsed.ident, leg);
   if (!rendered.ok) {
     // The shell stopped matching (an Astro upgrade reordered the head): say so in the logs and
     // serve the page with its generic head rather than a half-substituted one.

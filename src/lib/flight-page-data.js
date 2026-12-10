@@ -24,6 +24,7 @@ import { localDate } from './flight-history.js';
 import { normalizeWifi } from './fleet-utils.js';
 import { HUB_TZ, getStartOfHubDay } from './hubTz.js';
 import { pickScheduleLeg, scheduleLegPhase } from './flight-page.js';
+import { archiveRowLeg } from './flight-leg.js';
 import { applySightingsToBoard } from './reg-overlay.js';
 import { sanitizeBoardFlights } from './schedule-actuals.js';
 import { airportTz } from './time-format.js';
@@ -54,12 +55,14 @@ export function serviceDayOffset(row, nowSec) {
  * @param {any[]} rows  flight_history rows for one flight number.
  * @param {number} nowSec
  * @param {Map<string, any>} sightings  reg_sightings by flight key.
+ * @param {{anyDay?: boolean}} [opts]  `anyDay`: keep legs of any day (a leg the address names),
+ *   not only yesterday through tomorrow.
  */
-export function historyLegs(rows, nowSec, sightings = new Map()) {
+export function historyLegs(rows, nowSec, sightings = new Map(), { anyDay = false } = {}) {
   const legs = [];
   for (const h of rows || []) {
     const off = serviceDayOffset(h, nowSec);
-    if (!Number.isFinite(off) || off < -1 || off > 1) continue;
+    if (!Number.isFinite(off) || (!anyDay && (off < -1 || off > 1))) continue;
     const board = boardHubFor(h);
     const base = boardRowFromHistory(h);
     if (h.registration) base.aircraft = { registration: h.registration, ...(h.aircraft_code ? { model: { code: h.aircraft_code } } : {}) };
@@ -219,10 +222,38 @@ export function trimBoardRow(row) {
   };
 }
 
-/** The aircraft's registration as the page should trust it: the board's, then the archive's, then a sighting's. */
-export function legRegistration(row, historyRow, sighting) {
+/**
+ * The aircraft's registration as the page should trust it: the leg's board row's, then its archive
+ * row's. Never a sighting looked up by flight number alone: that is whichever leg of the number the
+ * live feed saw last (UA564's Wednesday IAH → YYC tail would print under Thursday's ORD → IAH).
+ * A sighting that IS this leg is already on the row (applySightingsToBoard, `regSource`).
+ */
+export function legRegistration(row, historyRow) {
   const clean = (r) => String(r || '').trim().toUpperCase().replace(/-/g, '');
-  return clean(row?.aircraft?.registration) || clean(historyRow?.registration) || clean(sighting?.reg) || '';
+  return clean(row?.aircraft?.registration) || clean(historyRow?.registration) || '';
+}
+
+/**
+ * The number's legs a reader can switch between, in departure order, the page's own marked:
+ * `{from, to, date, dep, selected}` (date = the leg's day, src/lib/flight-leg.js; dep = epoch seconds).
+ *
+ * @param {{history: any, schedDep: number}[]} legs  historyLegs() output.
+ * @param {{history: any}|null} selected  the page's leg, when the archive has it.
+ */
+export function legChoices(legs, selected) {
+  const key = (h) => `${h.service_date}|${h.origin}|${h.dest}`;
+  const byKey = new Map();
+  for (const l of [...(legs || []), ...(selected ? [selected] : [])]) byKey.set(key(l.history), l);
+  const mine = selected ? key(selected.history) : '';
+  return [...byKey.values()]
+    .map((l) => ({
+      from: l.history.origin,
+      to: l.history.dest,
+      date: archiveRowLeg(l.history)?.date || l.history.service_date,
+      dep: l.schedDep || (Number(l.history.dep_at) || 0) * 60,
+      selected: key(l.history) === mine,
+    }))
+    .sort((a, b) => a.dep - b.dep || a.date.localeCompare(b.date));
 }
 
 /**

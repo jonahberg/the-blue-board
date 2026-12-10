@@ -31,6 +31,7 @@ import { useEffect, useRef } from 'react';
 
 import { fleetDeepLinksFrom as readFleetParams } from '@/lib/fleet-address.js';
 import { DEEP_LINK_PARAMS } from '@/lib/followed-link.js';
+import { liveFlightIsLeg, readLegParams } from '@/lib/flight-leg.js';
 import { hubLink } from '@/lib/hub-link.js';
 import { hashTailParams, weatherScrollTarget } from '@/lib/tab-hash.js';
 import { parseWatchLink, withoutWatchParams } from '@/lib/watch-link.js';
@@ -38,11 +39,12 @@ import { FR24_LOOKUP_AVAILABLE } from '../features/Fr24LookupDialog';
 import { resolveTabParam } from '../tabs';
 import type { TabId } from '../tabs';
 import type { Flight } from '../data/types';
+import type { FlightLeg } from './ui';
 
 type DeepLinkDeps = {
   flights: Flight[];
   setTab: (id: ReturnType<typeof resolveTabParam> & string, options?: { hash?: boolean; scrollTo?: string }) => void;
-  select: (selection: { kind: 'flight'; flight: Flight } | { kind: 'ident'; ident: string }) => void;
+  select: (selection: { kind: 'flight'; flight: Flight } | { kind: 'ident'; ident: string; leg?: FlightLeg | null }) => void;
   openAircraft: (reg: string) => void;
   openFr24: (query: string) => void;
   setWaitlistOpen: (open: boolean) => void;
@@ -262,17 +264,21 @@ export function useDeepLinks(deps: DeepLinkDeps) {
     }
     flightLatched.current = true;
     const ident = normalizeIdent(raw);
+    // The flight panel's own address names a leg (src/lib/flight-leg.js): open THAT leg, and a live
+    // aircraft only when it is that leg, never another leg of the number or a lookup by number.
+    const leg = readLegParams(params, Date.now() / 1000);
     const match = flights.find((f) => {
       const iata = (f.flightIATA || '').toUpperCase();
       const callsign = (f.callsign || '').toUpperCase();
-      return (
+      const named =
         iata === ident ||
         callsign === ident ||
         callsign === ident.replace(/^UA/, 'UAL') ||
-        f.reg.toUpperCase() === ident
-      );
+        f.reg.toUpperCase() === ident;
+      return named && (!leg || liveFlightIsLeg(f, leg, Date.now() / 1000));
     });
     if (match) depsRef.current.select({ kind: 'flight', flight: match });
+    else if (leg) depsRef.current.select({ kind: 'ident', ident, leg });
     // Not airborne. Say so rather than opening a lookup that cannot answer yet.
     else if (FR24_LOOKUP_AVAILABLE) depsRef.current.openFr24(ident);
     else depsRef.current.announce(`${ident} is not in the live feed right now. Flight lookup is not available yet.`);

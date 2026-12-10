@@ -239,6 +239,24 @@ describe('?flight= / ?q= (latched until the feed answers)', () => {
     expect(deps.openFr24).toHaveBeenCalledWith('UA9999');
   });
 
+  it('with a leg in the address, opens that leg (a live aircraft only when it IS that leg), never a lookup by number', () => {
+    const dep = Math.floor(Date.now() / 1000) + 6 * 3600;
+    const leg = { from: 'ORD', to: 'IAH', date: '2026-12-10', dep };
+    const url = `/?flight=UA564&from=ORD&to=IAH&date=2026-12-10&dep=${dep}`;
+    // The number is airborne on another leg (IAH → YYC): not this one.
+    const other = { ...flight('UA564', 'UAL564', 'N76523'), origin: 'IAH', dest: 'YYC' } as Flight;
+    const { deps, rerender } = mountAt(url);
+    rerender([...FEED, other]);
+    expect(deps.select).toHaveBeenCalledWith({ kind: 'ident', ident: 'UA564', leg });
+    expect(deps.openFr24).not.toHaveBeenCalled();
+    cleanup();
+    // The leg itself in the air: its live aircraft.
+    const mine = { ...flight('UA564', 'UAL564', 'N14524'), origin: 'ORD', dest: 'IAH' } as Flight;
+    const again = mountAt(`/?flight=UA564&from=ORD&to=IAH&date=2026-12-10&dep=${Math.floor(Date.now() / 1000) - 1800}`);
+    again.rerender([...FEED, mine]);
+    expect(again.deps.select.mock.calls[0][0]).toMatchObject({ kind: 'flight', flight: { reg: 'N14524' } });
+  });
+
   it('resolves only once, even as later polls arrive', () => {
     const { deps, rerender } = mountAt('/?flight=UA123');
     rerender(FEED);

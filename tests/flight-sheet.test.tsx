@@ -32,13 +32,24 @@ const fleet = vi.hoisted(() => ({
   loading: false,
 }));
 vi.mock('../src/app/state/fleet', () => ({ useFleet: () => fleet }));
-const watch = vi.hoisted(() => ({ isWatched: () => false, toggle: () => true }));
+const watch = vi.hoisted(() => ({ isWatched: () => false, toggle: vi.fn(() => true), add: vi.fn(() => true) }));
+const shared = vi.hoisted(() => ({ urls: [] as string[] }));
+vi.mock('../src/app/data/share', () => ({
+  shareUrl: async (url: string) => {
+    shared.urls.push(url);
+    return 'copied';
+  },
+}));
 vi.mock('../src/app/state/watch', () => ({ useWatch: () => watch }));
 // The sheet's names are dashboard links; where a click lands is tests/overlay-follow-focus.test.tsx.
 vi.mock('../src/app/state/follow-link', () => ({ useFollowDeepLink: () => () => {} }));
+const timesCalls = vi.hoisted(() => [] as unknown[][]);
 vi.mock('../src/app/data/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/app/data/api')>()),
-  fetchFlightTimes: async () => h.times,
+  fetchFlightTimes: async (...args: unknown[]) => {
+    timesCalls.push(args);
+    return h.times;
+  },
 }));
 
 import { FlightSheet } from '../src/app/features/FlightSheet';
@@ -412,5 +423,247 @@ describe('FlightSheet links the names it prints (links part 2)', () => {
     await open(flight());
     const title = dialog().querySelector('[data-slot="sheet-title"]')!;
     expect(title.querySelector('a')).toBeNull();
+  });
+});
+
+// Tapping Thursday's UA564 ORD → IAH row on a phone opens a panel about that leg: its route, never
+// "— → —", and never another leg's aircraft or times. A Schedule row hands the panel its leg.
+describe('FlightSheet for one leg of a multi-leg number (UA564)', () => {
+  const LEG = { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796903100 };
+
+  async function openLeg(live: Flight[]) {
+    viewport(390);
+    timesCalls.length = 0;
+    h.times = { success: false, error: 'No schedule data for this flight today.' };
+    Object.assign(ui, {
+      selection: { kind: 'ident', ident: 'UA564', leg: LEG },
+      select: () => {},
+      focusOn: h.focusOn,
+      openAircraft: () => {},
+      announce: () => {},
+    });
+    feed.flights = live;
+    await act(async () => {
+      render(<FlightSheet />);
+    });
+  }
+
+  it("asks for that leg's times, names its route, and links its own page", async () => {
+    await openLeg([]);
+    expect(timesCalls.map((c) => [c[0], c[2], c[3]])).toEqual([['UA564', 'ORD', 1796903100]]);
+    expect(screen.getByText(/Chicago.*→.*Houston/)).toBeTruthy();
+    expect(screen.queryByText('—')).toBeNull();
+    const page = screen.getByRole('link', { name: 'Open flight page' }) as HTMLAnchorElement;
+    expect(page.getAttribute('href')).toBe('/flight/UA564?from=ORD&to=IAH&date=2026-12-10');
+  });
+
+  it("never shows another leg's aircraft: the number airborne on Houston → Calgary is not this leg", async () => {
+    await openLeg([flight({ flightIATA: 'UA564', callsign: 'UAL564', reg: 'N76523', acType: 'B738', origin: 'IAH', dest: 'YYC' })]);
+    expect(screen.queryByText(/N76523/)).toBeNull();
+    expect(screen.getByText('No aircraft reported.')).toBeTruthy();
+    expect(screen.getByText(/Chicago.*→.*Houston/)).toBeTruthy();
+  });
+});
+
+// /api/flight-times sends "" (never null) for a time it does not have: an empty actual is no
+// actual. Real response shapes: UA564 from production (not yet departed, and flown),
+// /api/flight-times?flight=UA564&from=ORD&dep=…
+describe('FlightSheet times for a flight that has not left, and one that has', () => {
+  const ORD = { iata: 'ORD', name: 'ORD', terminal: '1', gate: '', tz: 'America/Chicago' };
+  const IAH = { iata: 'IAH', name: 'Houston', terminal: 'C', gate: '', tz: 'America/Chicago' };
+  const empty = { scheduled: '', estimated: '', actual: '' };
+  const row = (label: string) => (screen.getByText(label).parentElement as HTMLElement).textContent ?? '';
+
+  async function openTimes(times: unknown) {
+    viewport(390);
+    h.times = times;
+    Object.assign(ui, {
+      selection: { kind: 'ident', ident: 'UA564', leg: { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796903100 } },
+      select: () => {},
+      focusOn: h.focusOn,
+      openAircraft: () => {},
+      announce: () => {},
+    });
+    feed.flights = [];
+    await act(async () => {
+      render(<FlightSheet />);
+    });
+  }
+
+  it('not yet departed: the scheduled time, and the expected time where it differs, each labelled; never an actual', async () => {
+    await openTimes({
+      success: true, flight: 'UA564', source: 'schedule-cache', status: 'scheduled', origin: ORD, destination: IAH,
+      departure: { gate: { scheduled: '2026-12-10T11:45:00.000Z', estimated: '', actual: '' }, takeoff: empty },
+      arrival: { landing: empty, gate: { scheduled: '2026-12-10T14:41:00.000Z', estimated: '2026-12-10T14:32:00.000Z', actual: '' } },
+    });
+    expect(row('Gate departure')).toBe('Gate departure5:45 AM CSTScheduled');
+    expect(row('Gate arrival')).toBe('Gate arrival8:32 AM CSTExpected-9mScheduled 8:41 AM CST');
+    expect(screen.queryByText('Takeoff')).toBeNull();
+    expect(screen.queryByText('Landing')).toBeNull();
+    expect(dialog().textContent).not.toMatch(/Actual/);
+  });
+
+  it('flown: the actual times, labelled, against the schedule', async () => {
+    await openTimes({
+      success: true, flight: 'UA564', source: 'schedule-cache', status: 'landed', origin: ORD, destination: IAH,
+      departure: { gate: { scheduled: '2026-12-09T11:45:00.000Z', estimated: '', actual: '2026-12-09T11:47:00.000Z' }, takeoff: empty },
+      arrival: { landing: empty, gate: { scheduled: '2026-12-09T14:41:00.000Z', estimated: '2026-12-09T14:32:00.000Z', actual: '2026-12-09T14:32:00.000Z' } },
+    });
+    expect(row('Gate departure')).toBe('Gate departure5:47 AM CSTActualOn time');
+    expect(row('Gate arrival')).toBe('Gate arrival8:32 AM CSTActual-9mScheduled 8:41 AM CST');
+  });
+});
+
+// The panel says what the board row behind it says, in the board's own words
+// (src/lib/schedule-phone-row.js): the type, and that the tail is not in the feed yet.
+describe('FlightSheet aircraft line for a flight with no live aircraft', () => {
+  const ORD = { iata: 'ORD', name: 'ORD', terminal: '1', gate: '', tz: 'America/Chicago' };
+  const IAH = { iata: 'IAH', name: 'Houston', terminal: 'C', gate: '', tz: 'America/Chicago' };
+  const empty = { scheduled: '', estimated: '', actual: '' };
+  const aircraftLine = () => (screen.getByText('Aircraft').parentElement as HTMLElement).querySelector('p')?.textContent ?? '';
+
+  async function openWith(times: Record<string, unknown>) {
+    viewport(390);
+    // Six hours from now: not yet due, whenever the suite runs.
+    const later = new Date(Date.now() + 6 * 3600e3).toISOString();
+    h.times = {
+      success: true, flight: 'UA564', source: 'schedule-cache', origin: ORD, destination: IAH,
+      departure: { gate: { scheduled: later, estimated: '', actual: '' }, takeoff: empty },
+      arrival: { landing: empty, gate: { scheduled: '2026-12-10T14:41:00.000Z', estimated: '2026-12-10T14:32:00.000Z', actual: '' } },
+      ...times,
+    };
+    Object.assign(ui, {
+      selection: { kind: 'ident', ident: 'UA564', leg: { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796903100 } },
+      select: () => {}, focusOn: h.focusOn, openAircraft: () => {}, announce: () => {},
+    });
+    feed.flights = [];
+    await act(async () => {
+      render(<FlightSheet />);
+    });
+  }
+
+  it('the type it is scheduled with, and plainly that the tail is not named yet — as the board row says it', async () => {
+    await openWith({ aircraft: 'Airbus A320', registration: '', status: 'scheduled' });
+    expect(aircraftLine()).toBe('Tail not in feed yet · A320');
+    expect(screen.queryByText('No aircraft reported.')).toBeNull();
+  });
+
+  it('the tail and type once the schedule names them', async () => {
+    await openWith({
+      aircraft: 'Airbus A321 NEO', registration: 'N14524', status: 'landed',
+      departure: { gate: { scheduled: '2026-12-09T11:45:00.000Z', estimated: '', actual: '2026-12-09T11:47:00.000Z' }, takeoff: empty },
+    });
+    expect(aircraftLine()).toBe('N14524 · A321 NEO');
+  });
+
+  it('"No aircraft reported." only when nothing at all is known', async () => {
+    await openWith({ aircraft: '', registration: '', status: 'scheduled' });
+    expect(aircraftLine()).toBe('No aircraft reported.');
+  });
+});
+
+describe('FlightSheet time rows keep one column for labels and one for times', () => {
+  it('a note under a time sits in the time column, never under the label', async () => {
+    viewport(390);
+    h.times = {
+      success: true, flight: 'UA564', source: 'schedule-cache',
+      origin: { iata: 'ORD', name: '', terminal: '', gate: '', tz: 'America/Chicago' },
+      destination: { iata: 'IAH', name: '', terminal: '', gate: '', tz: 'America/Chicago' },
+      departure: { gate: { scheduled: '2026-12-10T11:45:00.000Z', estimated: '2026-12-10T12:30:00.000Z', actual: '' }, takeoff: { scheduled: '', estimated: '', actual: '' } },
+      arrival: { landing: { scheduled: '', estimated: '', actual: '' }, gate: { scheduled: '2026-12-10T14:41:00.000Z', estimated: '2026-12-10T14:32:00.000Z', actual: '' } },
+    };
+    Object.assign(ui, {
+      selection: { kind: 'ident', ident: 'UA564', leg: null },
+      select: () => {}, focusOn: h.focusOn, openAircraft: () => {}, announce: () => {},
+    });
+    feed.flights = [];
+    await act(async () => {
+      render(<FlightSheet />);
+    });
+    for (const [label, time, note] of [
+      ['Gate departure', '6:30 AM CST', 'Scheduled 5:45 AM CST'],
+      ['Gate arrival', '8:32 AM CST', 'Scheduled 8:41 AM CST'],
+    ]) {
+      const row = screen.getByText(label).parentElement as HTMLElement;
+      // Two columns: the label, then one cell holding the time and everything after it.
+      expect(row.children).toHaveLength(2);
+      expect(row.children[0].textContent).toBe(label);
+      const timeCell = row.children[1] as HTMLElement;
+      expect(timeCell.firstElementChild?.textContent).toBe(time);
+      expect(timeCell.contains(screen.getByText(note))).toBe(true);
+    }
+  });
+});
+
+describe('FlightSheet keeps the leg it shows: in its address, its Share link and its Watch', () => {
+  const dep = Math.floor(Date.now() / 1000) + 6 * 3600;
+  const LEG = { from: 'ORD', to: 'IAH', date: '2026-12-10', dep };
+  async function openLeg() {
+    viewport(390);
+    window.history.replaceState(null, '', '/');
+    h.times = { success: false, error: 'No schedule data for this flight today.' };
+    Object.assign(ui, {
+      selection: { kind: 'ident', ident: 'UA564', leg: LEG },
+      select: () => {}, focusOn: h.focusOn, openAircraft: () => {}, announce: () => {},
+    });
+    feed.flights = [];
+    await act(async () => {
+      render(<FlightSheet />);
+    });
+  }
+
+  it('?flight= names the leg, so a reload opens the same leg', async () => {
+    await openLeg();
+    expect(window.location.search).toBe(`?flight=UA564&from=ORD&to=IAH&date=2026-12-10&dep=${dep}`);
+  });
+
+  it('Share copies the leg', async () => {
+    shared.urls.length = 0;
+    await openLeg();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    });
+    expect(new URL(shared.urls[0]).search).toBe(`?flight=UA564&from=ORD&to=IAH&date=2026-12-10&dep=${dep}`);
+  });
+
+  it("Watch follows this leg: it is stored with the leg's departure", async () => {
+    watch.add.mockClear();
+    watch.toggle.mockClear();
+    await openLeg();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Watch/ }));
+    });
+    expect(watch.add).toHaveBeenCalledWith('UA564', 'ORD→IAH', '', dep);
+    expect(watch.toggle).not.toHaveBeenCalled();
+  });
+});
+
+describe('FlightSheet aircraft line keeps one height and baseline', () => {
+  it('the line with a tail link and the line without one share the same box', async () => {
+    const classes: string[] = [];
+    for (const times of [
+      { aircraft: 'Airbus A320', registration: '', status: 'scheduled' },
+      { aircraft: 'Airbus A321 NEO', registration: 'N14524', status: 'landed' },
+    ]) {
+      viewport(390);
+      h.times = {
+        success: true, flight: 'UA564', source: 'schedule-cache',
+        origin: { iata: 'ORD', name: '', terminal: '', gate: '', tz: 'America/Chicago' },
+        destination: { iata: 'IAH', name: '', terminal: '', gate: '', tz: 'America/Chicago' },
+        departure: { gate: { scheduled: '2026-12-10T11:45:00.000Z', estimated: '', actual: '' }, takeoff: { scheduled: '', estimated: '', actual: '' } },
+        arrival: { landing: { scheduled: '', estimated: '', actual: '' }, gate: { scheduled: '', estimated: '', actual: '' } },
+        ...times,
+      };
+      Object.assign(ui, { selection: { kind: 'ident', ident: 'UA564', leg: null }, select: () => {}, focusOn: h.focusOn, openAircraft: () => {}, announce: () => {} });
+      feed.flights = [];
+      await act(async () => {
+        render(<FlightSheet />);
+      });
+      const p = (screen.getByText('Aircraft').parentElement as HTMLElement).querySelector('p') as HTMLElement;
+      classes.push(p.className);
+      cleanup();
+    }
+    expect(classes[0]).toBe(classes[1]);
+    expect(classes[0]).toMatch(/min-h-11/);
   });
 });

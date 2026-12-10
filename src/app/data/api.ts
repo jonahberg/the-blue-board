@@ -99,9 +99,12 @@ export function fetchAirborneHistory(hours = 24): Promise<AirborneHistory> {
   return getJson<AirborneHistory>(`/api/airborne-history?hours=${encodeURIComponent(String(hours))}`);
 }
 
-/** `from` pins the leg departing that airport (a multi-leg flight number, D2). */
-export function fetchFlightTimes(flight: string, signal?: AbortSignal, from?: string): Promise<FlightTimes> {
-  const hint = from ? `&from=${encodeURIComponent(from)}` : '';
+/**
+ * `from` pins the leg departing that airport (a multi-leg flight number, D2); `dep` (epoch s) pins
+ * that leg's scheduled departure, so the answer is that dated leg or a 404, never another day's.
+ */
+export function fetchFlightTimes(flight: string, signal?: AbortSignal, from?: string, dep?: number): Promise<FlightTimes> {
+  const hint = `${from ? `&from=${encodeURIComponent(from)}` : ''}${dep && dep > 0 ? `&dep=${Math.floor(dep)}` : ''}`;
   return getJson<FlightTimes>(`/api/flight-times?flight=${encodeURIComponent(flight)}${hint}`, { signal });
 }
 
