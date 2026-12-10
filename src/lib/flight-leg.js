@@ -14,10 +14,8 @@
 //   leg → flight page          `flightLegPath`, `flightLegHref`   /flight/UA564?from=ORD&to=IAH&date=2026-12-10
 //   address → leg              `parseLegPin`     (strict: anything malformed is no leg at all)
 //   archive row → leg          `archiveRowLeg`, `legMatches`
-//   dashboard ?flight= address `writeLegParams`, `readLegParams` (the leg plus its departure)
 //   live aircraft ↔ leg        `liveFlightIsLeg` (strict, or lenient on purpose)
-//   the leg's day in words     `legDayWords`, `legDayLabel`
-//   a times answer ↔ leg       `timesAreLeg`
+//   the leg's day in words     `legDayWords`
 // An address without a leg (/flight/UA564) still works: the page then picks the leg by its stated
 // rule (flight-page-data.js `pickCurrentLeg`).
 //
@@ -138,54 +136,6 @@ export function flightLegHref(rawIdent, leg) {
   return link ? flightLegPath(link.ident, leg) : null;
 }
 
-/** A departure in a dashboard address is trusted only this close to now. */
-const DEP_WINDOW_SEC = 4 * 86400;
-
-/**
- * Put a leg into the dashboard's `?flight=` address (`from`, `to`, `date` and its departure `dep`),
- * or take it out with no leg.
- *
- * @param {URLSearchParams} params
- * @param {{from: string, to: string, date: string, dep?: number} | null} leg
- */
-export function writeLegParams(params, leg) {
-  for (const k of ['from', 'to', 'date', 'dep']) params.delete(k);
-  const pin = leg ? parseLegPin(leg) : null;
-  if (!pin) return;
-  for (const [k, v] of Object.entries(pin)) params.set(k, v);
-  if (Number(leg?.dep) > 0) params.set('dep', String(Math.floor(Number(leg.dep))));
-}
-
-/**
- * Whether a leg is still held to its day: yesterday's, today's or tomorrow's at its origin. A leg
- * whose day is over (or too far ahead) is no leg: a watch or a link then answers for the number,
- * the flight in progress or the next to leave, as it always has.
- *
- * @param {{from: string, date: string} | null} leg
- * @param {number} nowSec
- */
-export function legIsCurrent(leg, nowSec) {
-  const today = leg?.from ? legDay(leg.from, nowSec) : '';
-  if (!today || !leg?.date) return false;
-  return Math.abs(Date.parse(`${leg.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) <= 86400e3;
-}
-
-/**
- * The leg in a dashboard address, or null — also null for a leg whose day is over
- * (`legIsCurrent`). A departure more than four days from now is dropped (0), never trusted.
- *
- * @param {URLSearchParams} params
- * @param {number} nowSec
- * @returns {{from: string, to: string, date: string, dep: number} | null}
- */
-export function readLegParams(params, nowSec) {
-  const pin = parseLegPin(params);
-  if (!pin || !legIsCurrent(pin, nowSec)) return null;
-  const text = String(params.get('dep') || '').trim();
-  const dep = /^\d{9,11}$/.test(text) ? Number(text) : 0;
-  return { ...pin, dep: dep && Math.abs(dep - nowSec) <= DEP_WINDOW_SEC ? dep : 0 };
-}
-
 /** A live aircraft is this leg only from an hour before its scheduled departure… */
 const LIVE_EARLY_SEC = 3600;
 /** …to this long after it (the longest United legs, plus delays). */
@@ -221,33 +171,3 @@ export function legDayWords(date) {
   return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
 }
 
-/**
- * The leg's day in words when it is not today at its origin ("Wed, Dec 9"), else ''. A panel that
- * shows yesterday's leg must not read as today's.
- *
- * @param {{from: string, date: string} | null} leg
- * @param {number} nowSec
- */
-export function legDayLabel(leg, nowSec) {
-  if (!leg?.date || !leg.from) return '';
-  const today = legDay(leg.from, nowSec);
-  return today && leg.date !== today ? legDayWords(leg.date) : '';
-}
-
-/**
- * Whether an /api/flight-times answer is this leg, by what cannot change in flight: its origin and
- * its day by the day rule (the number is the one asked for). Never the destination: a diversion
- * changes it, and a diverted leg is still this leg. A leg pinned by its departure (`dep`) is
- * trusted to the endpoint's own pin when the answer carries no day. Without a leg any answer stands.
- *
- * @param {any} times
- * @param {{from: string, to: string, date: string, dep?: number} | null} leg
- */
-export function timesAreLeg(times, leg) {
-  if (!leg) return true;
-  if (!times) return false;
-  if (String(times.origin?.iata || '').toUpperCase() !== leg.from) return false;
-  const iso = times.departure?.gate?.scheduled || times.departure?.takeoff?.scheduled || '';
-  const day = legDay(leg.from, Date.parse(iso) / 1000);
-  return day ? day === leg.date : Number(leg.dep) > 0;
-}

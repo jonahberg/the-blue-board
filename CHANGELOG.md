@@ -6,26 +6,24 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ## [1.37.5] - 2026-12-10
 
-**Clicking a flight on a board now opens that flight, not another flight with the same number.**
+**A flight's link on a board now opens that flight, not another flight with the same number.**
 
 ### Fixed
-- **A board row opened the wrong flight.** One flight number is often flown as several flights in a day: UA564 flies Chicago to Houston and also Houston to Calgary. Clicking the Chicago to Houston row opened the Houston to Calgary flight, on another day and another aircraft. A row's link now names its own origin, destination and day (`/flight/UA564?from=ORD&to=IAH&date=2026-12-10`), and the flight page shows that flight or says it has no record of it. The dashboard boards, the hub page boards, the phone panel, Share and its preview card, and Watch all carry it.
-- **The phone panel showed "— → —" and "No aircraft reported"** for a flight whose row gave its route and aircraft type. It now shows the row's route, and its aircraft line is the row's own ("Tail not in feed yet · E175").
-- **The phone panel showed no times for a flight that had not left yet.** An empty "actual" time was read as a time. It now shows the scheduled time and, when the provider gives one, the expected time.
+- **A board row's link opened the wrong flight.** One flight number is often flown as several flights in a day: UA564 flies Chicago to Houston and also Houston to Calgary. The link on the Chicago to Houston row opened the Houston to Calgary flight, on another day and another aircraft. A row's link now names its own origin, destination and day (`/flight/UA564?from=ORD&to=IAH&date=2026-12-10`), and the flight page shows that flight or says it has no record of it. The dashboard boards (table rows and phone rows), the hub page boards, and the flight page's Share and its preview card all carry it.
 
 ### Added
 - **The flight page lists the other flights with the same number** for yesterday, today and tomorrow, each as a link.
 - **A flight the page has no record of says so** and offers the flights it does have.
-- **The phone panel names the day** when the flight is not today's at its origin ("Chicago O'Hare → Houston · Wed, Dec 9").
 
 ### Changed
 - **`/api/flight` accepts `from`, `to` and `date`** and answers for exactly that flight. A flight's day is the date of its scheduled departure in the origin airport's local time; a row with no scheduled departure gets a plain link, never a guessed day.
 - **A plain `/flight/UA564` still opens the flight in progress or the next to leave.** Its answer differs from before in four fields: `legs` and `asked` are new; `aircraft` and `tail` no longer come from another flight with the same number; `lastSeen.date` is the departure date at the origin; and `leg.serviceDate` for a flight only a board holds is the day the archive files it under.
 - **For a flight the archive does not hold yet, the page reads the hub's stored board.** Only 63 boards are ever read (each hub's departures for three days and arrivals for four), each at most once in five minutes per server instance, whatever addresses visitors make up.
-- **A dashboard link to a flight whose day is more than one day past or ahead opens the flight number as before,** the flight in progress or the next to leave.
 - **Fourteen more airports have a time zone:** Saipan, Palau, Chuuk, Pohnpei, Kosrae, Kwajalein, Majuro, Fukuoka, Nagoya, Sapporo, Evansville, Bloomington-Normal, Lansing and Kalamazoo. Their times print in the airport's own time, and their board rows link to their own flight. A test fails when a recorded board holds an airport with no zone.
 - **A board row whose flight number carries a letter suffix has no flight-page link,** because the plain number is a different flight.
-- **The phone panel's time labels read "Actual", "Expected" or "Scheduled"** in place of "Sched" and "Est", which read as Eastern time beside "CST". A scheduled time carries no on-time badge. Each time and its note share one column.
+
+### Not changed yet
+- **The panel that opens when a row is tapped still looks a flight up by number alone,** so on a phone it can still show another flight with the same number. The number printed in the row is the link that opens the right flight. The panel's own fix follows separately.
 
 ## [1.37.3] - 2026-12-09
 

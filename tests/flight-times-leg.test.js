@@ -142,8 +142,6 @@ describe('flight-times resolves the right leg (F0) with gate times (F1)', () => 
     // Yesterday's tail must not leak onto tonight's flight.
     expect(res.body.registration).not.toBe('N24542');
     expect(res.body.departure.gate.scheduled).toBe(TONIGHT_DEP_ISO);
-    // The board row's own type code rides along, so a panel words the type as the board does.
-    expect(res.body.aircraftCode).toBe(ROWS.UA2278_SFO_departures.aircraft.model.code);
     expect(res.body.origin.gate).toBe('D5');
     expect(res.body.origin.tz).toBe('America/Los_Angeles');
     expect(res.body.destination.tz).toBe('America/Chicago');

@@ -12,7 +12,6 @@ import { AIRPORT_COORDS } from './airports.js';
 import { haversineNm } from './geo.js';
 import { isOnGround } from './flight-phase.js';
 import { getUnitedTerminal } from './hub-terminals.js';
-import { liveFlightIsLeg } from './flight-leg.js';
 
 /**
  * Consecutive /api/flight-times misses after which a card stops saying "LOADING…"
@@ -238,8 +237,12 @@ export function reconcileLiveArrival(td, liveFlight, nowMs = Date.now()) {
  * @returns {boolean}
  */
 export function liveFlightMatchesLeg(liveFlight, origin, dest) {
-  // The lenient form of the one live-aircraft matcher (src/lib/flight-leg.js liveFlightIsLeg).
-  return liveFlightIsLeg(liveFlight, { from: origin, to: dest }, 0, { lenient: true });
+  if (!liveFlight) return false;
+  const lo = String(liveFlight.origin || '').toUpperCase();
+  const ld = String(liveFlight.dest || '').toUpperCase();
+  if (lo && origin && lo !== String(origin).toUpperCase()) return false;
+  if (ld && dest && ld !== String(dest).toUpperCase()) return false;
+  return true;
 }
 
 /** On the ground within this distance of an airport = at that airport. */

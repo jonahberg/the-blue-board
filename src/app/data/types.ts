@@ -186,8 +186,6 @@ export type FlightTimes = {
   source?: string;
   registration?: string | null;
   aircraft?: string | null;
-  /** The board row's type code (CRJ9, E75L), when the answer came from a board. */
-  aircraftCode?: string | null;
   cancelled?: boolean;
   diverted?: boolean;
   status?: string;

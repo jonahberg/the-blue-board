@@ -4,8 +4,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   phoneAircraftLine,
-  scheduledAircraftLine,
-  TAIL_PENDING_WORDS,
   phoneStatusLabel,
   phoneSwapText,
   phoneTimeChange,
@@ -177,22 +175,5 @@ describe('phoneSwapText', () => {
     expect(phoneSwapText({ oldType: 'B738', newType: 'B39M', tone: 'upgrade' })).toBe('B738 → B39M · upgrade');
     expect(phoneSwapText({ oldType: 'A320', newType: 'A319', tone: 'lateral' })).toBe('A320 → A319 · swap');
     expect(phoneSwapText(null)).toBe('');
-  });
-});
-
-describe('scheduledAircraftLine — the board row words for a flight known only from its schedule', () => {
-  it('reads an /api/flight-times answer the way the phone row reads a board row', () => {
-    const NOW = Date.parse('2026-12-10T06:00:00Z') / 1000;
-    const dep = (iso) => ({ gate: { scheduled: iso, estimated: '', actual: '' }, takeoff: { scheduled: '', estimated: '', actual: '' } });
-    const upcoming = dep('2026-12-10T11:45:00.000Z');
-    expect(scheduledAircraftLine({ aircraft: 'Airbus A320', registration: '', status: 'scheduled', departure: upcoming }, NOW)).toEqual({ tail: '', pending: true, type: 'A320' });
-    expect(scheduledAircraftLine({ aircraft: 'Airbus A321 NEO', registration: 'n14524', status: 'landed', departure: upcoming }, NOW)).toEqual({ tail: 'N14524', pending: false, type: 'A321 NEO' });
-    // Flown with no tail named: no "not in feed yet" (the board says nothing there either).
-    expect(scheduledAircraftLine({ aircraft: 'Boeing 737-800', registration: '', status: 'en-route', departure: upcoming }, NOW)).toEqual({ tail: '', pending: false, type: '737-800' });
-    // The board's clock rule: once the best departure time is behind the clock, the tail is no
-    // longer "not in feed yet", whatever the status word still says.
-    expect(scheduledAircraftLine({ aircraft: 'Airbus A320', registration: '', status: 'scheduled', departure: dep('2026-12-10T05:30:00.000Z') }, NOW)).toEqual({ tail: '', pending: false, type: 'A320' });
-    expect(scheduledAircraftLine({ aircraft: '', registration: '', status: 'scheduled', departure: upcoming }, NOW)).toBeNull();
-    expect(TAIL_PENDING_WORDS).toBe('Tail not in feed yet');
   });
 });

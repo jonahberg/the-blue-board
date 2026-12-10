@@ -31,8 +31,6 @@ import { useEffect, useRef } from 'react';
 
 import { fleetDeepLinksFrom as readFleetParams } from '@/lib/fleet-address.js';
 import { DEEP_LINK_PARAMS } from '@/lib/followed-link.js';
-import { liveFlightIsLeg, readLegParams } from '@/lib/flight-leg.js';
-import { parseFlightIdent } from '@/lib/flight-page.js';
 import { hubLink } from '@/lib/hub-link.js';
 import { hashTailParams, weatherScrollTarget } from '@/lib/tab-hash.js';
 import { parseWatchLink, withoutWatchParams } from '@/lib/watch-link.js';
@@ -40,12 +38,11 @@ import { FR24_LOOKUP_AVAILABLE } from '../features/Fr24LookupDialog';
 import { resolveTabParam } from '../tabs';
 import type { TabId } from '../tabs';
 import type { Flight } from '../data/types';
-import type { FlightLeg } from './ui';
 
 type DeepLinkDeps = {
   flights: Flight[];
   setTab: (id: ReturnType<typeof resolveTabParam> & string, options?: { hash?: boolean; scrollTo?: string }) => void;
-  select: (selection: { kind: 'flight'; flight: Flight } | { kind: 'ident'; ident: string; leg?: FlightLeg | null }) => void;
+  select: (selection: { kind: 'flight'; flight: Flight } | { kind: 'ident'; ident: string }) => void;
   openAircraft: (reg: string) => void;
   openFr24: (query: string) => void;
   setWaitlistOpen: (open: boolean) => void;
@@ -264,16 +261,6 @@ export function useDeepLinks(deps: DeepLinkDeps) {
       return;
     }
     flightLatched.current = true;
-    // An address naming a leg (the panel's own, src/lib/flight-leg.js) opens that leg: its live
-    // aircraft when the feed has it (so the map draws it), else the panel for the leg. Only a
-    // United flight number and a leg still held to its day; anything else is a plain ?flight=.
-    const number = params.has('flight') ? parseFlightIdent(raw) : null;
-    const leg = number ? readLegParams(params, Date.now() / 1000) : null;
-    if (number && leg) {
-      const live = flights.find((f) => (f.flightIATA || '').toUpperCase() === number.ident && liveFlightIsLeg(f, leg, Date.now() / 1000));
-      depsRef.current.select(live ? { kind: 'flight', flight: live } : { kind: 'ident', ident: number.ident, leg });
-      return;
-    }
     const ident = normalizeIdent(raw);
     const match = flights.find((f) => {
       const iata = (f.flightIATA || '').toUpperCase();
