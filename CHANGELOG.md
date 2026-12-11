@@ -13,7 +13,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 - **The "Infrastructure watch" card is gone from the Delays tab,** and the "Construction & Modernization" box from the eight hub pages that had one.
 - **The Trackers link is gone** from the header, the phone menu, About, the 404 page, the legal popover, the homepage's plain-HTML navigation, Newark's "More" list, the sitemap, the RSS feed, llms.txt, llms-full.txt and the Markdown version of the homepage. The contact page no longer mentions tracker corrections.
 - **The three tracker share images are gone** and are not forwarded: those addresses now answer "not found".
-- **Why:** the section took 116 of about 9,600 page views in the 30 days to Dec 8. It was about 7,900 lines of pages, data and tests.
+- **Why:** the section took 116 of about 9,600 US page views in the 30 days to Dec 8. It was about 7,900 lines of pages, data and tests.
 
 ### Changed
 - **Old tracker addresses redirect permanently.** A per-hub tracker page goes to that hub's page, with or without a trailing slash, and everything else under `/trackers` goes to `/hubs`, the CSV and JSON downloads included.
