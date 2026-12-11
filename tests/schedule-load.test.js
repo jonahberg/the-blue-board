@@ -26,6 +26,7 @@ import {
   staleFollowUpDelayMs,
   STALE_FOLLOW_UP_MS,
   STALE_SECOND_FOLLOW_UP_MS,
+  dropsLastReask,
 } from '../src/lib/schedule-load.js';
 
 describe('cache + storage keys are the shipped strings', () => {
@@ -481,6 +482,28 @@ describe('staleFollowUpDelayMs (F16)', () => {
     expect(staleFollowUpDelayMs({ day: 0, stale: false, dataAge: 12, reasks: 1 })).toBeNull();
     expect(staleFollowUpDelayMs({ day: 1, stale: true, dataAge: 40000 })).toBeNull();
     expect(staleFollowUpDelayMs({ day: -1, stale: true, dataAge: 40000, reasks: 1 })).toBeNull();
+  });
+});
+
+describe('dropsLastReask (F16)', () => {
+  const fresh = { partial: false, rowCount: 640, stale: false, dataAge: 12 };
+
+  it('uses the last re-request only when it brought the fresh, complete board', () => {
+    expect(dropsLastReask({ reasks: 2, ...fresh })).toBe(false);
+    expect(dropsLastReask({ reasks: 2, ...fresh, partial: true })).toBe(true);
+    expect(dropsLastReask({ reasks: 2, ...fresh, rowCount: 0 })).toBe(true);
+    expect(dropsLastReask({ reasks: 2, ...fresh, stale: true })).toBe(true);
+    expect(dropsLastReask({ reasks: 2, ...fresh, dataAge: 16 * 3600 })).toBe(true);
+  });
+
+  it('never drops the load itself or the first re-request, whatever they bring', () => {
+    for (const reasks of [undefined, 0, 1]) {
+      expect(dropsLastReask({ reasks, partial: true, rowCount: 0, stale: true, dataAge: 16 * 3600 })).toBe(false);
+    }
+  });
+
+  it('treats an answer with no age as fresh, as the re-request rule does', () => {
+    expect(dropsLastReask({ reasks: 2, partial: false, rowCount: 640, stale: false })).toBe(false);
   });
 });
 

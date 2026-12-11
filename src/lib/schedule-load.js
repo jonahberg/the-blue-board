@@ -425,3 +425,19 @@ export function staleFollowUpDelayMs({ day, stale, dataAge, reasks = 0 }) {
   if (!stale && !old) return null;
   return made === 0 ? STALE_FOLLOW_UP_MS : STALE_SECOND_FOLLOW_UP_MS;
 }
+
+/**
+ * F16: the last re-request is sent only to collect the fresh board, so its answer is used only
+ * when it is that: complete, with rows, and not one the page would ask about again. Anything
+ * else (partial, empty, or old again, perhaps an older copy from another server instance) is
+ * dropped, and the page stays as the request before left it. The load itself and the first
+ * re-request are put on screen whatever they bring, as they always were.
+ *
+ * @param {{reasks?: number, partial?: boolean, rowCount?: number, stale?: boolean, dataAge?: number}} answer
+ * @returns {boolean} true when the answer must not replace the board on screen.
+ */
+export function dropsLastReask({ reasks = 0, partial, rowCount, stale, dataAge }) {
+  if ((Number(reasks) || 0) < MAX_STALE_FOLLOW_UPS) return false;
+  if (partial || !(Number(rowCount) > 0)) return true;
+  return Boolean(stale) || Number(dataAge) > 3600;
+}

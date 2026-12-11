@@ -42,12 +42,14 @@ import {
 import { HUB_TZ, defaultSchedDayOffset, getStartOfHubDay } from '@/lib/hubTz.js';
 import {
   MAX_SCHEDULE_RETRIES,
+  MAX_STALE_FOLLOW_UPS,
   PRELOAD_HUBS,
   PRELOAD_TTL_MS,
   SCHEDULE_TIMEOUT_MS,
   aggCacheGet,
   aggCacheKey,
   aggCacheSet,
+  dropsLastReask,
   retryDelayMs,
   serverClockOffsetSec,
   shouldRetryPartial,
@@ -419,14 +421,45 @@ export function ScheduleProvider({
   }, []);
 
   const runLoad = useCallback(
-    async (hub: string, dir: BoardDirection, day: number, reasks = 0) => {
+    async (
+      hub: string,
+      dir: BoardDirection,
+      day: number,
+      reasks = 0,
+      // The answer a re-request's timer took out of the page's cache to make room for a new one.
+      held: { cacheKey: string; answer: ScheduleResponse } | null = null,
+    ) => {
       const key = boardKey(hub, dir, day);
+      // A re-request that changes nothing on screen leaves the cache as it found it too, so a
+      // later load of the board is answered as it would have been.
+      const putBack = () => {
+        if (held) aggCacheSet(aggCache.current, held.cacheKey, held.answer);
+      };
       setLoading((prev) => ({ ...prev, [key]: true }));
       try {
         const timestamp = getStartOfHubDay(hub, day) as number;
         const cacheKey = aggCacheKey(hub, dir, timestamp);
         const wasCached = aggCache.current.has(cacheKey);
-        const result = await fetchWithRetries(hub, dir, timestamp);
+        // The last re-request is one attempt, not the retry ladder: its answer is used only when
+        // it is the fresh board, so a partial one is not worth chasing.
+        const result =
+          reasks >= MAX_STALE_FOLLOW_UPS
+            ? await fetchBoard(hub, dir, timestamp)
+            : await fetchWithRetries(hub, dir, timestamp);
+        if (
+          boardsRef.current[key] &&
+          dropsLastReask({
+            reasks,
+            partial: Boolean(result.partial),
+            rowCount: (result.flights || []).length,
+            stale: Boolean(result.stale),
+            dataAge: Number(result.meta?.dataAge),
+          })
+        ) {
+          aggCache.current.delete(cacheKey);
+          putBack();
+          return;
+        }
         // Both halves of the shipped `result.cached || result.fromLocalCache` test: the
         // API's own cache hit, and this session's in-memory aggregation cache.
         commitBoard(hub, dir, day, result, {
@@ -450,15 +483,19 @@ export function ScheduleProvider({
             key,
             setTimeout(() => {
               followUps.current.delete(key);
+              const answer = aggCache.current.get(cacheKey);
               aggCache.current.delete(cacheKey);
-              void runLoad(hub, dir, day, reasks + 1);
+              void runLoad(hub, dir, day, reasks + 1, answer ? { cacheKey, answer } : null);
             }, delay),
           );
         }
       } catch (error) {
         // A re-request that fails leaves the board the viewer is reading where it is: an old
         // board under its "as of" notice is worth more than an error in its place.
-        if (reasks > 0 && boardsRef.current[key]) return;
+        if (reasks > 0 && boardsRef.current[key]) {
+          putBack();
+          return;
+        }
         const message = error instanceof Error ? error.message : 'Schedule load failed';
         setErrors((prev) => ({ ...prev, [key]: message }));
       } finally {
@@ -469,7 +506,7 @@ export function ScheduleProvider({
         });
       }
     },
-    [commitBoard, diffWatched, fetchWithRetries],
+    [commitBoard, diffWatched, fetchBoard, fetchWithRetries],
   );
 
   /**

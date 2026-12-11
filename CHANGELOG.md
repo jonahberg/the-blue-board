@@ -11,10 +11,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 ### Fixed
 - **The page's second ask got the same old board, and it never asked a third time.** When the server answers with an old board, the page asks once more 75 seconds later, so the visitor picks up the refresh their own visit started. But the server sends an old board with `s-maxage=60, stale-while-revalidate=600`, so Vercel's CDN answers that second ask from its old copy and only then fetches the fresh one in the background. The "Statuses as of … (Nh old)" box stayed until a reload. Seen on Dec 10: a board built 16 hours earlier stayed on screen 17 minutes after the server had rebuilt it.
 - **When the second ask comes back still old, the page now asks once more, 20 seconds later,** and never a fourth time. In a check on Dec 10 the CDN had the fresh copy about a second after such an ask. Only today's board is asked for again, as before.
+- **That last ask can only improve the board.** It is one attempt, and its answer goes on screen only when it is the fresh, complete board. A partial, empty or still-old answer is dropped, and the board stays as the second ask left it.
 - **A second or third ask that fails no longer puts an error where the board was.** The old board stays on screen under its "as of" notice. A first load that fails shows its error as before.
 
 ### Not changed
-- **Nothing on the server.** `/api/schedule` sends the same headers, so the CDN answers every request as it did, and the paid schedule provider is called no more often. When the server declines to rebuild because the day's spend is ahead of its pace line, the third ask gets the old board too.
+- **Nothing on the server.** `/api/schedule` sends the same headers, so the CDN answers every request as it did, and the gates on rebuilding a board from the paid schedule provider are untouched. When the server declines to rebuild because the day's spend is ahead of its pace line, the third ask gets the old board too.
 
 ## [1.37.9] - 2026-12-09
 
