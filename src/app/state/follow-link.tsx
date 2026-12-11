@@ -179,8 +179,8 @@ export function FollowProvider({ children }: { children: ReactNode }) {
       // 2026-11-12.
       setCurrent({ hub: intent.scheduleHub, dir: 'departures' }, 'link');
       // Only a link that arrives puts the Schedule view where a cold load does (on a new
-      // `scheduleLink` seq it clears its filters, its own ask answer and the sort, and scrolls to
-      // NOW); one followed on Schedule leaves them.
+      // `scheduleLink` seq it clears its filters and the sort, and scrolls to NOW); one followed
+      // on Schedule leaves them.
       if (arriving) followScheduleLink(intent.scheduleHub);
     }
     if (intent.fleet) followFleetLink(intent.fleet, { arriving });

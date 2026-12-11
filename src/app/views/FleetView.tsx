@@ -63,8 +63,6 @@ import { isRecentlyFound } from '@/lib/starlink-view.js';
 import type { ExpressAircraft, FleetAircraft } from '../data/types';
 import type { FleetDeepLinks } from '../state/deep-links';
 import type { FleetLink } from '../state/ui';
-import { AskChips } from '../features/AskChips';
-import { useAskFleet } from './fleet/useAskFleet';
 import { useFeed } from '../state/feed';
 import { useFleet } from '../state/fleet';
 import { useUi } from '../state/ui';
@@ -327,28 +325,12 @@ export default function FleetView() {
     });
   }, []);
 
-  // "Ask the board" (⌘K): the table's own search and status filter carry the answer.
-  const ask = useAskFleet({
-    search,
-    setSearch,
-    setTypeFilter,
-    setWifiFilter,
-    statusFilter,
-    setStatusFilter,
-    showAll: useCallback(() => {
-      setSubView('all');
-      requestAnimationFrame(() =>
-        lookupRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' }),
-      );
-    }, []),
-  });
   const clearFilters = useCallback(() => {
     setTypeFilter('');
     setWifiFilter('');
     setStatusFilter('');
     setSearch('');
-    ask.clear();
-  }, [ask.clear]);
+  }, []);
 
   // A search that finds a plane the other filters hide says so, and "Show it" drops those
   // filters but keeps the search (reader email Oct 5 2026: "N666UA is missing" with Wi-Fi =
@@ -379,14 +361,12 @@ export default function FleetView() {
   // "Known" is what the type select offers, which needs the fleet database.
   //
   // A followed link first puts the tab back where a cold load starts — search, Wi-Fi, status and
-  // type filters, the Express search, and a Fleet "Ask the board" answer, through the store's own
-  // clear — so the same address lands in the same place either way. The sort order is the
-  // reader's and stays; it is not part of an address.
+  // type filters, and the Express search — so the same address lands in the same place either way.
+  // The sort order is the reader's and stays; it is not part of an address.
   //
   // Then it brings the reader to what it set (`target.scrollTo`, below): without that a link
   // opened the tab on the pulse cards, with the filtered table a long scroll down, and read as if
   // nothing had happened (found by the reviewer on the preview build, Nov 12 2026).
-  const { active: askActive, clear: clearAsk } = ask;
   const [linkScroll, setLinkScroll] = useState<{ to: 'controls' | 'panel' } | null>(null);
   //
   // A link followed while this tab is already showing (`fleetLink.arriving` false, the links plan's
@@ -421,7 +401,6 @@ export default function FleetView() {
         setStatusFilter('');
         setTypeFilter('');
         setExpressSearch('');
-        if (askActive) clearAsk();
       }
       if (target.filter) {
         setStatusFilter(target.filter.status);
@@ -431,7 +410,7 @@ export default function FleetView() {
       // A new object each time, so the same link followed twice scrolls twice.
       setLinkScroll({ to: target.scrollTo });
     },
-    [typeOptions, askActive, clearAsk, subView],
+    [typeOptions, subView],
   );
 
   // The Fleet Pulse's utilization line opens the Airborne Now list. It lands where a cold load of
@@ -689,18 +668,6 @@ export default function FleetView() {
 
           {/* The mainline controls filter the mainline database; the Express panel has its own
               search, and these type/Wi-Fi/status values would do nothing there. */}
-          {subView === 'all' ? (
-            <AskChips
-              view="fleet"
-              count={fleetDb.length ? tableRows.length : null}
-              singular="aircraft"
-              pluralNoun="aircraft"
-              where="in the fleet list"
-              onRemove={ask.onRemove}
-              onClear={ask.onClear}
-            />
-          ) : null}
-
           {subView !== 'express' ? (
             <FleetControls
               search={search}

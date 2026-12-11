@@ -8,8 +8,8 @@
  * a known status sets the status filter, either opens All Aircraft unless the link names a view,
  * an unknown value changes nothing (filtering to nothing would read as "United has none"), a view
  * sets the sub-view. Before applying itself a followed link puts the tab back where a cold load
- * starts (search, Wi-Fi, status, type, the Express search, a Fleet "Ask the board" answer), so it
- * lands where the same address opened cold does. A link followed before the fleet database has
+ * starts (search, Wi-Fi, status, type, the Express search), so it lands where the same address
+ * opened cold does. A link followed before the fleet database has
  * arrived is held and applied when it lands, and the same link followed twice applies twice (the
  * store counts follows in `seq`).
  *
@@ -19,7 +19,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { __peekAskStateForTests, __resetAskStateForTests, setAskResult } from '../src/app/state/ask';
 import type { FeedValue } from '../src/app/state/feed';
 import type { FleetDeepLinks } from '../src/app/state/deep-links';
 import type { FleetValue } from '../src/app/state/fleet';
@@ -169,7 +168,6 @@ afterEach(() => {
   cleanup();
   seen.ui = null;
   window.history.replaceState(null, '', '/');
-  act(() => __resetAskStateForTests());
 });
 
 describe('FleetView follows a Fleet link in place', () => {
@@ -463,38 +461,6 @@ describe('a followed link starts from where a cold load starts', () => {
     expect(screen.getByRole('combobox', { name: 'Fleet WiFi filter' }).textContent).toContain('Satellite Ku');
     expect((screen.getByRole('searchbox', { name: 'Fleet search' }) as HTMLInputElement).value).toBe('N10');
     expect(rows()).toHaveLength(6);
-  });
-
-  it('clears a Fleet "Ask the board" answer through the store, so no chip describes a filter that is gone', () => {
-    mount();
-    // "Where is N37502": the answer's tail rides the search box (useAskFleet).
-    act(() => {
-      setAskResult({ view: 'fleet', filters: { tail: 'N37502' } }, 'rules');
-    });
-    expect(screen.getByTestId('ask-chips-fleet')).toBeTruthy();
-    expect(rows()).toEqual(['N37502']);
-
-    // An unknown value changes nothing, the answer included.
-    follow({ filter: 'B789', view: null });
-    expect(__peekAskStateForTests().result?.view).toBe('fleet');
-    expect(screen.getByTestId('ask-chips-fleet')).toBeTruthy();
-
-    // A view link keeps no filter of the answer's, so the answer goes (the chip row only shows on
-    // All Aircraft, so the store is what says it is gone).
-    follow({ filter: null, view: 'special' });
-    expect(__peekAskStateForTests().result).toBeNull();
-    openSubView(/^All Aircraft/);
-    expect(screen.queryByTestId('ask-chips-fleet')).toBeNull();
-    expect(rows()).toHaveLength(8);
-  });
-
-  it('leaves an answer meant for another tab alone', () => {
-    mount();
-    act(() => {
-      setAskResult({ view: 'live', filters: { family: '787' } }, 'rules');
-    });
-    follow({ filter: 'A319', view: null });
-    expect(__peekAskStateForTests().result?.view).toBe('live');
   });
 });
 
