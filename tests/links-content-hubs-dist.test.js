@@ -200,7 +200,9 @@ function linkFaults(html, pagePath, isBuilt, idsAt = () => null) {
     // Any fragment, even a bare "#" (a placeholder a page script fills), is an in-page jump.
     const jump = href.includes('#');
     if (path === norm(pagePath) && !jump && !url.search) out.push(`self-link: ${tag}`);
-    else if (/^\/(hubs|fleet)(\/|$)/.test(path) && !isBuilt(path)) {
+    // `trackers` stays in this list though the section is gone: no tracker page is built, so any
+    // link to one fails here instead of quietly reaching /hubs through the redirect.
+    else if (/^\/(hubs|fleet|trackers)(\/|$)/.test(path) && !isBuilt(path)) {
       out.push(`no built page: ${tag}`);
       continue;
     }
@@ -267,6 +269,14 @@ describe('the content-page link sweep catches what it is for', () => {
       'no built page: <a href="/hubs/xyz">',
       'no built page: <a href="/fleet/nope">',
       'no built page: <a href="/hubs/zzz#p">',
+    ]);
+  });
+
+  it('a link to the removed Trackers section, which would only reach /hubs by redirect', () => {
+    expect(faults('<a href="/trackers">Trackers</a><a href="/trackers/atc/ewr">EWR</a><a href="/trackers/united-hubs#ord">ORD</a>')).toEqual([
+      'no built page: <a href="/trackers">',
+      'no built page: <a href="/trackers/atc/ewr">',
+      'no built page: <a href="/trackers/united-hubs#ord">',
     ]);
   });
 

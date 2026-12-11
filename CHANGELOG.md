@@ -10,12 +10,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ### Removed
 - **`/trackers` and the pages under it are gone:** the hub projects tracker, the control tower tracker, their per-hub pages and their CSV and JSON downloads, with the data files and components behind them.
-- **The "Infrastructure watch" card is gone from the Delays tab,** and the "Construction & Modernization" box from each hub page.
-- **The Trackers link is gone** from the header, the phone menu, About, the 404 page, the legal popover, the sitemap, the RSS feed, llms.txt and the Markdown version of the homepage.
+- **The "Infrastructure watch" card is gone from the Delays tab,** and the "Construction & Modernization" box from the eight hub pages that had one.
+- **The Trackers link is gone** from the header, the phone menu, About, the 404 page, the legal popover, the homepage's plain-HTML navigation, Newark's "More" list, the sitemap, the RSS feed, llms.txt, llms-full.txt and the Markdown version of the homepage. The contact page no longer mentions tracker corrections.
+- **The three tracker share images are gone** and are not forwarded: those addresses now answer "not found".
 - **Why:** the section took 116 of about 9,600 page views in the 30 days to Dec 8. It was about 7,900 lines of pages, data and tests.
 
 ### Changed
-- **Old tracker addresses redirect permanently.** A per-hub tracker page goes to that hub's page, and everything else under `/trackers` goes to `/hubs`.
+- **Old tracker addresses redirect permanently.** A per-hub tracker page goes to that hub's page, with or without a trailing slash, and everything else under `/trackers` goes to `/hubs`, the CSV and JSON downloads included.
 - **`isIsoDay` moved to `src/lib/iso-day.js`,** because the news pages use it too.
 
 ## [1.37.11] - 2026-12-09
