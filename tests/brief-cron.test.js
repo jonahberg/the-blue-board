@@ -143,7 +143,7 @@ describe('spend cap and kill switches', () => {
   });
 
   it('another feature’s spend does not count against the brief', async () => {
-    useDb({ tables: { feature_spend_daily: [{ feature: 'ask', day: DAY, usd: 2.9 }] } });
+    useDb({ tables: { feature_spend_daily: [{ feature: 'other-feature', day: DAY, usd: 2.9 }] } });
     const generate = modelOk();
     await runBriefCron({ nowMs: NOW, collect: collected(), generate });
     expect(generate).toHaveBeenCalledTimes(1);

@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 
-import { ASK_DEFAULT_MODEL_ID } from '../src/lib/ask-prompt.js';
 import { BRIEF_DEFAULT_MODEL_ID } from '../src/lib/brief-prompt.js';
 import {
   DELAY_EXPLAIN_MAX_TOKENS,
@@ -13,10 +12,9 @@ import {
 } from '../src/lib/delay-explain-reply.js';
 
 describe('delay-explain model settings', () => {
-  it('asks the same model as the brief and "Ask the board": Claude Haiku 5.5 by its gateway catalog id', () => {
+  it('asks the same model as the brief: Claude Haiku 5.5 by its gateway catalog id', () => {
     expect(DELAY_EXPLAIN_MODEL_ID).toBe('anthropic/claude-haiku-5.5');
     expect(DELAY_EXPLAIN_MODEL_ID).toBe(BRIEF_DEFAULT_MODEL_ID);
-    expect(DELAY_EXPLAIN_MODEL_ID).toBe(ASK_DEFAULT_MODEL_ID);
   });
 
   it('keeps thinking off at an effort level that allows it', () => {
