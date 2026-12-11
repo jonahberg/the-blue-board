@@ -32,16 +32,17 @@ describe('cancellationKind', () => {
     expect(cancellationKind(row(generic('cancelled')))).toBe('confirmed');
   });
 
-  it('likely for canceled_uncertain with no real time on the board side', () => {
-    expect(cancellationKind(row(generic('canceled_uncertain', 'canceled_uncertain')))).toBe('likely');
-    expect(cancellationKind(row(generic('canceled_uncertain')), 'arrivals')).toBe('likely');
+  it('null for canceled_uncertain: the provider has no word on the flight, not a cancellation', () => {
+    // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
+    expect(cancellationKind(row(generic('canceled_uncertain', 'canceled_uncertain')))).toBeNull();
+    expect(cancellationKind(row(generic('canceled_uncertain')), 'arrivals')).toBeNull();
   });
 
   it('a real time on the board side wins — the classifier already shows Departed/Landed', () => {
     expect(cancellationKind(row(generic('canceled_uncertain'), { realDep: 1_700_000_600 }))).toBeNull();
     expect(cancellationKind(row(generic('canceled_uncertain'), { realArr: 1_700_010_600 }), 'arrivals')).toBeNull();
     // A real DEPARTURE says nothing about the arrival: still likely on an arrivals board.
-    expect(cancellationKind(row(generic('canceled_uncertain'), { realDep: 1_700_000_600 }), 'arrivals')).toBe('likely');
+    expect(cancellationKind(row(generic('canceled_uncertain'), { realDep: 1_700_000_600 }), 'arrivals')).toBeNull();
   });
 
   it('null for everything that is not a cancellation', () => {

@@ -274,7 +274,7 @@ describe('networkLabel', () => {
 describe('the network inputs the strip, the ticker and the brief share (networkInputs)', () => {
   const now = Date.parse('2026-11-10T21:40:00Z'); // 4:40 PM ET: every US hub on today's board
   const nowSec = now / 1000;
-  const board = (extra) => ({ total: 400, operated: 300, onTime: 270, cancellations: 0, cancellationsLikely: 0, generatedAt: nowSec - 2700, ...extra });
+  const board = (extra) => ({ total: 400, operated: 300, onTime: 270, cancellations: 0, generatedAt: nowSec - 2700, ...extra });
 
   it('dates a board by its own day: over once its day ends, whatever the clock says (review item 2)', () => {
     const ewr = Date.parse('2026-11-11T11:10:00Z'); // 06:10 ET
@@ -309,9 +309,9 @@ describe('the network inputs the strip, the ticker and the brief share (networkI
   });
 
   it('reads the confirmed-cancellation rate of today’s current boards with 3 or more confirmed', () => {
-    const m = (extra) => ({ total: 400, cancellations: 50, cancellationsLikely: 10, generatedAt: nowSec - 2700, ...extra });
+    const m = (extra) => ({ total: 400, cancellations: 40, generatedAt: nowSec - 2700, ...extra });
     expect(hubConfirmedCancellations(m())).toEqual({ confirmed: 40, total: 400, rate: 0.1 });
-    expect(hubConfirmedCancellations(m({ cancellations: 12 }))).toBeNull(); // 2 confirmed
+    expect(hubConfirmedCancellations(m({ cancellations: 2 }))).toBeNull();
     expect(hubCancelRates({ IAH: m(), ORD: m({ generatedAt: nowSec - 4 * 3600 }) }, { nowMs: now })).toEqual({ IAH: 0.1 });
     expect(hubCancelRates({ IAH: m() }, { nowMs: Date.parse('2026-11-11T08:00:00Z') })).toEqual({});
     // Yesterday's board by its own day end, at 07:10 CT: never a rate that impairs.

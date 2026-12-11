@@ -5,9 +5,8 @@
 //         partial, completeness, totals, flights:[…up to 12 trimmed rows], nextDay }
 //   `flights` are the next departures from now, chosen the way the dashboard places its NOW divider
 //   (src/lib/hub-board.js), topped up from tomorrow's board late in the hub's evening. `totals` is
-//   the day's board truth: departed (a recorded departure time), on-time share, provider-confirmed
-//   cancellations, and "likely canceled" (AeroDataBox's CanceledUncertain the live feed has not seen
-//   fly) as its own number. The page words the rows itself (src/lib/hub-board-view.js).
+//   the day's board truth: departed (a recorded departure time), on-time share and
+//   provider-confirmed cancellations. The page words the rows itself (src/lib/hub-board-view.js).
 //   With no snapshot for today (or a read failure) the body is `status:'empty'` with `flights: []`
 //   and `totals: null`, cached for 60 s — never a 5xx, never an invented board.
 //
@@ -15,8 +14,8 @@
 // this function only READS what is already stored:
 //   1. the schedule snapshot row the warm cron (and /api/schedule's own refreshes) wrote to
 //      Supabase — `loadScheduleSnapshot()`, a SELECT on schedule_snapshots; and
-//   2. the reg_sightings cache — `awaitRegSightings()`, the same read-only overlay /api/irops uses
-//      so a Likely Canceled flight the live feed saw fly is not counted as a cancellation.
+//   2. the reg_sightings cache — `awaitRegSightings()`, the same read-only overlay /api/irops uses,
+//      so the rows carry what the live feed saw (a tail at the gate, a flight in the air).
 // It never imports api/schedule.ts, _schedule-aerodatabox.ts, _cost-state.ts, irops.ts or faa.ts,
 // never calls fetch, never writes, and never triggers a refresh. `tests/hub-board-api.test.js`
 // pins all of that (fetch stubbed and asserted unused, the mocked client sees only select, and the

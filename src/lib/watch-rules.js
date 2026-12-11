@@ -4,22 +4,25 @@
 // and src/lib/watch-utils.js (in-tab alerts) so both surfaces agree (Oct 4 2026 audit, finding 4).
 //
 // Phases, in flight order: scheduled → departed → landed. Cancelled and diverted end a leg.
-// `likely_canceled` is AeroDataBox's unconfirmed cancellation ("Likely Canceled"): wrong for 38 of
-// 45 flights on Oct 3 2026, so it is never news itself, but it is still a pre-departure state — a
-// later Departed or confirmed Canceled alerts from it as usual (v1.12.0).
+// `likely_canceled` is the provider's unconfirmed state (shown "No update"): the provider has no
+// word on the flight, so it is never news itself, but it is still a pre-departure state — a later
+// Departed or confirmed Canceled alerts from it as usual.
 //
 // Forward only. A status that moves BACKWARDS (Landed → Departed, Landed → Expected) is never news:
 // it is the departures board (which never advances to landed) disagreeing with the arrivals board,
 // or yesterday's leg being compared with today's. Both used to push.
 
 import { isLikelyCanceledText } from './cancellation.js';
+import { NO_UPDATE } from './schedule-status.js';
 
 /** @typedef {'scheduled'|'likely_canceled'|'departed'|'landed'|'cancelled'|'diverted'|'unknown'} WatchPhase */
 
+const NO_UPDATE_WORD = NO_UPDATE.text.toLowerCase();
+
 /**
  * The phase a status WORD describes, in every vocabulary a watch sees: the board's display labels
- * ("Expected", "En Route", "Arrived", "Likely Canceled") and /api/flight-times' generic text
- * ("en-route", "canceled_uncertain").
+ * ("Expected", "En Route", "Arrived", "No update"), /api/flight-times' generic text ("en-route",
+ * "canceled_uncertain"), and the "Likely Canceled" an older saved watch may hold.
  *
  * "estimated" is pre-departure: api/schedule.ts's FR24 normalizer maps estimated/delayed to it, and
  * the board classifier (schedule-status.js RECLASSIFIABLE_KEYS) treats it as not yet operated. The
@@ -31,7 +34,7 @@ import { isLikelyCanceledText } from './cancellation.js';
 export function phaseOfStatusText(text) {
   const s = String(text || '').trim().toLowerCase();
   if (!s || s === 'unknown' || s === 'n/a' || s === 'scheduled?' || s === '—' || s === '-') return 'unknown';
-  if (isLikelyCanceledText(s)) return 'likely_canceled';
+  if (s === NO_UPDATE_WORD || isLikelyCanceledText(s)) return 'likely_canceled';
   if (s.includes('cancel')) return 'cancelled';
   if (s.includes('divert')) return 'diverted';
   if (s.includes('landed') || s.includes('arrived')) return 'landed';
@@ -61,8 +64,6 @@ export function phaseOfStatusKey(key) {
     case 'estimated':
     case 'delayed':
       return 'scheduled';
-    case 'canceled_uncertain':
-      return 'likely_canceled';
     case 'departed':
     case 'enroute':
       return 'departed';
@@ -93,12 +94,12 @@ const RANK = { scheduled: 0, likely_canceled: 0, departed: 1, landed: 2 };
 /**
  * Is moving from `from` to `to` a real flight event?
  *
- *   scheduled / likely canceled → departed, landed, cancelled, diverted
+ *   scheduled / likely_canceled → departed, landed, cancelled, diverted
  *   departed                    → landed, cancelled, diverted
  *   landed                      → diverted (the provider's diversion arrives as a landing first)
  *   cancelled, diverted         → nothing (the leg is over)
  *
- * Never into unknown or Likely Canceled, never from unknown (we had no baseline), never backwards,
+ * Never into unknown or likely_canceled, never from unknown (we had no baseline), never backwards,
  * never within a phase (a vocabulary flip such as "Landed" ⇄ "Arrived").
  *
  * @param {WatchPhase} from
@@ -124,10 +125,9 @@ export function isForwardTransition(from, to) {
 export function laterPhase(stored, next) {
   if (!stored || stored === 'unknown') return next === 'unknown' ? stored : next;
   if (isForwardTransition(stored, next)) return next;
-  // A confirmed state replaces the soft Likely Canceled without being news on its own
-  // (scheduled after Likely Canceled: the provider withdrew the suspicion).
+  // The provider's word coming back replaces the unconfirmed state without being news on its own.
   if (stored === 'likely_canceled' && next === 'scheduled') return next;
-  // A first Likely Canceled over a scheduled baseline is remembered (so a confirmation can follow),
+  // The unconfirmed state over a scheduled baseline is remembered (so a confirmation can follow),
   // but it is not a transition.
   if (stored === 'scheduled' && next === 'likely_canceled') return next;
   return stored;

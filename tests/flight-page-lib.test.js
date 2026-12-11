@@ -102,7 +102,8 @@ describe('the 30-day record (flight_history → squares)', () => {
     expect(historyDayKind({ ...row, dep_at: row.sched_dep, dep_basis: 'estimate' }).kind).toBe('no-data');
     expect(historyDayKind({ ...row, dep_at: null, dep_basis: null, outcome: 'unknown', final: false }).kind).toBe('no-data');
     expect(historyDayKind({ ...row, outcome: 'canceled' }).kind).toBe('canceled');
-    expect(historyDayKind({ ...row, outcome: 'canceled_unconfirmed' }).kind).toBe('unconfirmed');
+    // A day stored as the provider's unconfirmed state is no data, never a cancellation.
+    expect(historyDayKind({ ...row, dep_at: null, dep_basis: null, outcome: 'canceled_unconfirmed', final: false }).kind).toBe('no-data');
   });
 
   it('never pads: with collection from Nov 6, Nov 11 shows Nov 6–10 only', () => {
@@ -132,10 +133,11 @@ describe('the 30-day record (flight_history → squares)', () => {
     const kinds = ['late', 'late', 'on-time', 'late', 'canceled', 'unconfirmed'];
     const dates = ['2026-11-06', '2026-11-07', '2026-11-08', '2026-11-09', '2026-11-10', '2026-11-11'];
     const s = summarizeHistory(historyRows(dates, (_, i) => kinds[i]), { origin: 'ORD', dest: 'LHR', today: '2026-11-12' });
-    expect(s.counts).toMatchObject({ 'on-time': 1, late: 3, canceled: 1, unconfirmed: 1 });
+    expect(s.counts).toMatchObject({ 'on-time': 1, late: 3, canceled: 1 });
+    expect(s.counts).not.toHaveProperty('unconfirmed');
     const words = historyWords(s);
     expect(words.typical).toBe('When it runs late, it is usually about 40 minutes.');
-    expect(words.count).toBe('On time 1 of 4 days with a recorded departure, since Nov 6, when our record starts. 1 canceled, 1 listed as likely canceled (unconfirmed).');
+    expect(words.count).toBe('On time 1 of 4 days with a recorded departure, since Nov 6, when our record starts. 1 canceled.');
     expect(words.note).toContain('3 of these 4 departure times are takeoff times, which include taxiing.');
 
     const two = summarizeHistory(historyRows(dates.slice(0, 2), () => 'late'), { origin: 'ORD', dest: 'LHR', today: '2026-11-08' });
@@ -174,6 +176,12 @@ describe("the tail's legs", () => {
   it('finds the inbound leg into our origin (the zero-cost "where is my plane")', () => {
     expect(inboundLeg(tail, { origin: 'ORD', schedDepMin: D / 60 })).toMatchObject({ flight: 'UA930', from: 'LHR', arrBasis: 'gate' });
     expect(inboundLeg(tail, { origin: 'SFO', schedDepMin: D / 60 })).toBeNull();
+  });
+
+  it('an inbound leg stored as the provider\'s unconfirmed state is still the inbound leg; only a confirmed cancellation is not', () => {
+    const asStored = (outcome) => tail.map((r, i) => (i === 0 ? { ...r, outcome } : r));
+    expect(inboundLeg(asStored('canceled_unconfirmed'), { origin: 'ORD', schedDepMin: D / 60 })).toMatchObject({ flight: 'UA930', from: 'LHR' });
+    expect(inboundLeg(asStored('canceled'), { origin: 'ORD', schedDepMin: D / 60 })).toBeNull();
   });
 });
 

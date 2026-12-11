@@ -93,9 +93,11 @@ as custom properties (so `content.css` can reach them with `var(--color-bb-ok)` 
 any chromatic palette utility (`amber-400`, `emerald-500/40`, `violet-300` …) under `src/app`,
 `src/components`, `src/pages` or `src/layouts`, and on any `var(--x)` whose name is not
 declared. A count that is a fact rather than a verdict (the IROPS totals) stays in body
-colour: hue is for status. A figure labelled canceled counts confirmed cancellations only; the
-provider's unconfirmed "Likely Canceled" flights ride beside it as a quieter "+N unconfirmed", and
-the IROPS score still counts them (`src/lib/cancellation-display.js`).
+colour: hue is for status. A figure labelled canceled counts confirmed cancellations only, and so
+does the IROPS score. A flight the provider has no word on (its unconfirmed "CanceledUncertain")
+reads "No update" in neutral colour and is never counted as a cancellation; once its time has
+passed, the stat strip counts it in a "N no update" chip beside "presumed departed"
+(`src/lib/cancellation.js`, `src/lib/board-stats.js`).
 
 ### Domain colour constants — `src/lib/*`
 

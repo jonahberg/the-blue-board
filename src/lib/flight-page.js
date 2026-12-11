@@ -140,7 +140,6 @@ export const HISTORY_DAY_KINDS = Object.freeze({
   'on-time': { label: 'on time', glyph: '✓', tone: 'ok' },
   late: { label: 'late', glyph: '!', tone: 'warn' },
   canceled: { label: 'canceled', glyph: '✕', tone: 'bad' },
-  unconfirmed: { label: 'likely canceled, unconfirmed', glyph: '?', tone: 'warn-soft' },
   diverted: { label: 'diverted', glyph: '↪', tone: 'warn' },
   'no-data': { label: 'no data', glyph: '', tone: null },
 });
@@ -157,7 +156,6 @@ export const HISTORY_DAY_KINDS = Object.freeze({
 export function historyDayKind(row) {
   if (!row) return { kind: 'no-data', delayMin: null, basis: null };
   if (row.outcome === 'canceled') return { kind: 'canceled', delayMin: null, basis: null };
-  if (row.outcome === 'canceled_unconfirmed') return { kind: 'unconfirmed', delayMin: null, basis: null };
   const real = REAL_BASIS.has(row.dep_basis) && Number(row.sched_dep) > 0 && Number(row.dep_at) > 0;
   const delayMin = real ? Number(row.dep_at) - Number(row.sched_dep) : null;
   if (row.outcome === 'diverted') return { kind: 'diverted', delayMin, basis: real ? row.dep_basis : null };
@@ -197,7 +195,7 @@ export function summarizeHistory(rows, { origin, dest, today }) {
     days.push({ date: d, kind, delayMin, basis, recorded: !!row });
     if (days.length > HISTORY_WINDOW_DAYS + 1) break;
   }
-  const counts = { 'on-time': 0, late: 0, canceled: 0, unconfirmed: 0, diverted: 0, 'no-data': 0 };
+  const counts = { 'on-time': 0, late: 0, canceled: 0, diverted: 0, 'no-data': 0 };
   for (const day of days) counts[day.kind] += 1;
   const lates = days.filter((d) => d.kind === 'late').map((d) => d.delayMin);
   const typicalLateMin = lates.length >= TYPICAL_LATE_MIN_DAYS ? Math.max(5, Math.round(median(lates) / 5) * 5) : null;
@@ -234,7 +232,6 @@ export function historyWords(summary) {
   }
   const extras = [];
   if (counts.canceled) extras.push(`${counts.canceled} canceled`);
-  if (counts.unconfirmed) extras.push(`${counts.unconfirmed} listed as likely canceled (unconfirmed)`);
   if (counts.diverted) extras.push(`${counts.diverted} diverted`);
   const dayWord = (n) => `${n} day${n === 1 ? '' : 's'}`;
   let count;
@@ -295,7 +292,6 @@ export function tailLegsView(rows, current, limit = 4) {
     let result;
     let tone = null;
     if (kind === 'canceled') { result = 'canceled'; tone = 'bad'; }
-    else if (kind === 'unconfirmed') { result = 'likely canceled'; tone = 'warn'; }
     else if (kind === 'diverted') { result = 'diverted'; tone = 'warn'; }
     else if (delayMin !== null) {
       result = delayMin <= 5 ? 'on time' : `+${delayMin} min`;
@@ -324,7 +320,7 @@ export function inboundLeg(rows, current) {
     // The leg that brings the aircraft in: arrives before we leave, within the same rotation.
     if (!dep || dep >= current.schedDepMin) continue;
     if (arr && (arr > current.schedDepMin + 60 || current.schedDepMin - arr > 18 * 60)) continue;
-    if (r.outcome === 'canceled' || r.outcome === 'canceled_unconfirmed') return null;
+    if (r.outcome === 'canceled') return null;
     return {
       flight: displayIdent(r.flight_no),
       from: r.origin,

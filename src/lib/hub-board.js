@@ -151,13 +151,12 @@ export function selectUpcomingDepartures(flights, nowSec, limit = HUB_BOARD_ROWS
 
 /**
  * One line of board truth for the day, from the dashboard's own stat buckets (board-stats.js).
- * Cancellations are split: `canceled` is provider-confirmed; `likelyCanceled` is AeroDataBox's
- * CanceledUncertain the live feed has not seen fly — mostly wrong, so never presented as confirmed.
+ * `canceled` is provider-confirmed cancellations only.
  *
  * @param {Array<object>} flights  the day's departures, after the serve-time pipeline.
  * @param {number} nowSec
  * @returns {{scheduled:number, departed:number, onTime:number, late:number, otp:number|null,
- *   canceled:number, likelyCanceled:number, upcoming:number, presumed:number}}
+ *   canceled:number, upcoming:number, presumed:number}}
  */
 export function hubBoardTotals(flights, nowSec) {
   const counts = computeScheduleStatCounts(flights, { dir: HUB_BOARD_DIR, nowSec });
@@ -168,8 +167,7 @@ export function hubBoardTotals(flights, nowSec) {
     onTime: counts.onTime,
     late: counts.late,
     otp: counts.otp,
-    canceled: Math.max(0, counts.canceled - counts.canceledUncertain),
-    likelyCanceled: counts.canceledUncertain,
+    canceled: counts.canceled,
     upcoming: counts.upcoming,
     presumed: counts.presumed,
   };

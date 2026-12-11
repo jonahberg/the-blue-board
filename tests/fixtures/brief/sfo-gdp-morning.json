@@ -4,11 +4,9 @@
  "nowIso": "2026-11-11T17:30:00Z",
  "sources": {
   "irops": {
-   "score": 7.6,
+   "score": 6.2,
    "totalFlights": 1890,
-   "cancellations": 9,
-   "cancellationsLikely": 9,
-   "likelyCanceledSeenFlying": 4,
+   "cancellations": 0,
    "delayed30": 61,
    "delayed60": 22,
    "diversions": 0,
@@ -16,9 +14,7 @@
    "hubMetrics": {
     "ORD": {
      "total": 512,
-     "cancellations": 3,
-     "cancellationsLikely": 3,
-     "likelyCanceledSeenFlying": 0,
+     "cancellations": 0,
      "delayed30": 19,
      "delayed60": 10,
      "diversions": 0,
@@ -29,9 +25,7 @@
     },
     "DEN": {
      "total": 441,
-     "cancellations": 2,
-     "cancellationsLikely": 2,
-     "likelyCanceledSeenFlying": 0,
+     "cancellations": 0,
      "delayed30": 10,
      "delayed60": 5,
      "diversions": 0,
@@ -42,9 +36,7 @@
     },
     "IAH": {
      "total": 398,
-     "cancellations": 2,
-     "cancellationsLikely": 2,
-     "likelyCanceledSeenFlying": 1,
+     "cancellations": 0,
      "delayed30": 6,
      "delayed60": 3,
      "diversions": 0,
@@ -55,9 +47,7 @@
     },
     "EWR": {
      "total": 352,
-     "cancellations": 2,
-     "cancellationsLikely": 2,
-     "likelyCanceledSeenFlying": 3,
+     "cancellations": 0,
      "delayed30": 10,
      "delayed60": 5,
      "diversions": 0,
@@ -69,8 +59,6 @@
     "SFO": {
      "total": 236,
      "cancellations": 0,
-     "cancellationsLikely": 0,
-     "likelyCanceledSeenFlying": 0,
      "delayed30": 0,
      "delayed60": 0,
      "diversions": 0,
@@ -82,8 +70,6 @@
     "IAD": {
      "total": 221,
      "cancellations": 0,
-     "cancellationsLikely": 0,
-     "likelyCanceledSeenFlying": 0,
      "delayed30": 4,
      "delayed60": 2,
      "diversions": 0,
@@ -95,8 +81,6 @@
     "LAX": {
      "total": 118,
      "cancellations": 0,
-     "cancellationsLikely": 0,
-     "likelyCanceledSeenFlying": 0,
      "delayed30": 6,
      "delayed60": 3,
      "diversions": 0,
@@ -108,8 +92,6 @@
     "NRT": {
      "total": 12,
      "cancellations": 0,
-     "cancellationsLikely": 0,
-     "likelyCanceledSeenFlying": 0,
      "delayed30": 0,
      "delayed60": 0,
      "diversions": 0,
@@ -121,8 +103,6 @@
     "GUM": {
      "total": 9,
      "cancellations": 0,
-     "cancellationsLikely": 0,
-     "likelyCanceledSeenFlying": 0,
      "delayed30": 0,
      "delayed60": 0,
      "diversions": 0,

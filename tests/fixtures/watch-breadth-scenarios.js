@@ -41,7 +41,6 @@ export function scenario({ nowIso = BASE.nowIso, score = 9.8, otp = {}, faa = {}
     if (otp[hub] !== undefined) m.onTime = Math.round((m.operated * otp[hub]) / 100);
     if (cxl[hub]) {
       m.cancellations = cxl[hub].confirmed;
-      m.cancellationsLikely = 0;
       if (cxl[hub].total) m.total = cxl[hub].total;
     }
   }

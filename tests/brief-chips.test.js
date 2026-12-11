@@ -77,8 +77,8 @@ describe('chip labels', () => {
     expect(chipLabel(storm.get('otp.min'))).toBe('Lowest EWR 41%');
     const cx = byId(fixture('unconfirmed-cancellations'));
     expect(chipLabel(cx.get('cxl.confirmed'))).toBe('6 canceled');
-    expect(chipLabel(cx.get('cxl.unconfirmed'))).toBe('162 unconfirmed');
-    expect(chipLabel(cx.get('net.index'))).toBe('Disruption index 21.4');
+    expect(cx.get('cxl.unconfirmed')).toBeUndefined();
+    expect(chipLabel(cx.get('net.index'))).toBe('Disruption index 2.5');
     expect(chipLabel(cx.get('net.status'))).toBe('Network status');
   });
 
