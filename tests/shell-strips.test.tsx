@@ -509,7 +509,7 @@ describe('HubHealthStrip: a chip opens that hub\'s schedule board, in place (Nov
     });
     expect(reachedDocumentPrevented).toBe(true);
     // Departures, as a cold load opens it: the chip's figure is operated departures.
-    expect(setCurrent).toHaveBeenCalledWith({ hub: 'DEN', dir: 'departures' });
+    expect(setCurrent).toHaveBeenCalledWith({ hub: 'DEN', dir: 'departures' }, 'link');
     expect(seenUi.tab).toBe('schedule');
   });
 
