@@ -42,6 +42,7 @@ import {
   shouldAutoScroll,
 } from '@/lib/schedule-load.js';
 import { analyzeSwapImpact } from '@/lib/swap-impact.js';
+import { trackHubView } from '@/lib/view-tracking.js';
 import { useFeed } from '../state/feed';
 import { useFleet } from '../state/fleet';
 import { useMediaQuery } from '../state/hooks';
@@ -114,6 +115,14 @@ export default function ScheduleView() {
     // load, and the guard above already reads their current values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hub, dir, day, key, load]);
+
+  // A hub counts as viewed when the Schedule tab shows its board, with why it shows it. A board
+  // set while another tab shows (`/?hub=DEN` on Live) counts when Schedule opens; a board with no
+  // reason (a search result, a hub set without a `how`) sends nothing.
+  const { hubHow } = schedule;
+  useEffect(() => {
+    if (ui.tab === 'schedule' && hub && hubHow) trackHubView(hub, hubHow);
+  }, [ui.tab, hub, hubHow]);
 
   // Reset the four board-shaped filters whenever the board changes.
   useEffect(() => {
@@ -344,7 +353,7 @@ export default function ScheduleView() {
         desktop={desktop}
         loading={isLoading}
         showJumpToNow={showJumpToNow}
-        onHub={(next) => schedule.setCurrent({ hub: next })}
+        onHub={(next) => schedule.setCurrent({ hub: next }, 'chosen')}
         onDir={(next: BoardDirection) => schedule.setCurrent({ dir: next })}
         onDay={(next) => schedule.setCurrent({ day: next })}
         onFilters={onFilters}

@@ -18,6 +18,7 @@ import { bmacEligible } from '@/lib/engagement.js';
 import { DEFAULT_TAB, TAB_HASHES } from '../tabs';
 import { safeLocalStorage } from './storage';
 import { canonicalizeHashParams, cleanTabHash } from '@/lib/tab-hash.js';
+import { trackTabOpen } from '@/lib/view-tracking.js';
 import type { TabId } from '../tabs';
 import type { Flight } from '../data/types';
 import { fleetDeepLinksFrom } from '@/lib/fleet-address.js';
@@ -205,10 +206,16 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const bmacAsked = useRef(false);
   const [announcement, setAnnouncement] = useState('');
   const lastAnnouncement = useRef('');
+  // The tab asked for last, kept as `setTab` is called rather than when React renders it, so the
+  // landing count below sees a tab the deep-link handler set in the same mount.
+  const latestTab = useRef<TabId>(tab);
+  const countingTabs = useRef(false);
 
   const setTab = useCallback(
     (id: TabId, options?: { hash?: boolean; scrollTo?: string }) => {
       setTabState(id);
+      latestTab.current = id;
+      if (countingTabs.current) trackTabOpen(id);
       if (options?.scrollTo) setPendingScroll(options.scrollTo);
       // `replaceState`: the tab bar is navigation within one page and must not fill the visitor's
       // back button with eight entries. A followed link that changes the tab pushes its one entry
@@ -224,6 +231,14 @@ export function UiProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
+
+  // The tab the page lands on counts once the dashboard has mounted. This provider wraps the whole
+  // dashboard, so its mount effect runs after every one inside it, the deep-link handler's included:
+  // `/?tab=schedule` counts Schedule, not the Live the first render showed.
+  useEffect(() => {
+    countingTabs.current = true;
+    trackTabOpen(latestTab.current);
+  }, []);
 
   const clearPendingScroll = useCallback(() => setPendingScroll(null), []);
 
