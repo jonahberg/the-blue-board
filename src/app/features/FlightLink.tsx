@@ -11,10 +11,14 @@
  * where it is a second name in a row about something else ("inbound on UA3508").
  *
  * `hit` is the touch target: `box` (default), `inline` or `none`, as described in link-style.ts.
+ *
+ * `leg` (a Schedule row's, src/lib/flight-leg.js) makes the link name that leg of the number —
+ * /flight/UA564?from=ORD&to=IAH&date=2026-12-10 — so the page shows the leg that was clicked.
  */
 
 import type { ReactNode } from 'react';
 
+import { flightLegHref } from '@/lib/flight-leg.js';
 import { flightLink } from '@/lib/flight-link.js';
 import { cn } from '@/lib/utils';
 import { LINK_HIT, LINK_TONE } from './link-style';
@@ -31,15 +35,19 @@ export type FlightLinkProps = {
   hit?: LinkHit;
   /** Printed instead of `ident` (rare: the ident still decides the link). */
   children?: ReactNode;
+  /** Which leg of the number the link names; none: the plain flight page. */
+  leg?: { from: string; to: string; date: string } | null;
 };
 
-export function FlightLink({ ident, className, linkClassName, tone = 'identity', hit = 'box', children }: FlightLinkProps) {
-  const link = flightLink(ident);
-  if (!link) return <span className={className}>{children ?? ident}</span>;
+export function FlightLink({ ident, className, linkClassName, tone = 'identity', hit = 'box', children, leg = null }: FlightLinkProps) {
+  // The link is decided by `ident` as the row knows it: a provider letter-suffix number (UA526H)
+  // is a different flight from UA526 and has no page, so it prints (as `children`) with no link.
+  const href = flightLegHref(ident, leg);
+  if (!href) return <span className={className}>{children ?? ident}</span>;
   return (
     <a
-      href={link.href}
-      data-flight-link={link.ident}
+      href={href}
+      data-flight-link={flightLink(ident)?.ident}
       className={cn(LINK_TONE[tone], LINK_HIT[hit], className, linkClassName)}
     >
       {children ?? ident}

@@ -4,6 +4,27 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.10] - 2026-12-10
+
+**A flight's link on a board now opens that flight, not another flight with the same number.**
+
+### Fixed
+- **A board row's link opened the wrong flight.** One flight number is often flown as several flights in a day: UA564 flies Chicago to Houston and also Houston to Calgary. The link on the Chicago to Houston row opened the Houston to Calgary flight, on another day and another aircraft. A row's link now names its own origin, destination and day (`/flight/UA564?from=ORD&to=IAH&date=2026-12-10`), and the flight page shows that flight or says it has no record of it. The dashboard boards (table rows and phone rows), the hub page boards, and the flight page's Share and its preview card all carry it.
+
+### Added
+- **The flight page lists the other flights with the same number** for yesterday, today and tomorrow, each as a link.
+- **A flight the page has no record of says so** and offers the flights it does have.
+
+### Changed
+- **`/api/flight` accepts `from`, `to` and `date`** and answers for exactly that flight. A flight's day is the date of its scheduled departure in the origin airport's local time; a row with no scheduled departure gets a plain link, never a guessed day.
+- **A plain `/flight/UA564` still opens the flight in progress or the next to leave.** Its answer differs from before in four fields: `legs` and `asked` are new; `aircraft` and `tail` no longer come from another flight with the same number; `lastSeen.date` is the departure date at the origin; and `leg.serviceDate` for a flight only a board holds is the day the archive files it under.
+- **For a flight the archive does not hold yet, the page reads the hub's stored board.** Only 63 boards are ever read (each hub's departures for three days and arrivals for four), each at most once in five minutes per server instance, whatever addresses visitors make up.
+- **Fourteen more airports have a time zone:** Saipan, Palau, Chuuk, Pohnpei, Kosrae, Kwajalein, Majuro, Fukuoka, Nagoya, Sapporo, Evansville, Bloomington-Normal, Lansing and Kalamazoo. Their times print in the airport's own time, and their board rows link to their own flight. A test fails when a recorded board holds an airport with no zone.
+- **A board row whose flight number carries a letter suffix has no flight-page link,** because the plain number is a different flight.
+
+### Not changed yet
+- **The panel that opens when a row is tapped still looks a flight up by number alone,** so on a phone it can still show another flight with the same number. The number printed in the row is the link that opens the right flight. The panel's own fix follows separately.
+
 ## [1.37.9] - 2026-12-09
 
 **The dashboard now counts, anonymously, which tabs people open and which hub boards they look at.**

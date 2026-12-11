@@ -1,12 +1,16 @@
 // The flight page's data — one United flight number, from stored data only.
 // GET /api/flight?ident=UA929   (ua929, UA 929, UAL929 and 929 are accepted; anything else → 400)
+//     [&from=ORD&to=IAH&date=2026-12-10]  one leg of the number (src/lib/flight-leg.js): the archive's
+//     key, all three or none. With it the payload is that leg or not-found, never another leg.
 //
 // → 200 { v, ident, status: 'ok' | 'not-found' | 'unavailable', servedAt,
 //         leg: { row, source: 'board'|'history', dir, hub, serviceDate, boardAt } | null,
 //         aircraft: {...} | null,
 //         history: { origin, dest, today, rows: [...] } | null,
 //         tail: { reg, rows: [...] } | null,
-//         lastSeen: { date, origin, dest } | null }
+//         lastSeen: { date, origin, dest } | null,
+//         legs: [{ from, to, date, dep, selected }],   the number's legs, yesterday → tomorrow
+//         asked: { from, to, date } | null }            the leg the address named
 //   `leg.row` is the board's own row for the leg "now" (merged across its departures and arrivals
 //   boards, sightings overlay applied), trimmed; the page words it with src/lib/flight-verdict.js.
 //   A well-formed number we do not have is `status: 'not-found'` (200, briefly cached) — never a
@@ -14,11 +18,16 @@
 //
 // ZERO PER-REQUEST COST, BY CONSTRUCTION. Crawlers load flight pages and the schedule provider is
 // metered, so this function only READS what the site already stores:
-//   1. flight_history (the archive, sql/021) for the number — one primary-key range read; for the
-//      tail's recent legs — one read narrowed by date; a number with no archive rows answers
-//      not-found without reading anything else;
-//   2. at most two schedule snapshot rows (the leg's departures and arrivals boards), through the
-//      same loadScheduleSnapshot() /api/hub-board uses, memoized per board for 5 minutes;
+//   1. flight_history (the archive, sql/021) for the number — one primary-key range read, memoized
+//      per number for a minute; for the tail's recent legs — one read narrowed by date; a number
+//      with no archive rows answers not-found without reading anything else, unless the address
+//      names a leg a board can hold (below);
+//   2. schedule snapshot rows (hub boards), through the same loadScheduleSnapshot() /api/hub-board
+//      uses: only boards this function keeps — each hub's departures for yesterday through
+//      tomorrow and its arrivals for yesterday through the day after (BOARD_KEYS_MAX = 63) — each
+//      memoized for 5 minutes in a memo that holds all of them. So an instance reads at most 63
+//      boards in any 5 minutes (plus, at a hub's midnight, that hub's two new days), whatever
+//      visitors ask for; a leg that names no hub, or a day no kept board covers, reads none;
 //   3. the reg_sightings cache (awaitRegSightings, the read-only overlay /api/irops uses);
 //   4. the Starlink roster from the stored tracker snapshot (starlink_snapshot, one JSON path), or
 //      the committed public/data/starlink.json; and public/data/fleet.json from the bundle.
@@ -27,8 +36,11 @@
 // tests/flight-api.test.js pin all of that (fetch stubbed and asserted unused, the mocked client
 // records every method and allows only reads, and the import graph cannot reach a provider).
 //
-// Public, unauthenticated, identical for every visitor → CDN-cached 60 s + SWR. The payload memo
-// below bounds Supabase reads when a caller busts the CDN with junk query strings.
+// Public, unauthenticated, identical for every visitor → CDN-cached 60 s + SWR. Junk query strings
+// and made-up legs that bust the CDN do not multiply Supabase reads: the archive read is memoized
+// per flight number, a leg's payload sits in its own bounded memo (it cannot push out a number's),
+// a leg outside the days the page can show reads nothing more, and board reads have the ceiling
+// above. A leg is canonical before it is a key (parseLegPin: `ord` and `ORD` are one leg).
 
 import { createRequire } from 'node:module';
 import type { VercelRequest, VercelResponse } from './_types.js';
@@ -37,10 +49,12 @@ import { createRateLimiter } from './_rate-limit.js';
 import { getSupabaseAdmin, loadScheduleSnapshot, type PersistedScheduleSnapshot } from './_schedule-snapshots.js';
 import { awaitRegSightings, type SightingRecord } from './_reg-sightings.js';
 import { normalizeFlightNum } from '../src/lib/reg-ledger.js';
-import { HUB_TZ } from '../src/lib/hubTz.js';
+import { HUB_TZ, getStartOfHubDay } from '../src/lib/hubTz.js';
 import { localDate } from '../src/lib/flight-history.js';
 import { applyVerifiedStarlinkOverrides } from '../src/lib/starlink-overrides.js';
 import { addDays, HISTORY_WINDOW_DAYS, parseFlightIdent, pickScheduleLeg, sortTailLegs } from '../src/lib/flight-page.js';
+import { archiveRowLeg, boardRowLeg, boardRowServiceDate, legIs, legMatches, legQuery, parseLegPin } from '../src/lib/flight-leg.js';
+import { airportTz } from '../src/lib/time-format.js';
 import {
   HISTORY_COLUMNS,
   TAIL_COLUMNS,
@@ -50,6 +64,7 @@ import {
   boardRowForLeg,
   historyLegs,
   indexStarlinkRoster,
+  legChoices,
   legRegistration,
   pickCurrentLeg,
   trimBoardRow,
@@ -70,7 +85,30 @@ export const SIGHTINGS_WAIT_MS = 1500;
 const PAYLOAD_MEMO_MAX = 300;
 
 const payloadMemo = new Map<string, { at: number; body: any }>();
+/** One leg's payloads, apart from the numbers' so made-up legs cannot push those out. */
+const legMemo = new Map<string, { at: number; body: any }>();
+const LEG_MEMO_MAX = 100;
+/** The archive read, per flight number: every leg of a number shares it. */
+const historyMemo = new Map<string, { at: number; value: { data: any; error: any } }>();
+const HISTORY_MEMO_MAX = 300;
 const snapshotMemo = new Map<string, { at: number; value: PersistedScheduleSnapshot | null }>();
+
+const HUB_CODES = Object.keys(HUB_TZ);
+/** The boards this function reads at all: per hub, departures for 3 days and arrivals for 4. */
+export const BOARD_KEYS_MAX = HUB_CODES.length * (3 + 4);
+/** The board memo holds every kept board, plus each hub's next day at its midnight. */
+const SNAPSHOT_MEMO_MAX = BOARD_KEYS_MAX + 2 * HUB_CODES.length;
+
+/** The keys of every board this function may read at `nowSec` (BOARD_KEYS_MAX of them). */
+export function boardKeysKept(nowSec: number): Set<string> {
+  const now = new Date(nowSec * 1000);
+  const keys = new Set<string>();
+  for (const hub of HUB_CODES) {
+    for (const off of [-1, 0, 1]) keys.add(`agg:${hub}:departures:${getStartOfHubDay(hub, off, now)}`);
+    for (const off of [-1, 0, 1, 2]) keys.add(`agg:${hub}:arrivals:${getStartOfHubDay(hub, off, now)}`);
+  }
+  return keys;
+}
 const snapshotInFlight = new Map<string, Promise<PersistedScheduleSnapshot | null>>();
 let rosterMemo: { at: number; map: Map<string, any> } | null = null;
 let fleetCache: any[] | null = null;
@@ -79,6 +117,8 @@ let staticRosterCache: any[] | null = null;
 /** Test seam: the module-level memos would otherwise leak across cases. */
 export function __resetFlightForTests(): void {
   payloadMemo.clear();
+  legMemo.clear();
+  historyMemo.clear();
   snapshotMemo.clear();
   snapshotInFlight.clear();
   rosterMemo = null;
@@ -139,8 +179,10 @@ async function readSnapshot(key: string, nowMs: number): Promise<PersistedSchedu
   if (pending) return pending;
   const read = loadScheduleSnapshot(key)
     .then((value) => {
-      if (snapshotMemo.size > 60) snapshotMemo.delete(snapshotMemo.keys().next().value as string);
-      snapshotMemo.set(key, { at: Date.now(), value });
+      const at = Date.now();
+      for (const [k, v] of snapshotMemo) if (at - v.at >= SNAPSHOT_MEMO_MS) snapshotMemo.delete(k);
+      if (snapshotMemo.size >= SNAPSHOT_MEMO_MAX) snapshotMemo.delete(snapshotMemo.keys().next().value as string);
+      snapshotMemo.set(key, { at, value });
       return value;
     })
     .finally(() => snapshotInFlight.delete(key));
@@ -149,8 +191,10 @@ async function readSnapshot(key: string, nowMs: number): Promise<PersistedSchedu
 }
 
 async function readBoards(keys: { key: string; hub: string; dir: 'departures' | 'arrivals' }[], nowMs: number) {
+  // Never a board outside the kept set: no request can widen what is read.
+  const kept = boardKeysKept(Math.floor(nowMs / 1000));
   const boards = await Promise.all(
-    keys.map(async (k) => {
+    keys.filter((k) => kept.has(k.key)).map(async (k) => {
       const snap = await readSnapshot(k.key, nowMs);
       return snap ? { dir: k.dir, hub: k.hub, data: snap.data, refreshedAt: snap.refreshedAt } : null;
     }),
@@ -159,9 +203,71 @@ async function readBoards(keys: { key: string; hub: string; dir: 'departures' | 
 }
 
 type Body = Record<string, any>;
+type LegPin = { from: string; to: string; date: string };
 
-function base(ident: string, nowSec: number, status: string): Body {
-  return { v: 1, ident, status, servedAt: nowSec, leg: null, aircraft: null, history: null, tail: null, lastSeen: null };
+function baseBody(ident: string, nowSec: number, status: string, pin: LegPin | null = null): Body {
+  return { v: 1, ident, status, servedAt: nowSec, leg: null, aircraft: null, history: null, tail: null, lastSeen: null, legs: [], asked: pin };
+}
+
+const HUB_ZONES = HUB_TZ as Record<string, string>;
+const isHub = (code: string) => Object.prototype.hasOwnProperty.call(HUB_ZONES, code);
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400e3);
+
+/**
+ * Whether a named leg is on a day the page can show: the archive's window back, tomorrow forward.
+ * A leg outside it is "no record" without another read.
+ */
+function legInWindow(pin: LegPin, nowSec: number): boolean {
+  const utcToday = new Date(nowSec * 1000).toISOString().slice(0, 10);
+  return pin.date >= addDays(utcToday, -(HISTORY_WINDOW_DAYS + 2)) && pin.date <= addDays(utcToday, 2);
+}
+
+/**
+ * Whether a named leg can be on a board: one end a hub, its day from yesterday through tomorrow at
+ * its origin. The boards are read for it whether or not the archive knows the route, so a row the
+ * visitor just clicked never comes back as "no record".
+ */
+function legOnBoards(pin: LegPin, nowSec: number): boolean {
+  if (!isHub(pin.from) && !isHub(pin.to)) return false;
+  const tz = airportTz(pin.from) || HUB_ZONES[pin.from] || HUB_ZONES[pin.to];
+  return Math.abs(daysBetween(pin.date, localDate(tz, nowSec))) <= 1;
+}
+
+/**
+ * The boards that can hold a named leg: its origin hub's departures board for its day (noon UTC
+ * falls inside the same calendar date at every hub), and its destination hub's arrivals boards
+ * for every hub day it can land on — from the half day before to a day and a half after (a
+ * Honolulu to Guam leg leaving Wednesday evening lands on Guam's Friday). The kept set filters
+ * them (readBoards).
+ */
+function legBoardKeys(pin: LegPin) {
+  const noon = Date.parse(`${pin.date}T12:00:00Z`) / 1000;
+  const keys = [
+    ...(isHub(pin.from) ? boardKeysForLeg({ origin: pin.from, dest: '', schedDepSec: noon, schedArrSec: 0 }) : []),
+    ...(isHub(pin.to)
+      ? [-12, 0, 12, 24, 36].flatMap((h) => boardKeysForLeg({ origin: '', dest: pin.to, schedDepSec: 0, schedArrSec: noon + h * 3600 }))
+      : []),
+  ];
+  return keys.filter((k, i, all) => all.findIndex((o) => o.key === k.key) === i);
+}
+
+async function readHistory(supabase: any, ident: string, nowMs: number): Promise<{ data: any; error: any }> {
+  const hit = historyMemo.get(ident);
+  if (hit && nowMs - hit.at < PAYLOAD_MEMO_MS) return hit.value;
+  const utcToday = new Date(nowMs).toISOString().slice(0, 10);
+  const { data, error } = await supabase
+    .from('flight_history')
+    .select(HISTORY_COLUMNS.join(','))
+    .eq('flight_no', ident)
+    .gte('service_date', addDays(utcToday, -(HISTORY_WINDOW_DAYS + 2)))
+    .order('service_date', { ascending: false })
+    .limit(240);
+  const value = { data, error };
+  if (!error) {
+    if (historyMemo.size >= HISTORY_MEMO_MAX) historyMemo.delete(historyMemo.keys().next().value as string);
+    historyMemo.set(ident, { at: nowMs, value });
+  }
+  return value;
 }
 
 const historyRowsForRoute = (rows: any[], origin: string, dest: string, since: string) =>
@@ -178,41 +284,50 @@ const historyRowsForRoute = (rows: any[], origin: string, dest: string, since: s
       dep_basis: r.dep_basis,
     }));
 
-async function buildBody(ident: string, nowMs: number): Promise<Body> {
+async function buildBody(ident: string, nowMs: number, pin: LegPin | null): Promise<Body> {
   const nowSec = Math.floor(nowMs / 1000);
+  const base = (status: string) => baseBody(ident, nowSec, status, pin);
   const supabase = await getSupabaseAdmin();
-  if (!supabase) return base(ident, nowSec, 'unavailable');
+  if (!supabase) return base('unavailable');
 
   const utcToday = new Date(nowMs).toISOString().slice(0, 10);
-  const { data: histData, error: histError } = await supabase
-    .from('flight_history')
-    .select(HISTORY_COLUMNS.join(','))
-    .eq('flight_no', ident)
-    .gte('service_date', addDays(utcToday, -(HISTORY_WINDOW_DAYS + 2)))
-    .order('service_date', { ascending: false })
-    .limit(240);
+  const { data: histData, error: histError } = await readHistory(supabase, ident, nowMs);
   if (histError) {
     console.error(`flight: history read failed for ${ident}:`, histError.message);
-    return base(ident, nowSec, 'unavailable');
+    return base('unavailable');
   }
   // Newest first (the query orders so; sorted again so nothing below depends on it).
   const hist: any[] = (Array.isArray(histData) ? [...histData] : []).sort(
     (a, b) => String(b.service_date).localeCompare(String(a.service_date)) || (Number(b.sched_dep) || 0) - (Number(a.sched_dep) || 0),
   );
-  // Never flown in the archive's window: nothing to read, nothing to invent.
-  if (!hist.length) return base(ident, nowSec, 'not-found');
+  // A named leg on a day the page cannot show: "no record", nothing more is read.
+  const inWindow = !pin || legInWindow(pin, nowSec);
+  // A named leg that can be on a board is looked for there even when the archive lacks it.
+  const pinBoardable = !!pin && inWindow && legOnBoards(pin, nowSec);
+  // Never flown in the archive's window (and no board to look at): nothing to read, nothing to invent.
+  if (!hist.length && !pinBoardable) return base('not-found');
 
   const sightings: Map<string, SightingRecord> = await awaitRegSightings(SIGHTINGS_WAIT_MS);
   const sighting = sightings.get(normalizeFlightNum(ident) || ident) || null;
 
-  // 1. The leg "now", from the archive.
-  const current = pickCurrentLeg(historyLegs(hist, nowSec, sightings), nowSec, sighting);
+  // 1. The leg: the one the address names (any day the archive holds), else the one "now" means.
+  //    `nearLegs` (yesterday through tomorrow) is what the rule picks from and what the page offers.
+  const nearLegs = historyLegs(hist, nowSec, sightings);
+  const current = pin
+    ? (inWindow ? historyLegs(hist.filter((r) => legMatches(r, pin)), nowSec, sightings, { anyDay: true })[0] || null : null)
+    : pickCurrentLeg(nearLegs, nowSec, sighting);
+  // A named leg the archive does not have (a new route, or the archive minutes behind the board).
+  const pinRouteFlown = !!pin && hist.some((r) => r.origin === pin.from && r.dest === pin.to);
+  const pinOnBoards = !current && pinBoardable;
 
-  // 2. Its board row: only that leg's boards are read. Without an archive leg near today, today's
-  //    boards for the number's most recent route are read once, in case the archive lags the board.
-  const route = current ? { origin: current.history.origin, dest: current.history.dest } : { origin: hist[0].origin, dest: hist[0].dest };
+  // 2. Its board row: only that leg's boards are read, and only for a leg from yesterday through
+  //    tomorrow (no board is kept longer). Without an archive leg, the boards for the named leg, or
+  //    today's for the number's most recent route, are read once, in case the archive lags the board.
+  const route = current
+    ? { origin: current.history.origin, dest: current.history.dest }
+    : pin && (pinRouteFlown || pinOnBoards) ? { origin: pin.from, dest: pin.to } : { origin: hist[0].origin, dest: hist[0].dest };
   let boardLeg: ReturnType<typeof boardRowForLeg> = null;
-  if (current) {
+  if (current && Math.abs(current.off) <= 1) {
     const h = current.history;
     const keys = boardKeysForLeg({
       origin: h.origin,
@@ -222,13 +337,16 @@ async function buildBody(ident: string, nowMs: number): Promise<Body> {
     });
     const boards = await readBoards(keys, nowMs);
     boardLeg = boardRowForLeg(boards, { ident, origin: h.origin, dest: h.dest, schedDepSec: (Number(h.sched_dep) || Number(h.dep_at) || 0) * 60 }, nowSec, sightings);
-  } else {
-    const keys = boardKeysForLeg({ origin: route.origin, dest: route.dest, schedDepSec: nowSec, schedArrSec: nowSec });
+  } else if (!current && (!pin || pinOnBoards)) {
+    const keys = pin && pinOnBoards
+      ? legBoardKeys(pin)
+      : boardKeysForLeg({ origin: route.origin, dest: route.dest, schedDepSec: nowSec, schedArrSec: nowSec });
     const boards = await readBoards(keys, nowMs);
     const candidates = boards.flatMap((b) =>
       (Array.isArray(b.data?.flights) ? b.data.flights : [])
         .filter((f: any) => String(f?.identification?.number?.default || '').toUpperCase() === ident
-          && String(f?.airport?.origin?.code?.iata || '').toUpperCase() === route.origin)
+          && String(f?.airport?.origin?.code?.iata || '').toUpperCase() === route.origin
+          && (!pin || legIs(boardRowLeg(f, b), pin)))
         .map((row: any) => ({ row, schedDep: Number(row?.time?.scheduled?.departure) || 0 })),
     );
     const picked = pickScheduleLeg(candidates, nowSec, sighting);
@@ -240,28 +358,35 @@ async function buildBody(ident: string, nowMs: number): Promise<Body> {
   const row = boardLeg?.row || current?.row || null;
   const boardHub = boardHubFor(route);
   const hubToday = boardHub ? localDate((HUB_TZ as Record<string, string>)[boardHub.hub], nowSec) : utcToday;
+  // The archive's day for the leg's record: the archive row's, else the board row's as the archive
+  // would file it (boardRowServiceDate: an arrivals leg by the hub's arrival day).
   const serviceDate = current?.history?.service_date
-    || (row && boardHub ? localDate((HUB_TZ as Record<string, string>)[boardHub.hub], Number(row?.time?.scheduled?.departure) || nowSec) : hubToday);
+    || (boardLeg ? boardRowServiceDate(boardLeg.row, { hub: boardLeg.hub, dir: boardLeg.dir }) : '')
+    || hubToday;
   // The record ends the day before the leg at the top of the page (a red-eye still flying from
   // yesterday is the page's subject, not a square).
   const recordToday = serviceDate && serviceDate < hubToday ? serviceDate : hubToday;
-  const history = {
+  // The record is the named route's, or none when the number does not fly it: never another
+  // route's record under the leg the reader asked for.
+  const history = pin && !current && !pinRouteFlown ? null : {
     origin: route.origin,
     dest: route.dest,
     today: recordToday,
     rows: historyRowsForRoute(hist, route.origin, route.dest, addDays(recordToday, -HISTORY_WINDOW_DAYS)),
   };
 
+  const legs = legChoices(nearLegs, current);
   if (!row) {
     return {
-      ...base(ident, nowSec, 'not-found'),
+      ...base('not-found'),
       history,
-      lastSeen: { date: hist[0].service_date, origin: hist[0].origin, dest: hist[0].dest },
+      lastSeen: hist.length ? { date: archiveRowLeg(hist[0])?.date || hist[0].service_date, origin: hist[0].origin, dest: hist[0].dest } : null,
+      legs,
     };
   }
 
   // 3. The aircraft and its recent legs.
-  const reg = legRegistration(row, current?.history, sighting);
+  const reg = legRegistration(row, current?.history);
   const roster = await loadRoster(supabase, nowMs);
   const aircraft = aircraftFacts(reg, {
     fleet: loadFleet(),
@@ -285,7 +410,8 @@ async function buildBody(ident: string, nowMs: number): Promise<Body> {
 
   const source = boardLeg ? 'board' : 'history';
   return {
-    ...base(ident, nowSec, 'ok'),
+    ...base('ok'),
+    legs,
     leg: {
       row: trimBoardRow(row),
       source,
@@ -310,18 +436,23 @@ function cacheControlFor(body: Body): string {
  * The payload for one canonical ident, memoized per instance — shared by the share-card function
  * (api/flight-card.ts) so the card and the page say the same thing.
  */
-export async function loadFlightPayload(ident: string, nowMs = Date.now()): Promise<Body> {
-  const memo = payloadMemo.get(ident);
+export async function loadFlightPayload(ident: string, nowMs = Date.now(), pin: LegPin | null = null): Promise<Body> {
+  // Only a well-formed leg reaches a key (parseLegPin), so junk query strings share one entry; a
+  // leg's payload lives in its own bounded memo.
+  const memoKey = pin ? `${ident}?${legQuery(pin)}` : ident;
+  const store = pin ? legMemo : payloadMemo;
+  const cap = pin ? LEG_MEMO_MAX : PAYLOAD_MEMO_MAX;
+  const memo = store.get(memoKey);
   if (memo && nowMs - memo.at < PAYLOAD_MEMO_MS) return memo.body;
   let body: Body;
   try {
-    body = await buildBody(ident, nowMs);
+    body = await buildBody(ident, nowMs, pin);
   } catch (e: any) {
     console.error(`flight: build failed for ${ident}:`, e?.message || e);
-    body = base(ident, Math.floor(nowMs / 1000), 'unavailable');
+    body = baseBody(ident, Math.floor(nowMs / 1000), 'unavailable', pin);
   }
-  if (payloadMemo.size >= PAYLOAD_MEMO_MAX) payloadMemo.delete(payloadMemo.keys().next().value as string);
-  payloadMemo.set(ident, { at: nowMs, body });
+  if (store.size >= cap) store.delete(store.keys().next().value as string);
+  store.set(memoKey, { at: nowMs, body });
   return body;
 }
 
@@ -350,7 +481,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'ident must be a United flight number, like UA929' });
   }
 
-  const body = await loadFlightPayload(parsed.ident);
+  const body = await loadFlightPayload(parsed.ident, Date.now(), parseLegPin(getQuery(req)));
   res.setHeader('Cache-Control', cacheControlFor(body));
   return res.status(200).json(body);
 }

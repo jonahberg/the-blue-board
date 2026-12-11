@@ -186,6 +186,11 @@ describe('SchedulePhoneRow', () => {
     expect(props.onOpenFlight).toHaveBeenCalledWith(departedLate);
   });
 
+  it("the flight number opens that row's own leg, not whichever leg of the number the flight page would pick", () => {
+    renderRow(rowModel(64, { ident: 'UA564', leg: { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796920200 } }));
+    expect(screen.getByRole('link', { name: 'UA564' }).getAttribute('href')).toBe('/flight/UA564?from=ORD&to=IAH&date=2026-12-10');
+  });
+
   it('a prediction reads RISK and opens the delay explanation, not the sheet', () => {
     const context = { flight: 'UA1002' };
     const props = renderRow(
