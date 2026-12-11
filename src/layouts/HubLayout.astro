@@ -20,7 +20,6 @@ import { hubOrder, hubNavLabels } from '../data/hubs/index.js';
 import { hubSeo } from '../lib/page-seo.js';
 import BaseLayout from '../components/site/BaseLayout.astro';
 import Breadcrumbs from '../components/site/Breadcrumbs.astro';
-import HighlightBox from '../components/site/HighlightBox.astro';
 import HubBoard from '../components/site/HubBoard.astro';
 import JumpNav from '../components/site/JumpNav.astro';
 import PillNav from '../components/site/PillNav.astro';
@@ -72,11 +71,6 @@ const faqSchemaObj = {
     acceptedAnswer: { '@type': 'Answer', text: faq.answer },
   })),
 };
-
-// The eight hubs with a construction/modernization tracker; the seven
-// continental ones are also covered by the TFDM paper-strips tracker.
-const TRACKER_HUBS = ['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax', 'gum'];
-const STRIP_HUBS = ['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax'];
 
 const hubNavItems = hubOrder.map((h) => ({
   href: `/hubs/${h}`,
@@ -138,23 +132,6 @@ const hubNavItems = hubOrder.map((h) => ({
         <div class="bb-content mt-6">
           <Fragment set:html={contentHtml} />
         </div>
-      )
-    }
-
-    {
-      TRACKER_HUBS.includes(iataLower) && (
-        <HighlightBox>
-          <strong>Construction &amp; Modernization</strong> — What's changing at United's {iata} hub{
-            STRIP_HUBS.includes(iataLower) ? ', and whether its tower still runs on paper flight strips.' : '.'
-          }{' '}
-          <a href={`/trackers/united-hubs/${iataLower}`}>{iata} projects &rarr;</a>
-          {STRIP_HUBS.includes(iataLower) && (
-            <>
-              {' · '}
-              <a href={`/trackers/atc/${iataLower}`}>{iata} paper strips status &rarr;</a>
-            </>
-          )}
-        </HighlightBox>
       )
     }
 

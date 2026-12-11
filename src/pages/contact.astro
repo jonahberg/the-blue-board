@@ -5,8 +5,8 @@
  * One plain mailto link, no form and no script. The address and the city are the homepage
  * Organization JSON-LD's (the city only, never a street address). The page promises no reply
  * time. The other ways in it names are links the site already carries: GitHub issues (the
- * dashboard's "Support / Feedback" and "Suggest a feature"), each tracker's "Report a
- * correction", and the privacy page's unsubscribe and deletion route.
+ * dashboard's "Support / Feedback" and "Suggest a feature") and the privacy page's unsubscribe
+ * and deletion route.
  */
 import Breadcrumbs from '../components/site/Breadcrumbs.astro';
 import BaseLayout from '../components/site/BaseLayout.astro';
@@ -46,7 +46,7 @@ const linkClass = 'underline underline-offset-2 hover:text-foreground';
         </li>
         <li>
           <strong class="font-semibold text-foreground">Data corrections</strong>: a tail, a seat
-          count, a hub detail or a tracker status that is wrong or out of date. A link to a source
+          count or a hub detail that is wrong or out of date. A link to a source
           helps.
         </li>
         <li>
@@ -64,7 +64,7 @@ const linkClass = 'underline underline-offset-2 hover:text-foreground';
           target="_blank"
           rel="noopener noreferrer"
           class={linkClass}>GitHub issues</a
-        >, and each tracker has a "Report a correction" link.
+        >.
       </p>
 
       <h2 class="pt-4 text-base font-bold text-foreground">Email updates and your data</h2>

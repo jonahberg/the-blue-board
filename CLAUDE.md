@@ -25,8 +25,8 @@ no second build and no `legacy/` tree.
 - **`src/lib/`** — every piece of logic that can be tested without a DOM: scoring, parsing,
   formatting, filtering, SEO metadata, plus the status/phase/category colour constants.
   **New logic belongs here with a test, not inline in a component.**
-- **`src/components/`** — `ui/` is shadcn (edit in place, don't wrap), `site/` and
-  `trackers/` are Astro building blocks. Content pages render through
+- **`src/components/`** — `ui/` is shadcn (edit in place, don't wrap), `site/` holds the
+  Astro building blocks. Content pages render through
   `site/BaseLayout.astro`, which owns the `<head>`, the header, the footer and the skip
   link — a page should never hand-write head tags.
 - **`api/`** — Vercel functions. Never import `src/data/facts.js` or any bare `.json` from

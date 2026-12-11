@@ -1,16 +1,14 @@
 // @vitest-environment jsdom
-// Links everywhere, part 3 (Nov 12 2026), on the built hub, tracker and Newark pages (dist/): the
-// names these pages print in tables and lists link to their homes, nothing else is painted like a
-// link, and the GUM and NRT pages have their live-map link back. Needs `bun run build` first; skips
-// without dist/ (and fails in CI, where the build runs first), like tracker-table-phone.test.js.
+// Links everywhere, part 3 (Nov 12 2026), on the built hub and Newark pages (dist/): the names
+// these pages print in tables and lists link to their homes, nothing else is painted like a link,
+// and the GUM and NRT pages have their live-map link back. Needs `bun run build` first; skips
+// without dist/ (and fails in CI, where the build runs first), like fleet-links-dist.test.js.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { fleetOrder } from '../src/data/fleet/index.js';
 import { HUB_ORDER } from '../src/lib/hub-health.js';
-import { unitedProjects } from '../src/data/trackers/united-hubs.js';
-import { atcHubDetailCodes, unitedHubDetailCodes } from '../src/lib/tracker-detail.js';
 
 const DIST = resolve(__dirname, '..', 'dist');
 const hasDist = existsSync(join(DIST, 'index.html'));
@@ -25,11 +23,10 @@ const isQuiet = (a) => classes(a).includes('decoration-muted-foreground/40') && 
 
 /** The built pages in `dir`, as paths under dist/. */
 const htmlIn = (dir) => (hasDist ? readdirSync(join(DIST, dir)).filter((f) => f.endsWith('.html')).map((f) => `${dir}/${f}`) : []);
-/** Every content page links everywhere covers: hubs, fleet, trackers, Newark and the flight page. */
+/** Every content page links everywhere covers: hubs, fleet, Newark and the flight page. */
 const CONTENT_PAGES = [
   'hubs.html', ...htmlIn('hubs'),
   'fleet.html', ...htmlIn('fleet'),
-  'trackers.html', ...htmlIn('trackers'), ...htmlIn('trackers/atc'), ...htmlIn('trackers/united-hubs'),
   'newark.html',
   'flight.html',
 ];
@@ -142,107 +139,27 @@ describe.skipIf(!hasDist)('/newark', () => {
     expect(status.closest('a').getAttribute('href')).toBe('/?tab=weather&section=nas');
   });
 
-  it('the More list carries EWR\'s two tracker entries and links each hub code', () => {
+  it('the More list links each hub code', () => {
     const list = doc.getElementById('more').closest('section').querySelector('ul');
     const hrefs = hrefsIn(list);
-    expect(hrefs).toEqual(expect.arrayContaining(['/trackers/united-hubs/ewr', '/trackers/atc/ewr', ...HUBS.map((h) => `/hubs/${h}`)]));
+    expect(hrefs).toEqual(expect.arrayContaining(HUBS.map((h) => `/hubs/${h}`)));
     expect(list.textContent.replace(/\s+/g, ' ')).toContain('ORD, DEN, IAH, EWR, SFO, IAD, LAX, NRT, and GUM.');
   });
-});
-
-describe.skipIf(!hasDist)('tracker pages', () => {
-  it('/trackers/atc: each United hub row links its code to the hub page; one link-coloured link per row', () => {
-    const doc = load('trackers/atc.html');
-    const rows = [...doc.querySelectorAll('tbody tr[data-trk-row]')];
-    expect(rows).toHaveLength(89);
-    const hubRows = rows.filter((tr) => hrefsIn(tr).some((h) => h.startsWith('/hubs/')));
-    expect(hubRows.map((tr) => tr.id).sort()).toEqual(atcHubDetailCodes.map((c) => `row-${c.toLowerCase()}`).sort());
-    for (const tr of rows) {
-      const links = [...tr.querySelectorAll('a[href^="/"]')];
-      expect(links.filter(isEntryTone).length, tr.id).toBeLessThanOrEqual(1);
-      for (const a of links.filter((a) => !isEntryTone(a))) expect(isQuiet(a), `${tr.id} ${a.getAttribute('href')}`).toBe(true);
-    }
-    const ord = doc.getElementById('row-ord');
-    const words = Object.fromEntries([...ord.querySelectorAll('a[href^="/"]')].map((a) => [a.getAttribute('href'), a.textContent.replace(/\s+/g, ' ').trim()]));
-    expect(words).toEqual({ '/hubs/ord': 'ORD', '/trackers/atc/ord': 'ORD status →', '/trackers/united-hubs/ord': 'ORD projects →' });
-    expect(isEntryTone(ord.querySelector('a[href="/trackers/atc/ord"]'))).toBe(true);
-    // The hub code is a dense-table link: 44 px on touch, relaxed for a mouse at md.
-    expect(classes(ord.querySelector('a[href="/hubs/ord"]'))).toEqual(expect.arrayContaining(['min-h-11', 'pointer-fine:md:min-h-0', 'pointer-fine:md:inline']));
-  });
-
-  it('/trackers/united-hubs: the project name is the row\'s link to its card; the hub code goes to the hub page', () => {
-    const doc = load('trackers/united-hubs.html');
-    const rows = [...doc.querySelectorAll('tbody tr[data-trk-row]')];
-    expect(rows).toHaveLength(unitedProjects.length);
-    for (const tr of rows) {
-      const p = unitedProjects.find((x) => tr.id === `row-t-${x.id}`);
-      expect(p, tr.id).toBeTruthy();
-      const entry = [...tr.querySelectorAll('a[href^="/"]')].filter(isEntryTone);
-      expect(entry.map((a) => a.getAttribute('href')), tr.id).toEqual([`/trackers/united-hubs/${p.hub.toLowerCase()}#${p.id}`]);
-      expect(entry[0].textContent.trim()).toBe(p.name);
-      expect(hrefsIn(tr)).toContain(`/hubs/${p.hub.toLowerCase()}`);
-    }
-  });
-
-  it('/trackers/united-hubs: hub-by-hub codes, map places and club math link where they say', () => {
-    const doc = load('trackers/united-hubs.html');
-    for (const code of unitedHubDetailCodes) {
-      const group = doc.getElementById(`hub-${code.toLowerCase()}`);
-      expect(group.querySelector('a').getAttribute('href')).toBe(`/hubs/${code.toLowerCase()}`);
-      expect(group.querySelector('a').textContent.trim()).toBe(code);
-    }
-    for (const p of unitedProjects) {
-      const card = doc.getElementById(p.id);
-      expect(hrefsIn(card)).toContain(`/trackers/united-hubs/${p.hub.toLowerCase()}#${p.id}`);
-    }
-    // The marker cards carry no links (the slot is swapped on every marker focus or hover, so they
-    // could not be reached); Guam's always-visible "Beyond the map" entry carries its two.
-    const map = doc.querySelector('[data-trk-map]');
-    for (const card of map.querySelectorAll('[data-trk-card]')) expect(hrefsIn(card), card.dataset.trkCard).toEqual([]);
-    expect(hrefsIn(map)).toEqual(['/trackers/united-hubs/gum', '/hubs/gum']);
-    const club = doc.getElementById('club-math');
-    expect(hrefsIn(club)).toEqual([
-      '/trackers/united-hubs/iah#iah-club-b-north',
-      '/trackers/united-hubs/sfo#sfo-t2-club',
-      '/trackers/united-hubs/iad#iad-club-concourse-e',
-      '/fleet/787-10-dreamliner',
-    ]);
-  });
-
-  it('/trackers/atc: no link inside the map (its cards are swapped on every marker focus; SJU is not a hub)', () => {
-    const doc = load('trackers/atc.html');
-    const map = doc.querySelector('[data-trk-map]');
-    expect(map.querySelectorAll('[data-trk-card]').length).toBeGreaterThan(80);
-    expect(hrefsIn(map)).toEqual([]);
-  });
-
-  for (const [dir, codes] of [['atc', atcHubDetailCodes], ['united-hubs', unitedHubDetailCodes]]) {
-    it(`/trackers/${dir}/<code>: each of the ${codes.length} pages links its own hub's page and no other hub's`, () => {
-      for (const code of codes) {
-        const doc = load(`trackers/${dir}/${code.toLowerCase()}.html`);
-        const hubHrefs = hrefsIn(doc.querySelector('main')).filter((h) => /^\/hubs\/[a-z]{3}$/.test(h));
-        expect(hubHrefs.length, code).toBeGreaterThan(0);
-        expect(new Set(hubHrefs), code).toEqual(new Set([`/hubs/${code.toLowerCase()}`]));
-        const door = [...doc.querySelectorAll('header a')].find((a) => a.getAttribute('href') === `/hubs/${code.toLowerCase()}`);
-        expect(door.textContent.replace(/\s+/g, ' ').trim()).toBe(`${code} hub guide →`);
-      }
-    });
-  }
 });
 
 // ── Every content page's links, from the built HTML ──────────────────────────────────────────
 // The static-page guard for links everywhere: no page links to itself (a self-link does nothing
 // when clicked; the current nav pill, marked aria-current, is navigation chrome), no link sits in
-// a button or in another link, and no internal link to a hub, fleet or tracker page points at a
-// page the build did not make. Read from the raw HTML, because the parser silently closes an <a>
+// a button or in another link, and no internal link to a hub or fleet page points at a page the
+// build did not make. Read from the raw HTML, because the parser silently closes an <a>
 // that a second <a> opens inside, and <template> rows (the hub board's, the strip's) are not in
 // the DOM tree a selector walks.
 
 /**
  * The link faults in one built page's raw HTML, in document order, each as "<kind>: <a …>".
- * `isBuilt(path)` says whether the build made a page or file at that path ('/hubs/ord',
- * '/trackers/atc.csv'); `idsAt(path)` gives the ids of the built page there, or null when there
- * is no page (a download, a dashboard address), whose fragments are not checked.
+ * `isBuilt(path)` says whether the build made a page at that path ('/hubs/ord'); `idsAt(path)`
+ * gives the ids of the built page there, or null when there is no page (a dashboard address),
+ * whose fragments are not checked.
  */
 function linkFaults(html, pagePath, isBuilt, idsAt = () => null) {
   // Comments, scripts and styles are not markup: a tag that starts inside one is passed over.
@@ -283,6 +200,8 @@ function linkFaults(html, pagePath, isBuilt, idsAt = () => null) {
     // Any fragment, even a bare "#" (a placeholder a page script fills), is an in-page jump.
     const jump = href.includes('#');
     if (path === norm(pagePath) && !jump && !url.search) out.push(`self-link: ${tag}`);
+    // `trackers` stays in this list though the section is gone: no tracker page is built, so any
+    // link to one fails here instead of quietly reaching /hubs through the redirect.
     else if (/^\/(hubs|fleet|trackers)(\/|$)/.test(path) && !isBuilt(path)) {
       out.push(`no built page: ${tag}`);
       continue;
@@ -298,9 +217,9 @@ function linkFaults(html, pagePath, isBuilt, idsAt = () => null) {
   return out;
 }
 
-/** The build made a page (`<path>.html`, `<path>/index.html`) or a file (a CSV or JSON download) at `path`. */
+/** The build made a page (`<path>.html`, `<path>/index.html`) at `path`. */
 const builtInDist = (path) =>
-  [`${path}.html`, `${path}/index.html`, path].some((p) => existsSync(join(DIST, p)) && statSync(join(DIST, p)).isFile());
+  [`${path}.html`, `${path}/index.html`].some((p) => existsSync(join(DIST, p)) && statSync(join(DIST, p)).isFile());
 
 /** The ids on the built page at `path`, or null when the build made no page there. Read once each. */
 const idsCache = new Map();
@@ -313,14 +232,11 @@ const idsInDist = (path) => {
 };
 
 describe.skipIf(!hasDist)('every content page links only to other pages that exist, and never inside another control', () => {
-  it('hubs, fleet, trackers, Newark and the flight page: no self-link, no link in a link or button, no link to an unbuilt page', () => {
+  it('hubs, fleet, Newark and the flight page: no self-link, no link in a link or button, no link to an unbuilt page', () => {
     const pages = CONTENT_PAGES;
-    // A sweep of nothing proves nothing: every page the data makes is in it (50 on Nov 12 2026).
+    // A sweep of nothing proves nothing: every page the data makes is in it (32 on Dec 9 2026).
     expect(htmlIn('hubs')).toHaveLength(HUBS.length);
     expect(htmlIn('fleet')).toHaveLength(fleetOrder.length);
-    expect(htmlIn('trackers/atc')).toHaveLength(atcHubDetailCodes.length);
-    expect(htmlIn('trackers/united-hubs')).toHaveLength(unitedHubDetailCodes.length);
-    expect(htmlIn('trackers').length).toBeGreaterThanOrEqual(2);
     let links = 0;
     let jumps = 0;
     const found = pages.flatMap((rel) => {
@@ -329,16 +245,16 @@ describe.skipIf(!hasDist)('every content page links only to other pages that exi
       jumps += [...html.matchAll(/<a [^>]*href="([^"]*#[^"]+)"/g)].filter((m) => !/^\/[?#]/.test(m[1])).length;
       return linkFaults(html, `/${rel.replace(/\.html$/, '')}`, builtInDist, idsInDist).map((fault) => `${rel}: ${fault}`);
     });
-    expect(links).toBeGreaterThan(4500); // 4,931 on Nov 12 2026
-    expect(jumps).toBeGreaterThan(300); // fragment links whose target is checked: 333 on Nov 12 2026
+    expect(links).toBeGreaterThan(3300); // 3,609 on Dec 9 2026
+    expect(jumps).toBeGreaterThan(220); // fragment links whose target is checked: 244 on Dec 9 2026
     expect(found).toEqual([]);
   });
 });
 
 describe('the content-page link sweep catches what it is for', () => {
-  const BUILT = new Set(['/hubs/ord', '/hubs/den', '/hubs/sfo', '/fleet', '/trackers/atc', '/trackers/atc.csv']);
-  // The ids each built page has (a CSV download is not a page: no ids to check).
-  const IDS = { '/hubs/ord': new Set(['main', 'faq']), '/hubs/den': new Set(['main', 'faq']), '/hubs/sfo': new Set(['main']), '/fleet': new Set(['main']), '/trackers/atc': new Set(['row-ord']) };
+  const BUILT = new Set(['/hubs/ord', '/hubs/den', '/hubs/sfo', '/fleet', '/fleet/737-800']);
+  // The ids each built page has.
+  const IDS = { '/hubs/ord': new Set(['main', 'faq']), '/hubs/den': new Set(['main', 'faq']), '/hubs/sfo': new Set(['main']), '/fleet': new Set(['main']), '/fleet/737-800': new Set(['seats']) };
   const faults = (html) => linkFaults(html, '/hubs/ord', (path) => BUILT.has(path), (path) => IDS[path] ?? null);
 
   it('a self-link, a link in a link (in a template too), a link in a button, and a link to a page that was not built', () => {
@@ -349,29 +265,37 @@ describe('the content-page link sweep catches what it is for', () => {
       'link inside a link: <a data-f="dest">',
     ]);
     expect(faults('<button type="button"><span><a href="/hubs/den">DEN</a></span></button>')).toEqual(['link inside a button: <a href="/hubs/den">']);
-    expect(faults('<a href="/hubs/xyz">XYZ</a><a href="/fleet/nope">n</a><a href="/trackers/united-hubs/zzz#p">p</a>')).toEqual([
+    expect(faults('<a href="/hubs/xyz">XYZ</a><a href="/fleet/nope">n</a><a href="/hubs/zzz#p">p</a>')).toEqual([
       'no built page: <a href="/hubs/xyz">',
       'no built page: <a href="/fleet/nope">',
-      'no built page: <a href="/trackers/united-hubs/zzz#p">',
+      'no built page: <a href="/hubs/zzz#p">',
+    ]);
+  });
+
+  it('a link to the removed Trackers section, which would only reach /hubs by redirect', () => {
+    expect(faults('<a href="/trackers">Trackers</a><a href="/trackers/atc/ewr">EWR</a><a href="/trackers/united-hubs#ord">ORD</a>')).toEqual([
+      'no built page: <a href="/trackers">',
+      'no built page: <a href="/trackers/atc/ewr">',
+      'no built page: <a href="/trackers/united-hubs#ord">',
     ]);
   });
 
   it('a jump to a fragment the target page does not have, on this page or another', () => {
     expect(faults('<a href="#construction">Construction</a>')).toEqual(['no target: <a href="#construction">']);
-    expect(faults('<a href="/hubs/den#delay-patterns">x</a><a href="/trackers/atc#row-zzz">y</a>')).toEqual([
+    expect(faults('<a href="/hubs/den#delay-patterns">x</a><a href="/fleet/737-800#row-zzz">y</a>')).toEqual([
       'no target: <a href="/hubs/den#delay-patterns">',
-      'no target: <a href="/trackers/atc#row-zzz">',
+      'no target: <a href="/fleet/737-800#row-zzz">',
     ]);
   });
 
-  it('lets the current nav pill, in-page jumps, built pages, downloads and other addresses through', () => {
+  it('lets the current nav pill, in-page jumps, built pages and other addresses through', () => {
     for (const ok of [
       '<a href="/hubs/ord" aria-current="page">ORD</a>',
       '<a href="#main">Skip to content</a><a href="/hubs/ord#faq">FAQ</a><a href="#" hidden>Open entry</a>',
       // Fragments that exist; the dashboard's tab hashes (path /) and a bare '#' are not ids to check.
-      '<a href="/hubs/den#faq">x</a><a href="/trackers/atc#row-ord">y</a><a href="/#starlink">z</a><a href="/?tab=x#live">w</a><a href="/trackers/atc.csv#x">c</a>',
+      '<a href="/hubs/den#faq">x</a><a href="/fleet/737-800#seats">y</a><a href="/#starlink">z</a><a href="/?tab=x#live">w</a>',
       '<a href="/hubs/den">DEN</a></a><a href="/hubs/sfo">SFO</a>',
-      '<a href="/fleet/">Fleet</a><a href="/trackers/atc.csv">CSV</a><a href="/trackers/atc?x=1">ATC</a>',
+      '<a href="/fleet/">Fleet</a><a href="/fleet/737-800?x=1">737-800</a>',
       '<a href="/?tab=fleet&amp;type=A319">x</a><a href="/news/x">n</a><a href="https://example.com/hubs/zzz">e</a>',
       '<button type="button">x</button><a href="/hubs/den">DEN</a>',
       // Comments and scripts are not markup.
@@ -400,7 +324,7 @@ describe.skipIf(!hasDist)('link colour means link on these pages', () => {
     // Every content page, fleet and flight pages included, and the rows their <template>s hold.
     let seen = 0;
     const offenders = [];
-    expect(CONTENT_PAGES.length).toBeGreaterThanOrEqual(50);
+    expect(CONTENT_PAGES.length).toBeGreaterThanOrEqual(32);
     for (const rel of CONTENT_PAGES) {
       const doc = load(rel);
       const roots = [doc.querySelector('main'), ...[...doc.querySelectorAll('main template')].map((t) => t.content)];

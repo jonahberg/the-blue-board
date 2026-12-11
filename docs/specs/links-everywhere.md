@@ -32,7 +32,7 @@ What they found, counting one row per kind of printed thing per surface:
 ## Non-goals
 
 - No new pages. There are no pages for non-hub airports, operators, fleet families, news categories or single tails, and this work adds none.
-- No linking inside free text: news bodies, FAQ answers, tracker `details`, changelog entries and hub prose stay as they are. These are escaped strings or hand-written HTML, and the request was tables and lists. One exception is listed under Content pages (hub "Key Routes").
+- No linking inside free text: news bodies, FAQ answers and hub prose stay as they are. These are escaped strings or hand-written HTML, and the request was tables and lists. One exception is listed under Content pages (hub "Key Routes").
 - No new "related" lists (for example news on hub pages). That is new content, not linking what is printed. Noted as a follow-up.
 - No URL state for filters that are local today (Live phase, Schedule status and type filters). Things that drive those are buttons, see below.
 - No change to data, scoring, or what any table prints, except the Express flight number (decision 2).
@@ -59,7 +59,6 @@ These make the work a failure even if every link works:
 | Hub code on a status (FAA tag, weather line, on-time chip) | where the dashboard shows that status: `?tab=weather&hub=`, `?tab=weather&section=nas` | the same dashboard link |
 | Aircraft type with a fleet page | the Fleet tab filtered to that type, in place | `/fleet/<slug>` |
 | A count, bar, tile or chip that summarizes rows | filters the list it summarizes | the dashboard view that lists them, where one exists |
-| Tracker entry (ATC facility, hub project) | n/a | its tracker page or row anchor |
 | News article | `/news/<slug>` | `/news/<slug>` |
 | Starlink or Wi-Fi badge on a row | the Starlink tab | `/#starlink` |
 | Special-livery or named-aircraft chip | the Fleet tab's special view | `/?tab=fleet&view=special` |
@@ -136,7 +135,7 @@ The inventories give every row with file and line. The shape of the work per sli
 
 **Rest of the dashboard.** Stats utilization and fleet-age rows (38 type rows); the hub matrix headers; NAS hub tags and FAA mentions; Weather hub cards; the phone Schedule tail (dotted-underlined and inert today, and the phone board has no way to the aircraft dialog); Watch panel and banner numbers; Schedule route ends and types; Fleet and Airborne table types; My Flights numbers and hub ends; Express "last UA flight"; the flight sheet and aircraft dialog. The desktop Reg buttons become real `?aircraft=` links. The Watch panel prints a raw ident that can carry a provider suffix ("UA526H"); as built, its number links only when `flightLink()` accepts that raw ident, so a suffixed one stays inside the row's button (the slice's ruling; this sentence first said the link uses the display form).
 
-**Content pages.** Fleet registry tails (19 pages, about 1,154 rows); tracker pages to hub pages (none today, and the ATC table's "United hub →" goes to the construction tracker); flight-page tail, type and hub ends; hub-board and FleetLive hub ends (FleetLive's single row link is split); construction-project names to their tracker rows; `StatTile` and `StatStrip` gain an optional `href` for tiles that summarize something listed elsewhere; Newark's tiles and its tracker entries; `/hubs` "What we track" to the dashboard tabs. The hub pages' "Key Routes" lists are the one free-text exception: hub codes in them are linked by a render-time transform (`demoteHubCtaRow` is the precedent), non-hub codes stay plain.
+**Content pages.** Fleet registry tails (19 pages, about 1,154 rows); flight-page tail, type and hub ends; hub-board and FleetLive hub ends (FleetLive's single row link is split); `StatTile` gains an optional `href` for tiles that summarize something listed elsewhere; Newark's tiles; `/hubs` "What we track" to the dashboard tabs. The hub pages' "Key Routes" lists are the one free-text exception: hub codes in them are linked by a render-time transform (`demoteHubCtaRow` is the precedent), non-hub codes stay plain.
 
 Two faults the audit found, fixed here because they are missing links:
 

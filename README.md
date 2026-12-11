@@ -21,12 +21,10 @@ The Blue Board is a fan-built operations dashboard that lets you see United Airl
 
 **Not affiliated with United Airlines, Inc.** This is an independent project by an aviation enthusiast.
 
-| | |
-|---|---|
-| ![Departure board for Chicago O'Hare with tail numbers, seat configs, Wi-Fi and LIVE tags](docs/screenshots/departure-board.jpg) | ![Starlink rollout: aircraft equipped and month-by-month installation pace](docs/screenshots/starlink.jpg) |
-| **Schedule** — every hub's departures and arrivals, with tail, seat config and Wi-Fi | **Starlink** — the rollout tracked tail by tail |
-| ![What's Changing at United's Hubs? tracker](docs/screenshots/hub-tracker.jpg) | ![The Blue Board on a phone](docs/screenshots/mobile.jpg) |
-| **Trackers** — every new club, gate and concourse at United's hubs | **Mobile** — built for the phone in your hand at the gate |
+| | | |
+|---|---|---|
+| ![Departure board for Chicago O'Hare with tail numbers, seat configs, Wi-Fi and LIVE tags](docs/screenshots/departure-board.jpg) | ![Starlink rollout: aircraft equipped and month-by-month installation pace](docs/screenshots/starlink.jpg) | ![The Blue Board on a phone](docs/screenshots/mobile.jpg) |
+| **Schedule** — every hub's departures and arrivals, with tail, seat config and Wi-Fi | **Starlink** — the rollout tracked tail by tail | **Mobile** — built for the phone in your hand at the gate |
 
 ---
 
@@ -65,9 +63,6 @@ Dedicated SEO-rich pages for the 9 airports The Blue Board tracks — United's 8
 ### 📰 [News](https://theblueboard.co/news)
 Curated United Airlines news hub with individual article pages, source links, and cross-links to related hub and fleet pages via tags. Google News sitemap and dynamic RSS feed for indexing. "Latest News" banner on the dashboard links to the newest article (dismissible, and it stays dismissed). Optional email digest via Resend Broadcasts notifies waitlist subscribers of new articles.
 
-### 📍 [Trackers](https://theblueboard.co/trackers)
-Living, data-driven pages that follow aviation's long-running stories — each with a dependency-free SVG US map, headline stats, a searchable/sortable table, and a changelog. [Modern Skies Tracker](https://theblueboard.co/trackers/atc) covers the FAA's paper-to-digital flight strip rollout at all 89 program airports; [United Hub Tracker](https://theblueboard.co/trackers/united-hubs) covers every United club, terminal, and gate project across the 8 hubs with honest open/under-construction/announced/rumored labels. High-interest United hubs have focused, source-backed detail pages for construction and tower modernization, and both datasets are downloadable as CSV or JSON. Every entry cites a source; data lives in versioned files under `src/data/trackers/` with import-time validation (see `MAINTENANCE.md`).
-
 ### More
 - **Delay risk scoring** — a rule-based score from weather, FAA programs, hub OTP, inbound aircraft, time-of-day cascade risk, and hub-specific profiles
 - **AI delay explanations** — Click any risk badge for a natural language briefing powered by Claude AI
@@ -96,7 +91,7 @@ Living, data-driven pages that follow aviation's long-running stories — each w
 │  │        src/app/Dashboard.tsx — 8 lazy-loaded tabs  │
 │  │        Leaflet map (bundled) + CARTO dark tiles    │
 │  │        NEXRAD radar tile overlay                   │
-│  ├── /hubs /fleet /news /trackers /newark /privacy    │
+│  ├── /hubs /fleet /news /newark /privacy              │
 │  │        prerendered HTML on BaseLayout              │
 │  ├── shadcn/ui primitives, Tailwind v4 tokens         │
 │  ├── Logic + colour encodings in src/lib (unit-tested)│
@@ -228,17 +223,16 @@ asset prefix.
 │   │   └── data/                 #   client-side fetchers
 │   ├── components/
 │   │   ├── ui/                   # shadcn primitives (edited in place)
-│   │   ├── site/                 # BaseLayout, Seo, header/footer, breadcrumbs, sections
-│   │   └── trackers/             # tracker map, table, search, changelog, detail layout
+│   │   └── site/                 # BaseLayout, Seo, header/footer, breadcrumbs, sections
 │   ├── layouts/                  # HubLayout, FleetTypeLayout, NewsLayout
 │   ├── lib/                      # all testable logic + colour encodings
 │   │   ├── delay-risk.js         #   rule-based delay risk scoring
 │   │   ├── metar.js              #   METAR parsing + weather classification
 │   │   ├── site.js               #   canonical origin
 │   │   └── buildMetadata.js      #   SEO metadata (lastmod, sitemap)
-│   ├── data/                     # hubs, fleet types, news, trackers, facts
+│   ├── data/                     # hubs, fleet types, news, facts
 │   ├── pages/                    # Astro routes + sitemap.xml.ts, feed.xml.ts, news-sitemap.xml.ts
-│   ├── scripts/                  # page-level scripts bundled by Astro (sw-register, hub-live, newark-live, trackers)
+│   ├── scripts/                  # page-level scripts bundled by Astro (sw-register, hub-live, newark-live)
 │   └── styles/                   # global.css (tokens, Leaflet overrides) + content.css
 ├── public/                       # data JSON, icons, og images, sw.js, manifest, llms*.txt
 ├── api/                          # Vercel serverless functions (+ api/cron/*)
@@ -247,7 +241,7 @@ asset prefix.
 ├── tests/                        # Vitest suite
 ├── middleware.ts                 # Markdown content negotiation
 ├── DESIGN.md                     # Design system documentation
-├── MAINTENANCE.md                # Tracker data maintenance runbook
+├── MAINTENANCE.md                # New-route checklist, OG cards, UI audit
 ├── CHANGELOG.md                  # Release history
 └── vercel.json                   # Vercel config + headers + CSP + crons
 ```

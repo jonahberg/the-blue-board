@@ -4,6 +4,21 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.12] - 2026-12-09
+
+**The Trackers section is removed. Its old addresses forward to the hub pages.**
+
+### Removed
+- **`/trackers` and the pages under it are gone:** the hub projects tracker, the control tower tracker, their per-hub pages and their CSV and JSON downloads, with the data files and components behind them.
+- **The "Infrastructure watch" card is gone from the Delays tab,** and the "Construction & Modernization" box from the eight hub pages that had one.
+- **The Trackers link is gone** from the header, the phone menu, About, the 404 page, the legal popover, the homepage's plain-HTML navigation, Newark's "More" list, the sitemap, the RSS feed, llms.txt, llms-full.txt and the Markdown version of the homepage. The contact page no longer mentions tracker corrections.
+- **The three tracker share images are gone** and are not forwarded: those addresses now answer "not found".
+- **Why:** the section took 116 of about 9,600 US page views in the 30 days to Dec 8. It was about 7,900 lines of pages, data and tests.
+
+### Changed
+- **Old tracker addresses redirect permanently.** A per-hub tracker page goes to that hub's page, with or without a trailing slash, and everything else under `/trackers` goes to `/hubs`, the CSV and JSON downloads included.
+- **`isIsoDay` moved to `src/lib/iso-day.js`,** because the news pages use it too.
+
 ## [1.37.11] - 2026-12-09
 
 **"Ask the board" is removed. The search box goes back to finding a flight, a tail or a route.**
@@ -11,7 +26,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 ### Removed
 - **The "Ask: …" row, its example questions and the answer chips are gone** from the ⌘K search and from the Live, Schedule, Fleet and Starlink tabs. Searching by flight number, tail number or route works as before, and so does every filter.
 - **`/api/ask` and its model call are gone,** with `scripts/ask-eval.mjs` and the `ASK_MODEL`, `ASK_DAILY_USD_CAP` and `ASK_MODEL_ID` settings. The brief and the delay explanation keep their own settings.
-- **Words the Ask row answered by itself no longer do anything.** Typing "denver", "starlink" or "787-9" and pressing Enter used to filter the Live map or open a tab, with no model call. The search now says "Nothing airborne matches that." and offers the Schedule tab.
+- **Words the Ask row answered by itself no longer do anything.** Typing "denver", "starlink" or "B789" and pressing Enter used to filter the Live map or open a tab, with no model call. The search now says "Nothing airborne matches that." and offers the Schedule tab. A search with no letters in it, like "787-9", never got the Ask row: it was, and still is, read as a flight number (UA7879).
 - **A bare airport code and Enter picks a flight.** While no loaded board has a row for it, typing DEN and pressing Enter used to filter the Live map to Denver. It now opens the first flight in the air whose route includes DEN. Once a loaded board has a match the Ask row was not offered, so the search behaves as it did.
 - **The privacy page's sentence about typed questions is removed** with the feature it described.
 - **Why:** in the 30 days to Dec 8 it was used 20 times by 14 visitors, and 11 of those 20 questions were ones it could not answer. It was about 4,200 lines of code and tests.
