@@ -1,14 +1,12 @@
 {
  "name": "storm-day",
- "description": "A multi-hub storm day: ground delay program at Chicago O'Hare (avg 67 min, max 140), ground stop at Newark, departure delays at Houston, ORD 48% / EWR 41% / IAH 66% on time, 87 confirmed cancellations across the hubs, disruption index 46.2. Expected tone: disrupted.",
+ "description": "A multi-hub storm day: ground delay program at Chicago O'Hare (avg 67 min, max 140), ground stop at Newark, departure delays at Houston, ORD 48% / EWR 41% / IAH 66% on time, 87 confirmed cancellations across the hubs, disruption index 39.3. Expected tone: disrupted.",
  "nowIso": "2026-06-18T20:05:00Z",
  "sources": {
   "irops": {
-   "score": 46.2,
+   "score": 39.3,
    "totalFlights": 2609,
-   "cancellations": 147,
-   "cancellationsLikely": 60,
-   "likelyCanceledSeenFlying": 19,
+   "cancellations": 87,
    "delayed30": 570,
    "delayed60": 228,
    "diversions": 0,
@@ -16,9 +14,7 @@
    "hubMetrics": {
     "ORD": {
      "total": 650,
-     "cancellations": 63,
-     "cancellationsLikely": 22,
-     "likelyCanceledSeenFlying": 9,
+     "cancellations": 41,
      "delayed30": 198,
      "delayed60": 79,
      "diversions": 0,
@@ -29,9 +25,7 @@
     },
     "DEN": {
      "total": 495,
-     "cancellations": 10,
-     "cancellationsLikely": 6,
-     "likelyCanceledSeenFlying": 0,
+     "cancellations": 4,
      "delayed30": 65,
      "delayed60": 26,
      "diversions": 0,
@@ -42,9 +36,7 @@
     },
     "IAH": {
      "total": 455,
-     "cancellations": 20,
-     "cancellationsLikely": 11,
-     "likelyCanceledSeenFlying": 4,
+     "cancellations": 9,
      "delayed30": 102,
      "delayed60": 41,
      "diversions": 0,
@@ -55,9 +47,7 @@
     },
     "EWR": {
      "total": 390,
-     "cancellations": 45,
-     "cancellationsLikely": 15,
-     "likelyCanceledSeenFlying": 6,
+     "cancellations": 30,
      "delayed30": 124,
      "delayed60": 50,
      "diversions": 0,
@@ -69,8 +59,6 @@
     "SFO": {
      "total": 228,
      "cancellations": 0,
-     "cancellationsLikely": 0,
-     "likelyCanceledSeenFlying": 0,
      "delayed30": 24,
      "delayed60": 10,
      "diversions": 0,
@@ -81,9 +69,7 @@
     },
     "IAD": {
      "total": 245,
-     "cancellations": 9,
-     "cancellationsLikely": 6,
-     "likelyCanceledSeenFlying": 0,
+     "cancellations": 3,
      "delayed30": 46,
      "delayed60": 18,
      "diversions": 0,
@@ -95,8 +81,6 @@
     "LAX": {
      "total": 124,
      "cancellations": 0,
-     "cancellationsLikely": 0,
-     "likelyCanceledSeenFlying": 0,
      "delayed30": 10,
      "delayed60": 4,
      "diversions": 0,
@@ -108,8 +92,6 @@
     "NRT": {
      "total": 12,
      "cancellations": 0,
-     "cancellationsLikely": 0,
-     "likelyCanceledSeenFlying": 0,
      "delayed30": 0,
      "delayed60": 0,
      "diversions": 0,
@@ -121,8 +103,6 @@
     "GUM": {
      "total": 10,
      "cancellations": 0,
-     "cancellationsLikely": 0,
-     "likelyCanceledSeenFlying": 0,
      "delayed30": 1,
      "delayed60": 0,
      "diversions": 0,

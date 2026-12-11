@@ -87,7 +87,7 @@ describe('computeMetrics', () => {
     expect(result.cancellations).toBe(1);
   });
 
-  it('counts canceled_uncertain (AeroDataBox soft-cancel) as a cancellation, globally and per hub', () => {
+  it('never counts canceled_uncertain (the provider has no word on the flight) as a cancellation', () => {
     // Likely-canceled rows group under Canceled everywhere else in the UI; the server metrics
     // must agree or they vanish from the IROPS index and Delays tab cancellation counts.
     const t = 1700000000;
@@ -97,14 +97,13 @@ describe('computeMetrics', () => {
       makeFlight('ORD', { schedDep: t, status: 'canceled_uncertain' }),
     ];
     const result = computeMetrics({ ORD: flights });
-    expect(result.cancellations).toBe(2);
-    expect(result.hubMetrics.ORD.cancellations).toBe(2);
-    // score = (2 cancels * 3 / 3 flights) * 100 = 200 — soft cancels move the index too.
-    expect(result.score).toBe(200);
-    // v1.12.0: …and the unconfirmed one is reported on its own, so the Delays tab can say so.
-    expect(result.cancellationsLikely).toBe(1);
-    expect(result.hubMetrics.ORD.cancellationsLikely).toBe(1);
-    expect(result.likelyCanceledSeenFlying).toBe(0);
+    // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
+    expect(result.cancellations).toBe(1);
+    expect(result.hubMetrics.ORD.cancellations).toBe(1);
+    // score = (1 cancel * 3 / 3 flights) * 100 = 100 — the unconfirmed one does not move the index.
+    expect(result.score).toBe(100);
+    expect(result).not.toHaveProperty('cancellationsLikely');
+    expect(result).not.toHaveProperty('likelyCanceledSeenFlying');
   });
 
   it('v1.12.0: a Likely Canceled flight seen flying is not a cancellation (overlaid board)', () => {
@@ -120,13 +119,13 @@ describe('computeMetrics', () => {
 
     const before = computeMetrics({ ORD: [seenFlying, unseen, flown] }, nowSec);
     const after = computeMetrics(boards, nowSec);
-    expect(before.cancellations).toBe(2);
-    expect(before.score).toBe(200); // (2×3)/3
-    expect(after.cancellations).toBe(1);
-    expect(after.cancellationsLikely).toBe(1);
-    expect(after.likelyCanceledSeenFlying).toBe(1);
-    expect(after.hubMetrics.ORD).toMatchObject({ cancellations: 1, cancellationsLikely: 1, likelyCanceledSeenFlying: 1 });
-    expect(after.score).toBe(100); // (1×3)/3 — the seen one stays in the denominator, scores nothing
+    // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
+    expect(before.cancellations).toBe(0);
+    expect(after.cancellations).toBe(0);
+    expect(after.hubMetrics.ORD.cancellations).toBe(0);
+    // The seen one is a departure now; no separate count of it is kept.
+    expect(boards.ORD[0].status.generic.status.text).toBe('departed');
+    expect(after).not.toHaveProperty('likelyCanceledSeenFlying');
     // It flew: no overdue "hold" either, even though it has no real departure time.
     expect(after.delayed30).toBe(0);
     expect(after.worstDelays).toEqual([]);
@@ -140,14 +139,16 @@ describe('computeMetrics', () => {
     const t = 1700000000;
     const fl = makeFlight('DEN', { schedDep: t, schedArr: t + 3 * 3600, status: 'canceled_uncertain', flightNum: 'UA1094', origin: 'DEN' });
     const elsewhere = new Map([['UA1094', { reg: 'N1', origin: 'ORD', dest: 'LAX', seenAtMs: (t + 3600) * 1000, airborneAtMs: (t + 3600) * 1000 }]]);
-    expect(computeMetrics(overlayHubBoards({ DEN: [fl] }, elsewhere, (t + 6 * 3600) * 1000)).cancellations).toBe(1);
+    // Never a cancellation; the wrong-origin sighting must not rewrite it to departed either.
+    expect(overlayHubBoards({ DEN: [fl] }, elsewhere, (t + 6 * 3600) * 1000).DEN[0].status.generic.status.text).toBe('canceled_uncertain');
     const here = new Map([['UA1094', { reg: 'N1', origin: 'DEN', dest: 'LAX', seenAtMs: (t + 3600) * 1000, airborneAtMs: (t + 3600) * 1000 }]]);
-    // Seen only on the ground (no airborne time): no evidence, still a cancellation.
+    // Seen only on the ground (no airborne time): no evidence, so it is not rewritten to departed.
     const groundOnly = new Map([['UA1094', { reg: 'N1', origin: 'DEN', dest: 'LAX', seenAtMs: (t + 3600) * 1000, airborneAtMs: null }]]);
-    expect(computeMetrics(overlayHubBoards({ DEN: [fl] }, groundOnly, (t + 6 * 3600) * 1000)).cancellationsLikely).toBe(1);
+    expect(overlayHubBoards({ DEN: [fl] }, groundOnly, (t + 6 * 3600) * 1000).DEN[0].status.generic.status.text).toBe('canceled_uncertain');
     const once = overlayHubBoards({ DEN: [fl] }, here, (t + 6 * 3600) * 1000);
     const twice = overlayHubBoards(once, here, (t + 6 * 3600) * 1000);
     expect(twice.DEN).toBe(once.DEN);
+    expect(twice.DEN[0].status.generic.status.text).toBe('departed');
     expect(computeMetrics(twice).cancellations).toBe(0);
   });
 

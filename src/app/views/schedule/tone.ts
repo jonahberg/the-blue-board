@@ -57,7 +57,6 @@ export const STATUS_TONE: Record<string, string> = {
   enroute: 'text-bb-ok',
   landed: 'text-bb-ok',
   canceled: 'text-destructive',
-  warn: 'text-bb-warn',
   diverted: 'text-bb-warn',
   unknown: 'text-muted-foreground',
 };
@@ -75,7 +74,6 @@ export const STATUS_PILL: Record<string, string> = {
   enroute: 'border-bb-ok/40 bg-bb-ok/10 text-bb-ok',
   landed: 'border-bb-ok/40 bg-bb-ok/10 text-bb-ok',
   canceled: 'border-destructive/50 bg-destructive/15 text-destructive',
-  warn: 'border-bb-warn/40 bg-bb-warn/15 text-bb-warn',
   diverted: 'border-bb-warn/40 bg-bb-warn/15 text-bb-warn',
   unknown: 'border-border text-muted-foreground',
 };

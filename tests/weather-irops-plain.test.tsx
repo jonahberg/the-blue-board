@@ -42,8 +42,8 @@ vi.mock('../src/app/state/weather', () => ({
 vi.mock('../src/lib/irops-client.js', () => ({
   countIropsFromBoards: () => ({
     cancellations: 2,
-    cancellationsLikely: 0,
-    likelyCanceledSeenFlying: 0,
+   
+   
     delayed30: 3,
     delayed60: 1,
     diversions: 0,
@@ -86,14 +86,14 @@ describe('IROPS block: hub codes in its live region stay text', () => {
 
   it('the server path prints its coverage line as text', () => {
     const hub = (ageH: number) => ({
-      total: 300, operated: 150, onTime: 130, cancellations: 1, cancellationsLikely: 0, likelyCanceledSeenFlying: 0,
+      total: 300, operated: 150, onTime: 130, cancellations: 1,
       delayed30: 10, delayed60: 4, diversions: 0,
       generatedAt: NOW_SEC - ageH * H, dataAgeSec: ageH * H, ageSec: ageH * H,
       coverageGapSec: ageH * H, boardDayOffset: 0, boardDayEndSec: NOW_SEC + 6 * H,
       departureTimesSeen: 200, departedWithoutTime: 0, pastDueUntimed: 0, holdsInferred: true,
     });
     st.data = {
-      score: 8.4, cancellations: 3, cancellationsLikely: 0, likelyCanceledSeenFlying: 0,
+      score: 8.4, cancellations: 3,
       delayed30: 30, delayed60: 12, diversions: 0, totalFlights: 900,
       hubMetrics: { ORD: hub(0.5), DEN: hub(0.5), LAX: hub(4) },
     };

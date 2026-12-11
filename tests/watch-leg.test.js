@@ -16,7 +16,7 @@ describe('watch-rules: phases', () => {
       departed: ['Departed', 'departed', 'En Route', 'En route', 'en-route', 'Enroute', 'Approaching', 'airborne', 'active'],
       landed: ['Landed', 'landed', 'Arrived', 'arrived'],
       cancelled: ['Canceled', 'cancelled', 'CANCELED'],
-      likely_canceled: ['Likely Canceled', 'canceled_uncertain', 'CanceledUncertain'],
+      likely_canceled: ['No update', 'no update', 'Likely Canceled', 'canceled_uncertain', 'CanceledUncertain'],
       diverted: ['Diverted'],
       unknown: ['', 'Unknown', 'N/A', '—', null, undefined],
     };
@@ -29,7 +29,8 @@ describe('watch-rules: phases', () => {
     expect(['departed', 'enroute'].map(phaseOfStatusKey)).toEqual(['departed', 'departed']);
     expect(phaseOfStatusKey('landed')).toBe('landed');
     expect(phaseOfStatusKey('canceled')).toBe('cancelled');
-    expect(phaseOfStatusKey('canceled_uncertain')).toBe('likely_canceled');
+    // The classifier never returns a 'canceled_uncertain' key: its "No update" row is 'unknown'.
+    expect(phaseOfStatusKey('canceled_uncertain')).toBe('unknown');
     expect(phaseOfStatusKey('unknown')).toBe('unknown');
   });
   it('forward only; never into or out of unknown; terminal is terminal', () => {

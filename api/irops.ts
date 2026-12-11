@@ -9,7 +9,7 @@ import { getStartOfHubDay, defaultSchedDayOffset } from '../src/lib/hubTz.js';
 import {
   HUB_READING_STALE_MS, boardAsOfMs, boardCoverageGapSec, boardLacksActualTimes, hubBoardCoverage, operatedOutcome,
 } from '../src/lib/hub-health.js';
-import { cancellationKind } from '../src/lib/cancellation.js';
+import { cancellationKind, isCanceledUncertainStatus } from '../src/lib/cancellation.js';
 import { applySightingsToBoard } from '../src/lib/reg-overlay.js';
 import { awaitRegSightings, type SightingRecord } from './_reg-sightings.js';
 
@@ -93,12 +93,8 @@ async function fetchHubFromScheduleAPI(hub: string, timestamp: number): Promise<
 
 interface HubMetric {
   total: number;
-  /** Confirmed + likely (unconfirmed, not seen flying) — the number the score weights ×3. */
+  /** Confirmed cancellations — the number the score weights ×3. */
   cancellations: number;
-  /** The unconfirmed part of `cancellations`: AeroDataBox "Likely Canceled", not seen flying. */
-  cancellationsLikely: number;
-  /** "Likely Canceled" rows the live feed saw fly — not cancellations, not in the score. */
-  likelyCanceledSeenFlying: number;
   delayed30: number;
   delayed60: number;
   diversions: number;
@@ -139,14 +135,9 @@ interface WorstDelay {
   delay: number;
 }
 
-// Cancellations come from src/lib/cancellation.js cancellationKind(), the same rule the boards use.
-// 'canceled_uncertain' is AeroDataBox's soft-cancel state ("Likely Canceled"); it groups under
-// Canceled everywhere else in the UI, so it still counts here — except (v1.12.0) when it is not a
-// cancellation at all: a row the live feed saw fly has been rewritten to departed by the sightings
-// overlay before it gets here (at 22:54Z on Oct 3 2026, 38 of the 45 uncertain departures had been
-// seen airborne; Sep 30 – Oct 2 carried 130–150 uncertain a day against 0–3 confirmed), and a row
-// with a real departure time operated (the board already shows it Departed). What is left is reported twice: inside `cancellations`, and on its own
-// as `cancellationsLikely`, so the Delays tab can say how many are unconfirmed.
+// Cancellations come from src/lib/cancellation.js cancellationKind(), the same rule the boards use:
+// confirmed cancellations only. AeroDataBox's 'canceled_uncertain' is the provider having no word on
+// the flight ("No update" on the board), not a cancellation.
 
 // F073: a flight "held on the ground" during a ground stop keeps a pre-departure
 // status (scheduled/delayed) with NO real departure while its scheduled time slides
@@ -237,7 +228,8 @@ function boardTimeCounts(flights: any[], clockSec: number) {
     const status = fl.status?.generic?.status?.text?.toLowerCase() || '';
     const hasDepTime = Boolean(fl.time?.real?.departure || fl.time?.estimated?.departure);
     if (hasDepTime) { departureTimesSeen++; continue; }
-    if (cancellationKind(fl)) continue;
+    // A cancellation, or a flight the provider has no word on ("No update"), is not a hold.
+    if (cancellationKind(fl) || isCanceledUncertainStatus(fl.status)) continue;
     if (DEPARTED_STATUS.has(status)) departedWithoutTime++;
     else if (fl.time?.scheduled?.departure && clockSec - fl.time.scheduled.departure > 30 * 60) pastDueUntimed++;
   }
@@ -245,7 +237,8 @@ function boardTimeCounts(flights: any[], clockSec: number) {
 }
 
 function overdueDelayMinutes(fl: any, status: string, clockSec: number): number {
-  if (cancellationKind(fl) !== null) return 0;
+  // Never a delay from the clock alone for a flight the provider has no word on ("No update").
+  if (cancellationKind(fl) !== null || isCanceledUncertainStatus(fl.status)) return 0;
   if (status === 'departed' || status === 'en-route' || status === 'landed' || status === 'diverted') return 0;
   if (fl.time?.real?.departure) return 0;
   const schedT = fl.time?.scheduled?.departure;
@@ -283,7 +276,7 @@ export function computeMetrics(
     const day = boardDayByHub[hub] ?? null;
     const coverageGapSec = boardCoverageGapSec({ generatedAtSec: generatedAt, dayEndSec: day?.endSec ?? null, nowSec });
     hubMetrics[hub] = {
-      total: flights.length, cancellations: 0, cancellationsLikely: 0, likelyCanceledSeenFlying: 0,
+      total: flights.length, cancellations: 0,
       delayed30: 0, delayed60: 0, diversions: 0, operated: 0, onTime: 0, generatedAt, dataAgeSec,
       ageSec: dataAgeSec, coverageGapSec, boardDayOffset: day ? day.dayOffset : null, boardDayEndSec: day ? day.endSec : null,
       ...timeCounts, holdsInferred,
@@ -291,11 +284,9 @@ export function computeMetrics(
 
     for (const fl of flights) {
       const status = fl.status?.generic?.status?.text?.toLowerCase() || '';
-      if (fl._source?.seenAirborne) hubMetrics[hub].likelyCanceledSeenFlying++;
       const cancelled = cancellationKind(fl);
       if (cancelled) {
         hubMetrics[hub].cancellations++;
-        if (cancelled === 'likely') hubMetrics[hub].cancellationsLikely++;
         continue;
       }
       if (status === 'diverted') hubMetrics[hub].diversions++;
@@ -328,15 +319,13 @@ export function computeMetrics(
     }
   }
 
-  let cancellations = 0, cancellationsLikely = 0, likelyCanceledSeenFlying = 0, delayed30 = 0, delayed60 = 0, diversions = 0;
+  let cancellations = 0, delayed30 = 0, delayed60 = 0, diversions = 0;
   const worstDelays: WorstDelay[] = [];
 
   for (const { fl, clockSec, holdsInferred } of allRows) {
     const status = fl.status?.generic?.status?.text?.toLowerCase() || '';
-    if (fl._source?.seenAirborne) likelyCanceledSeenFlying++;
     const cancelled = cancellationKind(fl);
     if (cancelled) cancellations++;
-    if (cancelled === 'likely') cancellationsLikely++;
     // F017: a diverted flight is weighted once, as a diversion. It normally has a (late) real
     // departure, so without this early-out it would also fall into the delay buckets below and
     // score diversions*2 + delayed60*2 = 4 points — more than a cancellation (×3).
@@ -395,8 +384,6 @@ export function computeMetrics(
     score: parseFloat(score.toFixed(1)),
     totalFlights,
     cancellations,
-    cancellationsLikely,
-    likelyCanceledSeenFlying,
     delayed30,
     delayed60,
     diversions,
@@ -435,7 +422,7 @@ export function getHubBoardDay(hub: string, now: Date = new Date()): HubBoardDay
 
 /**
  * The seen-airborne override (src/lib/reg-overlay.js) over every hub's departures board, so a
- * "Likely Canceled" flight the live feed saw fly is never scored as a cancellation. /api/schedule
+ * "No update" flight the live feed saw fly counts as the departure it was. /api/schedule
  * already overlays the boards it serves, but this copy can be up to an hour old on the CDN and the
  * per-hub fallback older still; re-applying with this instance's sightings is idempotent.
  * Non-mutating: hubCache keeps the boards exactly as /api/schedule served them.

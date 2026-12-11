@@ -2,7 +2,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const upsertMock = vi.fn(async () => ({ error: null }));
 const gtMock = vi.fn(async () => ({ data: [], error: null }));
-const selectMock = vi.fn(() => ({ gt: gtMock }));
+// The read is select → gt → order → range (paged past PostgREST's row cap); gtMock answers each
+// page, orderMock and rangeMock record how it was ordered and which page was asked for.
+const rangeMock = vi.fn();
+const orderMock = vi.fn();
+const selectMock = vi.fn(() => ({
+  gt: (column, value) => ({
+    order: (...orderArgs) => {
+      orderMock(...orderArgs);
+      return { range: (from, to) => { rangeMock(from, to); return gtMock(column, value); } };
+    },
+  }),
+}));
 vi.mock('../api/_supabase.js', () => ({
   getSupabase: () => ({
     from: () => ({
@@ -28,6 +39,8 @@ beforeEach(() => {
   gtMock.mockReset();
   gtMock.mockImplementation(async () => ({ data: [], error: null }));
   selectMock.mockClear();
+  rangeMock.mockClear();
+  orderMock.mockClear();
   // The module no-ops entirely without a Supabase URL (the unconfigured guard) — these
   // tests exercise the configured path; the guard has its own describe block below.
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://test.supabase.co');
@@ -102,6 +115,44 @@ describe('peek + kick', () => {
     // The cutoff must sit ~36h before "now" — pin it against widening/removing the window.
     expect(cutoffMs).toBeGreaterThanOrEqual(before - 36 * 3600e3 - 5000);
     expect(cutoffMs).toBeLessThanOrEqual(after - 36 * 3600e3 + 5000);
+  });
+  // 36 hours of United flight numbers is several thousand rows; an unpaged read returns 1,000.
+  const sightingRows = (from, n) => Array.from({ length: n }, (_, i) => ({
+    flight_key: `UA${from + i + 1}`, reg: 'N12345', origin: 'DEN', dest: 'SHR', seen_at: new Date(123456789).toISOString(),
+  }));
+  /** Answers each page from the range it was asked for: `total` rows, `fail` = the `from` that errors. */
+  const pagedTable = (total, { fail = -1, hold = null } = {}) => async () => {
+    const [from] = rangeMock.mock.lastCall;
+    if (from > 0 && hold) await hold;
+    if (from === fail) return { data: null, error: { message: 'timeout' } };
+    return { data: sightingRows(from, Math.max(0, Math.min(1000, total - from))), error: null, count: total };
+  };
+
+  it('reads 4,021 rows complete in two round trips: one page with the exact count, then the other four at once', async () => {
+    let release;
+    const hold = new Promise((resolve) => { release = resolve; });
+    gtMock.mockImplementation(pagedTable(4021, { hold }));
+    const loading = kickRegSightingsRefresh();
+    // All four remaining pages are asked for before any of them answers.
+    await vi.waitFor(() => expect(rangeMock).toHaveBeenCalledTimes(5));
+    release();
+    const map = await loading;
+    expect(map.size).toBe(4021);
+    expect(map.has('UA4021')).toBe(true);
+    expect(rangeMock.mock.calls).toEqual([[0, 999], [1000, 1999], [2000, 2999], [3000, 3999], [4000, 4999]]);
+    expect(orderMock.mock.calls).toEqual(Array(5).fill(['flight_key', { ascending: true }]));
+    expect(selectMock.mock.calls[0][1]).toEqual({ count: 'exact' });
+  });
+  it('a later page that fails keeps every other page, with one warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    gtMock.mockImplementation(pagedTable(4021, { fail: 2000 }));
+    const map = await kickRegSightingsRefresh();
+    expect(map.size).toBe(3021);
+    expect(map.has('UA2001')).toBe(false);
+    expect(map.has('UA4021')).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0].join(' '))).toMatch(/page 3.*timeout/);
+    warn.mockRestore();
   });
   it('a failed load caches an empty map (no hammering) and never throws', async () => {
     gtMock.mockResolvedValueOnce({ data: null, error: { message: 'down' } });
@@ -214,10 +265,28 @@ describe('airborne_at (sql/016)', () => {
       error: null,
     });
     const map = await kickRegSightingsRefresh();
-    expect(selectMock).toHaveBeenCalledWith('flight_key, reg, origin, dest, seen_at, airborne_at');
+    expect(selectMock).toHaveBeenCalledWith('flight_key, reg, origin, dest, seen_at, airborne_at', { count: 'exact' });
     expect(map.get('UA1094').airborneAtMs).toBe(4e12);
     expect(map.get('UA1094').seenAtMs).toBe(5e12);
     expect(map.get('UA2000').airborneAtMs).toBeNull();
+  });
+
+  it('a DB without the column is found out once, on the first page: the later pages ask the old shape directly', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const row = (key) => ({ flight_key: key, reg: 'N1', origin: 'ORD', dest: 'DEN', seen_at: new Date(5e12).toISOString() });
+    gtMock
+      .mockResolvedValueOnce({ data: null, error: { code: '42703', message: 'column reg_sightings.airborne_at does not exist' } })
+      .mockResolvedValueOnce({ data: Array.from({ length: 1000 }, (_, i) => row(`UA${i + 1}`)), error: null, count: 1001 })
+      .mockResolvedValueOnce({ data: [row('UA1001')], error: null, count: 1001 });
+    const map = await kickRegSightingsRefresh();
+    expect(selectMock.mock.calls.map((c) => c[0])).toEqual([
+      'flight_key, reg, origin, dest, seen_at, airborne_at',
+      'flight_key, reg, origin, dest, seen_at',
+      'flight_key, reg, origin, dest, seen_at',
+    ]);
+    expect(rangeMock.mock.calls).toEqual([[0, 999], [0, 999], [1000, 1999]]);
+    expect(map.size).toBe(1001);
+    warn.mockRestore();
   });
 
   it('the loader survives a DB without the column: retries the old select, every airborneAtMs null', async () => {
@@ -231,6 +300,8 @@ describe('airborne_at (sql/016)', () => {
       'flight_key, reg, origin, dest, seen_at',
     ]);
     expect(map.get('UA1094')).toEqual({ reg: 'N1', origin: 'ORD', dest: 'DEN', seenAtMs: 5e12, airborneAtMs: null });
+    // The column is dropped once, for the first page; later pages are asked in the old shape directly.
+    expect(orderMock).toHaveBeenCalledWith('flight_key', { ascending: true });
     warn.mockRestore();
   });
 });

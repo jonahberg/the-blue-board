@@ -3,9 +3,10 @@
  * The schedule board's stat strip, rendered (Nov 2026).
  *
  * ORD departures on Nov 10 2026, 16:54 CST, read "14 CANCELED" and "89 UNCATEGORIZED" on a
- * 91%-on-time day. All 14 were the provider's unconfirmed "Likely Canceled", and every
- * "uncategorized" row printed "Departed" on the board beneath it (live-feed-confirmed, no
- * provider time). The counts below are that board's, through the fixed `board-stats.js`.
+ * 91%-on-time day. All 14 were the provider's unconfirmed "CanceledUncertain" (no word on the
+ * flight, not a cancellation), and every "uncategorized" row printed "Departed" on the board
+ * beneath it (live-feed-confirmed, no provider time). The counts below are that board's, through
+ * the fixed `board-stats.js`.
  */
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -58,9 +59,8 @@ const ORD_DEP: BoardModel['stats'] = {
   untimed: 88,
   inAir: 0,
   upcoming: 191,
-  canceled: 14,
-  canceledUncertain: 14,
-  canceledConfirmed: 0,
+  canceled: 0,
+  noUpdate: 14,
   presumed: 175,
   operated: 165,
   otp: 91,
@@ -74,9 +74,8 @@ const ORD_ARR: BoardModel['stats'] = {
   untimed: 0,
   inAir: 73,
   upcoming: 128,
-  canceled: 19,
-  canceledUncertain: 19,
-  canceledConfirmed: 0,
+  canceled: 0,
+  noUpdate: 19,
   presumed: 285,
   operated: 116,
   otp: 97,
@@ -98,12 +97,12 @@ function cardFor(label: string): HTMLElement {
 }
 
 describe('ScheduleStats — desktop', () => {
-  it('headlines confirmed cancellations and carries the unconfirmed ones as a quieter figure', () => {
-    renderStrip(ORD_DEP, 'departures');
+  it('counts confirmed cancellations only; flights past their time with no update ride as a chip', () => {
+    const { container } = renderStrip(ORD_DEP, 'departures');
     const canceled = cardFor('Canceled');
     expect(within(canceled).getByText('0')).toBeTruthy();
-    // On the label's line, so the card row keeps its height.
-    expect(within(canceled).getByText(/\+14 unconfirmed/)).toBeTruthy();
+    expect(container.textContent).not.toMatch(/unconfirmed/);
+    expect(container.textContent).toContain('14 no update');
     // A calm zero is not painted as an alarm.
     expect(within(canceled).getByText('0').className).toMatch(/\btext-muted-foreground\b/);
     // The explanation that bridges to the rows' wording is the label's own (a title= never shows
@@ -114,7 +113,10 @@ describe('ScheduleStats — desktop', () => {
   it('on a touch screen a tap on a card label opens its explanation (title= never showed there)', async () => {
     touchScreen();
     renderStrip(ORD_DEP, 'departures');
-    expect(await explanationOf('Canceled')).toContain('“Likely Canceled”');
+    expect(await explanationOf('Canceled')).toMatch(/confirmed canceled/);
+    cleanup();
+    renderStrip(ORD_DEP, 'departures');
+    expect(await explanationOf(/14 no update/)).toMatch(/does not guess/);
     cleanup();
     renderStrip(ORD_DEP, 'departures');
     expect(await explanationOf('Departed · not timed')).toMatch(/not scored on time or late/);
@@ -145,10 +147,11 @@ describe('ScheduleStats — desktop', () => {
 
   it('every row is on a card: the visible counts reconcile with the total', () => {
     const { container } = renderStrip(ORD_DEP, 'departures');
-    const presumed = ORD_DEP.presumed; // in the chip under the cards
-    expect(container.textContent).toContain(`${presumed} presumed departed`);
+    // presumed and no update are the chips under the cards
+    expect(container.textContent).toContain(`${ORD_DEP.presumed} presumed departed`);
+    expect(container.textContent).toContain(`${ORD_DEP.noUpdate} no update`);
     const s = ORD_DEP;
-    expect(s.onTime + s.late + s.untimed + s.canceled + s.inAir + s.upcoming + s.presumed + s.uncategorized).toBe(s.total);
+    expect(s.onTime + s.late + s.untimed + s.canceled + s.inAir + s.upcoming + s.presumed + s.noUpdate + s.uncategorized).toBe(s.total);
   });
 });
 
@@ -159,7 +162,7 @@ describe('ScheduleStats — phone grid', () => {
     // total + on-time (2 wide) + on time, late, not timed, canceled, upcoming = 8 slots.
     expect(grid.children).toHaveLength(7);
     expect(within(grid).getByText('Not timed')).toBeTruthy();
-    expect(within(grid).getByText('+14 unconfirmed')).toBeTruthy();
+    expect(container.textContent).toContain('14 no update');
     expect(grid.querySelectorAll('[aria-hidden="true"].bg-card')).toHaveLength(0);
   });
 
