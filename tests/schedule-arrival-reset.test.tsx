@@ -2,14 +2,14 @@
 /**
  * Ruling 9 for the Schedule board (links everywhere, part 2): a hub link that arrives at Schedule
  * from another tab ends where a cold load of the same address ends, even when the reader left the
- * board dirty (filters set, Arrivals showing, an "Ask the board" answer applied).
+ * board dirty (filters set, Arrivals showing).
  *
  * Both arms run the real ScheduleView on the real UiProvider, ScheduleProvider and FollowProvider,
  * with `useDeepLinks` wired as Dashboard.tsx wires it (the cold load's reader) and the view kept
  * mounted once visited, as Dashboard.tsx keeps it. The state compared is what the view itself
  * shows: the board (hub, direction, day), every filter control, the search box, the sort (a cold
- * load is Time ascending, the one sort with the NOW line and the scroll to it), the rows it paints
- * and the ask answer.
+ * load is Time ascending, the one sort with the NOW line and the scroll to it) and the rows it
+ * paints.
  *
  * What is stubbed: the schedule API (a small fixed board per hub and direction), the live feed,
  * the fleet, weather, IROPS and watch stores. Not covered: the rest of Dashboard.tsx, a real page
@@ -17,8 +17,7 @@
  *
  * Also pinned: a hub link followed while Schedule is showing changes the board and keeps the
  * reader's status, type and search (ruling 2; the new board still resets its four board filters,
- * as any board change does), and the error boundary's remount does not replay the last arrival's
- * reset over an answer applied since.
+ * as any board change does).
  */
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -31,7 +30,6 @@ vi.setConfig({ testTimeout: 20_000 });
 
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { DashLink } from '../src/app/features/DashLink';
-import { __peekAskStateForTests, __resetAskStateForTests, setAskResult } from '../src/app/state/ask';
 import { useDeepLinks } from '../src/app/state/deep-links';
 import { FollowProvider } from '../src/app/state/follow-link';
 import { ScheduleProvider, boardKey, useSchedule } from '../src/app/state/schedule';
@@ -113,10 +111,9 @@ function board({ hub, dir, timestamp }: { hub: string; dir: string; timestamp: n
   };
 }
 
-const seen: { ui: UiValue | null; schedule: ScheduleValue | null; remount: (() => void) | null } = {
+const seen: { ui: UiValue | null; schedule: ScheduleValue | null } = {
   ui: null,
   schedule: null,
-  remount: null,
 };
 
 /** Dashboard.tsx's deep-link wiring and its keep-mounted-once-visited Schedule view. */
@@ -127,9 +124,6 @@ function Shell({ href }: { href: string }) {
   seen.schedule = schedule;
   const { setCurrent } = schedule;
   const [visited, setVisited] = useState<Set<TabId>>(() => new Set<TabId>([ui.tab]));
-  // The error boundary's "Try again" remounts the view under a new key.
-  const [generation, setGeneration] = useState(0);
-  seen.remount = () => setGeneration((g) => g + 1);
   useEffect(() => {
     setVisited((current) => (current.has(ui.tab) ? current : new Set(current).add(ui.tab)));
   }, [ui.tab]);
@@ -151,7 +145,7 @@ function Shell({ href }: { href: string }) {
       <DashLink href={href}>follow</DashLink>
       {visited.has('schedule') || ui.tab === 'schedule' ? (
         <div data-testid="schedule-panel" hidden={ui.tab !== 'schedule'}>
-          <ScheduleView key={generation} />
+          <ScheduleView />
         </div>
       ) : null}
     </>
@@ -173,7 +167,7 @@ function mountAt(url: string, href: string) {
   );
 }
 
-/** Let the board load, the 120 ms filter debounce run and the ask settle. */
+/** Let the board load and the 120 ms filter debounce run. */
 async function settle() {
   for (let i = 0; i < 3; i += 1) {
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 150)));
@@ -199,7 +193,6 @@ function state() {
     risk: control('sched-risk'),
     sort: sortedBy(panel),
     rows: panel ? [...panel.querySelectorAll('[data-flight-row]')].map((row) => row.getAttribute('data-flight-row')) : null,
-    ask: __peekAskStateForTests().result,
   };
 }
 
@@ -241,7 +234,6 @@ async function cold(address: string) {
   await settle();
   const result = state();
   cleanup();
-  __resetAskStateForTests();
   return result;
 }
 
@@ -312,7 +304,6 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  __resetAskStateForTests();
   window.localStorage.clear();
   window.sessionStorage.clear();
 });
@@ -321,7 +312,6 @@ afterEach(() => {
   cleanup();
   seen.ui = null;
   seen.schedule = null;
-  seen.remount = null;
   scrolls.length = 0;
 });
 
@@ -344,7 +334,6 @@ describe('a hub link arriving at Schedule ends where a cold load of its address 
       routeType: 'All Routes',
       wifi: 'All WiFi',
       sort: 'Time ascending',
-      ask: null,
     });
     expect(coldState.rows).toEqual(['UA210', 'UA211', 'UA212', 'UA213']);
   });
@@ -382,40 +371,6 @@ describe('a hub link arriving at Schedule ends where a cold load of its address 
     await follow();
 
     expect(state()).toEqual(coldState);
-  });
-
-  it('from Stats, with an answer to "Ask the board" applied on that same board: the answer goes', async () => {
-    const coldState = await cold('/?tab=schedule&hub=DEN');
-
-    mountAt('/?tab=schedule&hub=DEN', '/?tab=schedule&hub=DEN');
-    await settle();
-    act(() => {
-      setAskResult({ view: 'schedule', filters: { hub: 'DEN', direction: 'departures', status: 'canceled' } }, 'rules');
-    });
-    await settle();
-    expect(state().ask).not.toBeNull();
-    expect(state()).toMatchObject({ hub: 'DEN', status: 'Canceled' });
-
-    act(() => seen.ui!.setTab('stats'));
-    await follow();
-
-    expect(state()).toEqual(coldState);
-  });
-
-  it("another view's answer to \"Ask the board\" survives an arrival at a Schedule view already mounted", async () => {
-    mountAt('/#schedule', '/?tab=schedule&hub=DEN');
-    await settle();
-    act(() => seen.ui!.setTab('live'));
-    act(() => {
-      setAskResult({ view: 'live', filters: { starlink: true } }, 'rules');
-    });
-    const liveAnswer = __peekAskStateForTests().result;
-    expect(liveAnswer).toMatchObject({ view: 'live' });
-
-    await follow();
-
-    expect(seen.ui!.tab).toBe('schedule');
-    expect(__peekAskStateForTests().result).toEqual(liveAnswer);
   });
 
   it('on a first visit to Schedule: the view the link mounts lands as cold', async () => {
@@ -576,24 +531,5 @@ describe('what the arrival reset leaves alone', () => {
       wifi: 'All WiFi',
     });
     expect(seen.ui!.scheduleLink).toBeNull();
-  });
-
-  it("the error boundary's remount does not replay the last arrival over an answer applied since", async () => {
-    mountAt('/#stats', '/?tab=schedule&hub=DEN');
-    await settle();
-    await follow();
-    expect(seen.ui!.scheduleLink?.seq).toBe(1);
-
-    act(() => {
-      setAskResult({ view: 'schedule', filters: { hub: 'DEN', direction: 'departures', status: 'canceled' } }, 'rules');
-    });
-    await settle();
-    expect(state()).toMatchObject({ status: 'Canceled' });
-
-    act(() => seen.remount!());
-    await settle();
-
-    expect(state().ask).not.toBeNull();
-    expect(state()).toMatchObject({ hub: 'DEN', status: 'Canceled', rows: ['UA212'] });
   });
 });

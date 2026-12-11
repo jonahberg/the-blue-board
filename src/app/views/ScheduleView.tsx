@@ -14,9 +14,8 @@
  *  - The board loads from an effect keyed on the selection, so a deep link (`?hub=DEN`), the
  *    search palette's `goto` and a click on the hub select all take the same path.
  *  - A hub link that ARRIVES here from another tab or an overlay (`scheduleLink`, a new `seq`)
- *    clears every filter, both copies, and Schedule's own "Ask the board" answer (never another
- *    view's), so the board lands where a cold load of `/?tab=schedule&hub=DEN` lands (the links
- *    plan, ruling 9). It also puts the sort back to Time ascending, where a cold load starts: the
+ *    clears every filter, both copies, so the board lands where a cold load of
+ *    `/?tab=schedule&hub=DEN` lands (the links plan, ruling 9). It also puts the sort back to Time ascending, where a cold load starts: the
  *    one sort with the NOW line and the scroll to it (Fleet keeps its sort, which anchors
  *    nothing). The follow has already set the board itself. A hub link followed while Schedule is
  *    showing does not bump `seq`: the status, type and search filters and the sort stay (ruling
@@ -53,7 +52,6 @@ import type { BoardDirection, EquipmentSwap } from '../state/schedule';
 import { useUi } from '../state/ui';
 import { useWatch } from '../state/watch';
 import { useWeather } from '../state/weather';
-import { AskChips } from '../features/AskChips';
 import { ScheduleControls } from './schedule/ScheduleControls';
 import { ScheduleStats } from './schedule/ScheduleStats';
 import { ScheduleTable } from './schedule/ScheduleTable';
@@ -61,7 +59,6 @@ import type { EmptyReason, ScheduleTableHandle } from './schedule/ScheduleTable'
 import { StalenessBanner } from './schedule/StalenessBanner';
 import type { BoardCondition } from './schedule/StalenessBanner';
 import { SwapSummary } from './schedule/SwapSummary';
-import { useAskSchedule } from './schedule/useAskSchedule';
 import { EMPTY_FILTERS, aircraftOptions, useBoardModel } from './schedule/useBoardModel';
 import type { BoardFilters, RowModel, SortColumn } from './schedule/useBoardModel';
 
@@ -132,16 +129,11 @@ export default function ScheduleView() {
     setFilters((prev) => ({ ...prev, ...CONTEXTUAL_FILTERS }));
   }, [hub, dir, day]);
 
-  // "Ask the board" (⌘K). Called after the reset above, so the filters it sets survive the board change.
-  const ask = useAskSchedule({ hub, dir, day, setCurrent: schedule.setCurrent, filters, setFilters });
-
   // A hub link arrived from another tab (`scheduleLink`; contract: act on a new `seq` only, keyed
   // on `seq`, never `hub`). Every filter goes, both copies, not only status, type and search: on
   // a board already showing that hub, Departures and its default day, nothing else resets the four
   // contextual filters. The sort goes back to Time ascending, where a cold load starts and the only
-  // sort with the NOW line. Schedule's own answer to "Ask the board" goes too, and only Schedule's:
-  // the store holds one answer for whichever view asked, and a Live answer must survive a link
-  // followed out of Live (as Fleet guards its own, `askActive`).
+  // sort with the NOW line.
   //
   // A cold load of today's board scrolls to NOW, and so does an arrival. The store raises that
   // scroll itself only when a board loads fresh (`autoScroll`, the effect below), so an arrival at a
@@ -151,16 +143,15 @@ export default function ScheduleView() {
   //
   // The effect's first run skips the reset. The view is new then: the first arrival mounts it in
   // the same commit, or the error boundary's "Try again" remounts it. Its filters are empty by
-  // construction, and an answer re-applying itself in that same commit (`useAskSchedule`) must not
-  // be reset over. It still asks for the scroll: a first visit through a hub link to a board the
-  // idle preload already loaded (it raises no scroll) must land on NOW as a cold load does. A
+  // construction, so there is nothing to reset. It still asks for the scroll: a first visit
+  // through a hub link to a board the idle preload already loaded (it raises no scroll) must land
+  // on NOW as a cold load does. A
   // remount replays the last `seq`, so "Try again" on today's board may also scroll to NOW once;
   // that is accepted (it is where a fresh view of that board starts).
   const { scheduleLink } = ui;
   const seenLinkSeq = useRef(0);
   const linkEffectRan = useRef(false);
   const [arrivalScroll, setArrivalScroll] = useState<{ key: string } | null>(null);
-  const { active: askActive, clear: clearAsk } = ask;
   useEffect(() => {
     const fresh = !linkEffectRan.current;
     linkEffectRan.current = true;
@@ -171,8 +162,7 @@ export default function ScheduleView() {
     setFilters(EMPTY_FILTERS);
     setDebouncedFilters(EMPTY_FILTERS);
     setSort(DEFAULT_SORT);
-    if (askActive) clearAsk();
-  }, [scheduleLink, askActive, clearAsk]);
+  }, [scheduleLink]);
 
   const dayStartSec = useMemo(() => {
     if (!hub) return 0;
@@ -211,8 +201,6 @@ export default function ScheduleView() {
     nas: weather?.nas ?? null,
     hubOtp: hubHealth.byHub,
     iropsHubRates: irops.hubRates,
-    askFilter: ask.predicate,
-    askNarrowsStatus: ask.narrowsStatus,
   });
 
   const asOf = useMemo(
@@ -343,8 +331,7 @@ export default function ScheduleView() {
   const onClearFilters = useCallback(() => {
     setFilters(EMPTY_FILTERS);
     setDebouncedFilters(EMPTY_FILTERS);
-    ask.clear();
-  }, [ask.clear]);
+  }, []);
 
   return (
     // From `md` up there is no `h-full`: the toolbar and the seven stat cards are tall enough
@@ -373,18 +360,6 @@ export default function ScheduleView() {
         onDrawerOpen={setDrawerOpen}
         onRefresh={refresh}
         onJumpToNow={() => tableRef.current?.scrollToNow(true)}
-      />
-
-
-      <AskChips
-        view="schedule"
-        // The real count of rows on the board, once the board and the debounced filters have caught up.
-        count={board && !isLoading && ask.applied && filters === debouncedFilters ? model.rows.length : null}
-        singular={dir === 'arrivals' ? 'arrival' : 'departure'}
-        where={hub ? `at ${hub}` : undefined}
-        onRemove={ask.onRemove}
-        onClear={ask.onClear}
-        className="px-1"
       />
 
       {!hub ? (

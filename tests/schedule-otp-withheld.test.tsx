@@ -2,11 +2,11 @@
 /**
  * The schedule stat strip passes no verdict on the hub from a status-picked subset.
  *
- * "Late arrivals into denver" showed "Showing 8 arrivals at DEN · Late" over a strip reading
- * "0% On-Time ROUGH (5 operated)": true of the late rows, false of Denver. The board's own Status
- * select had the same flaw (Status: Departed on a departures board scored only the flights still in
- * the air). While either picks rows by outcome, the percentage and its word are withheld and the
- * counts stay; a filter that picks by aircraft keeps the percentage (it is a fact about that fleet).
+ * The board's Status select scored only what it left (Status: Departed on a departures board
+ * scored only the flights still in the air; "Late" arrivals read "0% On-Time ROUGH"): true of
+ * those rows, false of the hub. While it picks rows by outcome, the percentage and its word are
+ * withheld and the counts stay; a filter that picks by aircraft keeps the percentage (it is a fact
+ * about that fleet).
  */
 
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
@@ -25,7 +25,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { ScheduleStats } from '@/app/views/schedule/ScheduleStats';
 import { EMPTY_FILTERS, useBoardModel } from '@/app/views/schedule/useBoardModel';
 import type { BoardModel, BoardModelInput } from '@/app/views/schedule/useBoardModel';
-import { makeScheduleAskPredicate, withholdOtpWhenStatusFiltered } from '@/lib/ask-apply.js';
+import { withholdOtpWhenStatusFiltered } from '@/lib/board-stats.js';
 import { getStartOfHubDay } from '@/lib/hubTz.js';
 import { OTP_SEVERITY_LABEL } from '@/lib/schedule-row-model.js';
 
@@ -83,10 +83,9 @@ function input(patch: Partial<BoardModelInput> = {}): BoardModelInput {
 
 describe('withholdOtpWhenStatusFiltered', () => {
   const stats = { otp: 40, operated: 5, onTime: 2, late: 3 };
-  it('keeps the percentage with no status filter, withholds it under either kind', () => {
+  it('keeps the percentage with no status filter, withholds it under one', () => {
     expect(withholdOtpWhenStatusFiltered(stats, {})).toEqual({ ...stats, otpWithheld: false });
     expect(withholdOtpWhenStatusFiltered(stats, { statusFilter: 'landed' })).toEqual({ ...stats, otp: null, otpWithheld: true });
-    expect(withholdOtpWhenStatusFiltered(stats, { askStatus: true })).toEqual({ ...stats, otp: null, otpWithheld: true });
   });
 });
 
@@ -96,14 +95,7 @@ describe('the board model', () => {
     expect(result.current.stats).toEqual(expect.objectContaining({ total: 5, operated: 5, onTime: 2, late: 3, otp: 40, otpWithheld: false }));
   });
 
-  it('an ask for late arrivals keeps the counts and withholds the percentage', () => {
-    const askFilter = makeScheduleAskPredicate({ hub: 'DEN', direction: 'arrivals', status: 'delayed' }, 'arrivals') as BoardModelInput['askFilter'];
-    const { result } = renderHook(() => useBoardModel(input({ askFilter, askNarrowsStatus: true })));
-    expect(result.current.rows).toHaveLength(3);
-    expect(result.current.stats).toEqual(expect.objectContaining({ total: 3, operated: 3, onTime: 0, late: 3, otp: null, otpWithheld: true }));
-  });
-
-  it('the board\'s own Status select is treated the same way', () => {
+  it('the board\'s own Status select keeps the counts and withholds the percentage', () => {
     const { result } = renderHook(() => useBoardModel(input({ filters: { ...EMPTY_FILTERS, status: 'landed' } })));
     expect(result.current.stats).toEqual(expect.objectContaining({ otp: null, otpWithheld: true }));
   });

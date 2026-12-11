@@ -81,7 +81,7 @@ Living, data-driven pages that follow aviation's long-running stories — each w
 - **Sources tab** — Every upstream feed the dashboard uses, with its freshness and its licence credit, in one place
 - **Stats charts** — Utilization bars, a flight-phase donut, the hub-to-hub matrix and top routes, each colour-coded *and* labelled
 - **Jargon tooltips** — Hover any aviation term (IROPS, GDP, METAR, MVFR) for a plain-English definition
-- **Global search (⌘K)** — Jump to a flight, hub, fleet type or page from anywhere
+- **Global search (⌘K)** — Find a flight by flight number, tail number or route from anywhere
 
 ---
 
