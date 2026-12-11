@@ -114,11 +114,11 @@ describe('trimBoardRow', () => {
 });
 
 describe('hubBoardTotals', () => {
-  it('splits confirmed cancellations from likely ones and counts only recorded departures', () => {
+  it('counts confirmed cancellations only, and only recorded departures', () => {
     const totals = hubBoardTotals(ordBoard().flights, NOW_SEC);
     expect(totals.scheduled).toBe(16);
     expect(totals.canceled).toBe(1); // UA102, provider-confirmed
-    expect(totals.likelyCanceled).toBe(1); // UA5103, CanceledUncertain — never shown as confirmed
+    expect(totals).not.toHaveProperty('likelyCanceled'); // UA5103, CanceledUncertain: "No update", not a cancellation
     expect(totals.departed).toBe(3); // UA100, UA101, UA104 have real departure times
     expect(totals.onTime).toBe(2);
     expect(totals.late).toBe(1); // UA101 left 45 min late
@@ -145,7 +145,7 @@ describe('hubBoardTotals', () => {
     const board = [
       makeRow({ ident: 'UA5', sched: cst('12:00'), real: cst('12:10'), text: 'canceleduncertain', generic: 'canceled_uncertain' }),
     ];
-    expect(hubBoardTotals(board, NOW_SEC)).toMatchObject({ likelyCanceled: 0, canceled: 0, departed: 1 });
+    expect(hubBoardTotals(board, NOW_SEC)).toMatchObject({ canceled: 0, departed: 1 });
   });
 });
 
@@ -172,7 +172,7 @@ describe('buildHubBoardPayload', () => {
     });
     expect(body.flights).toHaveLength(HUB_BOARD_ROWS);
     expect(body.flights[0]._source.rawProviderBlob).toBeUndefined();
-    expect(body.totals.likelyCanceled).toBe(1);
+    expect(body.totals).not.toHaveProperty('likelyCanceled');
   });
 
   it('falls back to refreshed_at when the board carries no generatedAt', () => {

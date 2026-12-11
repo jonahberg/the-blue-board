@@ -1,5 +1,5 @@
 // v1.12.0 — /api/irops scores boards with the seen-airborne override applied, using sightings it
-// WAITS for (a cold lambda must not count every seen-flying Likely Canceled as a cancellation).
+// WAITS for (a cold lambda must not miss that a "No update" flight the feed saw fly departed).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const sightingsMock = vi.hoisted(() => ({ map: new Map(), calls: 0 }));
@@ -27,7 +27,7 @@ describe('/api/irops — seen-airborne override', () => {
     sightingsMock.calls = 0;
   });
 
-  it('a Likely Canceled ORD departure the feed saw fly is not a cancellation; the unseen one is, and is reported as likely', async () => {
+  it('a "No update" ORD departure the feed saw fly is a departure; neither it nor the unseen one is a cancellation', async () => {
     const nowSec = Math.floor(Date.now() / 1000);
     const schedDep = nowSec - 5 * 3600;
     const row = (ident, origin) => ({
@@ -38,7 +38,7 @@ describe('/api/irops — seen-airborne override', () => {
     });
     sightingsMock.map = new Map([
       ['UA1094', { reg: 'N12345', origin: 'ORD', dest: 'SFO', seenAtMs: (schedDep + 3 * 3600) * 1000, airborneAtMs: (schedDep + 3 * 3600) * 1000 }],
-      // Seen at ORD after its departure time, but only ever on the ground: still a likely cancellation.
+      // Seen at ORD after its departure time, but only ever on the ground: still "No update".
       ['UA2000', { reg: 'N54321', origin: 'ORD', dest: 'SFO', seenAtMs: (schedDep + 1 * 3600) * 1000, airborneAtMs: null }],
     ]);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
@@ -51,10 +51,15 @@ describe('/api/irops — seen-airborne override', () => {
     expect(res.statusCode).toBe(200);
     expect(sightingsMock.calls).toBe(1);
     expect(res.body.totalFlights).toBe(2);
-    expect(res.body.cancellations).toBe(1);
-    expect(res.body.cancellationsLikely).toBe(1);
-    expect(res.body.likelyCanceledSeenFlying).toBe(1);
-    expect(res.body.hubMetrics.ORD).toMatchObject({ cancellations: 1, cancellationsLikely: 1, likelyCanceledSeenFlying: 1 });
-    expect(res.body.score).toBe(150); // (1×3)/2 — before v1.12.0: (2×3)/2 = 300
+    // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
+    expect(res.body.cancellations).toBe(0);
+    expect(res.body).not.toHaveProperty('cancellationsLikely');
+    expect(res.body).not.toHaveProperty('likelyCanceledSeenFlying');
+    expect(res.body.hubMetrics.ORD).toMatchObject({ cancellations: 0 });
+    expect(res.body.hubMetrics.ORD).not.toHaveProperty('likelyCanceledSeenFlying');
+    expect(res.body.score).toBe(0);
+    // The overlay ran: the one the feed saw fly is now a departure (with no provider time); the
+    // unseen one is still "No update", which counts nowhere. Without the overlay this is 0.
+    expect(res.body.hubMetrics.ORD.departedWithoutTime).toBe(1);
   });
 });

@@ -98,9 +98,6 @@ if (root) {
         : [figure(`${t.otp}%`), document.createTextNode(' on time')],
       [figure(t.canceled), document.createTextNode(' canceled')],
     ];
-    if (t.likelyCanceled > 0) {
-      parts.push([figure(t.likelyCanceled), document.createTextNode(' likely canceled (unconfirmed)')]);
-    }
     if (t.partialPct !== null) parts.push([document.createTextNode(`board ${t.partialPct}% loaded`)]);
     parts.forEach((nodes, i) => {
       if (i > 0) truth.append(el('span', 'text-muted-foreground/60', ' · '));
@@ -109,7 +106,7 @@ if (root) {
       truth.append(group);
     });
     truth.title =
-      'Departed: flights with a recorded departure time. Presumed: the scheduled time passed over an hour ago without a live update. On time = within 30 minutes of schedule, of departures with a recorded time. "Likely canceled" is the provider\'s unconfirmed state; most such flights operate.';
+      'Departed: flights with a recorded departure time. Presumed: the scheduled time passed over an hour ago without a live update. On time = within 30 minutes of schedule, of departures with a recorded time. Canceled = confirmed by the schedule provider.';
     truth.hidden = false;
   };
 

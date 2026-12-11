@@ -211,12 +211,10 @@ export function observeFlight(flight, { dir, hub, observedAtSec }) {
   else if (isReal(dep.basis) || isReal(arr.basis) || MOVED_GENERIC.has(String(generic.text || '').toLowerCase()) || fixSec || seenAirborne) {
     outcome = 'operated';
   } else {
-    const kind = cancellationKind(flight, dir);
-    if (kind === 'confirmed') outcome = 'canceled';
-    else if (kind === 'likely') outcome = 'canceled_unconfirmed';
+    if (cancellationKind(flight) === 'confirmed') outcome = 'canceled';
   }
 
-  // The provider's word. The seen-airborne override rewrote a "Likely Canceled" row to departed; the
+  // The provider's word. The seen-airborne override rewrote a "No update" row to departed; the
   // provider still said CanceledUncertain, and that is what is stored (the outcome says it flew).
   const rawStatus = seenAirborne ? 'canceleduncertain' : String(flight?.status?.text || '').trim().toLowerCase();
   // Provider-sent tails only: a tail the overlay backfilled from the live feed (regSource
@@ -343,7 +341,7 @@ function mergeSide(eAt, eBasis, iAt, iBasis, incomingIsNewer) {
  *  - provider status: a word at least as settled, ties to the newer observation — 'arrived' never
  *    goes back to 'enroute', 'departed' never to 'canceleduncertain';
  *  - outcome: the strongest seen (diverted > operated > canceled > canceled_unconfirmed > unknown) —
- *    a flight seen flying is not later un-flown by a stale "Likely Canceled";
+ *    a flight seen flying is not later un-flown by a stale "No update";
  *  - tail / type / operator: the newer observation's non-empty value;
  *  - boards seen: OR; last_seen: the newest; final: recomputed from the merged row.
  *

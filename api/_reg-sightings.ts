@@ -125,23 +125,55 @@ export async function recordFeedSightings(parsedFlights: any[], nowMs = Date.now
 }
 
 const SIGHTINGS_COLUMNS = 'flight_key, reg, origin, dest, seen_at';
+/**
+ * PostgREST's default max-rows. 36 hours of United flight numbers is several thousand rows, and an
+ * unpaged read silently returns the first 1,000, so most flights get no live-feed evidence (LIVE
+ * badges, tracks, the seen-airborne override).
+ */
+const SIGHTINGS_PAGE_ROWS = 1000;
+const SIGHTINGS_MAX_PAGES = 12;
 
+/**
+ * Two round trips, so a cold load fits inside the callers' short waits (awaitRegSightings): the
+ * first page with the exact row count, then every other page at once. A later page that fails is
+ * left out and the rest kept; a first page that fails is a failed load.
+ */
 async function fetchSightingsMap(): Promise<Map<string, SightingRecord>> {
   const map = new Map<string, SightingRecord>();
   try {
     const supabase = getSupabase();
     const cutoff = new Date(Date.now() - SIGHTINGS_MAX_AGE_H * 3600e3).toISOString();
-    // A fresh time limit per query: the old-shape retry below is a second request.
-    const select = (columns: string) =>
-      boundedQuery<any>(supabase.from('reg_sightings').select(columns).gt('seen_at', cutoff), REG_SIGHTINGS_READ_TIMEOUT_MS);
-    let { data, error } = await select(airborneColumn ? `${SIGHTINGS_COLUMNS}, airborne_at` : SIGHTINGS_COLUMNS);
-    if (error && airborneColumn && isMissingAirborneColumn(error)) {
+    // A fresh time limit per request: each page, and the old-shape retry below, is its own query.
+    const page = (from: number, withCount = false) => {
+      const columns = airborneColumn ? `${SIGHTINGS_COLUMNS}, airborne_at` : SIGHTINGS_COLUMNS;
+      const table = supabase.from('reg_sightings');
+      const query = withCount ? table.select(columns, { count: 'exact' }) : table.select(columns);
+      return boundedQuery<any>(
+        query.gt('seen_at', cutoff).order('flight_key', { ascending: true }).range(from, from + SIGHTINGS_PAGE_ROWS - 1),
+        REG_SIGHTINGS_READ_TIMEOUT_MS,
+      );
+    };
+    let first: any = await page(0, true);
+    if (first.error && airborneColumn && isMissingAirborneColumn(first.error)) {
       // A database without sql/016: read the old shape (every airborneAtMs null → no override).
-      disableAirborneColumn(error);
-      ({ data, error } = await select(SIGHTINGS_COLUMNS));
+      disableAirborneColumn(first.error);
+      first = await page(0, true);
     }
-    if (error) throw new Error(error.message);
-    for (const row of (data || []) as any[]) {
+    if (first.error) throw new Error(first.error.message);
+    const rows: any[] = [...(first.data || [])];
+    const total = typeof first.count === 'number' ? first.count : rows.length;
+    const pages = Math.min(SIGHTINGS_MAX_PAGES, Math.ceil(total / SIGHTINGS_PAGE_ROWS));
+    const rest = await Promise.allSettled(
+      Array.from({ length: Math.max(0, pages - 1) }, (_, i) => page((i + 1) * SIGHTINGS_PAGE_ROWS)),
+    );
+    const failed: string[] = [];
+    rest.forEach((result, i) => {
+      const error = result.status === 'rejected' ? result.reason : result.value.error;
+      if (error) failed.push(`page ${i + 2}: ${error?.message || error}`);
+      else rows.push(...((result as PromiseFulfilledResult<any>).value.data || []));
+    });
+    if (failed.length) console.warn(`reg-sightings load: keeping ${rows.length} of ${total} rows; ${failed.join('; ')}`);
+    for (const row of rows) {
       const seenAtMs = Date.parse(row.seen_at);
       if (!row.flight_key || typeof row.reg !== 'string' || !row.reg || !Number.isFinite(seenAtMs)) continue;
       const airborne = row.airborne_at ? Date.parse(row.airborne_at) : NaN;
@@ -184,8 +216,8 @@ export function kickRegSightingsRefresh(): Promise<Map<string, SightingRecord>> 
 /**
  * For callers that already await I/O and score or alert on what they read — /api/irops and the
  * /api/flight-times snapshot tier (the watch-alerts cron's path) — a cold cache must not mean "no
- * sightings": on a fresh lambda that would count every seen-flying Likely Canceled as a
- * cancellation. Waits for the refresh up to `timeoutMs`, then returns whatever the cache holds.
+ * sightings": on a fresh lambda every flight the feed saw would read as unseen. Waits for the
+ * refresh up to `timeoutMs`, then returns whatever the cache holds.
  * Never throws; an unconfigured or failing Supabase yields an empty map, as peekRegSightings does.
  * /api/schedule keeps the non-blocking peek+kick contract: a board serve never waits on this.
  */

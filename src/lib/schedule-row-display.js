@@ -11,7 +11,7 @@
  *  1. `seenLanded` — the live feed had the aircraft airborne on this leg, then on the ground at
  *     the destination. Still asterisked (no provider landing time), but it is NOT "no live update";
  *     it is checked before `seen` because the Likely-Canceled override can set both.
- *  2. `seen` — the provider said Likely Canceled and the feed saw it fly.
+ *  2. `seen` — the provider had no word on it ("No update") and the feed saw it fly.
  *  3. `presumed` — the clock passed the scheduled time and nothing confirmed it.
  *
  * @param {{presumed?: boolean, seen?: boolean, seenLanded?: boolean}|null|undefined} status
@@ -32,7 +32,7 @@ export function statusEvidenceNote(status) {
     return {
       text: 'seen airborne',
       note: 'seen airborne by the live feed',
-      title: 'The schedule provider listed this flight as Likely Canceled, but the live flight feed saw it airborne',
+      title: 'The schedule provider had no word on this flight, but the live flight feed saw it airborne',
     };
   }
   if (status?.presumed) {

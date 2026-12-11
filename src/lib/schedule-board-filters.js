@@ -8,14 +8,8 @@ export function matchesScheduleFilters(fl, filterValues, ctx) {
     starlinkFilter, timeRangeFilter, riskFilter, searchFilter,
   } = filterValues;
 
-  // Status filter. canceled_uncertain ("Likely Canceled") groups under the
-  // Canceled filter per the dq-jul3 contract — it is a cancellation for
-  // filtering purposes, just an unconfirmed one.
-  if (statusFilter) {
-    const s = ctx.classify(fl);
-    const filterKey = s.key === 'canceled_uncertain' ? 'canceled' : s.key;
-    if (filterKey !== statusFilter) return false;
-  }
+  // Status filter.
+  if (statusFilter && ctx.classify(fl).key !== statusFilter) return false;
   // Aircraft filter
   if (aircraftFilter && fl.aircraft?.model?.code !== aircraftFilter) return false;
   // Fleet family filter

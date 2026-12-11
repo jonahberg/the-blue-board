@@ -98,7 +98,6 @@ export function chipLabel(fact) {
 
   if (head === 'cxl') {
     if (second === 'confirmed' && count) return `${count} canceled`;
-    if (second === 'unconfirmed' && count) return `${count} unconfirmed`;
     if (second && CODE_RE.test(second) && count) return `${second} ${count} canceled`;
   }
 

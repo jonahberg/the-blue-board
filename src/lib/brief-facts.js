@@ -935,11 +935,8 @@ export function buildBriefFacts(sources, { nowMs }) {
       material: `status:${net.level}${net.impairedHubs.length ? `:${[...net.impairedHubs].sort().join(',')}` : ''}`,
     });
 
-    // ── Cancellations: confirmed and unconfirmed are separate facts (docs/specs/irops-delay-measurement.md) ──
-    const total = Number(sources.irops.cancellations || 0);
-    const likely = Number(sources.irops.cancellationsLikely || 0);
-    const seenFlying = Number(sources.irops.likelyCanceledSeenFlying || 0);
-    const confirmed = Math.max(0, total - likely);
+    // ── Cancellations: confirmed ones only (src/lib/cancellation.js) ──
+    const confirmed = Number(sources.irops.cancellations || 0);
     // "today" or "yesterday" when the boards holding nearly all the departures agree: Tokyo Narita
     // and Guam (under 1%) sit on yesterday's board for six hours of the US day.
     const boardHubs = BRIEF_HUBS.filter((h) => Number(sources.irops.hubMetrics?.[h]?.total) > 0);
@@ -964,24 +961,6 @@ export function buildBriefFacts(sources, { nowMs }) {
         toneFloor: 'calm',
         // Never material under CONFIRMED_MATERIAL_FROM: the send threshold sits inside that band.
         material: confirmed < CONFIRMED_MATERIAL_FROM ? null : `cxl:${countBucket(confirmed)}`,
-      });
-    }
-    if (likely > 0) {
-      facts.push({
-        id: 'cxl.unconfirmed',
-        kind: 'cancellations',
-        // Stands on its own: the confirmed count beside it is often not sent (under 5).
-        statement:
-          `${likely} ${plural(likely, 'departure', 'departures')} from United's hubs ${plural(likely, 'is', 'are')} marked "likely canceled" by a flight-data provider but not confirmed. ` +
-          `That label is often wrong` + (seenFlying > 0 ? `: ${seenFlying} flights marked that way today were seen flying.` : '.'),
-        values: uniq([String(likely), numberWord(likely), seenFlying > 0 ? String(seenFlying) : null]),
-        at: iso(asOf.irops ?? nowMs),
-        link: { tab: 'schedule' },
-        // A caveat, not news (prompt rule 4): below every program, planned hub program and the
-        // confirmed count, so neither the model's list nor the template leads with it.
-        severity: 1,
-        toneFloor: 'calm',
-        material: `likely:${round(likely, 25)}`,
       });
     }
     for (const hub of BRIEF_HUBS) {
