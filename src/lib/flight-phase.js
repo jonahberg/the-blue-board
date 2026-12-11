@@ -52,7 +52,7 @@ export function getPhase(alt, vr, spd) {
  * On the ground: the feed says so, OR the telemetry does (under 100 ft and 50 kt — the
  * `getPhase()` Ground rule). One definition for every count on every tab, and for the
  * server's sightings writer (src/lib/reg-overlay.js extractSightings: only an airborne
- * sighting is evidence that a "Likely Canceled" flight flew).
+ * sighting is evidence that a "No update" flight flew).
  * @param {Object} f
  * @returns {boolean}
  */

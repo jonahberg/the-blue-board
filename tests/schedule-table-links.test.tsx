@@ -385,8 +385,8 @@ describe('the phone Schedule row: the same links, inert on a coarse pointer', ()
 
 describe("the stat strip's FAA note links the board's hub to its Weather card", () => {
   const stats = {
-    total: 3, onTime: 1, late: 0, untimed: 0, inAir: 0, upcoming: 1, canceled: 1, canceledUncertain: 0,
-    canceledConfirmed: 1, presumed: 0, operated: 1, otp: 100, uncategorized: 0,
+    total: 3, onTime: 1, late: 0, untimed: 0, inAir: 0, upcoming: 1, canceled: 1,
+    presumed: 0, noUpdate: 0, operated: 1, otp: 100, uncategorized: 0,
   };
 
   it.each([false, true])('compact %s: "ORD under FAA delay program", ORD a quiet link to /?tab=weather&hub=ORD', (compact) => {

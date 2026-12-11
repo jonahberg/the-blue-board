@@ -13,9 +13,9 @@
  * Nov 10 the old strip read "89 Uncategorized" beside a 91% on-time day; every one of those
  * rows said "Departed" right below it.
  *
- * The Canceled card counts CONFIRMED cancellations. The provider's unconfirmed "Likely
- * Canceled" rows ride under it as a quieter "+N unconfirmed" (`cancellation-display.js`), so
- * the strip still reconciles — ORD's "14 CANCELED" that day was 0 confirmed + 14 unconfirmed.
+ * The Canceled card counts CONFIRMED cancellations. A row the provider has no word on reads
+ * "No update"; once its time has passed it is counted in the "N no update" chip under the strip,
+ * so the strip still reconciles.
  *
  * "On-Time" is the one piece of ops jargon on the strip, so it carries the glossary tooltip
  * (inventory §17) — and its colour always ships with a word.
@@ -29,7 +29,6 @@ import { Fragment } from 'react';
 
 import { Card } from '@/components/ui/card';
 import { statStripCopy } from '@/lib/board-stats.js';
-import { boardCanceledTitle, splitCancellations, unconfirmedFigure } from '@/lib/cancellation-display.js';
 import { cn } from '@/lib/utils';
 import { HubStatusLink } from '../../features/EntityLinks';
 import { JargonTerm } from '../../features/JargonTerm';
@@ -39,18 +38,16 @@ import { otpTone } from './tone';
 
 /**
  * One cell of the phone grid. `dt` before `dd` for the semantics; `order` paints the value on
- * top, the label under it and the note (when there is one) last.
+ * top and the label under it.
  */
 function MiniMetric({
   value,
   label,
-  note,
   valueClass,
   className,
 }: {
   value: React.ReactNode;
   label: React.ReactNode;
-  note?: string | null;
   valueClass?: string;
   className?: string;
 }) {
@@ -58,7 +55,6 @@ function MiniMetric({
     <div className={cn('flex flex-col items-center justify-center gap-0.5 bg-card px-1 py-1.5', className)}>
       <dt className="order-2 text-center text-[9px] leading-tight uppercase tracking-wide text-muted-foreground">{label}</dt>
       <dd className={cn('order-1 font-mono text-base leading-none font-semibold tabular-nums', valueClass)}>{value}</dd>
-      {note ? <dd className="order-3 text-center font-mono text-[9px] leading-tight text-muted-foreground">{note}</dd> : null}
     </div>
   );
 }
@@ -72,7 +68,7 @@ function Metric({
   value: React.ReactNode;
   label: React.ReactNode;
   /**
-   * A quieter second figure ("+14 unconfirmed"), on the label's line so the card row keeps
+   * A quieter second figure ("165 operated"), on the label's line so the card row keeps
    * its height; it wraps under the label only when the card is too narrow.
    */
   note?: string | null;
@@ -142,15 +138,12 @@ export function ScheduleStats({
     ? 'No on-time percentage while the board is filtered by status: a percentage of the rows the filter picked says nothing about the hub. Clear the status filter to see it.'
     : `Operated: flights with a recorded ${dir === 'arrivals' ? 'arrival' : 'departure'} time (estimates don't count), the same count the hub strip uses. On time = within 30 min of schedule.`;
 
-  // Confirmed in the headline, unconfirmed ("Likely Canceled") as the quiet line under it.
-  const cancellations = splitCancellations(stats.canceled, stats.canceledUncertain);
-  const canceledValue = cancellations.confirmed ?? stats.canceled;
+  const canceledValue = stats.canceled;
   // Red is for a real cancellation; a calm zero is not an alarm.
   const canceledClass = canceledValue > 0 ? 'text-destructive' : 'text-muted-foreground';
-  const canceledNote = unconfirmedFigure(cancellations);
-  const canceledTitle = boardCanceledTitle(cancellations);
+  const canceledTitle = copy.canceled.title;
 
-  // ONE meta line under the strip at every width: the presumed chip, the FAA program note and
+  // ONE meta line under the strip at every width: the presumed and no-update chips, the FAA program note and
   // the board's own footnote (data age, cache), wrapping as a unit on a phone. Desktop used to
   // stack three of these lines between the cards and the table.
   const notes = [
@@ -164,6 +157,15 @@ export function ScheduleStats({
       >
         <Plane aria-hidden="true" className="size-3" />
         {stats.presumed} {copy.presumed.label}
+      </JargonTerm>
+    ) : null,
+    stats.noUpdate > 0 ? (
+      <JargonTerm
+        key="noUpdate"
+        description={copy.noUpdate.title}
+        className="relative mr-2 min-h-0 gap-1 rounded-sm border bg-muted/50 px-1.5 py-0.5 align-middle after:absolute after:inset-x-0 after:-inset-y-2.5 pointer-fine:md:after:hidden"
+      >
+        {stats.noUpdate} {copy.noUpdate.label}
       </JargonTerm>
     ) : null,
     showDisruption ? (
@@ -212,7 +214,6 @@ export function ScheduleStats({
         value={canceledValue}
         valueClass={canceledClass}
         label={<Explained text={canceledTitle}>Canceled</Explained>}
-        note={canceledNote}
       />,
       stats.inAir > 0 ? (
         <MiniMetric
@@ -319,8 +320,7 @@ export function ScheduleStats({
           value={canceledValue}
           valueClass={canceledClass}
           label={<Explained text={canceledTitle}>Canceled</Explained>}
-          note={canceledNote}
-        />
+          />
         {stats.inAir > 0 ? (
           <Metric
             value={stats.inAir}

@@ -4,7 +4,7 @@
 // during an IROPS night. This helper buckets EVERY row exactly once so the cards
 // (+ a muted "uncategorized" catch-all) visibly reconcile with Total:
 //
-//   total = onTime + late + untimed + canceled + inAir + upcoming + presumed + uncategorized
+//   total = onTime + late + untimed + canceled + inAir + upcoming + presumed + noUpdate + uncategorized
 //
 // Buckets:
 //   onTime/late     OPERATED rows per hub-health.js operatedOutcome() — the same definition
@@ -12,14 +12,15 @@
 //   untimed         rows the board itself calls Departed (departures) / Landed (arrivals) —
 //                   on the provider's word or the live feed's — with NO actual time on that
 //                   side, so there is nothing to score on time or late (Nov 2026, below)
-//   canceled        canceled + canceled_uncertain ("Likely Canceled" groups here; the
-//                   unconfirmed part is also reported on its own, and `canceledConfirmed` is
-//                   the rest — a headline that says "canceled" shows that one)
+//   canceled        confirmed cancellations only (src/lib/cancellation.js)
 //   inAir           arrivals boards only: left the origin, not yet here (En Route / Departed)
 //   upcoming        scheduled / estimated / delayed / unknown (unknown renders as
 //                   "Scheduled (as of …)" so it counts here, not as noise)
 //   presumed        asterisked departures/landings with no provider time: inferred from the
 //                   clock, or (arrivals) a landing the live feed saw (status.seenLanded)
+//   noUpdate        "No update" rows whose time has passed: the provider has no word on them
+//                   (its CanceledUncertain), so they are neither upcoming nor departed nor
+//                   canceled. Before their time they are upcoming.
 //   uncategorized   what is left: rows that carry an actual time the shared definition
 //                   refuses (live-feed rescue rows, derived-schedule rows, deltas no real
 //                   flight could have — F4: "+54h" cross-instance pairs), and diversions
@@ -51,7 +52,8 @@ function realTimeOnBoardSide(fl, isArr) {
  * @param {('departures'|'arrivals')} dir
  * @returns {{untimed: {label: string, phoneLabel: string, title: string},
  *   inAir: {label: string, title: string}, uncategorized: {label: string, title: string},
- *   presumed: {label: string, title: string}}}
+ *   presumed: {label: string, title: string}, canceled: {title: string},
+ *   noUpdate: {label: string, title: string}}}
  */
 export function statStripCopy(dir) {
   const isArr = dir === 'arrivals';
@@ -74,6 +76,14 @@ export function statStripCopy(dir) {
     uncategorized: {
       label: 'Uncategorized',
       title: `Rows that fit no card: ${side} time that cannot be trusted (a live-feed stand-in, a schedule derived from the actual, or a delay no real flight could have), or a diversion with no time.`,
+    },
+    canceled: {
+      title: 'Flights the schedule provider has confirmed canceled. A flight it has no word on is not counted here; its row says “No update”.',
+    },
+    // The "N no update" chip beside the presumed one: past their time, no word from the provider.
+    noUpdate: {
+      label: 'no update',
+      title: `The scheduled time has passed and the schedule provider has no word on these flights, so the board does not guess whether they ${isArr ? 'landed' : 'left'}. Not counted as canceled.`,
     },
     // The "✈ N presumed …" chip: the asterisked rows (Departed* / Landed*). On a departures board
     // every one is inferred from the clock. On an arrivals board the bucket also holds landings
@@ -105,17 +115,14 @@ export function computeScheduleStatCounts(flights, { dir = 'departures', nowSec 
   const isArr = dir === 'arrivals';
   const list = Array.isArray(flights) ? flights : [];
 
-  let onTime = 0, late = 0, untimed = 0, inAir = 0, upcoming = 0, canceled = 0, canceledUncertain = 0, presumed = 0;
+  let onTime = 0, late = 0, untimed = 0, inAir = 0, upcoming = 0, canceled = 0, presumed = 0, noUpdate = 0;
 
   for (const fl of list) {
     const status = cls(fl) || {};
     const key = status.key || 'unknown';
 
-    if (key === 'canceled' || key === 'canceled_uncertain') {
-      canceled++;
-      if (key === 'canceled_uncertain') canceledUncertain++;
-      continue;
-    }
+    if (key === 'canceled') { canceled++; continue; }
+    if (key === 'unknown' && status.pastDue) { noUpdate++; continue; }
 
     // D9 (live audit Sep 28 2026): ONE "operated" definition, shared with /api/irops and the
     // hub strip — `operatedOutcome()` in hub-health.js (a real out/in time, never an estimate;
@@ -149,8 +156,7 @@ export function computeScheduleStatCounts(flights, { dir = 'departures', nowSec 
   const total = list.length;
   const operated = onTime + late;
   const otp = operated > 0 ? Math.round((onTime / operated) * 100) : null;
-  const uncategorized = Math.max(0, total - onTime - late - untimed - inAir - upcoming - canceled - presumed);
-  const canceledConfirmed = Math.max(0, canceled - canceledUncertain);
+  const uncategorized = Math.max(0, total - onTime - late - untimed - inAir - upcoming - canceled - presumed - noUpdate);
 
   return {
     total,
@@ -160,9 +166,8 @@ export function computeScheduleStatCounts(flights, { dir = 'departures', nowSec 
     inAir,
     upcoming,
     canceled,
-    canceledUncertain,
-    canceledConfirmed,
     presumed,
+    noUpdate,
     operated,
     otp,
     uncategorized,

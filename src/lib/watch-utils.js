@@ -6,10 +6,12 @@
 // read/write, :7191-7204 the change gate, :6373-6391 the TTL ladder). Storage and
 // the clock are injected; the badge update and the notification itself stay in main.js.
 
+import { isLikelyCanceledText } from './cancellation.js';
 import { resolveFlightStatus } from './flight-status-resolve.js';
 import { isOnGround } from './flight-phase.js';
 import { liveFlightMatchesLeg, onGroundAt } from './my-flights.js';
 import { resolveLegState } from './watch-leg.js';
+import { NO_UPDATE } from './schedule-status.js';
 import {
   delayBucket,
   isForwardTransition,
@@ -30,7 +32,11 @@ export const MAX_WATCHED = 20;
  *   an empty list on corrupt JSON or unavailable storage — never throws.
  */
 export function readWatched(storage) {
-  try { return JSON.parse(storage.getItem(WATCHED_KEY) || '[]'); } catch (e) { return []; }
+  let list;
+  try { list = JSON.parse(storage.getItem(WATCHED_KEY) || '[]'); } catch (e) { return []; }
+  if (!Array.isArray(list)) return [];
+  // A watch saved while the board said "Likely Canceled" shows what the board says now.
+  return list.map((entry) => (entry && isLikelyCanceledText(entry.status) ? { ...entry, status: NO_UPDATE.text } : entry));
 }
 
 /**
@@ -104,9 +110,8 @@ function isLandedText(lower) {
  * to landed, loading after the arrivals board) or a "Delayed" word (delays alert on minutes:
  * `evaluateWatchObservation`).
  *
- * Moving INTO "Likely Canceled" is not news either (v1.12.0): the provider's unconfirmed
- * cancellation was wrong for 38 of 45 flights on Oct 3 2026 — they were seen flying. A later
- * Canceled or Departed alerts from it as usual.
+ * Moving into the provider's unconfirmed state ("No update") is not news either: it is the
+ * provider having no word on the flight. A later Canceled or Departed alerts from it as usual.
  *
  * @param {string|null|undefined} oldStatus
  * @param {string|null|undefined} newStatus
@@ -120,7 +125,7 @@ export function isSignificantStatusChange(oldStatus, newStatus) {
 /** The word a watch shows for a phase when the provider's own word contradicts it. */
 export const PHASE_LABEL = {
   scheduled: 'Scheduled',
-  likely_canceled: 'Likely Canceled',
+  likely_canceled: NO_UPDATE.text,
   departed: 'Departed',
   landed: 'Landed',
   cancelled: 'Canceled',
@@ -154,7 +159,10 @@ export const PHASE_LABEL = {
 export function observationFromBoardRow(row, status) {
   const flight = row?.identification?.number?.default;
   if (!flight || !status || status.inferred) return null;
-  const phase = phaseOfStatusKey(status.key);
+  let phase = phaseOfStatusKey(status.key);
+  // The provider having no word on the flight rides the provider-gap key 'unknown' with the label
+  // "No update": that is the watch's no-word phase, not noise.
+  if (phase === 'unknown' && phaseOfStatusText(status.text) === 'likely_canceled') phase = 'likely_canceled';
   if (phase === 'unknown') return null;
   const text = status.text && phaseOfStatusText(status.text) === phase ? status.text : PHASE_LABEL[phase];
   const t = row.time || {};

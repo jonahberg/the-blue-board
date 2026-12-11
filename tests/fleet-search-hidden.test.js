@@ -56,7 +56,7 @@ describe('isTailPending (board says "Not in our feed yet", not a dash)', () => {
   });
   it('is false once there is a tail, the flight has operated or is canceled, or its time has passed', () => {
     expect(isTailPending({ reg: 'N666UA', statusKey: 'scheduled' })).toBe(false);
-    for (const k of ['departed', 'enroute', 'landed', 'canceled', 'canceled_uncertain', 'diverted']) {
+    for (const k of ['departed', 'enroute', 'landed', 'canceled', 'diverted']) {
       expect(isTailPending({ reg: '', statusKey: k })).toBe(false);
     }
     expect(isTailPending({ reg: '', statusKey: 'scheduled', pastDue: true })).toBe(false);

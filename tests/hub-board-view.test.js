@@ -82,7 +82,7 @@ describe('hubBoardRows', () => {
     expect(hubBoardRows(payload, NOW_SEC + 24 * 3600)).toEqual([]);
   });
 
-  it('labels Likely Canceled as the provider’s soft state, never as Canceled', () => {
+  it('labels the provider’s unconfirmed state “No update”, never Canceled', () => {
     const board = ordBoard();
     board.flights.push(
       makeRow({ ident: 'UA5999', sched: cst('15:05'), text: 'canceleduncertain', generic: 'canceled_uncertain', dest: 'CMH' }),
@@ -91,7 +91,9 @@ describe('hubBoardRows', () => {
     const rows = hubBoardRows(payloadFor(board), NOW_SEC);
     const likely = rows.find((r) => r.ident === 'UA5999');
     const confirmed = rows.find((r) => r.ident === 'UA777');
-    expect(likely.status).toMatchObject({ label: 'Likely Canceled', cls: 'warn' });
+    // Neutral grey, the same pill as a scheduled flight: never the warning or cancellation colour.
+    expect(likely.status).toMatchObject({ label: 'No update', cls: 'scheduled', pillClass: HUB_BOARD_STATUS_PILL.scheduled });
+    expect(likely.status.pillClass).not.toMatch(/warn|destructive/);
     expect(likely.delay).toBeNull();
     expect(confirmed.status).toMatchObject({ label: 'Canceled', cls: 'canceled' });
   });
@@ -175,14 +177,13 @@ describe('hubBoardStamp', () => {
 });
 
 describe('hubBoardTruth', () => {
-  it('reports departures, on-time share and the two kinds of cancellation separately', () => {
+  it('reports departures, on-time share and confirmed cancellations', () => {
     expect(hubBoardTruth(payloadFor(ordBoard()))).toEqual({
       scheduled: 16,
       departed: 3,
       presumed: 0,
       otp: 67,
       canceled: 1,
-      likelyCanceled: 1,
       partialPct: null,
     });
   });

@@ -150,7 +150,7 @@ describe('GET /api/hub-board — reads only the stored snapshot', () => {
     });
     expect(res.body.flights[0].identification.number.default).toBe('UA104');
     expect(res.body.flights).toHaveLength(12);
-    expect(res.body.totals).toMatchObject({ scheduled: 16, departed: 3, canceled: 1, likelyCanceled: 1 });
+    expect(res.body.totals).toMatchObject({ scheduled: 16, departed: 3, canceled: 1 });
 
     // Exactly one read, of exactly today's key, and nothing but select/eq/gt/limit on the client.
     expect(snapshotReads().map((c) => c.key)).toEqual([`agg:ORD:departures:${ORD_DAY_START}`]);
@@ -186,15 +186,19 @@ describe('GET /api/hub-board — reads only the stored snapshot', () => {
     expect(snapshotReads()).toEqual([]);
   });
 
-  it('applies the read-only sightings overlay: a Likely Canceled the feed saw fly is not counted', async () => {
+  it('applies the read-only sightings overlay: an upcoming row carries the tail the live feed saw at the gate', async () => {
     supa.rows.set(`agg:ORD:departures:${ORD_DAY_START}`, snapshotRow(ordBoard()));
-    const airborne = (cst('12:00') + 20 * 60) * 1000;
+    const atGate = (cst('15:30') - 25 * 60) * 1000;
     sightings.map = new Map([
-      ['UA5103', { reg: 'N123SY', origin: 'ORD', dest: 'GRR', seenAtMs: airborne, airborneAtMs: airborne }],
+      ['UA107', { reg: 'N77012', origin: 'ORD', dest: 'IAH', seenAtMs: atGate, airborneAtMs: null }],
     ]);
     const res = await call(makeReq());
     expect(sightings.calls).toBe(1);
-    expect(res.body.totals).toMatchObject({ likelyCanceled: 0, canceled: 1 });
+    const row = res.body.flights.find((f) => f.identification.number.default === 'UA107');
+    // Only the overlay can put a tail on this row: the stored board has none.
+    expect(ordBoard().flights.find((f) => f.identification.number.default === 'UA107').aircraft.registration).toBe('');
+    expect(row.aircraft.registration).toBe('N77012');
+    expect(res.body.totals).toMatchObject({ canceled: 1 });
   });
 
   it('tops up from tomorrow’s stored board late in the evening, and reads it only then', async () => {
