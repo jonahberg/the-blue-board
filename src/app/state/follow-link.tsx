@@ -177,7 +177,7 @@ export function FollowProvider({ children }: { children: ReactNode }) {
       // Schedule is already showing: Departures (the hub chip's figure is operated departures)
       // and, with no day given, the hub's useful day (`setCurrent` re-derives it). DESIGN.md
       // 2026-11-12.
-      setCurrent({ hub: intent.scheduleHub, dir: 'departures' });
+      setCurrent({ hub: intent.scheduleHub, dir: 'departures' }, 'link');
       // Only a link that arrives puts the Schedule view where a cold load does (on a new
       // `scheduleLink` seq it clears its filters, its own ask answer and the sort, and scrolls to
       // NOW); one followed on Schedule leaves them.
