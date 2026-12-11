@@ -594,14 +594,13 @@ export function networkReadings(hubMetrics, { nowMs, hubCodes = HUB_ORDER }) {
 }
 
 /**
- * Confirmed cancellations on one hub's /api/irops board: canceled minus "likely canceled", against
- * the board's departures. Null below HUB_CANCEL_MIN_CONFIRMED confirmed, or with no departures.
+ * Confirmed cancellations on one hub's /api/irops board, against the board's departures. Null below HUB_CANCEL_MIN_CONFIRMED confirmed, or with no departures.
  * The brief's `cxl.<HUB>` facts and the network status both read this.
  * @param {any} m  one hubMetrics entry
  * @returns {{confirmed: number, total: number, rate: number}|null}
  */
 export function hubConfirmedCancellations(m) {
-  const confirmed = Math.max(0, Number(m?.cancellations || 0) - Number(m?.cancellationsLikely || 0));
+  const confirmed = Number(m?.cancellations || 0);
   const total = Number(m?.total || 0);
   if (!(confirmed >= HUB_CANCEL_MIN_CONFIRMED) || !(total > 0)) return null;
   return { confirmed, total, rate: confirmed / total };

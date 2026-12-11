@@ -108,8 +108,8 @@ describe('the board model', () => {
 
 describe('the strip', () => {
   const LATE_ONLY: BoardModel['stats'] = {
-    total: 8, onTime: 0, late: 5, untimed: 0, inAir: 1, upcoming: 2, canceled: 0, canceledUncertain: 0,
-    canceledConfirmed: 0, presumed: 0, operated: 5, otp: null, uncategorized: 0, otpWithheld: true,
+    total: 8, onTime: 0, late: 5, untimed: 0, inAir: 1, upcoming: 2, canceled: 0,
+    presumed: 0, noUpdate: 0, operated: 5, otp: null, uncategorized: 0, otpWithheld: true,
   };
   for (const compact of [false, true]) {
     it(`${compact ? 'phone' : 'desktop'}: no percentage, no verdict word, and the reason behind the On-Time term`, async () => {

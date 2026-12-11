@@ -17,6 +17,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 ### Changed
 - **The rule that hides the on-time percentage while the Status filter picks the rows now lives in `src/lib/board-stats.js`.** It sat in an Ask file. Its behaviour is unchanged.
 
+## [1.37.4] - 2026-12-09
+
+**A flight the schedule provider has no word on now reads "No update" instead of "Likely Canceled", and no longer counts as a cancellation.**
+
+### Fixed
+- **"Likely Canceled" was wrong almost every time.** The schedule provider marks a flight `CanceledUncertain` when it has no word on it. The boards showed that as "Likely Canceled", and the disruption score counted it as a cancellation. In a check of 100 board rows against a second source on Dec 9, all 8 rows marked "Likely Canceled" had not been canceled: 7 flew and 1 was delayed to the next morning. Later that night the seven hub departure boards carried 126 such rows.
+- **The boards read only a quarter of the live feed's sightings.** The table of flights the live feed has seen held 4,021 rows for the last 36 hours, and the read that loads it stopped at the database's 1,000-row page limit. It now reads every page, in two round trips. Those sightings are what turn a row the provider has no word on into "Departed", put the LIVE badge on a row and fill in a tail.
+
+### Changed
+- **Such a row reads "No update" in neutral grey** on the boards, the hub pages, the flight page and saved watches. It is never presumed departed or landed from the clock alone, and never scored as a delay from the clock alone.
+- **Only confirmed cancellations count** on the board's Canceled card, the Delays tab, the hub pages, the brief and the disruption score.
+- **The schedule stat strip has an "N no update" chip** beside "presumed departed", for rows whose time has passed with no word. The cards and chips still add up to the board total.
+- **A watch saved while a flight read "Likely Canceled" now reads "No update".** Entering that state never sent an alert, and still does not. When the provider's word comes back the watch shows it ("Expected", "Departed"), as it did before.
+
+### Removed
+- **`cancellationsLikely` and `likelyCanceledSeenFlying` are gone from `/api/irops`,** with the "+N unconfirmed" line and the footnote on the Delays tab, the "likely canceled (unconfirmed)" figure on hub pages, and the "Possibly canceled, not confirmed" wording on the flight page.
+
 ## [1.37.3] - 2026-12-09
 
 **The site now has an About page and a Contact page, linked from the footer of every content page.**

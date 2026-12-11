@@ -36,7 +36,7 @@ const NON_HUB_TEMPLATE_ITEMS = 2;
 /** Aggregates and meta facts: background for a calm brief, never the lead when a specific fact exists. */
 const SUMMARY_IDS = new Set([
   'faa.active.count', 'faa.active.other', 'faa.planned.count', 'net.status', 'net.index', 'wx.summary',
-  'otp.floor', 'otp.soft', 'otp.min', 'cxl.confirmed', 'cxl.unconfirmed', 'air.total',
+  'otp.floor', 'otp.soft', 'otp.min', 'cxl.confirmed', 'air.total',
   'air.starlink', 'air.normal',
 ]);
 /**
@@ -340,9 +340,9 @@ function pickItems(facts, limit, tone) {
   const netIndex = index.get('net.index');
   if (tone === 'watch' && impaired.length === 1 && netIndex && Number(netIndex.score) >= NETWORK_WATCH_INDEX_WITH_ONE_HUB) add(netIndex);
 
-  // When nothing specific explains the tone, the fact that sets it does (the disruption index on a
-  // day of unconfirmed cancellations), with the cancellation split that explains IT (only when
-  // the confirmed count is there to split: under 5 it is not sent). At watch, the impaired hubs'
+  // When nothing specific explains the tone, the fact that sets it does (the disruption index),
+  // with the confirmed cancellation count beside it (only when it is there: under 5 it is not
+  // sent). At watch, the impaired hubs'
   // own facts explain it: watch is how many there are (computeTone).
   const explains = (f) => f.toneFloor === tone || (tone === 'watch' && Boolean(f.impairs));
   if (tone !== 'calm' && !picked.some(explains)) {
@@ -350,7 +350,6 @@ function pickItems(facts, limit, tone) {
     add(setter);
     if (setter?.kind === 'network' && index.get('cxl.confirmed')) {
       add(index.get('cxl.confirmed'));
-      add(index.get('cxl.unconfirmed'));
     }
   }
 

@@ -231,7 +231,7 @@ export function localDate(msValue, tz) {
  * Phase, from the strongest evidence down: a confirmed cancellation or diversion; an arrival time
  * that has happened; a landed status (the provider's, or the live feed's ground-at-destination);
  * a departure time that has happened; a departed / en-route status (the provider's, or an airborne
- * sighting); otherwise what the status word says — scheduled, Likely Canceled, or unknown.
+ * sighting); otherwise what the status word says — scheduled, the provider's unconfirmed state, or unknown.
  *
  * Delay is measured at the gate (estimated, else actual gate departure, against scheduled), the same
  * line the board and My Flights use. Null when there is no estimate.

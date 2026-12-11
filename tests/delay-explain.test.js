@@ -287,7 +287,8 @@ describe('delay-explain API', () => {
     expect(call.system).toMatch(/standing baselines.*Do not restate or explain them/);
     // A hub's cancellation figure counts the provider's unconfirmed "Likely Canceled" flights
     // (delay-explain-request.js); the model must say so if it cites one (Nov 2026).
-    expect(call.system).toMatch(/if you cite one, say it includes unconfirmed cancellations/);
+    // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
+    expect(call.system).toMatch(/count confirmed cancellations only/);
     // The padding the old contract asked for is gone.
     expect(call.system).not.toMatch(/2-4 sentences/);
     expect(call.system).not.toMatch(/typically means operationally/);

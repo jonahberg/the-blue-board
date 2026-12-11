@@ -48,13 +48,14 @@ describe('mapAeroStatus (AeroDataBox provider mapping)', () => {
 });
 
 describe('classifySchedStatus — canceled_uncertain soft state (#2)', () => {
-  it('classifies an ADB CanceledUncertain row as Likely Canceled / warn / canceled_uncertain', () => {
+  it('classifies an ADB CanceledUncertain row as "No update", neutral, key unknown', () => {
     const fl = flight({ status: mapAeroStatus('CanceledUncertain'), schedDep: NOW + 3600 });
     const s = classifySchedStatus(fl, 'departures', NOW);
-    expect(s.key).toBe('canceled_uncertain');
-    expect(s.label).toBe('Likely Canceled');
-    expect(s.text).toBe('Likely Canceled');
-    expect(s.cls).toBe('warn'); // NOT the red canceled cls
+    // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
+    expect(s.key).toBe('unknown');
+    expect(s.label).toBe('No update');
+    expect(s.text).toBe('No update');
+    expect(s.cls).toBe('scheduled'); // neutral: NOT the red canceled cls, NOT a warning
   });
 
   it('leaves plain Canceled classification completely unchanged', () => {
@@ -66,7 +67,7 @@ describe('classifySchedStatus — canceled_uncertain soft state (#2)', () => {
 
   it('does NOT time-infer a canceled_uncertain flight into Departed, even long past', () => {
     const fl = flight({ status: mapAeroStatus('CanceledUncertain'), schedDep: NOW - 8 * 3600 });
-    expect(classifySchedStatus(fl, 'departures', NOW).key).toBe('canceled_uncertain');
+    expect(classifySchedStatus(fl, 'departures', NOW).key).toBe('unknown'); // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
   });
 
   it('lets a confirmed real departure time win over the cancellation suspicion', () => {

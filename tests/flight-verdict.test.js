@@ -65,20 +65,27 @@ describe('flightVerdict — one sentence per state', () => {
     expect(v.parts[0].tone).toBe('bad');
   });
 
-  it('unconfirmed "likely canceled": never called canceled, and says most still operate', () => {
+  it('the provider\'s unconfirmed state before departure reads as scheduled, never canceled', () => {
     const v = verdict(likelyCanceledCase());
-    expect(v.state).toBe('likely-canceled');
-    expect(v.text).toBe("Possibly canceled, not confirmed. The schedule lists the 3:45 PM CST departure from Chicago O'Hare as likely canceled and the live feed has not seen it fly; most flights listed this way still operate, so check with United.");
-    expect(v.parts[0].tone).toBe('warn');
+    expect(v.state).toBe('scheduled');
+    expect(v.text).toBe("Scheduled, no delay reported. Leaves Chicago O'Hare at 3:45 PM CST and is due to arrive at London Heathrow at 5:55 AM GMT tomorrow.");
   });
 
-  it('a likely-canceled flight the live feed saw fly is in the air, not canceled', () => {
+  it('the provider\'s unconfirmed state past departure says there is no update, in neutral words', () => {
+    const { row } = likelyCanceledCase();
+    const v = flightVerdict(row, D + 40 * MIN, { ident: 'UA929' });
+    expect(v.state).toBe('overdue');
+    expect(v.text).toBe("Past its departure time, no update yet. It was due to leave Chicago O'Hare at 3:45 PM CST; the schedule has not said whether it left.");
+    expect(v.parts[0].tone ?? null).toBeNull();
+  });
+
+  it('a "No update" flight the live feed saw fly is in the air, not canceled', () => {
     const { row, nowSec } = likelyCanceledCase();
     row.status = { icon: '', live: false, text: 'departed', generic: { type: '', status: { text: 'departed', diverted: false } } };
     row._source.seenAirborne = { airborneAt: (D + 20 * MIN) * 1000 };
     const v = flightVerdict(row, D + 60 * MIN, { ident: 'UA929' });
     expect(v.state).toBe('in-air');
-    expect(v.text).toContain("The schedule listed it as likely canceled, but the live feed saw it leave Chicago O'Hare.");
+    expect(v.text).toContain("The schedule had no update, but the live feed saw it leave Chicago O'Hare.");
   });
 
   it('diverted', () => {

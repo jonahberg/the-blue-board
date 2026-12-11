@@ -49,7 +49,7 @@ export function serviceDayOffset(row, nowSec) {
 
 /**
  * Archive rows → candidate legs in board shape, with the read-only sightings overlay applied the
- * way /api/schedule serves a board (a Likely Canceled the live feed saw fly is not a cancellation).
+ * way /api/schedule serves a board (a "No update" flight the live feed saw fly reads as departed).
  *
  * @param {any[]} rows  flight_history rows for one flight number.
  * @param {number} nowSec

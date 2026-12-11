@@ -87,7 +87,7 @@ export type StatusModel = {
   presumed: boolean;
   asOf: boolean;
   live: boolean;
-  /** Provider said Likely Canceled; the live feed saw it fly (v1.12.0). */
+  /** The provider had no word on it ("No update"); the live feed saw it fly. */
   seen?: boolean;
   /**
    * A Landed* the live feed proved: airborne on this leg, then on the ground at the destination
@@ -197,13 +197,12 @@ export type BoardModel = {
     untimed: number;
     /** Arrivals only: left the origin, not yet landed here. */
     inAir: number;
-    /** Every cancellation, unconfirmed ("Likely Canceled") included — what IROPS counts. */
+    /** Confirmed cancellations only. */
     canceled: number;
-    canceledUncertain: number;
-    /** `canceled` minus the unconfirmed: what a figure labelled "Canceled" shows. */
-    canceledConfirmed: number;
     upcoming: number;
     presumed: number;
+    /** "No update" rows whose time has passed: the provider has no word on them. */
+    noUpdate: number;
     uncategorized: number;
     /**
      * A status filter (the Status select) is narrowing the rows, so
@@ -327,12 +326,12 @@ export function useBoardModel(input: BoardModelInput): BoardModel {
       // One feed row per flight number (reg-overlay.js): its position too, so an arrivals row
       // airborne right now gets `live.etaSec` and the delay can measure to the live-position ETA
       // (board-delay.js) instead of a provider estimate the aircraft has already left behind.
-      // Only an AIRBORNE aircraft is proof a Likely Canceled flight flew: the same isOnGround rule
+      // Only an AIRBORNE aircraft is proof a "No update" flight flew: the same isOnGround rule
       // the server's sightings writer uses.
       const sightings = sightingsFromLiveFeed(liveFlights, liveFeedTs);
       if (sightings.size) {
-        // `dir` lets the seen-airborne override run here too (v1.12.0): a Likely Canceled flight
-        // this browser's feed has in the air flips to Departed · LIVE without waiting for the CDN.
+        // `dir` lets the seen-airborne override run here too: a "No update" flight this browser's
+        // feed has in the air flips to Departed · LIVE without waiting for the CDN.
         const out = applySightingsToBoard({ flights: rows }, sightings, Date.now(), { dir }) as {
           flights: ScheduleRow[];
         };

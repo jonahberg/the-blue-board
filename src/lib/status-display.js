@@ -5,12 +5,13 @@
 // This module keeps the display honest without touching classification:
 //  - key 'unknown' renders as "Scheduled" with an "as of <board time>" sub-stamp
 //    (the caller supplies the stamp — we only flag that it is needed).
-//  - key 'canceled_uncertain' always gets its proper "Likely Canceled" label,
-//    even if the classifier's text field is missing on an old cached payload.
+//    A provider "CanceledUncertain" row arrives as key 'unknown' with label "No update".
 //  - any remaining raw provider string (underscores, camelCase run-ons) is
 //    title-cased defensively.
 
 /** True when a status string looks like a raw machine token rather than display text. */
+import { NO_UPDATE } from './schedule-status.js';
+
 export function looksRawStatusText(text) {
   if (!text || typeof text !== 'string') return true;
   if (/_/.test(text)) return true;
@@ -36,7 +37,7 @@ export function humanizeStatusText(text) {
 /**
  * Map a classification result to what the board should render.
  * Defensive against old cached payloads: every new contract field (label,
- * presumed, canceled_uncertain key) may be absent — degrades to prior behavior.
+ * presumed) may be absent — degrades to prior behavior.
  *
  * @param {{text?:string, cls?:string, key?:string, inferred?:boolean, presumed?:boolean, label?:string, live?:boolean, seen?:boolean, seenLanded?:boolean}|null} status
  * @returns {{text:string, cls:string, presumed:boolean, asOf:boolean, live?:boolean, seen?:boolean, seenLanded?:boolean}}
@@ -45,7 +46,7 @@ export function humanizeStatusText(text) {
  *   presumed row is a time-inferred departure/landing (render "Departed*" + tooltip)
  *   asOf     caller should append an "as of <absolute board time>" sub-stamp
  *   live     status confirmed by a live-feed sighting (Phase 2) — badge as LIVE, not presumed
- *   seen     the provider said Likely Canceled but the live feed saw it fly (v1.12.0) — the board
+ *   seen     the provider had no word on it (CanceledUncertain) but the live feed saw it fly — the board
  *            says "seen airborne" instead of "presumed (no live update)": there WAS a live update
  *   seenLanded  (v1.12.1) a Landed* the live feed proved — airborne on this leg, then seen on the
  *            ground at the destination. Still presumed (no provider landing time), but the honest
@@ -58,15 +59,13 @@ export function displayScheduleStatus(status) {
   const key = status.key || 'unknown';
   const presumed = !!(status.presumed ?? status.inferred);
 
+  // 'canceled_uncertain' is the key an older stored classification carries: the same "No update".
+  if (key === 'canceled_uncertain') return { text: NO_UPDATE.text, cls: NO_UPDATE.cls, presumed: false, asOf: true };
   if (key === 'unknown') {
-    // A provider gap, not a real state: the flight is on the schedule, we just have
-    // no live update. "Scheduled (as of <board time>)" is the honest rendering.
-    return { text: 'Scheduled', cls: 'scheduled', presumed: false, asOf: true };
-  }
-
-  if (key === 'canceled_uncertain') {
-    const label = status.label || (!looksRawStatusText(status.text) && status.text) || 'Likely Canceled';
-    return { text: label, cls: status.cls || 'warn', presumed: false, asOf: false };
+    // A provider gap, not a real state: the flight is on the schedule and there is no live update.
+    // It reads "Scheduled", or the classifier's label ("No update" when the provider has no word on
+    // the flight), with the board's "as of" time beside it.
+    return { text: status.label || 'Scheduled', cls: 'scheduled', presumed: false, asOf: true };
   }
 
   // Live-sighting reclassifications (Phase 2) arrive here as departed/enroute keys with
