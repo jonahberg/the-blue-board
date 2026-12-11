@@ -129,6 +129,15 @@ describe.skipIf(!hasDist)('GET /flight/:ident on the built shell', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('a page for one leg previews that leg: its card address carries the leg, its canonical does not', async () => {
+    const res = await call({ ident: 'UA564', from: 'ORD', to: 'IAH', date: '2026-12-10' });
+    const html = res.body;
+    const card = 'https://theblueboard.co/flight/UA564/card.png?from=ORD&amp;to=IAH&amp;date=2026-12-10';
+    expect(tag(html, /<meta property="og:image" content="([^"]*)"/)).toBe(card);
+    expect(tag(html, /<meta name="twitter:image" content="([^"]*)"/)).toBe(card);
+    expect(tag(html, /<link rel="canonical" href="([^"]*)"/)).toBe('https://theblueboard.co/flight/UA564');
+  });
+
   it('passes the CSP: every inline script in the SERVED page is hashed in vercel.json, and there are no new ones', async () => {
     const html = (await call({ ident: 'UA929' })).body;
     const served = inlineScripts(html);
@@ -193,6 +202,13 @@ describe('the shell lookup tiers', () => {
     expect(res.statusCode).toBe(307);
     expect(res.headers.Location).toBe('/flight?f=UA929');
     expect(res.headers['Cache-Control']).toBe('no-store');
+  });
+
+  it('keeps the leg the address names through that redirect', async () => {
+    fsState.hideShell = true;
+    fetchSpy.mockImplementation(async () => new Response('nope', { status: 503 }));
+    const res = await call({ ident: 'UA564', from: 'ORD', to: 'IAH', date: '2026-12-10' });
+    expect(res.headers.Location).toBe('/flight?f=UA564&from=ORD&to=IAH&date=2026-12-10');
   });
 });
 

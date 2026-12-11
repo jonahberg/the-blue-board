@@ -27,6 +27,7 @@ import { createRateLimiter } from './_rate-limit.js';
 import { loadFlightPayload } from './flight.js';
 import { parseFlightIdent } from '../src/lib/flight-page.js';
 import { CARD_HEIGHT, CARD_WIDTH, flightCardModel, flightCardTree } from '../src/lib/flight-page-card.js';
+import { parseLegPin } from '../src/lib/flight-leg.js';
 
 const isRateLimited = createRateLimiter('flight-card', 30);
 
@@ -93,7 +94,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   try {
     const nowMs = Date.now();
-    const payload = await loadFlightPayload(parsed.ident, nowMs);
+    // The leg the page's address names, read by the page's own parser: the card shows that leg.
+    const payload = await loadFlightPayload(parsed.ident, nowMs, parseLegPin(getQuery(req)));
     const png = await renderFlightCard(payload, Math.floor(nowMs / 1000));
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Cache-Control', CARD_CACHE_CONTROL);

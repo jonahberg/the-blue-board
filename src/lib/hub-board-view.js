@@ -19,6 +19,7 @@ import { hubTzAbbrev } from './schedule-load.js';
 import { delayFigure, runwayDelayMarker } from './schedule-row-display.js';
 import { buildScheduleRow, formatSchedTime } from './schedule-row-model.js';
 import { classifySchedStatus } from './schedule-status.js';
+import { flightLegHref } from './flight-leg.js';
 
 /**
  * `classifySchedStatus().cls` → the status pill's token classes. The same encoding as the
@@ -117,6 +118,7 @@ export function hubBoardTruth(payload) {
  * @property {{kind: 'change'|'day', text: string, early: boolean}|null} under  the line under it.
  * @property {string} underSr  screen-reader words before a changed time ("estimated " / "now ").
  * @property {string} ident  as printed (provider letter suffix stripped).
+ * @property {string|null} flightHref  the row's own leg's flight page, or null when its number has none.
  * @property {string} dest   the far end: an IATA code, or the airport's name when there is none.
  * @property {string} destName  the airport's short name, '' when `dest` already is the name.
  * @property {string|null} destHref  the far end's hub page (`/hubs/den`) when it is one of the nine
@@ -192,6 +194,9 @@ export function hubBoardRows(payload, nowSec, limit = HUB_BOARD_VISIBLE_ROWS) {
       // The changed time is an estimate until the flight has gone (the phone board's sr wording).
       underSr: under?.kind === 'change' ? (row.status.key === 'scheduled' ? 'estimated ' : 'now ') : '',
       ident: row.identDisplay,
+      // The row's own leg (row.leg), decided by its own number: a provider letter-suffix flight has
+      // no page, so no link (flightLegHref), never a link to the other flight of that number.
+      flightHref: flightLegHref(row.ident, row.leg),
       dest,
       destName: row.routeSub || '',
       destHref: destLink ? destLink.href : null,

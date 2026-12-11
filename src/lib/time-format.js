@@ -123,6 +123,12 @@ export const AIRPORT_TZ = Object.freeze({
   BOG: 'America/Bogota', MEX: 'America/Mexico_City', CUN: 'America/Cancun', GDL: 'America/Mexico_City',
   SJD: 'America/Mazatlan', PVR: 'America/Mexico_City', LIM: 'America/Lima', PTY: 'America/Panama',
   SJO: 'America/Costa_Rica',
+  // Guam's network (one United number often flies several of these legs a day) and the Japanese
+  // cities it serves; four Midwest airports on the hub boards. Zones per the IANA database.
+  SPN: 'Pacific/Saipan', ROR: 'Pacific/Palau', TKK: 'Pacific/Chuuk', PNI: 'Pacific/Pohnpei',
+  KSA: 'Pacific/Kosrae', KWA: 'Pacific/Kwajalein', MAJ: 'Pacific/Majuro',
+  FUK: 'Asia/Tokyo', NGO: 'Asia/Tokyo', CTS: 'Asia/Tokyo',
+  EVV: 'America/Chicago', BMI: 'America/Chicago', LAN: 'America/Detroit', AZO: 'America/Detroit',
   // Every other airport on the nine hubs' boards (all 18 boards sampled Oct 3 2026). Without
   // these, a flight to Fargo or Fresno fell through to "6:24 PM your time" in the flight sheet
   // while every hub flight read "PM CDT" (phone QA, Oct 3 2026). Each zone was resolved from
