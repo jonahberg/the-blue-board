@@ -96,7 +96,7 @@ describe('one home per address', () => {
   it('no content page, layout, component or page script writes one by hand either', () => {
     const astro = [...files('src/pages', ['.astro']), ...files('src/layouts', ['.astro']), ...files('src/components', ['.astro'])];
     const scripts = files('src/scripts', ['.ts']);
-    expect(astro.length + scripts.length).toBeGreaterThan(50);
+    expect(astro.length + scripts.length).toBeGreaterThan(40);
     // An .astro template is not TypeScript: an address in quotes is an attribute or a string.
     const quoted = (text) => [...ADDRESSES].filter((address) => ['"', "'", '`'].some((q) => text.includes(`${q}${address}${q}`)));
     const typed = [

@@ -159,7 +159,7 @@ describe.skipIf(!hasDist)('the built /about and /contact', () => {
     const { doc, text } = mainText('about.html');
     expect(text).toContain('built for the United community by one person, Jonah Berg.');
     expect(doc.querySelector('main a[href="https://jonahberg.com"]')?.textContent).toBe('Jonah Berg');
-    for (const href of ['/', '/hubs', '/fleet', '/trackers', '/news', '/newark', '/contact', '/privacy']) {
+    for (const href of ['/', '/hubs', '/fleet', '/news', '/newark', '/contact', '/privacy']) {
       expect(doc.querySelector(`main a[href="${href}"]`), href).not.toBeNull();
     }
   });

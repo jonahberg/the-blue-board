@@ -92,11 +92,11 @@ describe('syncScrollRegion', () => {
 });
 
 describe('content sections no longer scroll as a whole', () => {
-  it('ContentSection has no overflow utility; the fleet and tracker tables use ScrollRegion', () => {
+  it('ContentSection has no overflow utility; the fleet tables use ScrollRegion', () => {
     const root = resolve(__dirname, '..');
     const section = readFileSync(resolve(root, 'src/components/site/ContentSection.astro'), 'utf8');
     expect(section).not.toMatch(/overflow-x-(auto|scroll)/);
-    for (const file of ['src/layouts/FleetTypeLayout.astro', 'src/pages/fleet/index.astro', 'src/components/trackers/TrackerTable.astro']) {
+    for (const file of ['src/layouts/FleetTypeLayout.astro', 'src/pages/fleet/index.astro']) {
       const src = readFileSync(resolve(root, file), 'utf8');
       const tables = (src.match(/<table[\s>]/g) || []).length;
       const regions = (src.match(/<ScrollRegion\b/g) || []).length;

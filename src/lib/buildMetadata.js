@@ -105,34 +105,6 @@ export const contactLastmodPaths = [
   'src/components/site/BaseLayout.astro',
 ];
 
-export const trackersIndexLastmodPaths = [
-  'src/pages/trackers/index.astro',
-  'src/data/trackers/index.js',
-  'src/data/trackers/atc.js',
-  'src/data/trackers/united-hubs.js',
-];
-
-// Per-tracker paths MUST include the tracker's own data file so the two pages
-// never report identical lastmod (the shared-template trap the news sitemap
-// was explicitly fixed away from — see sitemap.xml.ts).
-export function getTrackerRouteLastmodPaths(slug) {
-  return [
-    `src/pages/trackers/${slug}.astro`,
-    `src/data/trackers/${slug}.js`,
-    'src/data/trackers/index.js',
-    'src/lib/tracker-map.js',
-  ];
-}
-
-export function getTrackerDetailRouteLastmodPaths(slug) {
-  return [
-    `src/pages/trackers/${slug}/[code].astro`,
-    `src/data/trackers/${slug}.js`,
-    'src/components/trackers/TrackerDetailLayout.astro',
-    'src/lib/tracker-detail.js',
-  ];
-}
-
 export function xmlEscape(value) {
   return value
     .replaceAll('&', '&amp;')

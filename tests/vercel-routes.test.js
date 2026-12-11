@@ -65,10 +65,66 @@ describe('redirects', () => {
     expect(redirectFor(path)).toEqual({ status: 308, location: '/hubs' });
   });
 
+  it.each([
+    '/trackers',
+    '/trackers/',
+    '/trackers/atc',
+    '/trackers/united-hubs',
+    '/trackers/atc.csv',
+    '/trackers/atc.json',
+    '/trackers/united-hubs.csv',
+    '/trackers/united-hubs.json',
+    '/trackers/atc/bos',
+    '/trackers/united-hubs/nrt',
+  ])('%s → /hubs (308, trackers removed)', (path) => {
+    expect(redirectFor(path)).toEqual({ status: 308, location: '/hubs' });
+  });
+
+  it.each(['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax', 'gum'])(
+    "/trackers/united-hubs/%s → that hub's page (308)",
+    (hub) => {
+      expect(hubs).toHaveProperty(hub);
+      expect(redirectFor(`/trackers/united-hubs/${hub}`)).toEqual({ status: 308, location: `/hubs/${hub}` });
+    },
+  );
+
+  it.each(['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax'])("/trackers/atc/%s → that hub's page (308)", (hub) => {
+    expect(redirectFor(`/trackers/atc/${hub}`)).toEqual({ status: 308, location: `/hubs/${hub}` });
+  });
+
+  // The old per-hub pages answered with a trailing slash too (`/trackers/atc/ord/` was a 200), so
+  // that form goes to the hub as well, not to the catch-all's /hubs.
+  it.each(['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax', 'gum'])(
+    "/trackers/united-hubs/%s/ (trailing slash) → that hub's page (308)",
+    (hub) => {
+      expect(redirectFor(`/trackers/united-hubs/${hub}/`)).toEqual({ status: 308, location: `/hubs/${hub}` });
+    },
+  );
+
+  it.each(['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax'])(
+    "/trackers/atc/%s/ (trailing slash) → that hub's page (308)",
+    (hub) => {
+      expect(redirectFor(`/trackers/atc/${hub}/`)).toEqual({ status: 308, location: `/hubs/${hub}` });
+    },
+  );
+
+  it.each(['/trackers/atc/', '/trackers/united-hubs/', '/trackers/atc/bos/', '/trackers/united-hubs/nrt/', '/trackers/atc/ord/x'])(
+    '%s → /hubs (308, not a hub page that existed)',
+    (path) => {
+      expect(redirectFor(path)).toEqual({ status: 308, location: '/hubs' });
+    },
+  );
+
   it('does not redirect /hubs or a hub page (no loop)', () => {
     expect(redirectFor('/hubs')).toBeNull();
     expect(redirectFor('/hubs/ord')).toBeNull();
     expect(redirectFor('/tsafe')).toBeNull();
+  });
+
+  it('redirects only /trackers and what is under it, not an address that merely starts with the word', () => {
+    expect(redirectFor('/trackersx')).toBeNull();
+    expect(redirectFor('/trackers-archive')).toBeNull();
+    expect(redirectFor('/trackers.json')).toBeNull();
   });
 
   it.each([

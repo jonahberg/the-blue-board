@@ -11,7 +11,6 @@
 /** The exact keys the old dashboard wrote. Do not rename — see inventory §29. */
 export const STORAGE_KEYS = {
   homeAirport: 'bb_home_airport',
-  trackerWatches: 'bb_tracker_watches',
   regLedger: 'bb_reg_ledger_v1',
   watchedFlights: 'bb_watched_flights',
   pushPrompted: 'bb_push_prompted',

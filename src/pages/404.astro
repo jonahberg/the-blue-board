@@ -4,8 +4,8 @@
  *
  * `tests/agent-readiness.test.js` reads THIS SOURCE FILE and asserts the
  * literal `href="…"` strings below: the four machine-readable indexes
- * (/sitemap.xml, /llms.txt, /llms-full.txt, /feed.xml) and the four section
- * indexes (/fleet, /hubs, /trackers, /news), plus /about and /contact (a reader who hit a
+ * (/sitemap.xml, /llms.txt, /llms-full.txt, /feed.xml) and the three section
+ * indexes (/fleet, /hubs, /news), plus /about and /contact (a reader who hit a
  * dead link can say so). Keep them written out.
  */
 import { hubOrder, hubNavLabels } from '../data/hubs/index.js';
@@ -19,7 +19,7 @@ const labelClass =
 
 <BaseLayout
   title="Page Not Found — The Blue Board"
-  description="That page doesn't exist. Jump back to the live United Airlines dashboard, a hub status page, the fleet database, the trackers or the news hub."
+  description="That page doesn't exist. Jump back to the live United Airlines dashboard, a hub status page, the fleet database or the news hub."
   canonical="/404"
   noindex
 >
@@ -49,7 +49,6 @@ const labelClass =
     <nav aria-label="Site sections" class="flex max-w-lg flex-wrap justify-center gap-2">
       <a href="/fleet" class={linkClass}>Fleet database</a>
       <a href="/hubs" class={linkClass}>All hubs</a>
-      <a href="/trackers" class={linkClass}>Trackers</a>
       <a href="/news" class={linkClass}>News</a>
       <a href="/newark" class={linkClass}>Newark ops</a>
       <a href="/about" class={linkClass}>About</a>
