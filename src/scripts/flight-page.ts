@@ -25,8 +25,9 @@ import { LINK_TONE } from '../app/features/link-style';
 import { readWatched } from '../lib/watch-utils.js';
 import { watchLinkHref } from '../lib/watch-link.js';
 import { parseFlightIdent, flightPagePath } from '../lib/flight-page.js';
+import { flightLegPath, legQuery, liveFlightIsLeg, parseLegPin } from '../lib/flight-leg.js';
 import { flightPageView, STEP_CLASSES, TONE_TEXT } from '../lib/flight-page-view.js';
-import { findLiveFlight, liveFlightMatchesLeg } from '../lib/my-flights.js';
+import { findLiveFlight } from '../lib/my-flights.js';
 import { parseFr24Feed } from '../lib/feed-health.js';
 import { replaceChildrenKeepingFocus, setFlightLink, splitFlightIdents } from './flight-link';
 
@@ -143,9 +144,15 @@ if (root) {
   const historyCard = q<HTMLElement>(root, '[data-fp-history]');
   const aircraftCard = q<HTMLElement>(root, '[data-fp-aircraft]');
   const readCard = q<HTMLElement>(root, '[data-fp-read]');
+  const legsNav = q<HTMLElement>(root, '[data-fp-legs]');
+  const legsLabel = q<HTMLElement>(root, '[data-fp-legs-label]');
+  const legsList = q<HTMLElement>(root, '[data-fp-legs-list]');
 
   const { raw, parsed } = identFromLocation();
   const ident = parsed?.ident || '';
+  // Which leg of the number the address names (/flight/UA564?from=ORD&to=IAH&date=2026-12-10):
+  // the page asks for that leg and shows only it. None: the page's own rule picks.
+  const legParams = legQuery(parseLegPin(new URLSearchParams(window.location.search)));
   let payload: Payload | null = null;
   let live: any = null;
   let lastLoad = 0;
@@ -405,6 +412,23 @@ if (root) {
     }
   };
 
+  /** The number's other legs, each a link to its own page. */
+  const paintLegs = (view: View) => {
+    if (!legsNav || !legsList) return;
+    const legs = view.otherLegs || [];
+    legsNav.hidden = legs.length === 0;
+    if (legsLabel) legsLabel.textContent = `Other flights numbered ${ident}`;
+    // A refresh repaints the list: keep keyboard focus on the link it was on.
+    replaceChildrenKeepingFocus(
+      legsList,
+      legs.map((leg: { text: string; href: string }) => {
+        const item = el('li');
+        item.append(linkOrText(leg.text, leg.href, `${QUIET} ${HIT_LINE}`));
+        return item;
+      }),
+    );
+  };
+
   const render = () => {
     if (!payload) return;
     const nowSec = Math.floor(Date.now() / 1000);
@@ -428,6 +452,7 @@ if (root) {
     if (watchLink) watchLink.hidden = !view.watch;
     paintWatch(view);
     paintTrip(view);
+    paintLegs(view);
     paintHistory(view);
     paintAircraft(view);
     paintRead(view);
@@ -452,7 +477,14 @@ if (root) {
     try {
       const flights = parseFr24Feed(await getJson('/api/fr24-feed?airline=UAL'));
       const row = findLiveFlight(flights, ident);
-      live = row && liveFlightMatchesLeg(row, view.trip.origin.code, view.trip.dest.code) ? row : null;
+      // One matcher (src/lib/flight-leg.js): a page for one leg is strict (this leg's route, while
+      // it could be flying); a plain page keeps its lenient route-only rule.
+      const leg = {
+        from: view.trip.origin.code,
+        to: view.trip.dest.code,
+        dep: Number((payload as any)?.leg?.row?.time?.scheduled?.departure) || 0,
+      };
+      live = row && liveFlightIsLeg(row, leg, Date.now() / 1000, { lenient: !legParams }) ? row : null;
     } catch {
       live = null;
     }
@@ -462,7 +494,7 @@ if (root) {
     if (loading || !ident) return;
     loading = true;
     try {
-      const next = (await getJson(`/api/flight?ident=${encodeURIComponent(ident)}`)) as Payload;
+      const next = (await getJson(`/api/flight?ident=${encodeURIComponent(ident)}${legParams ? `&${legParams}` : ''}`)) as Payload;
       // A failed refresh never blanks a flight already on screen.
       if (next?.status === 'ok' || !payload || payload.status !== 'ok') payload = next;
       lastLoad = Date.now();
@@ -480,7 +512,8 @@ if (root) {
 
   // ── Actions ──
   shareBtn?.addEventListener('click', async () => {
-    const url = `${window.location.origin}${flightPagePath(ident)}`;
+    // The leg this page was asked for, so the link opens the same leg.
+    const url = `${window.location.origin}${flightLegPath(ident, parseLegPin(new URLSearchParams(legParams)))}`;
     const text = currentView?.verdict?.text || `${ident} flight status`;
     const say = (message: string) => {
       if (shareStatus) shareStatus.textContent = message;

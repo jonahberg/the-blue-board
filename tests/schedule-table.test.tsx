@@ -199,7 +199,7 @@ describe('ScheduleTable evidence markers (v1.13.0)', () => {
   });
 
   it('the flight number is a real link to its flight page (Nov 2026: it was blue and did nothing)', () => {
-    const row = rowModel(0, { ident: 'UA526H', identDisplay: 'UA526' });
+    const row = rowModel(0, { ident: 'UA526', identDisplay: 'UA526' });
     renderTable({ rows: [row, rowModel(1, { ident: '—', identDisplay: '—' })], dividerIndex: -1 });
     const link = screen.getByRole('link', { name: 'UA526' });
     expect(link.getAttribute('href')).toBe('/flight/UA526');
@@ -214,6 +214,22 @@ describe('ScheduleTable evidence markers (v1.13.0)', () => {
     const dashRow = document.querySelectorAll('[data-flight-row]')[1];
     expect(dashRow.querySelector('a')).toBeNull();
     expect(dashRow.querySelector('.text-primary')).toBeNull();
+  });
+
+  it("a row's flight number opens that row's own leg, and a row with no leg opens the plain page", () => {
+    const leg = { from: 'ORD', to: 'IAH', date: '2026-12-10', dep: 1796920200 };
+    renderTable({
+      rows: [rowModel(0, { ident: 'UA564', identDisplay: 'UA564', leg }), rowModel(1, { ident: 'UA929', identDisplay: 'UA929', leg: null })],
+      dividerIndex: -1,
+    });
+    expect(screen.getByRole('link', { name: 'UA564' }).getAttribute('href')).toBe('/flight/UA564?from=ORD&to=IAH&date=2026-12-10');
+    expect(screen.getByRole('link', { name: 'UA929' }).getAttribute('href')).toBe('/flight/UA929');
+  });
+
+  it("a provider letter-suffix row (UA526H) prints UA526 with no link: UA526's page is another flight", () => {
+    renderTable({ rows: [rowModel(0, { ident: 'UA526H', identDisplay: 'UA526' })], dividerIndex: -1 });
+    expect(screen.queryByRole('link', { name: 'UA526' })).toBeNull();
+    expect(screen.getByText('UA526')).toBeTruthy();
   });
 
   it('a landing the live feed proved: Landed* with "seen landing", never "presumed (no live update)"', () => {
