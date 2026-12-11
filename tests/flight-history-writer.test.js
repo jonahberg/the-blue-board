@@ -204,7 +204,7 @@ describe('flight-history writer — canceled_uncertain and the seen-airborne evi
     const run = startFlightHistoryRun({ deadlineMs: farDeadline() });
     run.ingest(likelyBoard(), DEP);
     await run.finish();
-    expect([...db.table.values()][0]).toMatchObject({ outcome: 'canceled_unconfirmed', airborne_at: null, final: false });
+    expect([...db.table.values()][0]).toMatchObject({ outcome: 'unknown', airborne_at: null, final: false }); // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
   });
 
   it('a sightings lookup that throws only costs the evidence, not the write', async () => {

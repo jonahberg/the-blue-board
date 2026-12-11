@@ -344,7 +344,7 @@ export function fleetCell(reg, fleetByReg, starlinkTails, expressByReg) {
 export function isTailPending({ reg, statusKey, pastDue } = {}) {
   if (reg) return false;
   if (pastDue) return false;
-  const done = ['departed', 'enroute', 'landed', 'canceled', 'canceled_uncertain', 'diverted'];
+  const done = ['departed', 'enroute', 'landed', 'canceled', 'diverted'];
   return !done.includes(String(statusKey || ''));
 }
 
@@ -411,7 +411,7 @@ function delayTitle({ basis, bound, hasRealTime, dir }) {
  * DELAY / RISK — facts beat predictions.
  *
  * The precedence, in order:
- *   1. A terminal row (canceled / likely canceled / diverted) shows nothing. There is no
+ *   1. A terminal row (canceled / diverted) shows nothing. There is no
  *      delay to report and a risk score for a flight that will not operate is noise.
  *   2. A known delta shows the REAL delay — when the row has operated for real (not by
  *      time inference), or when the delta is big enough to be a fact on its own. A delta that
@@ -442,7 +442,7 @@ function delayTitle({ basis, bound, hasRealTime, dir }) {
  */
 export function delayCell({ statusKey, presumed, schedTimeSec, actualTimeSec, hasRealTime, derivedActual = false, dir, risk, basis = null, bound = null, pastDue = false }) {
   const isTerminal =
-    statusKey === 'canceled' || statusKey === 'canceled_uncertain' || statusKey === 'diverted';
+    statusKey === 'canceled' || statusKey === 'diverted';
   if (isTerminal) return { kind: 'none' };
 
   const hasOperated = statusKey === 'departed' || statusKey === 'enroute' || statusKey === 'landed';

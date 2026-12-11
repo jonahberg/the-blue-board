@@ -180,7 +180,7 @@ describe('applySightingsToBoard — seen-airborne override for canceled_uncertai
     const payload = board(likely({ identification: { number: { default: 'UA999' } } }));
     const out = applySightingsToBoard(payload, mapOf(flew()), at);
     expect(out).toBe(payload);
-    expect(cancellationKind(out.flights[0])).toBe('likely');
+    expect(cancellationKind(out.flights[0])).toBeNull(); // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
   });
 
   it('a sighting from a different origin does not count', () => {
@@ -220,7 +220,7 @@ describe('applySightingsToBoard — seen-airborne override for canceled_uncertai
     const held = sighting({ seenAtMs: depSec * 1000 + 90 * 60e3, airborneAtMs: null });
     const out = applySightingsToBoard(board(likely()), mapOf(held), depSec * 1000 + 100 * 60e3);
     expect(out.flights[0].status.generic.status.text).toBe('canceled_uncertain');
-    expect(cancellationKind(out.flights[0])).toBe('likely');
+    expect(cancellationKind(out.flights[0])).toBeNull(); // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
     expect(out.flights[0]._source?.seenAirborne).toBeUndefined();
     // …and an airborne time left over from YESTERDAY's flight with this number is no evidence either.
     const yesterday = sighting({ seenAtMs: depSec * 1000 + 90 * 60e3, airborneAtMs: depSec * 1000 - 21 * H });

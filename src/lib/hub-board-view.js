@@ -2,7 +2,7 @@
 // What each row of the hub pages' departures board says, from the lean rows /api/hub-board sends
 // (src/lib/hub-board.js). Nothing here re-derives a status, a delay or a time: every row goes
 // through the dashboard's own pipeline — `classifySchedStatus()` → `buildScheduleRow()` — and the
-// phone board's wording helpers, so "Departed*", "Likely Canceled", "≥ +66m" and "→ 14:55" read the
+// phone board's wording helpers, so "Departed*", "No update", "≥ +66m" and "→ 14:55" read the
 // same on a hub page as on the Schedule tab. This module only picks the fields the widget paints
 // and maps status classes onto the content-page tokens.
 //
@@ -35,7 +35,6 @@ export const HUB_BOARD_STATUS_PILL = {
   enroute: 'border-bb-ok/40 bg-bb-ok/10 text-bb-ok',
   landed: 'border-bb-ok/40 bg-bb-ok/10 text-bb-ok',
   canceled: 'border-destructive/50 bg-destructive/15 text-destructive',
-  warn: 'border-bb-warn/40 bg-bb-warn/15 text-bb-warn',
   diverted: 'border-bb-warn/40 bg-bb-warn/15 text-bb-warn',
   unknown: 'border-border text-muted-foreground',
 };
@@ -82,9 +81,8 @@ export function hubBoardStamp(payload, nowSec) {
 /**
  * The day's board truth as display parts, or null when there is no board.
  *
- * Cancellations keep the provider's distinction: `canceled` is confirmed; `likelyCanceled` is the
- * soft CanceledUncertain state the live feed has not seen fly, labelled as unconfirmed. Before the
- * first departure there is no on-time share, and it is not printed as 0%.
+ * `canceled` is confirmed cancellations only. Before the first departure there is no on-time
+ * share, and it is not printed as 0%.
  *
  * `departed` is the dashboard's "operated": a RECORDED departure time. A snapshot is often hours
  * old, so many flights that have left since carry no time yet; the classifier calls those
@@ -93,7 +91,7 @@ export function hubBoardStamp(payload, nowSec) {
  *
  * @param {any} payload  the /api/hub-board body.
  * @returns {{scheduled:number, departed:number, presumed:number, otp:number|null, canceled:number,
- *   likelyCanceled:number, partialPct:number|null}|null}
+ *   partialPct:number|null}|null}
  */
 export function hubBoardTruth(payload) {
   const t = payload?.totals;
@@ -109,7 +107,6 @@ export function hubBoardTruth(payload) {
     presumed: Number(t.presumed) || 0,
     otp,
     canceled: Number(t.canceled) || 0,
-    likelyCanceled: Number(t.likelyCanceled) || 0,
     partialPct,
   };
 }

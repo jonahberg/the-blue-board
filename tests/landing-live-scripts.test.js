@@ -93,7 +93,7 @@ describe.skipIf(!hasDist)('src/scripts/hub-board.ts on /hubs/ord', () => {
     expect(board().querySelector('[data-hb-stamp]').textContent).toBe('Data as of 14:18 CST · 42m ago');
     const truth = board().querySelector('[data-hb-truth]');
     expect(truth.hidden).toBe(false);
-    expect(truth.textContent).toBe('Today: 16 scheduled · 3 departed · 67% on time · 1 canceled · 1 likely canceled (unconfirmed)');
+    expect(truth.textContent).toBe('Today: 16 scheduled · 3 departed · 67% on time · 1 canceled');
     expect(board().querySelector('[data-hb-fallback]').hidden).toBe(true);
     expect(board().querySelector('[aria-live]')).toBeNull();
     expect(paintedOffLink(board())).toEqual([]);

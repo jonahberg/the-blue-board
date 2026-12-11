@@ -95,7 +95,7 @@ describe('buildBriefFacts: the catalogue', () => {
     // Every hub is healthy, so no hub's own on-time fact is sent (the summary covers them), and
     // 0 confirmed cancellations is not news (Nov 2026).
     expect(facts.map((f) => f.id).sort()).toEqual([
-      'air.normal', 'air.starlink', 'air.total', 'cxl.unconfirmed', 'faa.active.count',
+      'air.normal', 'air.starlink', 'air.total', 'faa.active.count',
       'faa.planned.BOS', 'faa.planned.count', 'net.index', 'net.status', 'otp.floor', 'wx.summary',
     ]);
     expect(collection.sources).toEqual({ irops: 'ok', faa: 'ok', nas: 'ok', metar: 'ok', air: 'ok', airNormal: 'ok' });
@@ -187,15 +187,11 @@ describe('buildBriefFacts: the catalogue', () => {
     expect(gs.statement).toBe('The FAA has a ground stop in effect for flights heading to Newark (EWR), because of thunderstorms. Those flights are held at their departure airport.');
   });
 
-  it('keeps confirmed and unconfirmed cancellations as separate facts', () => {
+  it('states confirmed cancellations only: the provider\'s unconfirmed state is no fact at all', () => {
     const { facts } = build(fixture('unconfirmed-cancellations'));
     const confirmed = byId(facts)['cxl.confirmed'];
-    const unconfirmed = byId(facts)['cxl.unconfirmed'];
     expect(confirmed.statement).toBe('6 United departures from its hubs are confirmed canceled today.');
-    expect(unconfirmed.statement).toBe('162 departures from United\'s hubs are marked "likely canceled" by a flight-data provider but not confirmed. That label is often wrong: 131 flights marked that way today were seen flying.');
-    expect(unconfirmed.values).not.toContain('6');
-    expect(confirmed.values).not.toContain('162');
-    expect(unconfirmed.severity).toBeLessThan(5);
+    expect(byId(facts)['cxl.unconfirmed']).toBeUndefined();
     // The index is in its minor band, which alone is calm since Nov 22 2026 (an ordinary evening).
     expect(computeTone(facts)).toBe('calm');
   });
@@ -642,7 +638,7 @@ describe('Nov 12 2026 rules: programs away from the hubs, plain words, healthy d
     const fx = fixture('unconfirmed-cancellations');
     const withConfirmed = (n) => {
       const irops = structuredClone(fx.sources.irops);
-      irops.cancellations = irops.cancellationsLikely + n;
+      irops.cancellations = n;
       return buildBriefFacts({ ...fx.sources, irops }, { nowMs: Date.parse(fx.nowIso) });
     };
     it('under 5 the fact is not sent, and the report still says so', () => {

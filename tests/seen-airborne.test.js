@@ -30,13 +30,13 @@ const overlay = (fl, seenAtSec, dir = 'departures', over) =>
   applySightingsToBoard({ dir, flights: [fl] }, sightings(seenAtSec, over), NOW * 1000).flights[0];
 
 describe('classifySchedStatus — seen airborne', () => {
-  it('an unseen Likely Canceled is still Likely Canceled', () => {
-    expect(classifySchedStatus(row(), 'departures', NOW).key).toBe('canceled_uncertain');
+  it('an unseen one stays "No update"', () => {
+    expect(classifySchedStatus(row(), 'departures', NOW).key).toBe('unknown'); // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
   });
 
-  it('seen only on the ground (a taxiway hold) is still Likely Canceled', () => {
+  it('seen only on the ground (a taxiway hold) stays "No update"', () => {
     const held = overlay(row(), NOW - 2 * H, 'departures', { airborneAtMs: null });
-    expect(classifySchedStatus(held, 'departures', NOW).key).toBe('canceled_uncertain');
+    expect(classifySchedStatus(held, 'departures', NOW).key).toBe('unknown'); // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
   });
 
   it('departures: Departed, flagged seen — not presumed, not a cancellation', () => {
@@ -82,20 +82,20 @@ describe('stat strip + client IROPS fallback', () => {
   const flights = () => [overlay(row(), NOW - 2 * H), row({ ident: 'UA2000' })];
   it('the seen row leaves the Canceled card', () => {
     const c = computeScheduleStatCounts(flights(), { dir: 'departures', nowSec: NOW });
-    expect(c.canceled).toBe(1);
-    expect(c.canceledUncertain).toBe(1);
+    expect(c.canceled).toBe(0); // CanceledUncertain is "No update", never a cancellation
+    expect(c.noUpdate).toBe(1);
     // The seen row is Departed with no provider time: since Nov 2026 the strip counts it as
     // `untimed` ("Departed · not timed"), not "uncategorized".
     expect(c.untimed).toBe(1);
     expect(c.uncategorized).toBe(0);
-    expect(c.total).toBe(c.onTime + c.late + c.untimed + c.inAir + c.upcoming + c.canceled + c.presumed + c.uncategorized);
+    expect(c.total).toBe(c.onTime + c.late + c.untimed + c.inAir + c.upcoming + c.canceled + c.presumed + c.noUpdate + c.uncategorized);
   });
-  it('the client fallback counts only the unseen one, and reports it as likely', () => {
+  it('the client fallback counts neither as a cancellation', () => {
     const rows = flights().map((fl) => ({ fl, dir: 'departures', key: 'ORD-departures-0' }));
     const c = countIropsFromRows(rows, { classify: (fl, dir) => classifySchedStatus(fl, dir, NOW) });
-    expect(c.cancellations).toBe(1);
-    expect(c.cancellationsLikely).toBe(1);
-    expect(c.likelyCanceledSeenFlying).toBe(1);
+    expect(c.cancellations).toBe(0); // CanceledUncertain is "No update", never a cancellation
+    expect(c).not.toHaveProperty('cancellationsLikely');
+    expect(c).not.toHaveProperty('likelyCanceledSeenFlying');
   });
 });
 

@@ -80,6 +80,11 @@ function cap(text) {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 
+// The provider has no word on the flight (its "CanceledUncertain"). Neutral, and never presumed
+// departed or landed from the clock: some of these flights have not left. Its words are also the
+// watch's (src/lib/watch-rules.js, src/lib/watch-utils.js).
+export const NO_UPDATE = Object.freeze({ text: 'No update', label: 'No update', cls: 'scheduled', key: 'unknown' });
+
 // Base classification from provider status text. Mirrors the original inline
 // classifySchedStatus logic exactly; the time-aware override is layered on top below.
 function classifyBase(flight) {
@@ -93,14 +98,11 @@ function classifyBase(flight) {
   if (diverted) return { text: 'Diverted', cls: 'diverted', key: 'diverted' };
   // FR24 uses various cancellation indicators: generic.status.text, status.text, status.icon
   const iconColor = s.icon || '';
-  // AeroDataBox "CanceledUncertain" is a SOFT signal — the provider suspects a cancellation but
-  // has not confirmed it. Surface it as its own warn-level state instead of hard red Canceled
-  // (the UI used to render the raw string "Canceleduncertain"). MUST be checked before the
-  // generic cancel branch below, whose includes('cancel') would swallow it. `label` mirrors
-  // `text` — it is the field name in the agreed frontend contract for this status.
-  if (isCanceledUncertainStatus(s)) {
-    return { text: 'Likely Canceled', label: 'Likely Canceled', cls: 'warn', key: 'canceled_uncertain' };
-  }
+  // AeroDataBox "CanceledUncertain" is the provider having no word on the flight, not a
+  // cancellation (src/lib/cancellation.js): "No update", the same neutral provider-gap key as
+  // 'unknown'. MUST be checked before the generic cancel branch below, whose includes('cancel')
+  // would read the raw word "canceleduncertain" as Canceled.
+  if (isCanceledUncertainStatus(s)) return { ...NO_UPDATE };
   if (statusText === 'canceled' || statusText === 'cancelled' || txtLower.includes('cancel') || (iconColor === 'red' && generic?.type === 'canceled')) return { text: txt || 'Canceled', cls: 'canceled', key: 'canceled' };
   if (statusText === 'landed' || txtLower.includes('landed')) return { text: txt || 'Landed', cls: 'landed', key: 'landed' };
   if (statusText === 'departed' || txtLower.startsWith('departed')) return { text: txt || 'Departed', cls: 'departed', key: 'departed' };
@@ -187,7 +189,7 @@ function enRouteHasAged(flight, nowSec, opts) {
  *        actual time) and badge them as presumed in the UI.
  *        live:true marks a status confirmed by a recent AIRBORNE live-feed fix (Phase 2, v1.12.1) —
  *        badge as LIVE, not presumed.
- *        seen:true marks a row the provider called Likely Canceled that the live feed saw fly
+ *        seen:true marks a row the provider had no word on (CanceledUncertain) that the live feed saw fly
  *        (v1.12.0, reg-overlay.js seen-airborne override) — the board says "seen airborne".
  *        seenLanded:true (v1.12.1) marks a Landed* the live feed proved: airborne on this leg, then
  *        on the ground at the destination. Presumed (no provider time), but not "no live update".
@@ -199,16 +201,20 @@ export function classifySchedStatus(flight, dir = 'departures', nowSec = Math.fl
   const time = flight.time || {};
   const isArr = dir === 'arrivals';
 
-  // A provider row can carry the soft CanceledUncertain status AND a real departure/arrival
-  // time (the suspicion was wrong — the flight operated). Confirmed real times win.
-  if (base.key === 'canceled_uncertain') {
+  // A "No update" row can still carry a real departure/arrival time: the flight operated. Without
+  // one it stays "No update", marked pastDue once its time has passed so nothing treats it as a
+  // future flight (no delay-risk badge, the stat strip's "no update" chip, the flight page's
+  // "no update yet").
+  if (isCanceledUncertainStatus(flight.status)) {
     const real = isArr ? time.real?.arrival : time.real?.departure;
     if (real && real > 0) {
       return isArr
         ? { text: 'Landed', cls: 'landed', key: 'landed' }
         : { text: 'Departed', cls: 'departed', key: 'departed' };
     }
-    return base;
+    const estimated = isArr ? time.estimated?.arrival : time.estimated?.departure;
+    const best = estimated > 0 ? estimated : effectiveTime(isArr ? time.scheduled?.arrival : time.scheduled?.departure, estimated);
+    return best && best < nowSec ? { ...base, pastDue: true } : base;
   }
 
   // Seen airborne (v1.12.0): the provider said CanceledUncertain, the live feed saw the aircraft

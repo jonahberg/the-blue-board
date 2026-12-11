@@ -20,7 +20,7 @@ import {
   SIGHTING_AFTER_ARR_MS,
   DEFAULT_FLIGHT_SPAN_MS,
 } from './reg-ledger.js';
-import { cancellationKind } from './cancellation.js';
+import { isCanceledUncertainStatus } from './cancellation.js';
 import { isOnGround } from './flight-phase.js';
 import { liveArrivalEstimate } from './my-flights.js';
 
@@ -88,13 +88,11 @@ export function sightingMatchesFlight(sighting, flight) {
   return true;
 }
 
-// ── Seen-airborne override (v1.12.0) ──
-// AeroDataBox's CanceledUncertain ("Likely Canceled") is wrong most of the time: at 22:54Z on
-// Oct 3 2026 38 of the 45 uncertain departures on the nine hub boards had been seen airborne from
-// their origin after their scheduled departure, and on Sep 30 – Oct 2 the boards carried 130–150
-// uncertain rows a day against 0–3 confirmed cancellations. A Likely Canceled row the live feed saw
-// fly this leg is rewritten to departed, so neither the board, the IROPS index nor a watch alert
-// calls it cancelled. An unseen one stays Likely Canceled — some are real.
+// ── Seen-airborne override ──
+// AeroDataBox's CanceledUncertain is the provider having no word on a flight (shown "No update",
+// never a cancellation), and most such flights fly. A row in that state the live feed saw fly this
+// leg is rewritten to departed, so the board, the watch alerts and the flight history say it left.
+// An unseen one stays "No update": the board does not know.
 //
 // The evidence must be AIRBORNE (`airborneAtMs`, reg_sightings.airborne_at): any sighting at all
 // (`seenAtMs`) would let a flight held on a taxiway with its transponder on — a ground stop — and
@@ -309,7 +307,7 @@ function seenDepartedStatus() {
  *    the airborne fix, a later ground sighting at the destination, and whether that is a landing;
  *  - marks a row airborne right now (`live: {seenAt, etaSec?}`) only on a recent AIRBORNE fix of this
  *    instance, and clears a LIVE stamp a newer non-airborne sighting contradicts;
- *  - rewrites a Likely Canceled row the feed saw AIRBORNE on this leg to departed, keeping the
+ *  - rewrites a "No update" (CanceledUncertain) row the feed saw AIRBORNE on this leg to departed, keeping the
  *    evidence in `_source.seenAirborne` ({airborneAt, seenAt, reg, origin, dest, providerStatus}).
  *    Never a departure time. Reg backfill still keys off `seenAtMs`, unchanged.
  *
@@ -344,7 +342,8 @@ export function applySightingsToBoard(payload, sightingsByKey, nowMs, opts = {})
     } else if (live && (track?.landed || Number(s.seenAtMs) >= Number(live.seenAt))) {
       live = undefined; // a newer sighting does not have it in the air
     }
-    const flew = !!dir && cancellationKind(fl, dir) === 'likely' && seenAirborneMatches(s, fl, dir);
+    const realOnBoardSide = Number(dir === 'arrivals' ? fl.time?.real?.arrival : fl.time?.real?.departure) > 0;
+    const flew = !!dir && isCanceledUncertainStatus(fl.status) && !realOnBoardSide && seenAirborneMatches(s, fl, dir);
     const trackChanged = !sameTrack(prior, track);
     const liveChanged = !sameLive(fl.live, live);
     if (hasProviderReg && !trackChanged && !liveChanged && !flew) return fl; // nothing to add

@@ -5,9 +5,9 @@ import { classifySchedStatus } from '../src/lib/schedule-status.js';
 const NOW = 1_800_000_000;
 
 // Build a flight whose stubbed classification is carried on __status.
-function flight(statusKey, { sched, real, est, source, presumed, inferred } = {}) {
+function flight(statusKey, { sched, real, est, source, presumed, inferred, pastDue } = {}) {
   return {
-    __status: { key: statusKey, presumed, inferred },
+    __status: { key: statusKey, presumed, inferred, pastDue },
     time: {
       scheduled: { departure: sched ?? null },
       real: { departure: real ?? null },
@@ -36,9 +36,9 @@ const classify = (fl) => fl.__status;
 
 describe('computeScheduleStatCounts', () => {
   /** Every bucket, summed: the strip must reconcile with Total. */
-  const sumOf = (c) => c.onTime + c.late + c.untimed + c.inAir + c.upcoming + c.canceled + c.presumed + c.uncategorized;
+  const sumOf = (c) => c.onTime + c.late + c.untimed + c.inAir + c.upcoming + c.canceled + c.presumed + c.noUpdate + c.uncategorized;
 
-  it('reconciles: total = onTime + late + untimed + inAir + upcoming + canceled + presumed + uncategorized', () => {
+  it('reconciles: total = onTime + late + untimed + inAir + upcoming + canceled + presumed + noUpdate + uncategorized', () => {
     const flights = [
       flight('departed', { sched: NOW - 7200, real: NOW - 7100 }),                    // on time
       flight('departed', { sched: NOW - 7200, real: NOW - 3600 }),                    // late (+60m)
@@ -47,7 +47,7 @@ describe('computeScheduleStatCounts', () => {
       flight('delayed'),                                                              // upcoming (hidden third fix)
       flight('unknown'),                                                              // upcoming (renders as Scheduled)
       flight('canceled'),                                                             // canceled
-      flight('canceled_uncertain'),                                                   // canceled (Likely Canceled)
+      flight('unknown', { pastDue: true }),                                           // no update (past its time)
       flight('departed', { sched: NOW - 7200, presumed: true }),                      // presumed
       flight('diverted'),                                                             // uncategorized
       // Departed with no timestamps: was "uncategorized" until Nov 2026. The board prints it as
@@ -59,9 +59,8 @@ describe('computeScheduleStatCounts', () => {
     expect(c.onTime).toBe(1);
     expect(c.late).toBe(1);
     expect(c.upcoming).toBe(4);
-    expect(c.canceled).toBe(2);
-    expect(c.canceledUncertain).toBe(1);
-    expect(c.canceledConfirmed).toBe(1);
+    expect(c.canceled).toBe(1);
+    expect(c.noUpdate).toBe(1);
     expect(c.presumed).toBe(1);
     expect(c.untimed).toBe(1);
     expect(c.inAir).toBe(0);
@@ -70,12 +69,11 @@ describe('computeScheduleStatCounts', () => {
     expect(sumOf(c)).toBe(c.total);
   });
 
-  it('groups canceled_uncertain under canceled and still reports it separately', () => {
-    const c = computeScheduleStatCounts([flight('canceled_uncertain')], { nowSec: NOW, classify });
-    expect(c.canceled).toBe(1);
-    expect(c.canceledUncertain).toBe(1);
-    // A headline labelled "canceled" shows the confirmed part (Nov 2026): none here.
-    expect(c.canceledConfirmed).toBe(0);
+  it('a "No update" row is upcoming before its time and "no update" after it, never canceled', () => {
+    const before = computeScheduleStatCounts([flight('unknown')], { nowSec: NOW, classify });
+    expect(before).toMatchObject({ upcoming: 1, noUpdate: 0, canceled: 0 });
+    const after = computeScheduleStatCounts([flight('unknown', { pastDue: true })], { nowSec: NOW, classify });
+    expect(after).toMatchObject({ upcoming: 0, noUpdate: 1, canceled: 0 });
   });
 
   it('counts legacy inferred rows as presumed (old cached payloads without presumed:true)', () => {
@@ -268,10 +266,10 @@ describe('computeScheduleStatCounts through the real classifier (ORD, Nov 10 202
     expect(c.onTime).toBe(1);
     expect(c.operated).toBe(1);
     expect(c.otp).toBe(100);
-    expect(c.canceled).toBe(1);
-    expect(c.canceledUncertain).toBe(1);
-    expect(c.canceledConfirmed).toBe(0);
-    expect(c.onTime + c.late + c.untimed + c.inAir + c.upcoming + c.canceled + c.presumed + c.uncategorized).toBe(c.total);
+    // CanceledUncertain is "No update" (past its time here), never a cancellation.
+    expect(c.canceled).toBe(0);
+    expect(c.noUpdate).toBe(1);
+    expect(c.onTime + c.late + c.untimed + c.inAir + c.upcoming + c.canceled + c.presumed + c.noUpdate + c.uncategorized).toBe(c.total);
   });
 
   it('counts an arrival in the air (provider en route, or the feed has it airborne) as inAir', () => {

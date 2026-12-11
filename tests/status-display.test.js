@@ -11,14 +11,16 @@ describe('displayScheduleStatus', () => {
 
   it('gives canceled_uncertain its proper Likely Canceled label + warn class', () => {
     const d = displayScheduleStatus({ text: 'Likely Canceled', label: 'Likely Canceled', cls: 'warn', key: 'canceled_uncertain' });
-    expect(d.text).toBe('Likely Canceled');
-    expect(d.cls).toBe('warn');
+    // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js). A stored one reads the same.
+    expect(d.text).toBe('No update');
+    expect(d.cls).toBe('scheduled');
   });
 
   it('defends canceled_uncertain when the label/cls fields are missing (old cached payload)', () => {
     const d = displayScheduleStatus({ text: 'canceleduncertain', key: 'canceled_uncertain' });
-    expect(d.text).toBe('Likely Canceled');
-    expect(d.cls).toBe('warn');
+    // CanceledUncertain is "No update", never a cancellation (src/lib/cancellation.js).
+    expect(d.text).toBe('No update');
+    expect(d.cls).toBe('scheduled');
   });
 
   it('flags presumed departures (from presumed OR legacy inferred)', () => {
