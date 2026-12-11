@@ -23,7 +23,6 @@ import { peekRegSightings, kickRegSightingsRefresh, peekRegSightingsLoadedAt } f
 import { applySightingsToBoard } from '../src/lib/reg-overlay.js';
 import { sanitizeServedBoard } from '../src/lib/schedule-actuals.js';
 import { dedupeServedBoard } from '../src/lib/board-dedupe.js';
-import { STALE_SERVE_CDN_SECONDS, staleFollowUpDelayMs } from '../src/lib/schedule-load.js';
 
 const isRateLimited = createRateLimiter('schedule', 30);
 
@@ -349,14 +348,6 @@ function setAggregateCacheHeader(res: VercelResponse, data: any, cdnMaxAge: numb
   const maxAge = isPartial ? (total > 0 ? 120 : 30) : cdnMaxAge;
   const stale = isPartial ? (total > 0 ? 120 : 60) : swr;
   res.setHeader('Cache-Control', `s-maxage=${maxAge}, stale-while-revalidate=${stale}`);
-}
-
-// The serves of an expired, last-complete or stored copy. A board the page asks for again (F16, by
-// its own rule in src/lib/schedule-load.js, for any day) gets no stale-while-revalidate: with one, the
-// CDN handed that re-ask the same old copy for 10 more minutes (Dec 10 2026). Others keep the header.
-function setStaleServeCacheHeader(res: VercelResponse, board: any, swr: number): void {
-  const reasked = staleFollowUpDelayMs({ day: 0, stale: board?.stale, dataAge: board?.meta?.dataAge }) !== null;
-  res.setHeader('Cache-Control', `s-maxage=${STALE_SERVE_CDN_SECONDS}${reasked ? '' : `, stale-while-revalidate=${swr}`}`);
 }
 
 function getSingleQueryValue(value: string | string[] | undefined): string {
@@ -2038,14 +2029,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // F037/F026: same dataAge/generatedAt stamp as the hot-cache-hit path above.
       const staleDataAge = Math.max(0, Math.round((Date.now() - stale.time) / 1000));
       const staleGeneratedAt = Number(stale.data?.meta?.generatedAt) || Math.floor(stale.time / 1000);
-      const board = {
+      res.setHeader('Cache-Control', `s-maxage=60, stale-while-revalidate=${swr}`);
+      return res.status(200).json(withDisruption({
         ...stale.data,
         cached: true,
         stale: !isFreshComplete(stale),
         meta: { ...(stale.data?.meta || {}), dataAge: staleDataAge, generatedAt: staleGeneratedAt },
-      };
-      setStaleServeCacheHeader(res, board, swr);
-      return res.status(200).json(withDisruption(board));
+      }));
     }
 
     const exactLastComplete = forceRefresh ? null : getLastComplete(currentAggKey);
@@ -2066,9 +2056,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           disableScraperFallback: true,
         });
       }
-      const board = buildDegradedResponse(fallbackComplete, exactLastComplete ? 'exact' : 'hub_dir');
-      setStaleServeCacheHeader(res, board, swr);
-      return res.status(200).json(withDisruption(board));
+      res.setHeader('Cache-Control', `s-maxage=60, stale-while-revalidate=${swr}`);
+      return res.status(200).json(withDisruption(buildDegradedResponse(fallbackComplete, exactLastComplete ? 'exact' : 'hub_dir')));
     }
 
     let partialPersistentFallback: Awaited<ReturnType<typeof getPersistentFallback>> | null = null;
@@ -2100,9 +2089,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             disableScraperFallback: true,
           });
         }
-        const board = buildDegradedResponse(persistentFallback, persistentFallback.fallbackScope);
-        setStaleServeCacheHeader(res, board, swr);
-        return res.status(200).json(withDisruption(board));
+        res.setHeader('Cache-Control', `s-maxage=60, stale-while-revalidate=${swr}`);
+        return res.status(200).json(withDisruption(buildDegradedResponse(persistentFallback, persistentFallback.fallbackScope)));
       }
     }
 
@@ -2124,14 +2112,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const inHandDataAge = Math.max(0, Math.round((Date.now() - stale.time) / 1000));
       const inHandGeneratedAt = Number(stale.data?.meta?.generatedAt) || Math.floor(stale.time / 1000);
-      const board = {
+      res.setHeader('Cache-Control', `s-maxage=60, stale-while-revalidate=${swr}`);
+      return res.status(200).json(withDisruption({
         ...stale.data,
         cached: true,
         stale: !isFreshComplete(stale),
         meta: { ...(stale.data?.meta || {}), dataAge: inHandDataAge, generatedAt: inHandGeneratedAt },
-      };
-      setStaleServeCacheHeader(res, board, swr);
-      return res.status(200).json(withDisruption(board));
+      }));
     }
 
     // A force warm must run its own fetch: the in-flight refresh it would join is often
@@ -2201,27 +2188,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const exactLc = getLastComplete(currentAggKey);
         const lc = exactLc || getLastCompleteByHubDir(hub, dir, ts);
         if (lc) {
-          const board = buildDegradedResponse(lc, exactLc ? 'exact' : 'hub_dir');
-          setStaleServeCacheHeader(res, board, swr);
-          return res.status(200).json(withDisruption(board));
+          res.setHeader('Cache-Control', `s-maxage=60, stale-while-revalidate=${swr}`);
+          return res.status(200).json(withDisruption(buildDegradedResponse(lc, exactLc ? 'exact' : 'hub_dir')));
         }
 
         const persistentResult = await getPersistentFallback(
           currentAggKey, budgetWithin(SNAPSHOT_READ_BUDGET_MS, functionDeadline),
         );
         if (persistentResult && persistentResult.fallbackScope === 'persistent') {
-          const board = buildDegradedResponse(persistentResult, 'persistent');
-          setStaleServeCacheHeader(res, board, swr);
-          return res.status(200).json(withDisruption(board));
+          res.setHeader('Cache-Control', `s-maxage=60, stale-while-revalidate=${swr}`);
+          return res.status(200).json(withDisruption(buildDegradedResponse(persistentResult, 'persistent')));
         }
         // Only prefer the stale persisted partial snapshot when it genuinely outranks the board we
         // just built. The fresh board may be an official+live-feed merge (richer, higher completeness
         // after Change 1) that should be served NOW instead of the older live-feed-only snapshot.
         // Reuses the exact ranking the snapshot writer uses, so serve-path and persist-path agree.
         if (partialPersistentFallback && !isSnapshotCandidateBetter(result, partialPersistentFallback.data)) {
-          const board = buildDegradedResponse(partialPersistentFallback, 'persistent_partial');
-          setStaleServeCacheHeader(res, board, swr);
-          return res.status(200).json(withDisruption(board));
+          res.setHeader('Cache-Control', `s-maxage=60, stale-while-revalidate=${swr}`);
+          return res.status(200).json(withDisruption(buildDegradedResponse(partialPersistentFallback, 'persistent_partial')));
         }
       }
       // The cron's force URL is its own CDN object (forceRefresh=1 is part of the query string).
@@ -2258,7 +2242,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const overlaid = applySightingsToBoard(degraded, peekRegSightings(), Date.now(), {
           dir: keyMatch?.[2] as 'departures' | 'arrivals' | undefined,
         });
-        setStaleServeCacheHeader(res, degraded, swr);
+        res.setHeader('Cache-Control', `s-maxage=60, stale-while-revalidate=${swr}`);
         return res.status(200).json({ ...overlaid, meta: { ...degraded.meta, hubDisruptionMinutes } });
       }
     }

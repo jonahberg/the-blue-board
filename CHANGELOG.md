@@ -6,15 +6,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ## [1.37.14] - 2026-12-11
 
-**A board that opens out of date now updates on its own after about a minute, instead of staying old until a reload.**
+**A board that opens out of date now updates on its own after about a minute and a half, instead of staying old until a reload.**
 
 ### Fixed
-- **The page's second ask got the same old board.** When the server answers with an old board, the page asks once more 75 seconds later, so the visitor picks up the refresh their own visit started. The server sent those answers with `s-maxage=60, stale-while-revalidate=600`, so for ten more minutes Vercel's CDN handed the second ask the same old copy, and the "Statuses as of … (Nh old)" box stayed until a reload. Seen on Dec 10: a board built 16 hours earlier stayed on screen 17 minutes after the server had rebuilt it.
-- **An old-board answer the page will ask about again now goes out with `s-maxage=60` and no `stale-while-revalidate`.** The server decides per answer with the page's own rule (`staleFollowUpDelayMs`: the answer is flagged stale, or is over an hour old), whatever day the board is for. A complete copy under an hour old keeps its header.
-- **The CDN's 60 seconds and the page's 75 now come from one constant** (`STALE_SERVE_CDN_SECONDS`), and a test pins that the CDN's window ends before the page asks again.
+- **The page's second ask got the same old board, and it never asked a third time.** When the server answers with an old board, the page asks once more 75 seconds later, so the visitor picks up the refresh their own visit started. But the server sends an old board with `s-maxage=60, stale-while-revalidate=600`, so Vercel's CDN answers that second ask from its old copy and only then fetches the fresh one in the background. The "Statuses as of … (Nh old)" box stayed until a reload. Seen on Dec 10: a board built 16 hours earlier stayed on screen 17 minutes after the server had rebuilt it.
+- **When the second ask comes back still old, the page now asks once more, 20 seconds later,** and never a fourth time. In a check on Dec 10 the CDN had the fresh copy about a second after such an ask. Only today's board is asked for again, as before.
+- **A second or third ask that fails no longer puts an error where the board was.** The old board stays on screen under its "as of" notice. A first load that fails shows its error as before.
 
 ### Not changed
-- **How often the paid schedule provider is called.** The gates on rebuilds are untouched. When the server declines to rebuild because the day's spend is ahead of its pace line, the second ask still gets the old board.
+- **Nothing on the server.** `/api/schedule` sends the same headers, so the CDN answers every request as it did, and the paid schedule provider is called no more often. When the server declines to rebuild because the day's spend is ahead of its pace line, the third ask gets the old board too.
 
 ## [1.37.9] - 2026-12-09
 

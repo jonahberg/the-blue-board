@@ -25,7 +25,7 @@ import {
   emptyBoardReason,
   staleFollowUpDelayMs,
   STALE_FOLLOW_UP_MS,
-  STALE_SERVE_CDN_SECONDS,
+  STALE_SECOND_FOLLOW_UP_MS,
 } from '../src/lib/schedule-load.js';
 
 describe('cache + storage keys are the shipped strings', () => {
@@ -458,16 +458,29 @@ describe('emptyBoardReason (F14)', () => {
 });
 
 describe('staleFollowUpDelayMs (F16)', () => {
-  it('re-requests a stale or >1h-old TODAY board once, after the 60s stale CDN object expires', () => {
+  it('re-requests a stale or >1h-old TODAY board after the 60s stale CDN object expires', () => {
     expect(staleFollowUpDelayMs({ day: 0, stale: true, dataAge: 3720 })).toBe(STALE_FOLLOW_UP_MS);
     expect(staleFollowUpDelayMs({ day: 0, stale: false, dataAge: 62690 })).toBe(STALE_FOLLOW_UP_MS);
-    expect(STALE_FOLLOW_UP_MS).toBeGreaterThan(STALE_SERVE_CDN_SECONDS * 1000);
+    expect(STALE_FOLLOW_UP_MS).toBeGreaterThan(60_000);
   });
 
-  it('leaves fresh boards, other days, and the follow-up itself alone', () => {
+  it('asks once more, sooner, when the first re-request came back still old', () => {
+    expect(staleFollowUpDelayMs({ day: 0, stale: true, dataAge: 3800, reasks: 1 })).toBe(STALE_SECOND_FOLLOW_UP_MS);
+    expect(staleFollowUpDelayMs({ day: 0, stale: false, dataAge: 62765, reasks: 1 })).toBe(STALE_SECOND_FOLLOW_UP_MS);
+    // The first re-request is what starts the CDN's background refresh, so the second can follow closely.
+    expect(STALE_SECOND_FOLLOW_UP_MS).toBeLessThan(STALE_FOLLOW_UP_MS);
+  });
+
+  it('never asks a fourth time', () => {
+    expect(staleFollowUpDelayMs({ day: 0, stale: true, dataAge: 5000, reasks: 2 })).toBeNull();
+    expect(staleFollowUpDelayMs({ day: 0, stale: true, dataAge: 5000, reasks: 3 })).toBeNull();
+  });
+
+  it('leaves fresh boards and other days alone, whichever request it is', () => {
     expect(staleFollowUpDelayMs({ day: 0, stale: false, dataAge: 600 })).toBeNull();
+    expect(staleFollowUpDelayMs({ day: 0, stale: false, dataAge: 12, reasks: 1 })).toBeNull();
     expect(staleFollowUpDelayMs({ day: 1, stale: true, dataAge: 40000 })).toBeNull();
-    expect(staleFollowUpDelayMs({ day: 0, stale: true, dataAge: 5000, followUp: true })).toBeNull();
+    expect(staleFollowUpDelayMs({ day: -1, stale: true, dataAge: 40000, reasks: 1 })).toBeNull();
   });
 });
 
