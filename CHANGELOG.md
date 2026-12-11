@@ -4,7 +4,7 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.37.7] - 2026-12-09
+## [1.37.12] - 2026-12-09
 
 **The Trackers section is removed. Its old addresses forward to the hub pages.**
 
@@ -17,6 +17,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 ### Changed
 - **Old tracker addresses redirect permanently.** A per-hub tracker page goes to that hub's page, and everything else under `/trackers` goes to `/hubs`.
 - **`isIsoDay` moved to `src/lib/iso-day.js`,** because the news pages use it too.
+
+## [1.37.9] - 2026-12-09
+
+**The dashboard now counts, anonymously, which tabs people open and which hub boards they look at.**
+
+### Added
+- **`tab_open { tab }`** is sent once per tab per page load, including the tab the page lands on.
+- **`hub_view { hub, how }`** is sent once per hub per page load when the Schedule tab shows that hub's board. `how` says why the board shows it: `default` (Chicago, with no home hub saved), `saved` (the visitor's home hub), `chosen` (the board's hub control) or `link` (an address or a followed link that names the hub).
+- **Nothing else travels.** Each event carries one tab id or one hub code and the reason, from fixed lists in `src/lib/view-tracking.js`; a value outside the lists sends nothing. No flight, search text or address is included. The privacy page already covers this ("page views and interaction events via Vercel Web Analytics") and is unchanged.
+- **Why:** Web Analytics sees one address, `/`, for the whole dashboard, so there was no way to tell which of the eight tabs or nine hubs anyone uses. Decisions about what to keep, cut or put first need that. Expected cost is under $1 a month at Vercel's $3 per 100,000 events.
 
 ## [1.37.4] - 2026-12-09
 
