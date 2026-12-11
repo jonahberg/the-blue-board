@@ -78,6 +78,12 @@ const description =
     </p>
     <p class="mt-2 font-mono text-[11px] text-muted-foreground tabular-nums" data-fp-stamp></p>
     <p class="mt-3 max-w-prose text-sm leading-relaxed text-muted-foreground" data-fp-note hidden></p>
+    <!-- The number's other legs (United flies one number on several legs a day): each a link to its
+         own page, filled by the script from /api/flight's `legs`. -->
+    <nav class="mt-4 max-w-prose text-sm text-muted-foreground" aria-labelledby="fp-legs-label" data-fp-legs hidden>
+      <p id="fp-legs-label" data-fp-legs-label>Other flights with this number</p>
+      <ul class="mt-1 space-y-0.5" data-fp-legs-list></ul>
+    </nav>
 
     <section class="mt-6 max-w-md" aria-labelledby="fp-lookup-label" data-fp-lookup hidden>
       <!-- Not a form element: the CSP's form-action 'none' blocks a native submit; the script navigates. -->

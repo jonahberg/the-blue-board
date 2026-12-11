@@ -13,6 +13,7 @@
 // No DOM, no I/O.
 
 import { DESCRIPTION_MAX, SHARE_TITLE_MAX, TITLE_MAX } from './page-seo.js';
+import { legQuery } from './flight-leg.js';
 import { SITE_URL } from './site.js';
 
 /**
@@ -21,11 +22,14 @@ import { SITE_URL } from './site.js';
  * through the card image (/flight/:ident/card.png), which is built from the data.
  *
  * @param {string} ident  canonical, e.g. "UA929".
+ * @param {{from: string, to: string, date: string} | null} [leg]  the leg the address names: its
+ *   preview card is that leg's (the canonical page stays the flight number's).
  * @returns {{title: string, description: string, canonical: string, ogTitle: string,
  *   ogDescription: string, ogImage: string, ogImageAlt: string, twitterTitle: string,
  *   twitterDescription: string}}
  */
-export function flightPageMeta(ident) {
+export function flightPageMeta(ident, leg = null) {
+  const q = legQuery(leg);
   const title = `${ident} flight status and on-time history | The Blue Board`;
   const description =
     `Where United ${ident} is right now, in one plain sentence: departure and arrival times, delays, ` +
@@ -38,7 +42,7 @@ export function flightPageMeta(ident) {
     canonical: `${SITE_URL}/flight/${ident}`,
     ogTitle: clamp(ogTitle, SHARE_TITLE_MAX),
     ogDescription: clamp(ogDescription, DESCRIPTION_MAX),
-    ogImage: `${SITE_URL}/flight/${ident}/card.png`,
+    ogImage: `${SITE_URL}/flight/${ident}/card.png${q ? `?${q}` : ''}`,
     ogImageAlt: `${ident} flight status card from The Blue Board: route and current status`,
     twitterTitle: clamp(ogTitle, SHARE_TITLE_MAX),
     twitterDescription: clamp(ogDescription, DESCRIPTION_MAX),
@@ -95,10 +99,11 @@ function substitutions(meta, ident) {
  *
  * @param {string} html  the built dist/flight.html.
  * @param {string} ident  canonical ident (already validated: /^UA\d{1,4}$/).
+ * @param {{from: string, to: string, date: string} | null} [leg]  the leg the address names.
  * @returns {{ok: true, html: string} | {ok: false, missing: string[]}}
  */
-export function renderFlightShell(html, ident) {
-  const meta = flightPageMeta(ident);
+export function renderFlightShell(html, ident, leg = null) {
+  const meta = flightPageMeta(ident, leg);
   let out = String(html || '');
   const missing = [];
   for (const [name, pattern, value] of substitutions(meta, ident)) {

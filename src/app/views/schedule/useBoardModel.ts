@@ -133,6 +133,8 @@ export type RowModel = {
   ident: string;
   /** What the board PRINTS: a provider letter suffix stripped ("UA526H" → "UA526"). */
   identDisplay: string;
+  /** The leg this row is (src/lib/flight-leg.js `boardRowLeg`): its flight-number link names it. */
+  leg: { from: string; to: string; date: string; dep: number } | null;
   key: string;
   raw: ScheduleRow;
   timeText: string;
