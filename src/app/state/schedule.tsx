@@ -108,6 +108,14 @@ export type Board = {
 
 export type ScheduleCurrent = { hub: string; dir: BoardDirection; day: number };
 
+/**
+ * Why the board shows its hub: the fallback board, ORD with no home hub saved (`default`), the
+ * visitor's saved home hub (`saved`), the board's hub control (`chosen`), or an address or
+ * followed link naming it (`link`). The reasons a counted hub view may carry
+ * (src/lib/view-tracking.js).
+ */
+export type HubHow = 'default' | 'saved' | 'chosen' | 'link';
+
 /** A row the search palette asked the board to reveal. Cleared once the table has scrolled. */
 export type ScheduleGoto = { flight: string; key: number } | null;
 
@@ -133,7 +141,13 @@ export type ScheduleValue = {
   refresh: () => void;
   preload: () => void;
   current: ScheduleCurrent;
-  setCurrent: (next: Partial<ScheduleCurrent>) => void;
+  /** `how` says why a new hub was set; a hub set without one has no reason. */
+  setCurrent: (next: Partial<ScheduleCurrent>, how?: HubHow) => void;
+  /**
+   * Why the board shows `current.hub`: `saved` or `default` for the board the page opens on;
+   * null for a search result's board (`goto`) and a hub set without a `how`.
+   */
+  hubHow: HubHow | null;
   /** Select a board and reveal one flight on it (the palette's `goto-schedule-result`). */
   goto: (target: { hub?: string; dir?: BoardDirection; day?: number; flight: string }) => void;
   pendingGoto: ScheduleGoto;
@@ -167,9 +181,12 @@ const HUBS = new Set(HUB_ORDER as string[]);
 export function ScheduleProvider({
   children,
   defaultHub = 'ORD',
+  defaultHubSaved = false,
 }: {
   children: ReactNode;
   defaultHub?: string;
+  /** True when `defaultHub` is the visitor's saved home hub rather than the fallback. */
+  defaultHubSaved?: boolean;
 }) {
   const [boards, setBoards] = useState<Record<BoardKey, Board>>({});
   const [loading, setLoading] = useState<Record<BoardKey, boolean>>({});
@@ -185,6 +202,7 @@ export function ScheduleProvider({
     dir: 'departures',
     day: defaultSchedDayOffset(defaultHub) as number,
   }));
+  const [hubHow, setHubHow] = useState<HubHow | null>(defaultHubSaved ? 'saved' : 'default');
 
   const { announce, select } = useUi();
   const watch = useWatch();
@@ -205,7 +223,8 @@ export function ScheduleProvider({
         ? prev
         : { ...prev, hub: defaultHub, day: defaultSchedDayOffset(defaultHub) as number },
     );
-  }, [defaultHub]);
+    setHubHow(defaultHubSaved ? 'saved' : 'default');
+  }, [defaultHub, defaultHubSaved]);
 
   // Refs, not state: none of these should re-render anything, and the loader reads them
   // from inside async callbacks where a captured state value would be stale. The aggregation
@@ -552,8 +571,11 @@ export function ScheduleProvider({
     return () => clearTimeout(timer);
   }, [preload]);
 
-  const setCurrent = useCallback((next: Partial<ScheduleCurrent>) => {
-    if (next.hub !== undefined) hubChosenByViewer.current = true;
+  const setCurrent = useCallback((next: Partial<ScheduleCurrent>, how?: HubHow) => {
+    if (next.hub !== undefined) {
+      hubChosenByViewer.current = true;
+      setHubHow(how ?? null);
+    }
     setCurrentState((prev) => {
       const merged = { ...prev, ...next };
       // `?hub=` is viewer-supplied. An unknown code would fetch a board that cannot exist and
@@ -583,6 +605,7 @@ export function ScheduleProvider({
       // is yesterday, where the row does not exist and the highlight silently gives up.
       const day = target.day ?? current.day;
       hubChosenByViewer.current = true;
+      setHubHow(null);
       setCurrentState((prev) =>
         prev.hub === hub && prev.dir === dir && prev.day === day ? prev : { ...prev, hub, dir, day },
       );
@@ -615,6 +638,7 @@ export function ScheduleProvider({
       preload,
       current,
       setCurrent,
+      hubHow,
       goto,
       pendingGoto,
       clearGoto,
@@ -632,6 +656,7 @@ export function ScheduleProvider({
       preload,
       current,
       setCurrent,
+      hubHow,
       goto,
       pendingGoto,
       clearGoto,

@@ -116,7 +116,7 @@ function DashboardShell() {
     openAircraft,
     openFr24,
     setWaitlistOpen,
-    setScheduleHub: useCallback((hub: string) => setCurrent({ hub }), [setCurrent]),
+    setScheduleHub: useCallback((hub: string) => setCurrent({ hub }, 'link'), [setCurrent]),
     announce,
     addWatch,
   });
@@ -240,7 +240,7 @@ function DashboardShell() {
 function ShellWithPrefs() {
   const { homeAirport } = usePrefs();
   return (
-    <ScheduleProvider defaultHub={homeAirport || 'ORD'}>
+    <ScheduleProvider defaultHub={homeAirport || 'ORD'} defaultHubSaved={Boolean(homeAirport)}>
       <FollowProvider>
         <WeatherProvider>
           <DashboardShell />
