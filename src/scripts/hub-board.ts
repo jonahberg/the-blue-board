@@ -88,8 +88,15 @@ if (root) {
       truth.hidden = true;
       return;
     }
-    // Confirmed cancellations only, said where the count is printed (src/lib/hub-board-view.js).
-    const canceled = [figure(t.canceled), document.createTextNode(` canceled (${HUB_BOARD_CANCELED_NOTE.text})`)];
+    // Confirmed cancellations only, said where the count is printed (src/lib/hub-board-view.js). The
+    // words show from md: on a phone they took a partly loaded board's line to three lines and moved
+    // the page, so there the count's tooltip (set below, at every width) carries it. display:none
+    // also keeps them out of a screen reader below md, so they are never read twice.
+    const canceled = [
+      figure(t.canceled),
+      document.createTextNode(' canceled'),
+      el('span', 'hidden md:inline', ` (${HUB_BOARD_CANCELED_NOTE.text})`),
+    ];
     const parts: Node[][] = [
       [el('span', 'text-foreground', 'Today'), document.createTextNode(': '), figure(t.scheduled), document.createTextNode(' scheduled')],
       t.presumed > 0
