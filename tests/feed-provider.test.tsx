@@ -158,6 +158,45 @@ describe('FeedProvider poll loop', () => {
     expect(fetchMock).toHaveBeenCalledTimes(calls + 1);
   });
 
+  it('gives up on a request that never answers after 15 s, retries on the ladder, and Refresh works again', async () => {
+    // A stalled connection: no answer until the request is aborted, when it rejects as a real
+    // fetch does. Before the time limit, the "in flight" flag stayed set for good and every later
+    // poll, Refresh and return-to-tab refresh did nothing.
+    const stalled = (_url: unknown, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
+      });
+    fetchMock.mockImplementationOnce(stalled);
+    fetchMock.mockImplementationOnce(stalled);
+    fetchMock.mockImplementation(async () => jsonResponse(FULL));
+    const feed = await mount();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(feed.current!.refreshing).toBe(true);
+
+    await advance(15000 - 1);
+    expect(feed.current!.refreshing).toBe(true);
+    await advance(1);
+    expect(feed.current!.refreshing).toBe(false);
+    expect(feed.current!.retrying).toBe(true);
+    expect(feed.current!.error).toMatch(/timed out/i);
+
+    // The first rung of the retry ladder, which stalls too and is given up on in turn.
+    await advance(5000 - 1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await advance(15000);
+    expect(feed.current!.refreshing).toBe(false);
+    expect(feed.current!.retrying).toBe(true);
+
+    // Refresh is not blocked by a request that will never answer.
+    await act(async () => feed.current!.refresh());
+    await advance(0);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(feed.current!.flights).toHaveLength(2);
+    expect(feed.current!.retrying).toBe(false);
+  });
+
   it('backdates last-good by X-BB-Feed-Stale so a stale serve reads as stale', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(FULL, 200, { 'X-BB-Feed-Stale': '600' }));
     const feed = await mount();

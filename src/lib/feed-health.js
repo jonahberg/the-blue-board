@@ -98,6 +98,13 @@ export function parseStaleHeader(value) {
  */
 export const FEED_RETRY_DELAYS_MS = [5000, 10000, 20000, 30000];
 
+/**
+ * How long one poll may take, answer and body together, before it is given up and counted as a
+ * failed poll. Without a limit, a connection that never answers keeps the poll "in flight" for
+ * good, and every later poll, Refresh and return-to-tab refresh does nothing.
+ */
+export const FEED_TIMEOUT_MS = 15000;
+
 export function nextFeedRetryDelay(attempt) {
   const i = Math.min(Math.max(0, Number(attempt) || 0), FEED_RETRY_DELAYS_MS.length - 1);
   return FEED_RETRY_DELAYS_MS[i];
