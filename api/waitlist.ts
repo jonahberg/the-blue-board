@@ -7,7 +7,7 @@ import { SOCIAL_PROOF_USERS, HUB_LINE_LONG } from '../src/data/facts.js';
 import { escapeHtml } from '../src/lib/escape.js';
 import { supportUrl } from '../src/lib/support-link.js';
 import { ANY_AMOUNT_LINE, CORE_LINE_FLYERS, HELP_COVER_LABEL, THIRTY_LINE, UNIT_LINE } from '../src/lib/cover-a-day.js';
-import { UNSUPPORTED_EMAIL_MESSAGE, waitlistCanStore } from '../src/lib/waitlist-email.js';
+import { UNSUPPORTED_EMAIL_MESSAGE, waitlistEmailVerdict } from '../src/lib/waitlist-email.js';
 
 // 5 submissions per IP per hour. Each new address that passes here triggers a welcome email
 // (sendWelcomeEmail → Resend), so the ceiling is the backstop against welcome-email spam to
@@ -15,9 +15,11 @@ import { UNSUPPORTED_EMAIL_MESSAGE, waitlistCanStore } from '../src/lib/waitlist
 // would be 5-per-60s (≈300/hr) — 60x looser than the stated hourly intent.
 const isRateLimited = createRateLimiter('waitlist', 5, 60 * 60 * 1000);
 
-// Is the input shaped like an address at all? One that is but that the table's own rule refuses
-// (waitlistCanStore, src/lib/waitlist-email.js) gets UNSUPPORTED_EMAIL_MESSAGE instead.
+// Is the input shaped like an address at all? Past this, waitlistEmailVerdict
+// (src/lib/waitlist-email.js) tells a typing slip (this same message) from a well-formed address
+// the table's own rule refuses (UNSUPPORTED_EMAIL_MESSAGE).
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const INVALID_EMAIL_ERROR = 'Invalid or missing email address';
 // RFC 5321's limit on a forward-path. Checked before EMAIL_RE so an oversized body never reaches
 // the regex or the table.
 const MAX_EMAIL_LENGTH = 254;
@@ -336,14 +338,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const trimmedEmail = typeof email === 'string' ? email.trim() : '';
   if (!trimmedEmail || trimmedEmail.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(trimmedEmail)) {
-    return res.status(400).json({ error: 'Invalid or missing email address' });
+    return res.status(400).json({ error: INVALID_EMAIL_ERROR });
   }
 
   const normalizedEmail = trimmedEmail.toLowerCase();
-  // The table's rule, checked on the address as it would be stored. No address on the list can
-  // fail it, so this answer says nothing about who is signed up.
-  if (!waitlistCanStore(normalizedEmail)) {
-    return res.status(400).json({ error: UNSUPPORTED_EMAIL_MESSAGE });
+  // The table's rule, checked on the address as it would be stored: a typing slip gets the
+  // ordinary message, a well-formed address the table refuses gets the list's limit. No address on
+  // the list can fail the rule, so neither answer says anything about who is signed up.
+  const verdict = waitlistEmailVerdict(normalizedEmail);
+  if (verdict !== 'ok') {
+    return res.status(400).json({ error: verdict === 'unsupported' ? UNSUPPORTED_EMAIL_MESSAGE : INVALID_EMAIL_ERROR });
   }
   const safeSource = typeof source === 'string' && VALID_SOURCES.has(source) ? source : 'popup';
   const safeFeatureRequest =

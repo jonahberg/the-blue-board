@@ -498,7 +498,6 @@ describe('waitlist API', () => {
       'josé@example.com',
       'user@bücher.example',
       'first&last@example.com',
-      'user@example.com.',
       'user@sub_domain.example.com',
     ])('%s: a 400 that says it is the list\'s limit, before touching the table', async (email) => {
       const res = makeRes();
@@ -514,6 +513,17 @@ describe('waitlist API', () => {
       expect(res._status).toBe(200);
       expect(mockUpsert.mock.calls[0][0].email).toBe('dana.r+board@example.com');
     });
+
+    it.each(['name@example.com,', 'name@example.c', 'name@example.com>', 'user@example.com.'])(
+      '%s: a typing slip gets the ordinary 400, not "a limit on our side"',
+      async (email) => {
+        const res = makeRes();
+        await handler(makeReq({ body: { email } }), res);
+        expect(res._status).toBe(400);
+        expect(res._json).toEqual({ error: 'Invalid or missing email address' });
+        expect(mockUpsert).not.toHaveBeenCalled();
+      },
+    );
 
     it('keeps the old 400 for input that is not an address at all', async () => {
       for (const email of ['not-an-email', 'two@@example.com', 'a b@example.com']) {

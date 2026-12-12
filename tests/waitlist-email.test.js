@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { UNSUPPORTED_EMAIL_MESSAGE, WAITLIST_EMAIL_PATTERN, waitlistCanStore } from '../src/lib/waitlist-email.js';
+import { UNSUPPORTED_EMAIL_MESSAGE, WAITLIST_EMAIL_PATTERN, waitlistCanStore, waitlistEmailVerdict } from '../src/lib/waitlist-email.js';
 
 const sql = (file) => readFileSync(join(process.cwd(), 'sql', file), 'utf8');
 
@@ -65,6 +65,49 @@ describe('waitlistCanStore', () => {
     expect(waitlistCanStore(undefined)).toBe(false);
     expect(waitlistCanStore(null)).toBe(false);
     expect(waitlistCanStore(42)).toBe(false);
+  });
+});
+
+describe('waitlistEmailVerdict: the list\'s limit, or a typing slip', () => {
+  it('"ok" for everything the table takes, whatever the ordinary check would say', () => {
+    for (const email of ['dana@example.com', 'a..b@example.com', '.dana@example.com', 'dana@-example.com', 'name@example..com']) {
+      expect(waitlistEmailVerdict(email), email).toBe('ok');
+    }
+  });
+
+  it('"unsupported" for a well-formed address the table cannot store', () => {
+    for (const email of [
+      "pat.o'neil@example.com",
+      'josé@example.com',
+      'user@bücher.example',
+      'first&last@example.com',
+      'user@sub_domain.example.com',
+      'user@example.xn--p1ai',
+      'user@例え.テスト',
+    ]) {
+      expect(waitlistEmailVerdict(email), email).toBe('unsupported');
+    }
+  });
+
+  it('"invalid" for an obvious typing slip, which is not the list\'s limit', () => {
+    for (const email of [
+      'name@example.com,',
+      'name@example.c',
+      'name@example.com>',
+      '<name@example.com>',
+      'name@example.com.',
+      'name@example.com;',
+      'mailto:name@example.com',
+      'name@example.c0m',
+      'pat.o"neil@example.com',
+    ]) {
+      expect(waitlistEmailVerdict(email), email).toBe('invalid');
+    }
+  });
+
+  it('"invalid" for anything that is not a string', () => {
+    expect(waitlistEmailVerdict(undefined)).toBe('invalid');
+    expect(waitlistEmailVerdict(42)).toBe('invalid');
   });
 });
 

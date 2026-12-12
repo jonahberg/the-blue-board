@@ -25,3 +25,27 @@ export const UNSUPPORTED_EMAIL_MESSAGE =
 export function waitlistCanStore(email) {
   return typeof email === 'string' && WAITLIST_EMAIL_PATTERN.test(email);
 }
+
+/**
+ * An ordinary, well-formed address, in any script: a local part of letters, digits and the
+ * symbols addresses may carry (`! # $ % & ' * + / = ? ^ _ \` { | } ~ -`), dots only between them;
+ * then a domain of dot-separated labels (letters, digits, `_`, inner hyphens) ending in a
+ * top-level domain of two or more letters, or `xn--…`. A trailing comma, `>`, `;`, a one-letter
+ * or numbered ending, a doubled or trailing dot: none of those passes, and those are typing slips.
+ */
+const WELL_FORMED_EMAIL =
+  /^[\p{L}\p{M}\p{N}!#$%&'*+\/=?^_`{|}~-]+(?:\.[\p{L}\p{M}\p{N}!#$%&'*+\/=?^_`{|}~-]+)*@(?:[\p{L}\p{M}\p{N}_](?:[\p{L}\p{M}\p{N}_-]*[\p{L}\p{M}\p{N}_])?\.)+(?:\p{L}[\p{L}\p{M}]+|xn--[a-z0-9-]+)$/u;
+
+/**
+ * What to tell the visitor about an address (as it will be written): `ok` when the list can store
+ * it; `unsupported` when it is well formed but the table's rule refuses it (the list's limit,
+ * UNSUPPORTED_EMAIL_MESSAGE); `invalid` when it is not a well-formed address at all (a typing
+ * slip, the ordinary "check your address"). The table's rule comes first, so nothing it would
+ * store is ever refused.
+ * @param {unknown} email
+ * @returns {'ok' | 'unsupported' | 'invalid'}
+ */
+export function waitlistEmailVerdict(email) {
+  if (waitlistCanStore(email)) return 'ok';
+  return typeof email === 'string' && WELL_FORMED_EMAIL.test(email) ? 'unsupported' : 'invalid';
+}
