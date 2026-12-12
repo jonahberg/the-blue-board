@@ -57,8 +57,9 @@ export interface PushSendResult {
  *
  * An endpoint that is not on a known push service (api/_push-endpoint.ts) is never contacted: a
  * row stored before that allowlist existed must not make the cron POST to an arbitrary URL. It is
- * reported as an ordinary failure (not `gone`), so watch-alerts' failed_count bookkeeping prunes it
- * after a few runs rather than this check deleting rows on its own.
+ * reported as an ordinary failure (not `gone`), so this check never deletes a row on its own.
+ * watch-alerts keeps such a row (only `gone` removes one) and stops trying it once its watches
+ * retire.
  */
 export async function sendPush(target: PushTarget, payload: object): Promise<PushSendResult> {
   if (!isAllowedPushEndpoint(target?.endpoint)) {

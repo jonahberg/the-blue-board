@@ -52,7 +52,11 @@ import { evaluateWatch, retireIfDone, watchQuery, watchQueryKey, type WatchEntry
 const PAGE_SIZE = 500;
 const MAX_DISTINCT_FLIGHTS = 50; // upstream lookup budget per run
 const MAX_SENDS_PER_RUN = 200;
-const MAX_FAILS = 3; // delete a subscription after this many consecutive failures
+// A send the push service refuses for a passing reason (busy, rate limiting, a timeout) is retried
+// on the next run, and never removes the subscription: only "gone" (404/410, the address no longer
+// exists) does. The retries end when the watch retires (api/_watch-diff.ts retireIfDone, at most
+// 36 h after its departure). failed_count counts the runs in a row with a refused send, for the
+// record only; nothing acts on it.
 const RESOLVE_ABORT_MS = 9000; // per-flight upstream timeout
 const FEED_ABORT_MS = 8000; // per attempt of the one live-feed read per run
 // The free feed sometimes 200s a meta-only body for a beat (api/fr24-feed.ts, Aug 4 2026 probe), so an
@@ -284,6 +288,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!Array.isArray(sub.watches) || sub.watches.length === 0) continue;
     let mutated = false;
     let sawFailure = false;
+    let gone = false;
     const newWatches: WatchEntry[] = [];
     const original = new Map<WatchEntry, string>();
 
@@ -306,6 +311,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const ev = evaluateWatch(w, payload, nowMs);
       if (ev.baseline) baselined++;
 
+      if (ev.notify && sawFailure) {
+        // The push service already refused this subscription this run: its other alerts wait for
+        // the next run too, in their old state, rather than spend more sends on the same refusal.
+        newWatches.push(w);
+        continue;
+      }
       if (ev.notify && sends < MAX_SENDS_PER_RUN) {
         const tag = `${w.flight.toLowerCase()}-${ev.next.legDate || ev.log?.legDate || ''}`;
         const message = { title: ev.title, body: ev.body, tag, url: `/?flight=${encodeURIComponent(w.flight)}` };
@@ -319,11 +330,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }));
         if (result.gone) {
           // Dead endpoint — drop the whole subscription immediately.
-          sawFailure = true;
-          sub.failed_count = MAX_FAILS;
+          gone = true;
           break;
         }
-        if (!result.ok) sawFailure = true;
+        if (!result.ok) {
+          // Not delivered: keep the old state so the next run sends whatever is current then,
+          // exactly as an alert held back by the send cap below.
+          sawFailure = true;
+          newWatches.push(w);
+          continue;
+        }
       } else if (ev.notify) {
         capped200 = true;
         // Not sent: keep the old state so the alert goes out next run instead of being swallowed.
@@ -338,7 +354,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Persist state / failure bookkeeping. A push has already fired for notifying watches, so an
     // unpersisted state write means a duplicate notification next run — capture and count write
     // errors instead of silently swallowing them (supabase-js resolves with {error}, never throws).
-    if (sub.failed_count >= MAX_FAILS) {
+    if (gone) {
       const { error } = await supabase.from('watch_subscriptions').delete().eq('id', sub.id);
       if (error) {
         writeErrors++;
