@@ -4,6 +4,16 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.18] - 2026-12-12
+
+**The Schedule tab says when its board was really built, equipment swaps compare a board only with the same day, and a hub's on-time chip no longer mixes days.**
+
+### Fixed
+- **"Data as of" is the board's build time.** The stamp was worked out from when the browser received the board, which missed time spent in the network cache or the offline copy, so it could read up to about an hour too fresh, and an offline copy opened hours later showed no age at all. The stamp now reads the board's own build time (`boardAsOfMs`), the age is the board's real age and never less than the age the server reported (`boardAgeSec`), and a board built on another day carries its date ("data as of Dec 11, 5:20 PM CST"). Dates and times are the hub's own.
+- **The warning banner on an old or partial board is settled once per board.** It is an alert region, so its age and tone are worked out when the board is first shown (`boardConditionAt`) and stay as they are while it is on screen.
+- **Equipment-swap warnings compare a board only with an earlier load of the same day.** Today's aircraft were compared with whichever board the browser saved last, which could be another day's flights. Snapshots are now kept per hub, direction and day (yesterday, today and tomorrow); older ones, including those saved before this change, are removed, so a returning visitor's first load reports no swaps, once.
+- **A hub's on-time chip, when worked out in the browser, uses today's departures board only.** Yesterday's flights and arrivals could be counted into "today's departures". With only another day's or an arrivals board loaded and no server figure yet, the chip shows a dash.
+
 ## [1.37.17] - 2026-12-12
 
 **Wording that was no longer true is corrected: the radio story, a few fleet and hub dates, and the hub pages' FAQ search data.**
