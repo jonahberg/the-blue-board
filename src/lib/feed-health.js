@@ -102,8 +102,14 @@ export const FEED_RETRY_DELAYS_MS = [5000, 10000, 20000, 30000];
  * How long one poll may take, answer and body together, before it is given up and counted as a
  * failed poll. Without a limit, a connection that never answers keeps the poll "in flight" for
  * good, and every later poll, Refresh and return-to-tab refresh does nothing.
+ *
+ * It must stay above the server's own limits, or the browser gives up on exactly the answers the
+ * server works hardest for: api/fr24-feed.ts gives each upstream attempt 15 s
+ * (`FR24_UPSTREAM_TIMEOUT_MS`) and then answers with fresh or last-known-good data, and the
+ * function itself may run 30 s (`maxDuration` in vercel.json). tests/feed-health.test.js reads
+ * vercel.json and fails if this is not above that.
  */
-export const FEED_TIMEOUT_MS = 15000;
+export const FEED_TIMEOUT_MS = 35000;
 
 export function nextFeedRetryDelay(attempt) {
   const i = Math.min(Math.max(0, Number(attempt) || 0), FEED_RETRY_DELAYS_MS.length - 1);
