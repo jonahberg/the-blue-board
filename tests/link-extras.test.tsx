@@ -168,19 +168,22 @@ describe('the flight link stays through a tab change', () => {
   });
 });
 
-describe('a link extra leaves once it has been applied', () => {
-  it('?waitlist=1 opens the dialog, then leaves the address, keeping the rest', () => {
+describe('a link extra stays until the visitor closes what it opened', () => {
+  // The dialogs take their own parameter out when the visitor closes them (WaitlistDialog.tsx,
+  // Fr24LookupDialog.tsx, FlightSheet.tsx); until then, or when one never opened (its file failed
+  // to load, and the reload in ErrorBoundary.tsx ran), a reload tries the link again.
+  it('?waitlist=1 opens the dialog and stays in the address', () => {
     mountAt('/?waitlist=1&utm_source=post');
     expect(spies.setWaitlistOpen).toHaveBeenCalledWith(true);
-    expect(address()).toBe('/?utm_source=post');
+    expect(address()).toBe('/?waitlist=1&utm_source=post');
   });
 
-  it('a flight link the feed cannot show is offered once, then leaves the address', () => {
+  it('a flight link the feed cannot show opens the lookup and stays in the address', () => {
     const { feedAnswers } = mountAt('/?q=UA999&utm_source=post#schedule');
     feedAnswers(FEED);
     expect(spies.select).not.toHaveBeenCalled();
-    expect(spies.openFr24.mock.calls.length + spies.announce.mock.calls.length).toBe(1);
-    expect(address()).toBe('/?utm_source=post#schedule');
+    expect(spies.openFr24).toHaveBeenCalledWith('UA999');
+    expect(address()).toBe('/?q=UA999&utm_source=post#schedule');
   });
 
   it('a flight link the feed can show is left to the flight sheet, which owns ?flight= while open', () => {

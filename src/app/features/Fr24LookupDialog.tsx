@@ -54,6 +54,7 @@ import {
 } from '@/lib/fr24-lookup.js';
 import { fetchFr24Flight } from '../data/api';
 import { shareUrl } from '../data/share';
+import { removeFromAddress } from '../state/address';
 import { useFleet } from '../state/fleet';
 import { useFollowDeepLink } from '../state/follow-link';
 import { useUi } from '../state/ui';
@@ -225,9 +226,24 @@ export default function Fr24LookupDialog() {
     setTimeout(() => setShareLabel('Share'), 2000);
   }
 
+  /**
+   * The visitor closes the lookup (✕, Escape, outside, or a tail link that takes them on). A flight
+   * link in the address that names this flight (`?flight=` / `?q=`: a flight alert, the search
+   * box; state/deep-links.ts opened this from it) then leaves, so a reload or a copied link does
+   * not reopen it. A lookup that fails and closes itself (`fail` above) leaves the link for a
+   * reload to try again.
+   */
+  function closeByVisitor() {
+    openFr24(null);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const linked = params.get('flight') ?? params.get('q');
+    if (linked && normalizeFr24Query(linked) === query) removeFromAddress(['flight', 'q']);
+  }
+
   return (
     <>
-      <Dialog open={open} onOpenChange={(next) => (next ? undefined : openFr24(null))}>
+      <Dialog open={open} onOpenChange={(next) => (next ? undefined : closeByVisitor())}>
         <DialogContent
           aria-label="Flight lookup"
         // The title's flight number is a link now; Radix would land on it and Enter would leave
@@ -327,7 +343,7 @@ export default function Fr24LookupDialog() {
                   {flight.aircraft?.reg ? (
                     <>
                       {' · '}
-                      <TailAnchor reg={flight.aircraft.reg} onFollowed={() => openFr24(null)} />
+                      <TailAnchor reg={flight.aircraft.reg} onFollowed={closeByVisitor} />
                     </>
                   ) : null}
                 </p>
