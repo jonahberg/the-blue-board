@@ -32,6 +32,10 @@ describe('privacy page', () => {
     expect(text).toContain('two keys');
     expect(text).toContain('flight numbers you watch');
     for (const maker of ['Google', 'Apple', 'Mozilla', 'Microsoft']) expect(text, maker).toContain(maker);
+    // Opera and Samsung Internet use Google's service (api/_push-endpoint.ts): it is not always the
+    // browser's own maker that runs it.
+    expect(text).not.toContain('company that makes the browser');
+    expect(text).toContain('when you added each flight');
     expect(text).toContain('Watched flights');
     expect(text).toContain('Clear all');
     expect(text).toContain('deletes the record');
