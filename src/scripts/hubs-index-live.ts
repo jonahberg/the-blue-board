@@ -5,17 +5,25 @@
  * `script-src 'self'` with no inline script. For each card it reads `/api/hub-board?hub=…`, the
  * request the hub's own page makes: a read of the stored schedule snapshot, CDN-cached for two
  * minutes, which cannot spend metered provider units (api/hub-board.ts). It never calls
- * `/api/schedule` or `/api/irops`, so a card and the hub page it links to print the same figures
- * from the same answer.
+ * `/api/schedule` or `/api/irops`: a card asks the address its hub page asks and words the answer
+ * with the same code, so the two differ only when the board was refreshed between their reads.
  *
  * Every word comes from src/lib/hubs-index-live.js; this file only sets text (never innerHTML).
  * It adds no link and no live region: the card stays one link, and nine cards filling in is not
- * an announcement.
+ * an announcement. That module and this file are all the page loads for its cards: neither
+ * imports the hub page's row pipeline (hub-board-view.js), which is some 50 KB compressed.
+ *
+ * Each card fills when its own answer lands, so one slow hub holds no other card. Until then a
+ * card keeps the two lines of height the page holds for it.
  *
  * Failure is quiet by design, one card at a time: a hub with no usable reading hides its block,
- * which gives back the two lines of height the page held for it, and stays the plain card it was.
- * A failed refresh keeps the readings on screen with their age re-cut to this clock, and a reading
- * that passes six hours old while the page is open is taken down.
+ * which gives back those two lines (the cards below it move up), and stays the plain card it was;
+ * a later refresh that brings a reading takes the two lines again.
+ * A failed refresh keeps the readings on screen with their age re-cut to this clock; a reading
+ * that passes six hours old, or whose day ends at the hub, while the page is open is taken down.
+ *
+ * The note under the cards holds its space out of sight until a card has a figure, and is hidden
+ * only once every hub has answered and none has one.
  */
 
 import { hubCardReading } from '../lib/hubs-index-live.js';
@@ -31,10 +39,17 @@ const FETCH_TIMEOUT_MS = 8_000;
 
 const blocks = [...document.querySelectorAll<HTMLElement>('[data-hub-live]')];
 const note = document.querySelector<HTMLElement>('[data-hub-live-note]');
+/**
+ * Departures a hub needs before a card prints its on-time share: the dashboard's own minimum,
+ * written into the page at build time. Missing or not a number: no share is printed.
+ */
+const minDeparted = Number(document.querySelector<HTMLElement>('[data-hub-live-min]')?.dataset.hubLiveMin);
 
 if (blocks.length) {
   const hubs = blocks.map((block) => block.dataset.hubLive || '').filter(Boolean);
   const payloads = new Map<string, Payload>();
+  /** Hubs whose first request has come back, with a board or without. */
+  const answered = new Set<string>();
   let lastLoad = 0;
   let loading = false;
 
@@ -60,7 +75,7 @@ if (blocks.length) {
   const paint = (block: HTMLElement, nowSec: number): boolean => {
     const headline = block.querySelector<HTMLElement>('[data-hl-headline]');
     const detail = block.querySelector<HTMLElement>('[data-hl-detail]');
-    const reading = hubCardReading(payloads.get(block.dataset.hubLive || ''), nowSec);
+    const reading = hubCardReading(payloads.get(block.dataset.hubLive || ''), nowSec, { minDeparted });
     if (!reading || !headline || !detail) {
       headline?.replaceChildren();
       detail?.replaceChildren();
@@ -76,15 +91,13 @@ if (blocks.length) {
     });
     headline.replaceChildren(...head);
 
-    const rest: Node[] = [];
-    for (const runs of reading.detail) rest.push(group(runs, FIGURE), separator());
-    // The words say the age; the warn tone only repeats it for a board an hour old or more, as
-    // the stamp on the hub's own page does. Its figure takes the line's tone, not the figures'.
+    // The count, then the time it is true as of. The words say the age; the warn tone only repeats
+    // it for a board an hour old or more, as the stamp on the hub's own page does. Its figure takes
+    // the line's tone, not the figures'.
     const age = group(reading.age, 'font-mono tabular-nums');
     age.dataset.hlAge = '';
     if (reading.tone !== 'recent') age.classList.add('text-bb-warn');
-    rest.push(age);
-    detail.replaceChildren(...rest);
+    detail.replaceChildren(group(reading.detail, FIGURE), separator(), age);
 
     block.hidden = false;
     block.dataset.state = 'live';
@@ -93,9 +106,23 @@ if (blocks.length) {
 
   const render = () => {
     const nowSec = Math.floor(Date.now() / 1000);
-    const live = blocks.map((block) => paint(block, nowSec)).some(Boolean);
-    // The note explains the figures, so it shows only while there is a figure to explain.
-    if (note) note.hidden = !live;
+    let live = false;
+    for (const block of blocks) {
+      // A card still waiting for its first answer keeps the height it holds: taking the two lines
+      // away now and giving them back a moment later would move the cards.
+      if (!answered.has(block.dataset.hubLive || '')) continue;
+      if (paint(block, nowSec)) live = true;
+    }
+    if (!note) return;
+    if (live) {
+      // The note explains the figures, so it comes into sight with the first one. Its space was
+      // held (index.astro), so nothing below it moves.
+      note.hidden = false;
+      note.classList.remove('invisible');
+    } else if (answered.size >= hubs.length) {
+      // Every hub has answered and none has a figure: there is nothing to explain.
+      note.hidden = true;
+    }
   };
 
   const loadHub = async (hub: string): Promise<void> => {
@@ -116,18 +143,20 @@ if (blocks.length) {
     } finally {
       clearTimeout(timer);
     }
+    answered.add(hub);
+    render();
   };
 
   const load = async () => {
     if (loading) return;
     loading = true;
     try {
+      // Each card paints as its own answer lands (loadHub), not when the slowest one does.
       await Promise.all(hubs.map(loadHub));
       lastLoad = Date.now();
     } finally {
       loading = false;
     }
-    render();
   };
 
   /** Ask again when the copy is five minutes old; otherwise only re-cut the ages. */

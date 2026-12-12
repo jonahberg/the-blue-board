@@ -59,13 +59,18 @@ describe('hub jump links and the construction callout', () => {
   it('ewr: the callout names the work a traveler meets, the AirTrain replacement, with its source', () => {
     const box = hubs.ewr.contentHtml.match(/<div class="highlight-box[^"]*">\s*<span id="construction"><\/span>([\s\S]*?)<\/div>/);
     expect(box, 'the #construction callout').toBeTruthy();
-    const text = box[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
-    expect(text).toContain('Terminal A');
-    expect(text).toMatch(/AirTrain Newark, which opened in 1996/);
-    expect(text).toMatch(/\$3\.5 billion/);
-    expect(text).toMatch(/began construction in October 2025/);
-    expect(text).toMatch(/expected in 2030/);
-    expect(box[1]).toContain(
+    // Read as written, markup included: the link wraps the name and the sentence runs on after it.
+    const html = box[1];
+    expect(html).toContain('Terminal A');
+    expect(html).toContain('>AirTrain Newark</a>, which opened in 1996');
+    expect(html).toContain('$3.5 billion');
+    expect(html).toContain('began construction in October 2025');
+    expect(html).toContain('expected in 2030');
+    // "More outages" needs one named before it: the AirTrain being out of service is that one.
+    expect(html).toContain(
+      'the AirTrain is out of service between the Airport Train Station and parking lot P4 at times, with shuttle buses in its place, and more AirTrain outages are planned in 2027 and 2028.',
+    );
+    expect(html).toContain(
       '<a href="https://www.portauthoritybuilds.com/redevelopment/us/en/ewr/navigation/projects/AirTrain.html" target="_blank" rel="noopener noreferrer">AirTrain Newark</a>',
     );
   });
