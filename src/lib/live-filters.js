@@ -64,6 +64,26 @@ export function filterLiveFlights(flights, filters = {}, deps = {}) {
 }
 
 /**
+ * The flights the Live map draws a marker for: the filtered set, plus the selected flight when a
+ * filter hides it. A flight picked from search, the Starlink board's "Track" or the aircraft dialog
+ * was panned to and given its route line (which reads every flight) with no aircraft at the end
+ * of it while a hub or phase filter was on. The filters, the sidebar count and the list still read
+ * the filtered set; this adds one marker to the map only.
+ *
+ * @param {Array<Object>} filtered  what `filterLiveFlights()` returned.
+ * @param {Array<Object>} flights  every flight in the feed.
+ * @param {string|null|undefined} selectedId  the selected flight's `fr24id`, if any.
+ * @returns {Array<Object>} `filtered` itself when it already holds the selection, nothing is
+ *   selected, or the selected flight has left the feed; otherwise a copy with the feed's row added.
+ */
+export function mapMarkerFlights(filtered, flights, selectedId) {
+  if (!selectedId) return filtered;
+  if ((filtered || []).some((f) => f.fr24id === selectedId)) return filtered;
+  const selected = (flights || []).find((f) => f.fr24id === selectedId);
+  return selected ? [...(filtered || []), selected] : filtered;
+}
+
+/**
  * Inbound/outbound counts per hub, plus the busiest hub and the bar scale.
  *
  * Aircraft on the ground are excluded on purpose: the panel answers "what is moving in and

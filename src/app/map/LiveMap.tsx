@@ -25,6 +25,7 @@ import { resolveFlightRoute } from '../data/route';
 import { centreForOcclusion, flightPanelOcclusion } from '@/lib/flight-panel-occlusion.js';
 import { getPhase } from '@/lib/flight-phase.js';
 import { operatorFromCallsign } from '@/lib/express-operators.js';
+import { mapMarkerFlights } from '@/lib/live-filters.js';
 import { greatCirclePoints, isLonghaul, normalizeLonContinuity, wrapLonNear } from '@/lib/geo.js';
 import { northAnchoredView } from '@/lib/map-fit.js';
 import { getRegion, regionBounds } from '@/lib/map-regions.js';
@@ -165,7 +166,7 @@ export function panelAwareCentre(
 export type LiveMapProps = {
   /** Every flight in the feed — the click handler resolves against the freshest row. */
   flights: Flight[];
-  /** The subset the current filters allow on the map. */
+  /** The subset the current filters allow on the map (the selected flight is drawn as well). */
   filtered: Flight[];
   selectedId: string | null;
   onSelect: (flight: Flight) => void;
@@ -417,8 +418,11 @@ export function LiveMap({
     const markers = markersRef.current;
     const seen = new Set<string>();
     const centerLng = map.getCenter().lng;
+    // The selected flight is drawn even when a hub or phase filter hides it: search, "Track" and
+    // the aircraft dialog pan here and draw its route, which would otherwise end at no aircraft.
+    const drawn = mapMarkerFlights(filtered, flights, selectedId) as Flight[];
 
-    for (const flight of filtered) {
+    for (const flight of drawn) {
       seen.add(flight.fr24id);
       // Snap each aircraft to the world copy nearest the current centre, so an IDL-crossing
       // flight (SFO→SYD) is never drawn a world away from the rest of the fleet.
@@ -472,7 +476,7 @@ export function LiveMap({
         markers.delete(id);
       }
     }
-  }, [filtered, selectedId, watchedIdents, starlinkTails, layers.longhaul, layers.starlink]);
+  }, [filtered, flights, selectedId, watchedIdents, starlinkTails, layers.longhaul, layers.starlink]);
 
   // ── NEXRAD overlay ────────────────────────────────────────────────────────
   useEffect(() => {
