@@ -55,5 +55,13 @@ not yet enabled on this deployment."* Nothing errors. These are one-time owner a
 
 The `watch_subscriptions` table stores only the browser's push endpoint, the two client encryption
 keys the push service requires, and the watched flight numbers. No emails, no user identifiers.
-A subscription is deleted on unsubscribe or after 3 consecutive push-delivery failures (dead
-endpoint). Alerts are and stay **free** — there is no paywall on this path.
+A subscription is deleted on unsubscribe, when the push service says its address no longer exists,
+or when its count of failed sends reaches 3 on a send that cannot work for it
+(src/lib/push-failure.js, api/cron/watch-alerts.ts). A send that cannot work adds 1 to the count.
+A failure that passes, such as a busy push service, sets the count to 1 if it was 0 and otherwise
+neither adds to it nor resets it, and never deletes the subscription. The count goes back to 0 on
+any run that stores a change for the subscription without a failed send (a delivered alert
+included), and whenever the browser sends its watch list again (it does on every add or remove).
+So it takes three sends that cannot work with no such reset between them, or two after a failure
+that passes; a subscription the earlier version had already counted two or more failures against
+goes on the first. Alerts are and stay **free** — there is no paywall on this path.

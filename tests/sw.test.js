@@ -202,6 +202,27 @@ describe('sw.js — push handler', () => {
     );
   });
 
+  it('sounds and shows again when a later alert replaces an earlier one with the same tag (renotify)', async () => {
+    const { handlers, self } = makeEnv();
+    const payload = { title: 'UA123 canceled', body: 'ORD→SFO has been canceled.', tag: 'ua123-2026-10-03', url: '/flight/UA123' };
+    let done;
+    handlers.push({ data: { json: () => payload }, waitUntil: (p) => (done = p) });
+    await done;
+    const [, options] = self.registration.showNotification.mock.calls[0];
+    expect(options.tag).toBe('ua123-2026-10-03');
+    expect(options.renotify).toBe(true);
+  });
+
+  it('asks for renotify only with a tag (a notification without a tag cannot renotify)', async () => {
+    const { handlers, self } = makeEnv();
+    let done;
+    handlers.push({ data: { json: () => ({ title: 'No tag', body: 'b' }) }, waitUntil: (p) => (done = p) });
+    await done;
+    const [, options] = self.registration.showNotification.mock.calls[0];
+    expect(options.tag).toBeUndefined();
+    expect(options.renotify).toBeFalsy();
+  });
+
   it('falls back to a safe default notification when data is empty, without throwing', async () => {
     const { handlers, self } = makeEnv();
     let done;
@@ -258,6 +279,29 @@ describe('sw.js — notificationclick handler', () => {
     handlers.notificationclick({ notification, waitUntil: (p) => (done = p) });
     await done;
     expect(client.navigate).toHaveBeenCalledWith(`${ORIGIN}/?flight=UA42`);
+    expect(client.focus).toHaveBeenCalled();
+    expect(self.clients.openWindow).not.toHaveBeenCalled();
+  });
+
+  it('opens a flight-page address, query and all, when no window is open', async () => {
+    const { handlers, self } = makeEnv();
+    self.clients.matchAll.mockResolvedValue([]);
+    const url = '/flight/UA1?from=ORD&to=SFO&date=2026-10-03';
+    let done;
+    handlers.notificationclick({ notification: { close: vi.fn(), data: { url } }, waitUntil: (p) => (done = p) });
+    await done;
+    expect(self.clients.openWindow).toHaveBeenCalledWith(url);
+  });
+
+  it('navigates an open window to a flight-page address and focuses it', async () => {
+    const { handlers, self } = makeEnv();
+    const client = { url: `${ORIGIN}/`, focus: vi.fn(() => 'focused'), navigate: vi.fn() };
+    self.clients.matchAll.mockResolvedValue([client]);
+    const url = '/flight/UA1?from=ORD&to=SFO&date=2026-10-03';
+    let done;
+    handlers.notificationclick({ notification: { close: vi.fn(), data: { url } }, waitUntil: (p) => (done = p) });
+    await done;
+    expect(client.navigate).toHaveBeenCalledWith(`${ORIGIN}${url}`);
     expect(client.focus).toHaveBeenCalled();
     expect(self.clients.openWindow).not.toHaveBeenCalled();
   });

@@ -12,28 +12,6 @@ export const lax = {
   "twitterTitle": "United Los Angeles (LAX) Hub — Live Delays & On-Time",
   "twitterDescription": "Delay-risk scores, cancellations, on-time performance at United's Pacific gateway. Plus the next departures.",
   "breadcrumbName": "LAX — Los Angeles",
-  "faqSchema": [
-    {
-      "question": "Is United Airlines delayed at LAX today?",
-      "answer": "The Blue Board tracks every United Airlines flight at Los Angeles International in real time. The departures board near the top of this page lists the next United departures with their delays, plus today's on-time share and cancellations, and says what time its data is from. For flight-level detail, open LAX on The Blue Board, where the live map updates every 30 seconds."
-    },
-    {
-      "question": "What terminal is United Airlines at LAX?",
-      "answer": "United Airlines operates from Terminals 7 and 8 at Los Angeles International Airport. Terminal 7 handles most domestic flights, while Terminal 8 serves additional domestic and some international departures. United Club lounges are located in both terminals. United Express regional flights also depart from Terminals 7 and 8."
-    },
-    {
-      "question": "How many United flights depart from LAX daily?",
-      "answer": "United Airlines operates about 145 daily departures from Los Angeles International on its late-September 2026 schedule. LAX is United's smallest mainland hub and a key Pacific gateway, connecting to destinations across the U.S., Asia, Australia, and the Pacific Islands."
-    },
-    {
-      "question": "Which United planes at LAX have Starlink WiFi?",
-      "answer": `Starlink satellite WiFi is free for all MileagePlus members, gate to gate. ${STARLINK_EQUIPPED_LABEL} United aircraft were equipped as of ${STARLINK_AS_OF} (about ${STARLINK_FLEET_SHARE_PCT}% of the combined fleet). The rollout began with United Express regional jets — Embraer 175s from May 2025 — and over half the regional fleet is now equipped; the first mainline Starlink aircraft (a Boeing 737-800) entered service in October 2025 and the first widebody in June 2026, with the full widebody fleet — the aircraft on LAX's transpacific routes — expected by summer 2027. Check The Blue Board's Fleet tab to see whether your specific tail number is equipped.`
-    },
-    {
-      "question": "What causes the most delays at LAX for United?",
-      "answer": "LAX delays are most commonly caused by morning marine layer fog (May Gray / June Gloom) that can reduce visibility and require instrument approaches, reducing runway throughput. LAX's complex airspace shared with nearby airports (BUR, SNA, LGB, ONT) creates congestion. Late-night construction on taxiways and runways can also cause delays during early morning hours. The Blue Board's rule-based delay risk score factors in weather, FAA programs, hub performance, and inbound aircraft to predict delays in real time, with an AI-written explanation of what is driving it."
-    }
-  ],
   "airportSchema": {
     "name": "Los Angeles International Airport",
     "iataCode": "LAX",

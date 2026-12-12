@@ -161,13 +161,26 @@ export function carryWatchState<T extends { flight: string; date?: string }>(nex
   });
 }
 
+/** The zone when the runtime knows it, else '' (an empty or unrecognised name). */
+function knownZone(tz: string): string {
+  if (!tz) return '';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return tz;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * "1:47 PM" on the airport's own clock; with its zone unknown, the time in UTC and saying so
+ * ("6:47 PM UTC"), never a bare UTC time a reader would take for the airport's.
+ */
 function hhmm(msValue: number, tz: string): string {
   if (!Number.isFinite(msValue)) return '';
-  try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: tz || 'UTC', hour: 'numeric', minute: '2-digit' }).format(new Date(msValue));
-  } catch {
-    return new Date(msValue).toISOString().slice(11, 16) + ' UTC';
-  }
+  const zone = knownZone(tz);
+  const text = new Intl.DateTimeFormat('en-US', { timeZone: zone || 'UTC', hour: 'numeric', minute: '2-digit' }).format(new Date(msValue));
+  return zone ? text : `${text} UTC`;
 }
 
 function routeText(origin: string, dest: string): string {
@@ -189,11 +202,13 @@ function copyFor(flight: string, kind: WatchAlertKind, leg: Leg, entry: WatchEnt
       };
     case 'landed': {
       const at = leg.reason === 'actual-arrival' ? hhmm(leg.actualArrMs, leg.destTz) : '';
+      // "local" only on the destination's own clock; hhmm says "UTC" itself otherwise.
+      const local = knownZone(leg.destTz) ? ' local' : '';
       return {
         title: `${flight} landed${leg.dest ? ` at ${leg.dest}` : ''}`,
         body: leg.reason === 'ground-at-destination'
           ? `Seen on the ground at ${leg.dest}${leg.origin ? ` after the flight from ${leg.origin}` : ''}.`
-          : `${route ? `${route} ` : ''}has landed${at ? ` (${at} local)` : ''}.`,
+          : `${route ? `${route} ` : ''}has landed${at ? ` (${at}${local})` : ''}.`,
       };
     }
     case 'cancelled':

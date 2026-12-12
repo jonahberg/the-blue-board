@@ -23,9 +23,9 @@
  *    Eastern timestamp reused for three hubs fetched YESTERDAY's Denver board round the clock).
  *
  * `useHubHealth()` is the arbitration the hub-health strip renders (inventory §3): a SERVER
- * reading from `/api/irops` `hubMetrics` wins unless a loaded board for that hub is clearly
- * newer, and client readings fill hubs the server has not spoken for. That ordering is why
- * it lives next to the board store rather than in the strip component.
+ * reading from `/api/irops` `hubMetrics` wins unless the hub's loaded today departures board is
+ * clearly newer, and client readings (that board alone) fill hubs the server has not spoken for.
+ * That ordering is why it lives next to the board store rather than in the strip component.
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -35,9 +35,9 @@ import { detectEquipmentSwaps } from '@/lib/equipment-swaps.js';
 import {
   HUB_ORDER,
   arbitrateHubHealth,
-  boardAsOfMs,
   computeBoardOtp,
   serverOtpFromMetrics,
+  todayDepartureBoards,
 } from '@/lib/hub-health.js';
 import { HUB_TZ, defaultSchedDayOffset, getStartOfHubDay } from '@/lib/hubTz.js';
 import {
@@ -48,6 +48,7 @@ import {
   aggCacheGet,
   aggCacheKey,
   aggCacheSet,
+  pruneSwapSnapshots,
   retryDelayMs,
   serverClockOffsetSec,
   shouldRetryPartial,
@@ -353,7 +354,11 @@ export function ScheduleProvider({
       dir: BoardDirection,
       day: number,
       result: ScheduleResponse,
-      { detectSwaps, fromCache }: { detectSwaps: boolean; fromCache: boolean },
+      {
+        detectSwaps,
+        fromCache,
+        dayStartSec,
+      }: { detectSwaps: boolean; fromCache: boolean; dayStartSec: number },
     ) => {
       const key = boardKey(hub, dir, day);
       const rows = (result.flights || []) as Record<string, unknown>[];
@@ -362,17 +367,18 @@ export function ScheduleProvider({
       // Swap detection DIFFS against the stored snapshot and then overwrites it, so running
       // it on a cache hit would silently wipe the badges the first load earned. It runs only
       // on a real fetch, and the result rides on the board so revisiting keeps the badges.
+      // The snapshot is keyed by the board's own day (`dayStartSec`, the start of day it was
+      // fetched for), so a board is never compared with another day's. Storage is bounded around
+      // the hub's CURRENT day: yesterday, today and tomorrow stay (pruneSwapSnapshots).
       let swaps: EquipmentSwap[] = [];
       if (detectSwaps) {
         const storage = safeLocalStorage();
         if (storage) {
           try {
-            const detected = detectEquipmentSwaps(
-              rows,
-              swapStorageKey(hub, dir, day),
-              storage,
-            ) as { swaps: EquipmentSwap[] };
+            const snapshotKey = swapStorageKey(hub, dir, dayStartSec) as string;
+            const detected = detectEquipmentSwaps(rows, snapshotKey, storage) as { swaps: EquipmentSwap[] };
             swaps = detected.swaps || [];
+            pruneSwapSnapshots(storage, hub, dir, getStartOfHubDay(hub, 0) as number);
           } catch {
             /* a swap snapshot is an enhancement; never fail a board over it */
           }
@@ -432,6 +438,7 @@ export function ScheduleProvider({
         commitBoard(hub, dir, day, result, {
           detectSwaps: !wasCached,
           fromCache: wasCached || Boolean(result.cached),
+          dayStartSec: timestamp,
         });
         // Today's board is the only one where "now" is inside the list, so it is the only
         // one worth anchoring. Tomorrow and yesterday open at the top, as they should. The
@@ -539,6 +546,7 @@ export function ScheduleProvider({
             commitBoard(hub, 'departures', 0, result, {
               detectSwaps: false,
               fromCache: Boolean(result.cached),
+              dayStartSec: timestamp,
             });
             loaded += 1;
           }
@@ -703,20 +711,19 @@ export function useHubHealth(): { hubs: HubHealthEntry[]; byHub: Record<string, 
       }
     }
 
-    // `computeBoardOtp` reads the DIRECTION out of each key, so it wants the boards keyed
-    // `<hub>-<dir>-<day>` exactly as they are stored — not rows grouped by hub, which would
-    // score an arrivals board against the departures rule.
-    const rowsByKey: Record<string, Record<string, unknown>[]> = {};
+    // The in-browser reading is each hub's TODAY departures board alone, dated by that board
+    // (todayDepartureBoards): pooling every loaded board mixed yesterday's flights and arrivals
+    // into "operated departures". Its rows stay keyed `<hub>-<dir>-<day>` exactly as they are
+    // stored, because `computeBoardOtp` reads the direction out of each key.
+    const { rowsByKey, asOfByHub: clientAsOf } = todayDepartureBoards(boards) as {
+      rowsByKey: Record<string, Record<string, unknown>[]>;
+      asOfByHub: Record<string, number>;
+    };
     const optsByKey: Record<string, { hubDisruptionMinutes: number }> = {};
     const nowByKey: Record<string, number> = {};
-    const clientAsOf: Record<string, number> = {};
     for (const [key, board] of Object.entries(boards)) {
-      rowsByKey[key] = board.rows;
       optsByKey[key] = classifyOptsFor(board.meta);
       nowByKey[key] = Math.floor((board.serverNowMs ?? Date.now()) / 1000);
-      // The newest loaded board for a hub dates that hub's client reading.
-      const at = boardAsOfMs(board.meta?.generatedAt) as number | null;
-      if (at !== null && at > (clientAsOf[board.hub] ?? 0)) clientAsOf[board.hub] = at;
     }
     const clientOtp = computeBoardOtp(rowsByKey, {
       classify: (flight: object, boardDir: string, key: string) =>

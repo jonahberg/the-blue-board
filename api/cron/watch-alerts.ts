@@ -48,11 +48,31 @@ import { parseFr24Feed } from '../../src/lib/feed-health.js';
 import { unitedFeedUrls } from '../../src/lib/united-feed.js';
 import { fetchUnitedFeed } from '../_united-feed.js';
 import { evaluateWatch, retireIfDone, watchQuery, watchQueryKey, type WatchEntry } from '../_watch-diff.js';
+import { pushFailureKind } from '../../src/lib/push-failure.js';
+import { watchedLegHref } from '../../src/lib/flight-leg.js';
 
 const PAGE_SIZE = 500;
 const MAX_DISTINCT_FLIGHTS = 50; // upstream lookup budget per run
 const MAX_SENDS_PER_RUN = 200;
-const MAX_FAILS = 3; // delete a subscription after this many consecutive failures
+// A failed send is one of three kinds (src/lib/push-failure.js):
+//   gone         the push address no longer exists: the row is removed at once.
+//   cannot-work  trying again will not help: the alert is not retried (the new state is stored),
+//                failed_count goes up by 1, and the row is removed when it reaches
+//                MAX_CANNOT_WORK_FAILS.
+//   passing      a network error, timeout, 429, 5xx, 401 or 403 (or any other status): the old
+//                state is kept so the alert goes out on a later run. failed_count becomes 1 if it
+//                was 0 and otherwise stays as it is, and the row is never removed for it. The
+//                retries end when the watch retires (api/_watch-diff.ts retireIfDone, at most 36 h
+//                after departure).
+// So a passing failure can add at most 1 to the count, however often it happens. For a count this
+// version wrote, the fewest cannot-work failures that can remove a row is 2 (after a passing one)
+// and normally 3: one cannot-work answer alone never removes it. A row the earlier code left at a
+// count of 2 or more, from failures of any kind, is removed by its first cannot-work answer. The
+// earlier code would have removed a row at exactly 2 after that answer too, one run later, and a
+// row at 3 or more in that same run, whatever the answer. A successful send resets the count to 0.
+// Rows with failed_count above 0 are served after every other row, so they only use what is left
+// of the run's send limit.
+const MAX_CANNOT_WORK_FAILS = 3;
 const RESOLVE_ABORT_MS = 9000; // per-flight upstream timeout
 const FEED_ABORT_MS = 8000; // per attempt of the one live-feed read per run
 // The free feed sometimes 200s a meta-only body for a beat (api/fr24-feed.ts, Aug 4 2026 probe), so an
@@ -280,10 +300,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let retired = 0;
   const supabase = getSupabase();
 
-  for (const sub of subs) {
+  // Rows whose last send failed come after every other row, so rows that keep failing only use what
+  // is left of the send limit and never hold back a healthy one. Each group keeps the load order.
+  const failedBefore = (sub: SubscriptionRow) => Number(sub.failed_count) > 0;
+  const sendOrder = [...subs.filter((sub) => !failedBefore(sub)), ...subs.filter(failedBefore)];
+
+  // Known limit, unchanged from the earlier code: the 10-second limit (api/_web-push.ts
+  // PUSH_SEND_TIMEOUT_MS) bounds each send, not the run. Sends are made one after another, so many
+  // slow answers in one run can still pass the function's time limit (maxDuration, vercel.json).
+  // If the platform ends the run part-way, the row in progress has not been written, so the alerts
+  // already sent for that row go out again on the next run; none is lost.
+
+  for (const sub of sendOrder) {
     if (!Array.isArray(sub.watches) || sub.watches.length === 0) continue;
     let mutated = false;
-    let sawFailure = false;
+    let failure: 'cannot-work' | 'passing' | null = null;
+    let gone = false;
     const newWatches: WatchEntry[] = [];
     const original = new Map<WatchEntry, string>();
 
@@ -306,24 +338,41 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const ev = evaluateWatch(w, payload, nowMs);
       if (ev.baseline) baselined++;
 
+      if (ev.notify && failure) {
+        // A send to this subscription already failed this run: its other alerts wait for a later
+        // run, in their old state, rather than spend more sends on it.
+        newWatches.push(w);
+        continue;
+      }
       if (ev.notify && sends < MAX_SENDS_PER_RUN) {
         const tag = `${w.flight.toLowerCase()}-${ev.next.legDate || ev.log?.legDate || ''}`;
-        const message = { title: ev.title, body: ev.body, tag, url: `/?flight=${encodeURIComponent(w.flight)}` };
+        // A tap opens the site's own page for the watched leg (src/lib/flight-leg.js), which answers
+        // for a delayed or canceled flight too; a /?flight= link only matched an aircraft in the air.
+        const message = { title: ev.title, body: ev.body, tag, url: watchedLegHref(ev.next) || '/' };
         sends++;
         const result = await sendPush({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, message);
+        const kind = pushFailureKind(result);
         // One structured line per push: what was said and why. No endpoint, no subscription id.
         console.log(JSON.stringify({
           event: 'watch-push',
           ...ev.log,
           result: result.ok ? 'sent' : result.gone ? 'gone' : `failed:${result.statusCode}`,
+          ...(kind ? { failure: kind } : {}),
         }));
-        if (result.gone) {
+        if (kind === 'gone') {
           // Dead endpoint — drop the whole subscription immediately.
-          sawFailure = true;
-          sub.failed_count = MAX_FAILS;
+          gone = true;
           break;
         }
-        if (!result.ok) sawFailure = true;
+        if (kind === 'passing') {
+          // Not delivered, for a reason that passes: keep the old state so a later run sends
+          // whatever is current then, exactly as an alert held back by the send cap below.
+          failure = kind;
+          newWatches.push(w);
+          continue;
+        }
+        // cannot-work: sending it again would fail the same way, so the new state is stored below.
+        if (kind) failure = kind;
       } else if (ev.notify) {
         capped200 = true;
         // Not sent: keep the old state so the alert goes out next run instead of being swallowed.
@@ -338,7 +387,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Persist state / failure bookkeeping. A push has already fired for notifying watches, so an
     // unpersisted state write means a duplicate notification next run — capture and count write
     // errors instead of silently swallowing them (supabase-js resolves with {error}, never throws).
-    if (sub.failed_count >= MAX_FAILS) {
+    const priorFails = Number(sub.failed_count) || 0;
+    const failedCount = failure === 'cannot-work' ? priorFails + 1 : priorFails > 0 ? priorFails : 1;
+    if (gone || (failure === 'cannot-work' && failedCount >= MAX_CANNOT_WORK_FAILS)) {
       const { error } = await supabase.from('watch_subscriptions').delete().eq('id', sub.id);
       if (error) {
         writeErrors++;
@@ -348,11 +399,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       continue;
     }
-    if (sawFailure) {
+    if (failure) {
       failuresBumped++;
       const { error } = await supabase
         .from('watch_subscriptions')
-        .update({ failed_count: (sub.failed_count || 0) + 1, watches: newWatches })
+        .update({ failed_count: failedCount, watches: newWatches })
         .eq('id', sub.id);
       if (error) {
         writeErrors++;
