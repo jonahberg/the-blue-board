@@ -19,6 +19,9 @@
  * against it). A donor must never read "open" where the live code would already say "covered".
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,7 +30,7 @@ vi.mock('../src/app/data/api', () => ({ fetchSupportStats: () => Promise.reject(
 import { STATUS_CACHE_CONTROL, STATUS_MEMO_MS } from '../api/support-status';
 import { CoverADay } from '../src/app/features/CoverADay';
 import { loadSupportStatus, resetSupportStatus } from '../src/app/state/support-status';
-import { supportStatusFromRows } from '../src/lib/cover-a-day.js';
+import { CENTRAL_TIME_LINE, supportStatusFromRows } from '../src/lib/cover-a-day.js';
 
 const SHARED_MS = Number(/s-maxage=(\d+)/.exec(STATUS_CACHE_CONTROL)![1]) * 1000;
 const STALE_MS = Number(/stale-while-revalidate=(\d+)/.exec(STATUS_CACHE_CONTROL)![1]) * 1000;
@@ -525,6 +528,13 @@ describe('the calendar is US Central', () => {
     expect(notes).toHaveLength(1);
     // Read by a screen reader too (the legend above it is hidden from one).
     expect(notes[0].closest('[aria-hidden="true"]')).toBeNull();
+  });
+
+  it('takes the sentence from src/lib/cover-a-day.js, like every other word of that section', () => {
+    expect(CENTRAL_TIME_LINE).toBe('Days are counted in US Central time.');
+    const source = readFileSync(join(process.cwd(), 'src/app/features/CoverADay.tsx'), 'utf8');
+    expect(source).not.toContain('Days are counted');
+    expect(source).toMatch(/\bCENTRAL_TIME_LINE\b[\s\S]*from '@\/lib\/cover-a-day\.js'/);
   });
 
   it('says nothing about time zones when there is no calendar to show', async () => {

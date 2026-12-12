@@ -27,6 +27,7 @@ import { ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   ABOUT_INTRO_LINE,
+  CENTRAL_TIME_LINE,
   COVER_RULE_LINE,
   NAME_LINE,
   aboutCoverLines,
@@ -43,12 +44,6 @@ import type { SupportStatus } from '../state/support-status';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const UNKNOWN: SupportStatus = { configured: false };
-/**
- * Said once, under the calendar (Dec 2026). "Today" and every day here are US Central dates
- * (`COVER_TIME_ZONE`), so in Honolulu late in the evening the ring is already on tomorrow, and in
- * Guam in the morning it is still on yesterday.
- */
-const CENTRAL_TIME_LINE = 'Days are counted in US Central time.';
 
 function cellClass(covered: boolean, today: boolean): string {
   const base = 'flex h-7 items-center justify-center rounded-sm font-mono text-[10px] tabular-nums';
