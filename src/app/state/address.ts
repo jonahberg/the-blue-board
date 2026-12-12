@@ -1,3 +1,5 @@
+import { normalizeFr24Query } from '@/lib/fr24-lookup.js';
+
 /**
  * Take a link's parameters out of the address bar once the visitor has closed what they opened
  * (the waitlist dialog's `?waitlist=1`, the flight lookup's `?flight=` / `?q=`), so a reload or a
@@ -17,5 +19,21 @@ export function removeFromAddress(keys: readonly string[]): void {
     window.history.replaceState(window.history.state, '', url);
   } catch {
     // Refused: the address keeps the parameters.
+  }
+}
+
+/**
+ * The flight lookup for `lookupQuery` is closing, by the visitor: take the flight link (`?flight=`,
+ * or `?q=`) out of the address when it names that flight, so a reload does not reopen the lookup.
+ * A link naming another flight stays. One rule for every way the lookup is closed: its own ✕,
+ * Escape, outside click or tail link (Fr24LookupDialog.tsx), and a followed link that closes it
+ * (`closeOverlays`, follow-link.tsx).
+ */
+export function removeFlightLinkFor(lookupQuery: string): void {
+  if (typeof window === 'undefined') return;
+  const params = new URLSearchParams(window.location.search);
+  const linked = params.get('flight') ?? params.get('q');
+  if (linked && normalizeFr24Query(linked) === normalizeFr24Query(lookupQuery)) {
+    removeFromAddress(['flight', 'q']);
   }
 }

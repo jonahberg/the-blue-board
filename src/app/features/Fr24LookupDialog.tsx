@@ -54,7 +54,7 @@ import {
 } from '@/lib/fr24-lookup.js';
 import { fetchFr24Flight } from '../data/api';
 import { shareUrl } from '../data/share';
-import { removeFromAddress } from '../state/address';
+import { removeFlightLinkFor } from '../state/address';
 import { useFleet } from '../state/fleet';
 import { useFollowDeepLink } from '../state/follow-link';
 import { useUi } from '../state/ui';
@@ -235,10 +235,7 @@ export default function Fr24LookupDialog() {
    */
   function closeByVisitor() {
     openFr24(null);
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const linked = params.get('flight') ?? params.get('q');
-    if (linked && normalizeFr24Query(linked) === query) removeFromAddress(['flight', 'q']);
+    if (fr24Query) removeFlightLinkFor(fr24Query);
   }
 
   return (

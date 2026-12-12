@@ -378,6 +378,50 @@ describe('the FR24 lookup', () => {
     expect(seen.ui!.selection).not.toBeNull();
     expect(document.querySelector('[data-slot="sheet-content"]')).not.toBeNull();
   });
+
+  // The flight link that opened the lookup (`?flight=` / `?q=`) leaves the address with it, however
+  // the visitor closes it: here by a link inside it that stays on the tab showing, so no history
+  // entry rewrites the address.
+  const address = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
+
+  it('a hub link that lands on the Schedule tab already showing takes the lookup’s ?flight= out with it', async () => {
+    mountAt('/?tab=schedule&flight=UA2278&utm_source=alert#schedule');
+    act(() => seen.ui!.openFr24('UA2278'));
+    await settle();
+
+    activate(await screen.findByRole('link', { name: 'DEN' }));
+    await settle();
+
+    expect(seen.ui!.fr24Query).toBeNull();
+    expect(seen.ui!.tab).toBe('schedule');
+    expect(seen.schedule!.current.hub).toBe('DEN');
+    expect(address()).toBe('/?tab=schedule&utm_source=alert#schedule');
+  });
+
+  it('a lookup for another flight leaves the address’s flight link alone', async () => {
+    mountAt('/?tab=schedule&flight=UA999#schedule');
+    act(() => seen.ui!.openFr24('UA2278'));
+    await settle();
+
+    activate(await screen.findByRole('link', { name: 'DEN' }));
+    await settle();
+
+    expect(seen.ui!.fr24Query).toBeNull();
+    expect(address()).toBe('/?tab=schedule&flight=UA999#schedule');
+  });
+
+  it('a followed link that closes no lookup leaves the address alone', async () => {
+    // The brief sheet's chip follows as an overlay link (it closes the store's overlays), with no
+    // lookup open: a `?flight=` still waiting for the feed stays.
+    mountAt('/?tab=schedule&flight=UA2278#schedule', { briefOpen: true });
+    await settle();
+
+    activate(screen.getByRole('link', { name: 'ORD 81%' }));
+    await settle();
+
+    expect(seen.ui!.tab).toBe('schedule');
+    expect(address()).toBe('/?tab=schedule&flight=UA2278#schedule');
+  });
 });
 
 describe('the delay explanation', () => {
