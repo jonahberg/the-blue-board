@@ -302,6 +302,17 @@ describe('buildBriefFacts: the catalogue', () => {
     expect(mist.facts.every((f) => !/weather that can slow|rates the effect/.test(f.statement))).toBe(true);
   });
 
+  it('reads visibility in metres at Tokyo Narita: fog with no low cloud is very low visibility', () => {
+    const fx = fixture('overnight-low-traffic');
+    const at = (raw) => build(fx, { metar: fx.sources.metar.map((m) => (m.icaoId === 'RJAA' ? { ...m, rawOb: raw } : m)) });
+    // Until Dec 2026 the 400 m went unread: "fog, which can cause minor delays".
+    expect(byId(at('METAR RJAA 110830Z 00000KT 0400 FG 06/06 Q1024').facts)['wx.NRT'].statement)
+      .toBe('Tokyo Narita (NRT) weather: very low visibility and fog, enough to slow arrivals and departures significantly.');
+    expect(byId(at('METAR RJAA 110830Z 33003KT 2400 BR FEW030 06/04 Q1024').facts)['wx.NRT'].statement)
+      .toBe('Tokyo Narita (NRT) weather: low visibility, enough to slow arrivals and departures.');
+    expect(byId(at('METAR RJAA 110830Z 33003KT 9999 FEW030 06/04 Q1024 NOSIG').facts)['wx.NRT']).toBeUndefined();
+  });
+
   it('compares the airborne count with the median for this time of day', () => {
     const storm = byId(build(fixture('storm-day')).facts)['air.normal'];
     expect(storm.statement).toBe('The 702 United flights in the air are 11% fewer than usual for this time of day: over the past 7 days, the median at this hour was 790.');

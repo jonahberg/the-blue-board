@@ -46,7 +46,7 @@ import {
 } from './ops-health.js';
 import { IROPS_MINOR_AT, IROPS_SIGNIFICANT_AT } from './irops-score.js';
 import { buildFaaIndex } from './faa-context.js';
-import { computeFlightCategory, computeOpsImpact, parseCeiling, parseVisibilitySM } from './metar-category.js';
+import { computeFlightCategory, computeOpsImpact, parseCeiling, visibilityMiles } from './metar-category.js';
 import { airportTz } from './time-format.js';
 import { isOnGround } from './flight-phase.js';
 import { isExpressCallsign } from './airborne-count.js';
@@ -1442,9 +1442,10 @@ function weatherFact(hub, raw, atMs, skipped) {
   const values = [...airportForms(hub), 'weather'];
   if (cat === 'LIFR' || cat === 'IFR') {
     const ceil = parseCeiling(raw);
-    const vis = parseVisibilitySM(raw);
+    // Statute miles, or metres converted (Tokyo Narita reports "0800"), as the category read them.
+    const visMiles = visibilityMiles(raw);
     const lowCeil = ceil && ceil.feet < (cat === 'LIFR' ? 500 : 1000);
-    const lowVis = vis && vis.miles < (cat === 'LIFR' ? 1 : 3);
+    const lowVis = visMiles !== null && visMiles < (cat === 'LIFR' ? 1 : 3);
     const very = cat === 'LIFR' ? 'very ' : '';
     if (lowCeil) conditions.push(`${very}low clouds`);
     if (lowVis) conditions.push(`${very}low visibility`);
