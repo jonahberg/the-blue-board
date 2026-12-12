@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { hubs } from '../src/data/hubs/index.js';
-import { demoteHubCtaRow, linkKeyRoutesHubs, splitCompactLiveBar, stripLeadingEmoji } from '../src/lib/hub-content.js';
+import { demoteHubCtaRow, hubFaqEntries, linkKeyRoutesHubs, splitCompactLiveBar, stripLeadingEmoji } from '../src/lib/hub-content.js';
 
 const EMOJI = /\p{Extended_Pictographic}/u;
 const anchors = (html) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => ({ href: m[1], text: m[2] }));
@@ -188,7 +188,7 @@ describe('hub copy promises no refresh rate the page does not have', () => {
         expect(data[field] ?? '', `${key}.${field}`).not.toMatch(/every 30|30s\b|30 seconds/i);
       }
       expect(data.contentHtml).not.toMatch(/Updated every 30|live status panel/i);
-      for (const { answer } of data.faqSchema) {
+      for (const { answer } of hubFaqEntries(data.contentHtml)) {
         expect(answer).not.toMatch(/live status panel/i);
         for (const m of answer.matchAll(/[^.]*\b30 seconds\b[^.]*\./g)) {
           expect(m[0], `${key}: ${m[0]}`).toMatch(/live map/);

@@ -11,28 +11,6 @@ export const nrt = {
   "twitterDescription": "Delay-risk scores, cancellations, on-time performance at United's Asia-Pacific connecting point, with daily service from six US hubs. Plus the next departures.",
   "subtitle": "Tokyo gateway · Terminal 1 · daily widebodies to SFO, DEN, IAH, LAX, EWR & ORD plus a 737 MAX 8 operation to Guam and Asia-Pacific points",
   "breadcrumbName": "NRT — Tokyo Narita",
-  "faqSchema": [
-    {
-      "question": "Is United Airlines delayed at NRT today?",
-      "answer": "Check The Blue Board for real-time United delay status at Tokyo Narita International Airport. The departures board near the top of this page lists the next United departures with their delays, plus today's on-time share and cancellations, and says what time its data is from."
-    },
-    {
-      "question": "What terminal is United Airlines at NRT?",
-      "answer": "United Airlines operates from Terminal 1 at Narita International Airport. The United Club lounge is located in the satellite building of Terminal 1."
-    },
-    {
-      "question": "How many United flights operate from NRT daily?",
-      "answer": "United Airlines operates about 10 departures a day from Tokyo Narita on its late-September 2026 schedule. That's daily widebody service to SFO, DEN, IAH, LAX, EWR, and ORD (the ORD–NRT 787 launched October 24, 2026), and a 737 MAX 8 regional operation to Pacific and Asia points like Guam (GUM), Cebu (CEB), Kaohsiung (KHH), Palau (ROR), Saipan (SPN), and, in summer, Ulaanbaatar (UBN). United's other Tokyo airport, Haneda (HND), is served from SFO, LAX, EWR, IAD, and ORD."
-    },
-    {
-      "question": "Is Narita or Haneda United's main Tokyo airport?",
-      "answer": "United flies to both Tokyo airports. Haneda (HND) gets daily flights from SFO, LAX, EWR, IAD, and ORD; Narita (NRT) gets daily widebody flights from SFO, DEN, IAH, LAX, EWR, and ORD and is also United's Asia-Pacific connecting point, with a 737 MAX 8 operation to regional Pacific and Asia destinations."
-    },
-    {
-      "question": "Which United planes at NRT have Starlink WiFi?",
-      "answer": "Starlink WiFi is rolling out across United's widebody 777 and 787 fleet — the first 777 entered service in June 2026, with the full widebody fleet expected by summer 2027. The 737 MAX 8s on NRT's regional routes are only starting to get Starlink — as of October 13, 2026, United said installation was complete on two of its Guam-based MAX 8s, with the rest of that fleet underway. Starlink is free for MileagePlus members. Check the Fleet tab on The Blue Board for specific tail numbers on NRT routes."
-    }
-  ],
   "airportSchema": {
     "name": "Narita International Airport",
     "iataCode": "NRT",

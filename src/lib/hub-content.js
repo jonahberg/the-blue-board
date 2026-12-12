@@ -16,6 +16,10 @@
 //  3. "Key Routes from ORD" is a list of airport codes written as text. The hub codes in that one
 //     list become links to their hub pages (`linkKeyRoutesHubs`); every other code, and all other
 //     prose, stays as authored (links everywhere spec: the one free-text exception).
+//
+// One piece is read, not changed: the visible FAQ (`<h2 id="faq">` and its `<h3>` questions) is
+// the source of the page's FAQPage JSON-LD (`hubFaqEntries`), so the search data can only ever
+// say what the page shows (Dec 12 2026: a separate hand-written copy had drifted from it).
 
 import { hubLink } from './hub-link.js';
 
@@ -91,6 +95,60 @@ export function splitCompactLiveBar(html) {
     metaHtml: meta ? meta[1].trim() : '',
     liveHref: live ? live[1] : '',
   };
+}
+
+const FAQ_HEADING = /<h2\b[^>]*\bid="faq"[^>]*>[\s\S]*?<\/h2>/;
+const FAQ_ENTRY = /<h3\b[^>]*>([\s\S]*?)<\/h3>([\s\S]*?)(?=<h3\b|$)/g;
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+/** HTML → the text a reader sees: tags dropped (a block tag leaves a space), entities decoded. */
+function htmlText(html) {
+  return html
+    .replace(/<\/?(?:p|div|br|li|ul|ol|h[1-6])\b[^>]*>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (entity, dec, hex, name) => {
+      if (dec) return String.fromCodePoint(Number(dec));
+      if (hex) return String.fromCodePoint(parseInt(hex, 16));
+      return ENTITIES[name.toLowerCase()] ?? entity;
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The FAQ a hub page shows, as plain text, for its FAQPage JSON-LD: each `<h3>` question in the
+ * section that holds `<h2 id="faq">`, with the text of everything between it and the next one.
+ *
+ * @param {string} html  a hub `contentHtml` string.
+ * @returns {{question: string, answer: string}[]}
+ * @throws when the string has no FAQ section, or the section has no question with an answer, so
+ *   a page can never ship an empty or half-read FAQ in its search data.
+ */
+export function hubFaqEntries(html) {
+  const source = String(html ?? '');
+  const heading = FAQ_HEADING.exec(source);
+  if (!heading) throw new Error('hub FAQ: no <h2 id="faq"> section');
+  // The section ends at the </div> that closes the <div> holding the heading.
+  const from = heading.index + heading[0].length;
+  const tag = /<div\b|<\/div>/g;
+  tag.lastIndex = from;
+  let depth = 1;
+  let to = source.length;
+  for (let m = tag.exec(source); m; m = tag.exec(source)) {
+    depth += m[0] === '</div>' ? -1 : 1;
+    if (depth === 0) {
+      to = m.index;
+      break;
+    }
+  }
+  const entries = [...source.slice(from, to).matchAll(FAQ_ENTRY)].map(([, question, answer]) => ({
+    question: htmlText(question),
+    answer: htmlText(answer),
+  }));
+  if (entries.length === 0 || entries.some((e) => !e.question || !e.answer)) {
+    throw new Error('hub FAQ: the faq section needs <h3> questions, each followed by its answer');
+  }
+  return entries;
 }
 
 /** The "Key Routes from ORD" heading (h3 on the full pages, h2 on NRT and GUM) and its first list. */

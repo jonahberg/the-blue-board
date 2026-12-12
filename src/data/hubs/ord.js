@@ -12,28 +12,6 @@ export const ord = {
   "twitterTitle": "United O'Hare (ORD) Hub — Live Delays & On-Time",
   "twitterDescription": "Delay-risk scores, cancellations, on-time performance at United's largest hub. Plus the next departures.",
   "breadcrumbName": "ORD — Chicago O'Hare",
-  "faqSchema": [
-    {
-      "question": "Is United Airlines delayed at ORD today?",
-      "answer": "The Blue Board tracks every United Airlines flight at Chicago O'Hare in real time. The departures board near the top of this page lists the next United departures with their delays, plus today's on-time share and cancellations, and says what time its data is from. For flight-level detail, open ORD on The Blue Board, where the live map updates every 30 seconds."
-    },
-    {
-      "question": "What terminal is United Airlines at O'Hare?",
-      "answer": "United Airlines operates primarily out of Terminal 1 (Concourses B and C) at Chicago O'Hare International Airport. United Club lounges are located in both concourses. United Express regional flights also depart from Terminal 2 (Concourse E and F)."
-    },
-    {
-      "question": "How many United flights depart from ORD daily?",
-      "answer": "United Airlines operates about 640 daily departures from Chicago O'Hare on its late-September 2026 schedule (more at the summer peak), making it United's largest hub by flight volume. ORD connects to about 180 nonstop destinations at this time of year, more in summer. Note: the FAA capped O'Hare at 2,708 scheduled operations a day from June 2 to October 24, 2026, so United cut more than 100 daily departures from its summer plan — to about 650 a day from the 780 it had scheduled. The cap has been extended through October 30, 2027."
-    },
-    {
-      "question": "Which United planes at ORD have Starlink WiFi?",
-      "answer": `United's Starlink WiFi is free for all MileagePlus members, gate-to-gate. As of ${STARLINK_AS_OF}, ${STARLINK_EQUIPPED_LABEL} United aircraft are equipped (about ${STARLINK_FLEET_SHARE_PCT}% of the combined fleet). United Express regional jets led the rollout — Embraer 175s first, starting May 2025 — and over half the regional fleet is now equipped, so many ORD Express flights already have it. Mainline narrowbody installs (737, A321neo) are ramping through 2026; United expects Starlink on about 61% of its flights by the end of 2026 and fleet-wide by the end of 2027. Check your specific tail number on The Blue Board's Fleet tab to see if your aircraft has Starlink.`
-    },
-    {
-      "question": "What causes the most delays at ORD for United?",
-      "answer": "Chicago O'Hare is susceptible to weather-related delays year-round — thunderstorms and wind shear in summer, snow and ice in winter. ORD's parallel runway configuration can reduce capacity in low-visibility conditions. Ground delay programs (GDPs) and ground stops issued by the FAA are common during severe weather, and ripple effects from East Coast congestion (especially EWR and JFK) frequently impact ORD operations. The Blue Board's rule-based delay risk score weighs weather, FAA programs, hub on-time performance, and inbound aircraft position to predict delays before they happen, with an AI-written explanation of what is driving it."
-    }
-  ],
   "airportSchema": {
     "name": "Chicago O'Hare International Airport",
     "iataCode": "ORD",

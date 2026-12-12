@@ -11,24 +11,6 @@ export const gum = {
   "twitterDescription": "Delay-risk scores, cancellations, on-time performance at United's Western Pacific hub. Plus the next departures.",
   "subtitle": "Pacific hub · ~8–12 daily departures · Japan, Honolulu, Manila and the Island Hopper",
   "breadcrumbName": "GUM — Guam",
-  "faqSchema": [
-    {
-      "question": "Is United Airlines delayed at GUM today?",
-      "answer": "Check The Blue Board for real-time United delay status at Guam International Airport. The departures board near the top of this page lists the next United departures with their delays, plus today's on-time share and cancellations, and says what time its data is from."
-    },
-    {
-      "question": "What is the United Island Hopper?",
-      "answer": "The United Island Hopper (UA154/UA155) is one of aviation's most unique routes — a multi-stop 737 flight connecting Guam to Honolulu via Chuuk, Pohnpei, Kosrae, Kwajalein, and Majuro across Micronesia. It's the lifeline air service for these remote Pacific islands."
-    },
-    {
-      "question": "How many United flights operate from GUM daily?",
-      "answer": "United Airlines operates approximately 8-12 daily flights from Guam, including service to Japan (NRT/Tokyo Narita, HND/Tokyo Haneda, KIX/Osaka, NGO/Nagoya), HNL (Honolulu), MNL (Manila), and the famous Island Hopper route through Micronesia."
-    },
-    {
-      "question": "Which United planes at GUM have Starlink WiFi?",
-      "answer": "United has finished replacing its Guam-based 737-800s with 10 new Boeing 737 MAX 8s — ahead of its end-of-2026 goal — and the MAX 8s now fly all of United's narrowbody service from Guam, including the Island Hopper and the rest of Micronesia, with seatback entertainment and Wi-Fi. Starlink is now being installed across this fleet: as of October 13, 2026, United said installation was complete on two of the Guam-based MAX 8s. Where installed, Starlink is free for MileagePlus members. Check the Fleet tab on The Blue Board for the latest Starlink-equipped tail numbers on GUM routes."
-    }
-  ],
   "airportSchema": {
     "name": "Antonio B. Won Pat International Airport",
     "iataCode": "GUM",

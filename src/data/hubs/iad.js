@@ -12,28 +12,6 @@ export const iad = {
   "twitterTitle": "United Dulles (IAD) Hub — Live Delays & On-Time",
   "twitterDescription": "Delay-risk scores, cancellations, on-time performance at United's Washington D.C. hub. Plus the next departures.",
   "breadcrumbName": "IAD — Washington Dulles",
-  "faqSchema": [
-    {
-      "question": "Is United Airlines delayed at IAD today?",
-      "answer": "The Blue Board tracks every United Airlines flight at Washington Dulles in real time. The departures board near the top of this page lists the next United departures with their delays, plus today's on-time share and cancellations, and says what time its data is from. For flight-level detail, open IAD on The Blue Board, where the live map updates every 30 seconds."
-    },
-    {
-      "question": "What concourse is United Airlines at Dulles?",
-      "answer": "United Airlines operates primarily from Concourses C and D at Washington Dulles International Airport. Concourse C handles domestic flights and Concourse D serves international departures; the new Concourse E, open since November 10, 2026, adds 14 United gates that can each handle domestic and international flights. United Club lounges are located in all three concourses. The AeroTrain connects all concourses to the main terminal."
-    },
-    {
-      "question": "How many United flights depart from IAD daily?",
-      "answer": "United Airlines operates about 265 daily departures from Washington Dulles on its late-September 2026 schedule, making it United's Washington D.C. hub and a significant transatlantic gateway. IAD serves the nation's capital and the Dulles technology corridor."
-    },
-    {
-      "question": "Which United planes at IAD have Starlink WiFi?",
-      "answer": `Starlink satellite WiFi is free for all MileagePlus members, gate to gate. ${STARLINK_EQUIPPED_LABEL} United aircraft were equipped as of ${STARLINK_AS_OF} (about ${STARLINK_FLEET_SHARE_PCT}% of the combined fleet). The rollout began with United Express regional jets — Embraer 175s from May 2025 — and over half the regional fleet is now equipped, which covers much of IAD's Concourse C regional flying; the first mainline Starlink aircraft (a Boeing 737-800) entered service in October 2025 and the first widebody in June 2026, with the full widebody fleet expected by summer 2027. Check The Blue Board's Fleet tab to see whether your specific tail number is equipped.`
-    },
-    {
-      "question": "What causes the most delays at IAD for United?",
-      "answer": "Washington Dulles experiences delays from summer thunderstorms along the Eastern Seaboard, winter snow and ice events, and low-visibility fog. IAD's location in Northern Virginia means it shares weather patterns with the broader D.C. metro area. Ground delay programs issued for the New York TRACON also frequently affect IAD departures heading northbound. The Blue Board's rule-based delay risk score factors in weather, FAA programs, hub performance, and inbound aircraft to predict delays in real time, with an AI-written explanation of what is driving it."
-    }
-  ],
   "airportSchema": {
     "name": "Washington Dulles International Airport",
     "iataCode": "IAD",

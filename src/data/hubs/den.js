@@ -12,28 +12,6 @@ export const den = {
   "twitterTitle": "United Denver (DEN) Hub — Live Delays & On-Time",
   "twitterDescription": "Delay-risk scores, cancellations, on-time performance at United's second-largest hub. Plus the next departures.",
   "breadcrumbName": "DEN — Denver",
-  "faqSchema": [
-    {
-      "question": "Is United Airlines delayed at DEN today?",
-      "answer": "The Blue Board tracks every United Airlines flight at Denver International in real time. The departures board near the top of this page lists the next United departures with their delays, plus today's on-time share and cancellations, and says what time its data is from. For flight-level detail, open DEN on The Blue Board, where the live map updates every 30 seconds."
-    },
-    {
-      "question": "What concourse is United Airlines at Denver?",
-      "answer": "United Airlines operates primarily from Concourse B at Denver International Airport, which is the largest concourse at DEN. DEN now has four United Clubs on Concourse B (about 100,000 sq ft of club space in total); the newest is a 33,000 sq ft, 600+ seat club near B32 on the west side. United Express regional flights also depart from Concourse B."
-    },
-    {
-      "question": "How many United flights depart from DEN daily?",
-      "answer": "United Airlines operates about 570 daily departures from Denver International on its late-September 2026 schedule, making it United's second-largest hub after Chicago O'Hare — and the airline calls DEN its fastest-growing hub. United now serves 180+ domestic and international destinations from Denver."
-    },
-    {
-      "question": "Which United planes at DEN have Starlink WiFi?",
-      "answer": `United's Starlink WiFi is free for all MileagePlus members, gate-to-gate. As of ${STARLINK_AS_OF}, ${STARLINK_EQUIPPED_LABEL} United aircraft are equipped (about ${STARLINK_FLEET_SHARE_PCT}% of the combined fleet). United Express regional jets led the rollout — Embraer 175s first, starting May 2025 — and over half the regional fleet is now equipped, so many DEN Express flights already have it. Mainline narrowbody installs (737, A321neo) are ramping through 2026; United expects Starlink on about 61% of its flights by the end of 2026 and fleet-wide by the end of 2027. Check your specific tail number on The Blue Board's Fleet tab to see if your aircraft has Starlink.`
-    },
-    {
-      "question": "What causes the most delays at DEN for United?",
-      "answer": "Denver International is highly susceptible to winter blizzards and spring snowstorms that can shut down operations for hours. Summer afternoon thunderstorms along the Front Range are another major delay driver. DEN's location 25 miles from downtown via Peña Boulevard means ground transportation disruptions during storms can compound airside delays. The Blue Board's rule-based delay risk score factors in weather, FAA programs, hub performance, and inbound aircraft to predict delays in real time, with an AI-written explanation of what is driving it."
-    }
-  ],
   "airportSchema": {
     "name": "Denver International Airport",
     "iataCode": "DEN",

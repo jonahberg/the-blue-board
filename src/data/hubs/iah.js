@@ -12,28 +12,6 @@ export const iah = {
   "twitterTitle": "United Houston (IAH) Hub — Live Delays & On-Time",
   "twitterDescription": "Delay-risk scores, cancellations, on-time performance at United's Latin America gateway. Plus the next departures.",
   "breadcrumbName": "IAH — Houston",
-  "faqSchema": [
-    {
-      "question": "Is United Airlines delayed at IAH today?",
-      "answer": "The Blue Board tracks every United Airlines flight at Houston Intercontinental in real time. The departures board near the top of this page lists the next United departures with their delays, plus today's on-time share and cancellations, and says what time its data is from. For flight-level detail, open IAH on The Blue Board, where the live map updates every 30 seconds."
-    },
-    {
-      "question": "What terminal is United Airlines at Houston IAH?",
-      "answer": "United Airlines uses three terminals at George Bush Intercontinental Airport: Terminal B for United Express regional flights plus mainline flights at the new 22-gate Terminal B North Concourse (opened October 22, 2026), Terminal C for mainline domestic flights, and Terminal E for domestic plus international flights (the United Polaris lounge is in Terminal E near gate E12). United Club lounges are located across these terminals — including the new 54,000 sq ft club in Terminal B North near gate B11 — and the Subway people mover connects all terminals. Note: the Terminal B check-in lobby is still closed during the Terminal B Transformation, so Terminal B passengers check in at Terminal C."
-    },
-    {
-      "question": "How many United flights depart from IAH daily?",
-      "answer": "United Airlines operates about 500 daily departures from Houston, according to United (October 2026), making Houston Intercontinental United's primary gateway to Latin America and one of its largest hubs by geographic footprint."
-    },
-    {
-      "question": "Which United planes at IAH have Starlink WiFi?",
-      "answer": `United's Starlink WiFi is free for all MileagePlus members, gate-to-gate. As of ${STARLINK_AS_OF}, ${STARLINK_EQUIPPED_LABEL} United aircraft are equipped (about ${STARLINK_FLEET_SHARE_PCT}% of the combined fleet). United Express regional jets led the rollout — Embraer 175s first, starting May 2025 — and over half the regional fleet is now equipped. The first mainline Starlink aircraft was a Boeing 737-800, whose first flight on Oct 15, 2025 was EWR→IAH; mainline narrowbody (737, A321neo) installs are ramping through 2026, and the first widebody (777) entered transatlantic service on June 22, 2026; United expects Starlink on about 61% of its flights by the end of 2026 and fleet-wide by the end of 2027. IAH sees both narrowbody and widebody aircraft — check your specific tail number on The Blue Board's Fleet tab to see if your aircraft has Starlink.`
-    },
-    {
-      "question": "What causes the most delays at IAH for United?",
-      "answer": "Houston's subtropical climate makes thunderstorms the dominant delay driver, particularly during summer months (May–September). Tropical systems and hurricanes can disrupt operations for days. IAH's five runways provide capacity, but convective weather along the Gulf Coast frequently triggers ground delay programs and ground stops. The Blue Board's rule-based delay risk score factors in weather, FAA programs, hub performance, and inbound aircraft to predict delays in real time, with an AI-written explanation of what is driving it."
-    }
-  ],
   "airportSchema": {
     "name": "George Bush Intercontinental Airport",
     "iataCode": "IAH",
