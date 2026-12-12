@@ -23,9 +23,9 @@
  *    Eastern timestamp reused for three hubs fetched YESTERDAY's Denver board round the clock).
  *
  * `useHubHealth()` is the arbitration the hub-health strip renders (inventory §3): a SERVER
- * reading from `/api/irops` `hubMetrics` wins unless a loaded board for that hub is clearly
- * newer, and client readings fill hubs the server has not spoken for. That ordering is why
- * it lives next to the board store rather than in the strip component.
+ * reading from `/api/irops` `hubMetrics` wins unless the hub's loaded today departures board is
+ * clearly newer, and client readings (that board alone) fill hubs the server has not spoken for.
+ * That ordering is why it lives next to the board store rather than in the strip component.
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -35,9 +35,9 @@ import { detectEquipmentSwaps } from '@/lib/equipment-swaps.js';
 import {
   HUB_ORDER,
   arbitrateHubHealth,
-  boardAsOfMs,
   computeBoardOtp,
   serverOtpFromMetrics,
+  todayDepartureBoards,
 } from '@/lib/hub-health.js';
 import { HUB_TZ, defaultSchedDayOffset, getStartOfHubDay } from '@/lib/hubTz.js';
 import {
@@ -710,20 +710,19 @@ export function useHubHealth(): { hubs: HubHealthEntry[]; byHub: Record<string, 
       }
     }
 
-    // `computeBoardOtp` reads the DIRECTION out of each key, so it wants the boards keyed
-    // `<hub>-<dir>-<day>` exactly as they are stored — not rows grouped by hub, which would
-    // score an arrivals board against the departures rule.
-    const rowsByKey: Record<string, Record<string, unknown>[]> = {};
+    // The in-browser reading is each hub's TODAY departures board alone, dated by that board
+    // (todayDepartureBoards): pooling every loaded board mixed yesterday's flights and arrivals
+    // into "operated departures". Its rows stay keyed `<hub>-<dir>-<day>` exactly as they are
+    // stored, because `computeBoardOtp` reads the direction out of each key.
+    const { rowsByKey, asOfByHub: clientAsOf } = todayDepartureBoards(boards) as {
+      rowsByKey: Record<string, Record<string, unknown>[]>;
+      asOfByHub: Record<string, number>;
+    };
     const optsByKey: Record<string, { hubDisruptionMinutes: number }> = {};
     const nowByKey: Record<string, number> = {};
-    const clientAsOf: Record<string, number> = {};
     for (const [key, board] of Object.entries(boards)) {
-      rowsByKey[key] = board.rows;
       optsByKey[key] = classifyOptsFor(board.meta);
       nowByKey[key] = Math.floor((board.serverNowMs ?? Date.now()) / 1000);
-      // The newest loaded board for a hub dates that hub's client reading.
-      const at = boardAsOfMs(board.meta?.generatedAt) as number | null;
-      if (at !== null && at > (clientAsOf[board.hub] ?? 0)) clientAsOf[board.hub] = at;
     }
     const clientOtp = computeBoardOtp(rowsByKey, {
       classify: (flight: object, boardDir: string, key: string) =>
