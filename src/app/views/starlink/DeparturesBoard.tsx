@@ -68,9 +68,12 @@ function Row({
       data-link-row=""
       className="relative grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 border-b px-2 py-2 last:border-b-0 sm:grid-cols-[7.5rem_minmax(0,11rem)_6rem_5.5rem_minmax(0,1fr)]"
     >
+      {/* A Pacific hub's time carries an offset ("10:30 GMT+9"), too long to share the fixed
+          column with "+3h 20m": `inline-block` moves the relative time to the next line whole,
+          rather than breaking it at its own space. */}
       <span className="font-mono text-[11px] tabular-nums">
         {time}
-        <span className="ml-1.5 text-muted-foreground">{relativeDeparture(row.deltaSec)}</span>
+        <span className="ml-1.5 inline-block text-muted-foreground">{relativeDeparture(row.deltaSec)}</span>
       </span>
 
       {/* The flight number links to its flight page when it is a United number (UA/UAL, or an
