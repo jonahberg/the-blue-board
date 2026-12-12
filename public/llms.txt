@@ -42,8 +42,10 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 
 Send `Accept: text/markdown` to `/`, `/fleet`, `/hubs` or `/news` and the site returns a
 Markdown version of that page instead of the HTML (see acceptmarkdown.com); every other
-page answers with its HTML. Responses carry `Vary: Accept`. Nonexistent paths return a real HTTP 404, with a Markdown body listing
-these same entry points when Markdown was requested.
+page answers with its HTML. Responses carry `Vary: Accept`. A path outside the site's
+sections returns a real HTTP 404, with a Markdown body listing these same entry points when
+Markdown was requested; a missing page inside a section (such as /news/… or /fleet/…) returns
+the site's HTML 404 page, which links to the same places.
 
 The live flight, delay, and schedule feeds under `/api/` are internal to the dashboard,
 rate-limited, and marked `noindex` — please read the pages rather than scraping them.

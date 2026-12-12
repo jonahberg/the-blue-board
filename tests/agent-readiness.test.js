@@ -402,6 +402,27 @@ describe('4. agent instruction / when-to-use', () => {
     });
   }
 
+  // Dec 2026 review: both files said every nonexistent path gets a Markdown 404 body. Only a path
+  // outside the site's sections does: one under a section may be a real page as far as the
+  // middleware can tell (site-routes.js), so the static host answers it with the HTML 404 page.
+  for (const [name, source] of [['llms.txt', llmsTxt], ['llms-full.txt', llmsFullTxt]]) {
+    it(`${name} says which missing paths get a Markdown 404 and which get the HTML one`, () => {
+      expect(source).not.toMatch(/Nonexistent paths return a real HTTP 404, with a Markdown body/);
+      const sentence = /A path outside the site's\s+sections[\s\S]*?HTML 404 page[^.]*\./.exec(source)?.[0];
+      expect(sentence).toBeTruthy();
+      expect(sentence).toMatch(/Markdown body/);
+      // What the resolver really does, for the sections the sentence names and for a stray path.
+      const sections = [...sentence.matchAll(/\/([a-z]+)\/…/g)].map((m) => m[1]);
+      expect(sections.length).toBeGreaterThan(0);
+      for (const section of sections) {
+        expect(resolveAgentResponse({ pathname: `/${section}/no-such-page`, accept: 'text/markdown' }), section)
+          .toEqual({ kind: 'html' });
+      }
+      expect(resolveAgentResponse({ pathname: '/no-such-page', accept: 'text/markdown' }))
+        .toMatchObject({ kind: 'markdown', status: 404 });
+    });
+  }
+
   for (const [name, source] of [['llms.txt', llmsTxt], ['llms-full.txt', llmsFullTxt]]) {
     it(`${name} names when to use the site and how to call it`, () => {
       expect(source).toContain('## When To Use This Site');
