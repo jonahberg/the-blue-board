@@ -49,6 +49,7 @@ import { unitedFeedUrls } from '../../src/lib/united-feed.js';
 import { fetchUnitedFeed } from '../_united-feed.js';
 import { evaluateWatch, retireIfDone, watchQuery, watchQueryKey, type WatchEntry } from '../_watch-diff.js';
 import { pushFailureKind } from '../../src/lib/push-failure.js';
+import { watchedLegHref } from '../../src/lib/flight-leg.js';
 
 const PAGE_SIZE = 500;
 const MAX_DISTINCT_FLIGHTS = 50; // upstream lookup budget per run
@@ -331,7 +332,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       if (ev.notify && sends < MAX_SENDS_PER_RUN) {
         const tag = `${w.flight.toLowerCase()}-${ev.next.legDate || ev.log?.legDate || ''}`;
-        const message = { title: ev.title, body: ev.body, tag, url: `/?flight=${encodeURIComponent(w.flight)}` };
+        // A tap opens the site's own page for the watched leg (src/lib/flight-leg.js), which answers
+        // for a delayed or canceled flight too; a /?flight= link only matched an aircraft in the air.
+        const message = { title: ev.title, body: ev.body, tag, url: watchedLegHref(ev.next) || '/' };
         sends++;
         const result = await sendPush({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, message);
         const kind = pushFailureKind(result);

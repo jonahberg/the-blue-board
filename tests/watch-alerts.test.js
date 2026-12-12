@@ -304,7 +304,8 @@ describe('watch-alerts cron', () => {
     expect(target.endpoint).toBe('https://push/s1');
     // Tagged with the LEG's date, so tomorrow's alert for the same flight never replaces today's.
     expect(payload.tag).toBe('ua1-2026-10-03');
-    expect(payload.url).toBe('/?flight=UA1');
+    // The leg's own flight page, which answers whatever the flight is doing (not a map match).
+    expect(payload.url).toBe('/flight/UA1?from=ORD&to=SFO&date=2026-10-03');
     // State persisted with the new status and failed_count zeroed.
     expect(calls.updates).toHaveLength(1);
     expect(calls.updates[0].payload.watches[0].lastStatus).toBe('Departed');

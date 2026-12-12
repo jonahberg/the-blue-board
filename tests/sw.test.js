@@ -283,6 +283,29 @@ describe('sw.js — notificationclick handler', () => {
     expect(self.clients.openWindow).not.toHaveBeenCalled();
   });
 
+  it('opens a flight-page address, query and all, when no window is open', async () => {
+    const { handlers, self } = makeEnv();
+    self.clients.matchAll.mockResolvedValue([]);
+    const url = '/flight/UA1?from=ORD&to=SFO&date=2026-10-03';
+    let done;
+    handlers.notificationclick({ notification: { close: vi.fn(), data: { url } }, waitUntil: (p) => (done = p) });
+    await done;
+    expect(self.clients.openWindow).toHaveBeenCalledWith(url);
+  });
+
+  it('navigates an open window to a flight-page address and focuses it', async () => {
+    const { handlers, self } = makeEnv();
+    const client = { url: `${ORIGIN}/`, focus: vi.fn(() => 'focused'), navigate: vi.fn() };
+    self.clients.matchAll.mockResolvedValue([client]);
+    const url = '/flight/UA1?from=ORD&to=SFO&date=2026-10-03';
+    let done;
+    handlers.notificationclick({ notification: { close: vi.fn(), data: { url } }, waitUntil: (p) => (done = p) });
+    await done;
+    expect(client.navigate).toHaveBeenCalledWith(`${ORIGIN}${url}`);
+    expect(client.focus).toHaveBeenCalled();
+    expect(self.clients.openWindow).not.toHaveBeenCalled();
+  });
+
   it('falls back to the flight deep link when no data.url is present', async () => {
     const { handlers, self } = makeEnv();
     self.clients.matchAll.mockResolvedValue([]);
