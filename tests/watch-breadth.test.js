@@ -432,6 +432,14 @@ describe('review scenarios: one level on both sides, words that match the items'
     expect(r.template.items.some((i) => i.fact_ids.includes('otp.EWR') && /yesterday/.test(i.text))).toBe(true);
   });
 
+  it('a hub under 50% on yesterday’s board ranks with yesterday’s other soft readings, below today’s FAA delays', () => {
+    const r = both(at({ nowIso: '2026-11-11T11:10:00Z', score: 20, otp: { DEN: 66, SFO: 62, LAX: 63, ORD: 48 }, faa: { EWR: [program('departure_delay', { minDelay: 46, maxDelay: 60 })] } }));
+    agree(r, 'calm', ['EWR']);
+    expect(r.template.headline).toBe('FAA delays are slowing Newark.');
+    expect(r.template.items[0].fact_ids).toEqual(['faa.active.EWR.dep']);
+    expect(r.facts.find((f) => f.id === 'otp.ORD').severity).toBe(r.facts.find((f) => f.id === 'otp.DEN').severity);
+  });
+
   it('a thin hub under 50% no longer reads "Disrupted" on the chip: the brief never counted it either', () => {
     const r = both(at({ score: 15 }, (m) => Object.assign(m.NRT, { total: 12, operated: 6, onTime: 2 })));
     agree(r, 'calm', []);

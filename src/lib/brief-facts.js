@@ -765,8 +765,9 @@ export function buildBriefFacts(sources, { nowMs }) {
       const when = yesterday ? 'yesterday' : 'so far today';
       const tail = yesterday ? "; today's figures are not in yet" : '';
       // A soft reading from yesterday's board ranks with a hub under 80% (Nov 22 2026): it never impairs
-      // the hub, and at 45 it led the brief above today's FAA delays.
-      const severity = r.otp < 50 ? 70 : r.otp < BRIEF_SOFT_HUB_OTP && !yesterday ? 45 : r.otp < BRIEF_HEALTHY_HUB_OTP ? 20 : 5;
+      // the hub, and at 45 it led the brief above today's FAA delays. So does one under 50% (Dec 2026):
+      // at 70 it led above them too, and anchored a "disrupted right now" headline on yesterday.
+      const severity = r.otp < 50 && !yesterday ? 70 : r.otp < BRIEF_SOFT_HUB_OTP && !yesterday ? 45 : r.otp < BRIEF_HEALTHY_HUB_OTP ? 20 : 5;
       facts.push({
         id: `otp.${hub}`,
         kind: 'otp',
