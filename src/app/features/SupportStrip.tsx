@@ -62,6 +62,7 @@ import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
 import { useHeldWhileSupportPanelOpen } from '../state/support-sheet';
 import { useSupportStatus } from '../state/support-status';
 import { useUi } from '../state/ui';
+import { ENGAGEMENT_BAND } from './engagement-band';
 
 /** One key per flight, whichever way it was opened (a plane on the map, or a flight number). */
 function flightKey(selection: ReturnType<typeof useUi>['selection']): string {
@@ -121,10 +122,7 @@ export default function SupportStrip() {
   if (!copy) return null;
 
   return (
-    <div
-      data-no-engagement
-      className="flex min-h-10 shrink-0 items-center gap-2 border-t border-primary/40 bg-primary/10 px-3 py-1 text-xs"
-    >
+    <div data-no-engagement className={ENGAGEMENT_BAND}>
       <HandHeart aria-hidden="true" className="hidden size-4 shrink-0 text-primary sm:block" />
       <p className="min-w-0 flex-1 text-balance leading-snug">
         {copy.lead ? <span className="font-semibold">{copy.lead}</span> : null}
@@ -138,6 +136,7 @@ export default function SupportStrip() {
       {/* 32 px buttons in a 40 px band; each keeps a 44 px hit area through its `after:` box. */}
       <Button
         asChild
+        variant="outline"
         size="sm"
         className="relative h-8 shrink-0 px-3 text-xs after:absolute after:inset-x-0 after:-inset-y-1.5"
       >

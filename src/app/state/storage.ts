@@ -26,7 +26,7 @@ export const STORAGE_KEYS = {
    * modal until Nov 2026, by the "cover a day" strip since, same key and format.
    */
   donatePrompt: 'bb_donate_prompt',
-  /** The deep-use email ask's "not now" (Oct 28 2026, new — not a legacy key). */
+  /** The deep-use email ask's 30-day record, stored when its strip arrives (Oct 28 2026, new — not a legacy key). */
   emailPrompt: 'bb_email_prompt',
   newsDismissedSlug: 'news_dismissed_slug',
   schedPreloadTs: 'bb_sched_preload_ts',
