@@ -738,13 +738,19 @@ export function buildBriefFacts(sources, { nowMs }) {
     const readingsDay = boardsDay(readingHubs, dayOffsets);
     for (const [hub, r] of Object.entries(readings)) {
       if (hub === outlier && othersFloor !== null) {
-        // Healthy, but trailing the others (Nov 12 2026: O'Hare at 80% beside 89% or better).
-        const past = readingsDay === 'yesterday';
+        // Healthy, but trailing the others (Nov 12 2026: O'Hare at 80% beside 89% or better). Each
+        // figure in its own board's day (Dec 2026: on a night of mixed boards, Newark's figure from
+        // yesterday's board read "is at 80% on time so far today").
+        const past = dayOffsets[hub] !== 0;
+        const othersDay = readingsDay === 'mixed' ? boardsDay(readingHubs.filter((h) => h !== hub), dayOffsets) : readingsDay;
+        const others = othersDay === 'mixed'
+          ? `whose latest figures, some of them yesterday's, are ${othersFloor}% or better`
+          : othersDay === 'yesterday' ? `which were at ${othersFloor}% or better${past ? '' : ' yesterday'}` : `which are at ${othersFloor}% or better`;
         facts.push({
           id: `otp.${hub}`,
           kind: 'otp',
           hub,
-          statement: `${hubLabel(hub)} ${past ? 'was' : 'is'} at ${r.otp}% on time ${past ? 'yesterday' : 'so far today'} (${r.operated} departed), behind the other hubs, which ${past ? 'were' : 'are'} at ${othersFloor}% or better.`,
+          statement: `${hubLabel(hub)} ${past ? 'was' : 'is'} at ${r.otp}% on time ${past ? 'yesterday' : 'so far today'} (${r.operated} departed), behind the other hubs, ${others}.`,
           values: uniq([`${r.otp}%`, String(r.operated), `${othersFloor}%`, `${ON_TIME_GRACE_MIN} minutes`, ...airportForms(hub)]),
           at: iso(r.at),
           link: { tab: 'schedule', hub },
@@ -801,12 +807,21 @@ export function buildBriefFacts(sources, { nowMs }) {
       const day = boardsDay(hubs, dayOffsets);
       const reporting = hubsReporting(n, day);
       const are = day === 'yesterday' ? 'were' : 'are';
+      // On a night of mixed boards (Dec 2026) every figure from yesterday's board is said as yesterday's,
+      // in the past tense, so the model has nothing present-tense to copy ("Newark (EWR) is lowest at 45%
+      // on time" was Newark's finished day). A figure from today's board keeps its words; a group of
+      // figures from both days is "the latest figures …, some of them yesterday's" (no "boards": the
+      // statements keep to the traveler's words).
+      const lowYesterday = dayOffsets[low] !== 0;
+      const mixedGroup = "some of them yesterday's";
       if (!allHealthy) {
         facts.push({
           id: 'otp.min',
           kind: 'otp',
           hub: low,
-          statement: `Of the ${reporting}, ${hubLabel(low)} ${day === 'yesterday' ? 'was' : 'is'} lowest at ${readings[low].otp}% on time.`,
+          statement: day === 'mixed' && lowYesterday
+            ? `Of the ${reporting}, ${hubLabel(low)} had the lowest figure: ${readings[low].otp}% on time yesterday.`
+            : `Of the ${reporting}, ${hubLabel(low)} ${day === 'yesterday' ? 'was' : 'is'} lowest at ${readings[low].otp}% on time.`,
           values: uniq([`${readings[low].otp}%`, String(n), numberWord(n), ...airportForms(low)]),
           at: iso(readings[low].at),
           link: { tab: 'schedule', hub: low },
@@ -821,10 +836,15 @@ export function buildBriefFacts(sources, { nowMs }) {
         // The trailing hub has its own fact; the summary covers the others.
         const others = sorted.slice(1);
         const floorPct = readings[others[0]].otp;
+        const othersDay = boardsDay(others, dayOffsets);
         facts.push({
           id: 'otp.floor',
           kind: 'otp',
-          statement: `The other ${hubsReporting(others.length, day)} ${are} at ${floorPct}% on time or better.`,
+          statement: othersDay === 'mixed'
+            ? `The latest figures of the other ${hubsReporting(others.length, 'mixed')}, ${mixedGroup}, are ${floorPct}% on time or better.`
+            : othersDay === 'yesterday'
+              ? `The other ${hubsReporting(others.length, 'yesterday')} were at ${floorPct}% on time or better.`
+              : `The other ${hubsReporting(others.length, day)} ${are} at ${floorPct}% on time or better.`,
           values: uniq([String(others.length), numberWord(others.length), `${floorPct}%`]),
           at: iso(Math.min(...others.map((h) => readings[h].at ?? nowMs))),
           link: { tab: 'schedule', hub: others[0] },
@@ -837,9 +857,11 @@ export function buildBriefFacts(sources, { nowMs }) {
         facts.push({
           id: 'otp.floor',
           kind: 'otp',
-          statement: allHealthy
-            ? `All ${reporting} ${are} at ${floorPct}% on time or better.`
-            : `All ${reporting} ${are} at ${floorPct}% on time or better; ${airportDisplayName(low)} ${day === 'yesterday' ? 'was' : 'is'} the lowest.`,
+          statement: day === 'mixed'
+            ? `The latest figures of all ${reporting}, ${mixedGroup}, are ${floorPct}% on time or better${allHealthy ? '' : `; ${airportDisplayName(low)}${lowYesterday ? ', yesterday, was' : ' is'} the lowest`}.`
+            : allHealthy
+              ? `All ${reporting} ${are} at ${floorPct}% on time or better.`
+              : `All ${reporting} ${are} at ${floorPct}% on time or better; ${airportDisplayName(low)} ${day === 'yesterday' ? 'was' : 'is'} the lowest.`,
           values: uniq([String(n), numberWord(n), `${floorPct}%`, ...(allHealthy ? [] : airportForms(low))]),
           at: iso(Math.min(...hubs.map((h) => readings[h].at ?? nowMs))),
           // The chip proves the floor with the lowest hub's board (the IROPS bar shows no on-time).
@@ -850,14 +872,21 @@ export function buildBriefFacts(sources, { nowMs }) {
           material: allHealthy ? null : `floor:${round(floorPct, 5)}`,
         });
       } else {
-        const names = soft.map((h) => `${airportDisplayName(h)} (${readings[h].otp}%)`);
+        const nameOf = (h) => `${airportDisplayName(h)} (${readings[h].otp}%)`;
+        const names = soft.map(nameOf);
         // Two or more soft hubs on today's boards are network-wide (a watch); one is named, and a
         // reading from yesterday's board never counts (computeTone, Nov 22 2026).
         const softToday = soft.filter((h) => dayOffsets[h] === 0);
+        const softYesterday = soft.filter((h) => dayOffsets[h] !== 0);
+        const under = `under ${BRIEF_SOFT_HUB_OTP}% on time`;
         facts.push({
           id: 'otp.soft',
           kind: 'otp',
-          statement: `${capitalize(numberWord(soft.length))} of the ${reporting} ${day === 'yesterday' ? plural(soft.length, 'was', 'were') : plural(soft.length, 'is', 'are')} under ${BRIEF_SOFT_HUB_OTP}% on time: ${joinNames(names)}.`,
+          statement: day === 'mixed' && softToday.length && softYesterday.length
+            ? `Of the ${reporting}, ${joinNames(softToday.map(nameOf))} ${plural(softToday.length, 'is', 'are')} ${under} so far today, and ${joinNames(softYesterday.map(nameOf))} ${plural(softYesterday.length, 'was', 'were')} yesterday.`
+            : day === 'mixed' && softYesterday.length
+              ? `${capitalize(numberWord(soft.length))} of the ${reporting} ${plural(soft.length, 'was', 'were')} ${under} yesterday: ${joinNames(names)}.`
+              : `${capitalize(numberWord(soft.length))} of the ${reporting} ${day === 'yesterday' ? plural(soft.length, 'was', 'were') : plural(soft.length, 'is', 'are')} ${under}: ${joinNames(names)}.`,
           values: uniq([String(soft.length), numberWord(soft.length), String(n), numberWord(n), `${BRIEF_SOFT_HUB_OTP}%`,
             ...soft.map((h) => `${readings[h].otp}%`), ...soft.flatMap((h) => airportForms(h))]),
           at: iso(Math.min(...soft.map((h) => readings[h].at ?? nowMs))),
