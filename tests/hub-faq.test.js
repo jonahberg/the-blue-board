@@ -79,6 +79,24 @@ describe('hubFaqEntries', () => {
   });
 });
 
+// NRT and GUM sent the "delayed today?" reader to "the Delays & Weather tab" for "METAR conditions,
+// and FAA advisories": the tab has another name and the FAA issues no advisories for Narita. Both
+// pages carry the same departures board as the US hubs (src/components/site/HubBoard.astro, right
+// under the page header): next departures with their delays, today's on-time share and
+// cancellations, and a "Data as of" time.
+describe('NRT and GUM: "Is United Airlines delayed today?" describes the board the page has', () => {
+  it.each([
+    ['nrt', 'NRT', 'Tokyo Narita International Airport'],
+    ['gum', 'GUM', 'Guam International Airport'],
+  ])('%s', (key, iata, airport) => {
+    const entry = hubFaqEntries(hubs[key].contentHtml).find((e) => e.question === `Is United Airlines delayed at ${iata} today?`);
+    expect(entry?.answer).toBe(
+      `Check The Blue Board for real-time United delay status at ${airport}. The departures board near the top of this page lists the next United departures with their delays, plus today's on-time share and cancellations, and says what time its data is from.`,
+    );
+    expect(hubs[key].contentHtml).not.toMatch(/Delays (?:&|&amp;) Weather tab|METAR conditions|FAA advisories/);
+  });
+});
+
 const DIST = resolve(__dirname, '..', 'dist');
 const hasDist = existsSync(join(DIST, 'index.html'));
 if (!hasDist && process.env.CI) {
