@@ -80,9 +80,10 @@ if (root) {
       'When the schedule provider last refreshed this board. Boards refresh through the day; open the full board for the latest.';
   };
 
-  const renderTruth = (p: Payload) => {
+  const renderTruth = (p: Payload, nowSec: number) => {
     if (!truth) return;
-    const t = hubBoardTruth(p);
+    // The page's clock, so the departed figure takes in the rows painted below it.
+    const t = hubBoardTruth(p, nowSec);
     truth.replaceChildren();
     if (!t) {
       truth.hidden = true;
@@ -106,7 +107,7 @@ if (root) {
       truth.append(group);
     });
     truth.title =
-      'Departed: flights with a recorded departure time. Presumed: the scheduled time passed over an hour ago without a live update. On time = within 30 minutes of schedule, of departures with a recorded time. Canceled = confirmed by the schedule provider.';
+      'Departed: flights with a recorded departure time, and any flight on the list below shown as having left. Presumed: the scheduled time passed over an hour ago without a live update. On time = within 30 minutes of schedule, of departures with a recorded time. Canceled = confirmed by the schedule provider.';
     truth.hidden = false;
   };
 
@@ -202,7 +203,7 @@ if (root) {
     // the same link (`data-f`) in the same departure (`data-key`), focused once.
     if (list) replaceChildrenKeepingFocus(list, items);
     renderStamp(payload, nowSec);
-    renderTruth(payload);
+    renderTruth(payload, nowSec);
     if (fallback) fallback.hidden = true;
     if (table) table.hidden = false;
     root.dataset.state = 'live';

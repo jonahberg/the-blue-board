@@ -205,6 +205,35 @@ describe('hubBoardTruth', () => {
     expect(hubBoardTruth(payload)).toMatchObject({ departed: 0, otp: null, partialPct: 62 });
   });
 
+  // Seen on /hubs/gum (Dec 2026): "0 departed" above a row marked "Departed LIVE". The totals count
+  // recorded departure times, and a flight the live feed saw leave has none yet, so it was left out.
+  const seenLeaving = (ident, sched) => {
+    const row = makeRow({ ident, sched });
+    row.live = { seenAt: (NOW_SEC - 120) * 1000 };
+    return row;
+  };
+
+  it('never prints fewer departures than the rows below it show as departed', () => {
+    const board = { flights: [seenLeaving('UA200', cst('14:55')), makeRow({ ident: 'UA201', sched: cst('16:00') })], meta: {} };
+    const payload = payloadFor(board);
+    const rows = hubBoardRows(payload, NOW_SEC);
+    expect(rows[0]).toMatchObject({ ident: 'UA200', status: { cls: 'departed', live: true } });
+    expect(payload.totals.departed).toBe(0); // recorded departure times only
+    expect(hubBoardTruth(payload, NOW_SEC)).toMatchObject({ departed: 1, otp: null });
+  });
+
+  it('adds those rows to the recorded departures without counting a timed one twice', () => {
+    const board = ordBoard();
+    board.flights.push(seenLeaving('UA200', cst('14:55')));
+    const payload = payloadFor(board);
+    // UA104 is on the list too, with a recorded time: it is already one of the three.
+    expect(hubBoardRows(payload, NOW_SEC).map((r) => r.ident)).toContain('UA104');
+    expect(payload.totals.departed).toBe(3);
+    expect(hubBoardTruth(payload, NOW_SEC)).toMatchObject({ departed: 4, otp: 67 });
+    // With nothing departed on the list but timed rows, the figure is the server's.
+    expect(hubBoardTruth(payloadFor(ordBoard()), NOW_SEC)).toMatchObject({ departed: 3 });
+  });
+
   it('is null for the empty state', () => {
     expect(hubBoardTruth({ status: 'empty', totals: null })).toBeNull();
     expect(hubBoardRows({ status: 'empty', flights: [] }, NOW_SEC)).toEqual([]);

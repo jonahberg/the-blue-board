@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildHubBoardPayload, emptyHubBoard } from '../src/lib/hub-board.js';
-import { NOW_SEC, ORD_DAY_START, ordBoard } from './fixtures/hub-board-board.js';
+import { NOW_SEC, ORD_DAY_START, cst, makeRow, ordBoard } from './fixtures/hub-board-board.js';
 
 const DIST = resolve(__dirname, '..', 'dist');
 const hasDist = existsSync(join(DIST, 'index.html'));
@@ -97,6 +97,34 @@ describe.skipIf(!hasDist)('src/scripts/hub-board.ts on /hubs/ord', () => {
     expect(board().querySelector('[data-hb-fallback]').hidden).toBe(true);
     expect(board().querySelector('[aria-live]')).toBeNull();
     expect(paintedOffLink(board())).toEqual([]);
+  });
+
+  // Seen on /hubs/gum (Dec 2026): "0 departed" above a row marked "Departed LIVE".
+  it('never says fewer departed than the rows it sits above show', async () => {
+    mountPage('hubs/ord.html');
+    const seen = makeRow({ ident: 'UA200', sched: cst('14:55') });
+    seen.live = { seenAt: (NOW_SEC - 120) * 1000 };
+    const payload = buildHubBoardPayload({
+      hub: 'ORD',
+      timeZone: 'America/Chicago',
+      nowSec: NOW_SEC,
+      today: {
+        data: { flights: [seen, makeRow({ ident: 'UA201', sched: cst('16:00') })], meta: {} },
+        refreshedAt: NOW_SEC * 1000,
+        dayStart: ORD_DAY_START,
+        completeness: 1,
+      },
+    });
+    expect(payload.totals.departed).toBe(0); // the server counts recorded departure times only
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(payload)));
+    await import('../src/scripts/hub-board.ts');
+    await vi.waitFor(() => expect(board().dataset.state).toBe('live'));
+    const first = board().querySelector('[data-hb-list] > li');
+    expect(first.querySelector('[data-f="pill"]').textContent).toBe('Departed');
+    expect(first.querySelector('[data-f="live"]')).not.toBeNull();
+    expect(board().querySelector('[data-hb-truth]').textContent).toBe(
+      'Today: 2 scheduled · 1 departed · no on-time share yet · 0 canceled',
+    );
   });
 
   it('keeps the static line and releases the reserved height when the board is unavailable', async () => {
