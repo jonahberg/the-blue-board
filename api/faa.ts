@@ -5,6 +5,7 @@ import { createRateLimiter } from './_rate-limit.js';
 import { __resetFaaLastGoodForTests, loadStoredFaaAnswer, storeFaaAnswer } from './_faa-last-good.js';
 import { FAA_LAST_GOOD_MAX_AGE_MS, pickFaaLastGood } from '../src/lib/faa-last-good.js';
 import { isWholeAirportClosure } from '../src/lib/ops-health.js';
+import { programEndMs } from '../src/lib/faa-freshness.js';
 
 const isRateLimited = createRateLimiter('faa', 60);
 
@@ -233,7 +234,8 @@ function validateJsonResponse(data: unknown): data is any[] {
 // Until Dec 12 2026 the reader expected `Delay_type.Ground_Delay.Delay`, a layout the FAA does not send,
 // and answered `[]` while the XML listed a ground delay program at Newark. It now gives what the JSON
 // path gives for the same moment, less what only the JSON source has (runway configuration, de-icing,
-// a delay program's end time and advisory, a departure delay's average).
+// a delay program's end time and advisory, a departure delay's average, a ground stop's end time
+// unless it is an absolute time).
 
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
@@ -320,7 +322,10 @@ function parseXmlFallback(xml: string): FAAAirport[] | null {
         if (list === 'Ground_Delay_List') {
           at.programs.push({ type: 'ground_delay', reason, avgDelay: parseDelayMinutes(entry.Avg), maxDelay: parseDelayMinutes(entry.Max) });
         } else if (list === 'Ground_Stop_List') {
-          at.programs.push({ type: 'ground_stop', reason, endTime: str(entry.End_Time || entry.EndTime) || null });
+          // Only an absolute time, as the JSON path's: a bare clock ("1500", "3:00 pm PST") has no date,
+          // and one reader (delay-explain-facts.js toEpochSec) would take "1500" for a moment in 1970.
+          const end = str(entry.End_Time || entry.EndTime);
+          at.programs.push({ type: 'ground_stop', reason, endTime: programEndMs(end) !== null ? end : null });
         } else if (list === 'Arrival_Departure_Delay_List') {
           const legs = toArray(entry.Arrival_Departure);
           if (legs.length === 0) return null;

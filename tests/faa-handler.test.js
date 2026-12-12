@@ -375,8 +375,21 @@ describe('FAA handler — the XML source when the JSON source is down', () => {
         programs: [{ type: 'arrival_delay', reason: 'WX:Low Ceilings', minDelay: 31, maxDelay: 45, trend: 'Decreasing' }],
       },
     });
-    // Not an absolute time, so the page never reads it as one (faa-freshness.js programEndMs).
-    expect(res.body[0].programs[0].endTime).toBe('3:00 pm PST');
+    // A clock time with no date is not the JSON path's end time (an absolute ISO time): it is left out,
+    // so no reader takes "1500" for a moment in 1970.
+    expect(res.body[0].programs[0].endTime).toBeNull();
+    expect(res.body[0].delays[0].endTime).toBeNull();
+  });
+
+  it('keeps a ground stop’s end time only when it is an absolute time', async () => {
+    const stop = (end) => doc(`<Delay_type><Name>Ground Stop Programs</Name><Ground_Stop_List><Program><ARPT>SFO</ARPT><Reason>low ceilings</Reason><End_Time>${end}</End_Time></Program></Ground_Stop_List></Delay_type>`);
+    for (const [end, kept] of [['1500', null], ['3:00 pm PST', null], ['2026-12-12T23:00:00Z', '2026-12-12T23:00:00Z']]) {
+      __resetFaaHandlerForTests();
+      __resetRateLimitersForTests();
+      const res = await serveXml(stop(end));
+      expect(res.statusCode).toBe(200);
+      expect(res.body[0].programs[0].endTime, end).toBe(kept);
+    }
   });
 
   it('a closure of the whole airport is a closure; a closure to some traffic or at set hours is a notice', async () => {
