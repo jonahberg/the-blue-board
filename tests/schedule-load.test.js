@@ -303,6 +303,31 @@ describe("board's true age (boardAgeSec)", () => {
     expect(boardAgeSec({ generatedAt: BUILT_SEC + 600 }, SERVER_NOW_MS, SERVER_NOW_MS)).toBe(0);
   });
 
+  it("is never less than the server's dataAge: no server clock and a device clock two hours slow", () => {
+    const slowDevice = BUILT_SEC * 1000 + 60_000; // the device thinks the board is a minute old
+    expect(boardAgeSec({ generatedAt: BUILT_SEC, dataAge: 7200 }, null, slowDevice)).toBe(7200);
+  });
+
+  it('a slow device clock with the server clock present still gives the server-based age', () => {
+    const slowDevice = BUILT_SEC * 1000 + 60_000;
+    const serverNow = BUILT_SEC * 1000 + 7260_000;
+    expect(boardAgeSec({ generatedAt: BUILT_SEC, dataAge: 7200 }, serverNow, slowDevice)).toBe(7260);
+  });
+
+  it('without a usable dataAge the age is the clocks alone, as before', () => {
+    const slowDevice = BUILT_SEC * 1000 + 60_000;
+    for (const dataAge of [undefined, null, '', 'x', -5]) {
+      expect(boardAgeSec({ generatedAt: BUILT_SEC, dataAge }, null, slowDevice)).toBe(60);
+    }
+  });
+
+  it('a stale board the server called 2 hours old never reads "just now" on a slow device', () => {
+    const b = { stale: true, meta: { generatedAt: BUILT_SEC, dataAge: 7200 }, serverNowMs: null };
+    const slowDevice = BUILT_SEC * 1000 + 60_000;
+    const out = boardConditionAt(b, { asOfMs: BUILT_SEC * 1000, timeZone: 'America/Chicago', shownAtMs: slowDevice, nowMs: slowDevice });
+    expect(out.message).toContain('(2h old)');
+  });
+
   it('is null without a usable generatedAt, so the caller keeps the dataAge rule', () => {
     expect(boardAgeSec({ dataAge: 60 }, SERVER_NOW_MS, DEVICE_NOW_MS)).toBeNull();
     expect(boardAgeSec({ generatedAt: 'not a date' }, SERVER_NOW_MS, DEVICE_NOW_MS)).toBeNull();

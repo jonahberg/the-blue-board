@@ -245,9 +245,11 @@ export function boardAsOfMs(meta, fetchedAtMs, nowMs = Date.now()) {
  * (`serverNowMs`, the `Date` header plus `Age`) and the device clock, minus `meta.generatedAt`.
  * `meta.dataAge` is the age when the server answered, so a board that then sat in the network
  * cache or the offline copy is older than it says. The later clock errs towards calling the
- * board older, the safe side for a label that warns about age.
+ * board older, the safe side for a label that warns about age. And it is never less than
+ * `meta.dataAge` when the server gave one: with no server clock, a device clock running slow
+ * would otherwise call a board the server knew to be two hours old "just now".
  *
- * @param {{generatedAt?: unknown}|null|undefined} meta
+ * @param {{generatedAt?: unknown, dataAge?: unknown}|null|undefined} meta
  * @param {number|null|undefined} serverNowMs
  * @param {number} [nowMs]  the device clock.
  * @returns {number|null}  null without a usable `generatedAt`: the caller keeps `meta.dataAge`.
@@ -257,7 +259,9 @@ export function boardAgeSec(meta, serverNowMs, nowMs = Date.now()) {
   if (built === null) return null;
   const server = Number(serverNowMs);
   const latest = Number.isFinite(server) && server > 0 ? Math.max(server, nowMs) : nowMs;
-  return Math.max(0, Math.floor((latest - built) / 1000));
+  const served = meta?.dataAge == null || meta.dataAge === '' ? NaN : Number(meta.dataAge);
+  const atLeast = Number.isFinite(served) && served > 0 ? Math.floor(served) : 0;
+  return Math.max(atLeast, Math.floor((latest - built) / 1000));
 }
 
 /**
