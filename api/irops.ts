@@ -10,6 +10,7 @@ import {
   HUB_READING_STALE_MS, boardAsOfMs, boardCoverageGapSec, boardLacksActualTimes, hubBoardCoverage, operatedOutcome,
 } from '../src/lib/hub-health.js';
 import { cancellationKind, isCanceledUncertainStatus } from '../src/lib/cancellation.js';
+import { iropsDivisor } from '../src/lib/irops-score.js';
 import { applySightingsToBoard } from '../src/lib/reg-overlay.js';
 import { awaitRegSightings, type SightingRecord } from './_reg-sightings.js';
 
@@ -320,6 +321,10 @@ export function computeMetrics(
   }
 
   let cancellations = 0, delayed30 = 0, delayed60 = 0, diversions = 0;
+  // The divisor (Dec 2026, src/lib/irops-score.js iropsDivisor): rows whose scheduled departure has
+  // come on their own board's clock, plus any row scored in the top whatever its time (a flight
+  // canceled hours ahead). A row with no scheduled time counts, as every row did before.
+  let dueFlights = 0;
   const worstDelays: WorstDelay[] = [];
 
   for (const { fl, clockSec, holdsInferred } of allRows) {
@@ -329,7 +334,8 @@ export function computeMetrics(
     // F017: a diverted flight is weighted once, as a diversion. It normally has a (late) real
     // departure, so without this early-out it would also fall into the delay buckets below and
     // score diversions*2 + delayed60*2 = 4 points — more than a cancellation (×3).
-    if (status === 'diverted') { diversions++; continue; }
+    if (status === 'diverted') { diversions++; dueFlights++; continue; }
+    const delayed30Before = delayed30;
 
     const schedT = fl.time?.scheduled?.departure || 0;
     const actT = fl.time?.real?.departure || 0;
@@ -361,6 +367,7 @@ export function computeMetrics(
         worstDelays.push({ ident, route: `${orig}→${dest}`, delay: overdueMin });
       }
     }
+    if (!schedT || schedT <= clockSec || cancelled || delayed30 > delayed30Before) dueFlights++;
   }
 
   worstDelays.sort((a, b) => b.delay - a.delay);
@@ -372,8 +379,11 @@ export function computeMetrics(
   // (which had equalled a cancellation). Split into an exclusive 30–60m bucket (×1) and
   // the 60m+ bucket (×2).
   const delayed30to60 = Math.max(0, delayed30 - delayed60);
-  const score = totalFlights > 0
-    ? ((cancellations * 3 + delayed60 * 2 + delayed30to60 + diversions * 2) / totalFlights * 100)
+  // Dec 2026: per 100 flights due so far (never fewer than IROPS_DIVISOR_FLOOR), not per 100 of
+  // the whole day's rows; at the end of the day the two are the same.
+  const divisor = iropsDivisor(dueFlights, totalFlights);
+  const score = divisor > 0
+    ? ((cancellations * 3 + delayed60 * 2 + delayed30to60 + diversions * 2) / divisor * 100)
     : 0;
 
   // Disclosure (Nov 2026): how many of the boards behind the score are current — the same
@@ -382,7 +392,10 @@ export function computeMetrics(
 
   return {
     score: parseFloat(score.toFixed(1)),
+    /** Every row on the hub boards, due or not. */
     totalFlights,
+    /** The flights the score could count by now (before the floor): see iropsDivisor. */
+    dueFlights,
     cancellations,
     delayed30,
     delayed60,

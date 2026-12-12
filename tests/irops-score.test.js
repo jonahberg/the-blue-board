@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  iropsScore, iropsScoreCls, iropsScoreLabel, iropsRateFloor, iropsHubRates,
-  IROPS_MINOR_AT, IROPS_SIGNIFICANT_AT, IROPS_BANDS_TEXT,
+  iropsScore, iropsScoreCls, iropsScoreLabel, iropsRateFloor, iropsHubRates, iropsDivisor,
+  IROPS_MINOR_AT, IROPS_SIGNIFICANT_AT, IROPS_BANDS_TEXT, IROPS_DIVISOR_FLOOR,
 } from '../src/lib/irops-score.js';
 
 describe('iropsScore (F017 weighting)', () => {
@@ -76,6 +76,20 @@ describe('iropsScoreLabel / iropsScoreCls thresholds', () => {
 
   it('states the bands in words for the tooltips, from the same constants', () => {
     expect(IROPS_BANDS_TEXT).toBe('Normal under 20 · Minor 20–40 · Significant 40+');
+  });
+});
+
+describe('iropsDivisor (Dec 2026: the flights due so far, with a floor)', () => {
+  it('divides by the flights due once there are enough of them', () => {
+    expect(iropsDivisor(640, 1800)).toBe(640);
+    expect(iropsDivisor(1800, 1800)).toBe(1800);
+  });
+
+  it('never divides by fewer than IROPS_DIVISOR_FLOOR flights, or every row when the boards hold fewer', () => {
+    expect(IROPS_DIVISOR_FLOOR).toBe(200);
+    expect(iropsDivisor(5, 1000)).toBe(200);
+    expect(iropsDivisor(5, 150)).toBe(150);
+    expect(iropsDivisor(0, 0)).toBe(0);
   });
 });
 

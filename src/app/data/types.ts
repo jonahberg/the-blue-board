@@ -242,7 +242,10 @@ export type IropsData = {
   delayed30: number;
   delayed60: number;
   diversions: number;
+  /** Every row on the hub boards, due or not. */
   totalFlights: number;
+  /** The flights the score divides by before its floor (Dec 2026). Absent from older answers. */
+  dueFlights?: number;
   hubMetrics: IropsHubMetrics;
   /** Age of the oldest hub board behind these metrics, seconds (F91). */
   oldestHubAgeSec?: number | null;

@@ -64,6 +64,29 @@ export function iropsHubRates(hubMetrics) {
 export const IROPS_MINOR_AT = 20;
 export const IROPS_SIGNIFICANT_AT = 40;
 
+// ── The divisor (Dec 2026) ──
+// /api/irops divides by the flights that could have counted by now: rows whose scheduled departure
+// has come on their own board's clock, plus any row already scored (a flight canceled hours ahead).
+// It used to divide by every row on today's boards, so each morning the top held only the flights
+// already due while the bottom held the whole day, and the index crept up all day whatever was
+// happening. The bands above were set on whole-day rates; at the end of a day the two agree.
+//
+// The floor: at the start of a day only a handful of flights are due, and a few late ones
+// would swing the label (three flights an hour late among five due would read 120). So the divisor
+// is never fewer than this many flights, or than every row on the boards when they hold fewer. At
+// 200, one cancellation moves the index 1.5 points.
+export const IROPS_DIVISOR_FLOOR = 200;
+
+/**
+ * What the index divides by: the flights due so far, never fewer than IROPS_DIVISOR_FLOOR (or than
+ * every row, when the boards hold fewer).
+ * @param {number} dueFlights
+ * @param {number} totalFlights  every row on the boards
+ */
+export function iropsDivisor(dueFlights, totalFlights) {
+  return Math.max(dueFlights, Math.min(totalFlights, IROPS_DIVISOR_FLOOR));
+}
+
 /** The bands in words, for the explainer tooltips — built from the constants so copy cannot drift. */
 export const IROPS_BANDS_TEXT =
   `Normal under ${IROPS_MINOR_AT} · Minor ${IROPS_MINOR_AT}–${IROPS_SIGNIFICANT_AT} · Significant ${IROPS_SIGNIFICANT_AT}+`;
