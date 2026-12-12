@@ -24,7 +24,7 @@ import { IROPS_CANCELLATION_TOOLTIP } from '@/lib/cancellation-display.js';
 import { iropsCoverageLine } from '@/lib/hub-health.js';
 import { classifySchedStatus } from '@/lib/schedule-status.js';
 import { countIropsFromBoards } from '@/lib/irops-client.js';
-import { IROPS_BANDS_TEXT, iropsScore, iropsScoreCls, iropsScoreLabel } from '@/lib/irops-score.js';
+import { IROPS_BANDS_TEXT, IROPS_DIVISOR_FLOOR, iropsScore, iropsScoreCls, iropsScoreLabel } from '@/lib/irops-score.js';
 import { faaAlertLines } from '@/lib/weather-cards.js';
 import { cn } from '@/lib/utils';
 import { JargonTerm } from '../../features/JargonTerm';
@@ -40,8 +40,9 @@ const SCORE_TONE: Record<string, string> = {
 
 // The bands come from irops-score.js (IROPS_BANDS_TEXT), never retyped here — v1.12.0 moved them.
 // The cancellation sentence comes from cancellation-display.js: the Canceled figure and the score
-// both count confirmed cancellations only.
-const SERVER_TOOLTIP = `Network-wide severity across all United hubs, weighting cancellations (×3), diversions (×2), 60min+ delays (×2) and 30–60min delays (×1) — including flights held past schedule — per 100 scheduled flights: ${IROPS_BANDS_TEXT}. ${IROPS_CANCELLATION_TOOLTIP}`;
+// both count confirmed cancellations only. Since Dec 2026 the server divides by the flights due so
+// far, never fewer than IROPS_DIVISOR_FLOOR; the client fallback still divides by every loaded row.
+const SERVER_TOOLTIP = `Network-wide severity across all United hubs, weighting cancellations (×3), diversions (×2), 60min+ delays (×2) and 30–60min delays (×1) — including flights held past schedule — per 100 flights due so far (at least ${IROPS_DIVISOR_FLOOR}): ${IROPS_BANDS_TEXT}. ${IROPS_CANCELLATION_TOOLTIP}`;
 
 const CLIENT_TOOLTIP = `Estimated from the schedule boards loaded in your session (server IROPS feed unavailable). Severity weights cancellations (×3), diversions (×2), 60min+ delays (×2) and 30–60min delays (×1) per 100 scheduled flights: ${IROPS_BANDS_TEXT}. ${IROPS_CANCELLATION_TOOLTIP}`;
 

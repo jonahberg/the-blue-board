@@ -7,8 +7,8 @@
  * are linked elsewhere on the tab (the NAS panel's tags, the hub cards).
  */
 
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
 
@@ -101,5 +101,41 @@ describe('IROPS block: hub codes in its live region stay text', () => {
     renderCard();
     expect(screen.getByText(/LAX board/)).toBeTruthy();
     expect(controlsInLiveRegion()).toEqual({ links: 0, buttons: ['IROPS', 'What does this mean?'] });
+  });
+});
+
+// Dec 2026: the server index divides by the flights due so far (never fewer than 200), the client
+// fallback still by every row on the boards it has loaded; each "?" says which.
+describe('IROPS block: the "?" says what the index is per 100 of', () => {
+  beforeAll(() => {
+    // Radix positions the explanation with floating-ui, which needs a ResizeObserver jsdom lacks.
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+  });
+
+  async function tooltipText() {
+    await act(async () => {
+      fireEvent.focus(screen.getByRole('button', { name: 'What does this mean?' }));
+    });
+    return screen.getByRole('tooltip').textContent || '';
+  }
+
+  it('the server index: per 100 flights due so far, at least 200', async () => {
+    st.data = {
+      score: 24.1, cancellations: 3, delayed30: 30, delayed60: 12, diversions: 0,
+      totalFlights: 1800, dueFlights: 640, hubMetrics: {},
+    };
+    renderCard();
+    const text = await tooltipText();
+    expect(text).toContain('per 100 flights due so far (at least 200)');
+    expect(text).not.toContain('scheduled flights');
+  });
+
+  it('the client fallback: per 100 scheduled flights on the loaded boards, as before', async () => {
+    renderCard();
+    expect(await tooltipText()).toContain('per 100 scheduled flights');
   });
 });
