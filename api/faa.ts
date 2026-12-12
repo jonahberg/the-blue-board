@@ -562,10 +562,12 @@ const FAA_UPSTREAM_TIMEOUT_MS = 8000;
 let lastGoodFaa: { airports: FAAAirport[]; at: number } | null = null;
 
 /**
- * How long this server answers a failure again, without asking the FAA, after both sources failed with
- * no recent good answer to serve (Dec 2026). That state used to answer a 200 the edge kept for 60
- * seconds; its truthful error is not kept at the edge, so this is the limit instead: one pair of FAA
- * requests and one logged error per window. A success clears it.
+ * How long this server does not ask the FAA again after both sources failed with no recent good answer
+ * to serve (Dec 2026). That state used to answer a 200 the edge kept for 60 seconds; its truthful error
+ * is not kept at the edge, so this is the limit instead: one pair of FAA requests and one logged error
+ * per window. Only the FAA requests are skipped: the last-good lookup (memory, then the stored copy)
+ * runs on every request, so an answer another server stores, or a stored read that failed once, is
+ * served stale as soon as it can be; with none, the held failure is answered again. A success clears it.
  */
 export const FAA_FAILURE_HOLD_MS = 30 * 1000;
 let heldFailure: { status: 502 | 504; at: number } | null = null;
@@ -616,14 +618,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).json({ error: 'Rate limited — try again shortly' });
   }
 
-  // Within FAA_FAILURE_HOLD_MS of a failure with nothing to serve: the same answer, already logged.
-  if (heldFailure && Date.now() - heldFailure.at < FAA_FAILURE_HOLD_MS) return failureAnswer(res, heldFailure.status);
+  // Within FAA_FAILURE_HOLD_MS of a failure with nothing to serve the FAA is not asked; the last-good
+  // lookup below still runs.
+  const held = heldFailure && Date.now() - heldFailure.at < FAA_FAILURE_HOLD_MS ? heldFailure : null;
 
   let airports: FAAAirport[] | null = null;
   // Set when neither source produced a usable answer. A 200 that cannot be believed (an empty body,
   // or an XML document the reader cannot read) is one too: answering it as `[]` told every page
   // "no FAA programs" during a Newark ground delay program (Dec 12 2026).
-  let failure: { status: 502 | 504; detail: string } | null = null;
+  let failure: { status: 502 | 504; detail: string } | null = held
+    ? { status: held.status, detail: 'FAA not asked again within the hold after a failure' }
+    : null;
 
   try {
     // Try JSON primary with exponential backoff
@@ -633,7 +638,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       : 0;
     const skipJson = jsonFailCount > 0 && (now - lastJsonFailTime) < backoffMs;
 
-    if (!skipJson) {
+    if (!held && !skipJson) {
       try {
         const upstream = await getFaaUpstream('https://nasstatus.faa.gov/api/airport-events', (r) => r.json());
         if (upstream.ok) {
@@ -659,7 +664,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // XML fallback
-    if (!airports) {
+    if (!held && !airports) {
       console.warn(`FAA using XML fallback (JSON fail count: ${jsonFailCount})`);
       const upstream = await getFaaUpstream('https://nasstatus.faa.gov/api/airport-status-information', (r) => r.text());
       if (!upstream.ok) {
@@ -712,6 +717,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json(lastGood.airports);
   }
 
+  // Inside the hold: the same failure, already logged for this window.
+  if (held) return failureAnswer(res, held.status);
   // Past here the request genuinely fails: these are the entries the error feed should count.
   // Logged once per FAA_FAILURE_HOLD_MS: the requests answered from the hold are the same failure.
   console.error(`FAA upstream unavailable (${detail}); no last-known-good answer to serve`);
