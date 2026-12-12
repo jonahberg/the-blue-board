@@ -16,7 +16,7 @@ import {
   NOSCRIPT_LINKS,
   homeJsonLd,
 } from '../src/lib/home-seo.js';
-import { isKnownRoutePath, normalizePathname } from '../src/lib/site-routes.js';
+import { ASSET_PATHS, isKnownRoutePath, normalizePathname } from '../src/lib/site-routes.js';
 import { GET as getSitemap } from '../src/pages/sitemap.xml.ts';
 import { hubs } from '../src/data/hubs/index.js';
 
@@ -276,6 +276,48 @@ describe('3. Markdown content negotiation (acceptmarkdown.com)', () => {
     }
     expect(resolveAgentResponse({ pathname: '/', accept: 'text/markdown', method: 'HEAD' }).kind)
       .toBe('markdown-asset');
+  });
+
+  // Dec 2026: the matcher sends the feed, the sitemaps and the llms files through the resolver, which
+  // answered a client asking for the file's own type (a feed reader's application/rss+xml, a sitemap
+  // fetcher's application/xml, text/plain for llms.txt) with 406 "available in text/html,
+  // text/markdown". A file is not a page: the static host serves it, whatever the Accept header says.
+  it('hands every non-page file to the static host, whatever the Accept header', () => {
+    const accepts = [
+      'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8',
+      'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8',
+      'application/rss+xml',
+      'application/xml',
+      'text/xml',
+      'application/xml,text/xml',
+      'text/plain',
+      'text/markdown',
+      'application/json',
+      'text/html;q=0',
+      '*/*',
+      null,
+    ];
+    const files = [...ASSET_PATHS, '/data/fleet.json', '/_astro/index.BcD3f.css', '/icons/icon-192.png'];
+    for (const path of ['/feed.xml', '/sitemap.xml', '/news-sitemap.xml', '/llms.txt', '/llms-full.txt']) {
+      expect(files, path).toContain(path);
+    }
+    for (const path of files) {
+      for (const accept of accepts) {
+        for (const method of ['GET', 'HEAD']) {
+          expect(resolveAgentResponse({ pathname: path, accept, method }), `${method} ${path} ${accept}`)
+            .toEqual({ kind: 'html' });
+        }
+      }
+    }
+  });
+
+  it('still answers 406 for a page that cannot be served as asked', () => {
+    for (const path of ['/', '/hubs/ord', '/fleet', '/flight/UA1', '/about']) {
+      for (const accept of ['application/json', 'application/xml', 'text/plain']) {
+        expect(resolveAgentResponse({ pathname: path, accept }), `${path} ${accept}`)
+          .toMatchObject({ kind: 'not-acceptable', status: 406 });
+      }
+    }
   });
 
   it('declares HTML first so an unconstrained client keeps getting the dashboard', () => {
