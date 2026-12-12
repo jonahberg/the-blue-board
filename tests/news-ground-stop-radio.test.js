@@ -1,8 +1,10 @@
 /**
  * The ground stop radio story (first published November 13, 2026).
  *
- * The companion page it links to removed its transcripts and audio on December 12, 2026, thirty
- * days after the stop, as the data provider's terms require, and now keeps a written summary.
+ * The companion page it links to removed its transcripts and audio on December 12, 2026, within
+ * thirty days of the stop, as the data provider's terms require, and now keeps a written summary.
+ * (November 13 to December 12 is 29 days, so no field may say "thirty days after" or "for thirty
+ * days".)
  * The story still promised the tape: its title ("Hear the Ground Stop: The Air Traffic Control
  * Radio Tape", which the dashboard's news banner prints), its search title, its summary ("holds
  * the tape ... with audio"), its meta description ("Read and hear") and its body ("That tape is
@@ -46,6 +48,13 @@ describe('the ground stop radio story', () => {
     for (const re of PROMISES) expect(text, `${field}: ${re}`).not.toMatch(re);
   });
 
+  it.each(FIELDS)('%s gives no wrong day count (the removal came 29 days after the stop)', (field) => {
+    const text = story[field] ?? '';
+    expect(text, field).not.toMatch(/thirty days after/i);
+    expect(text, field).not.toMatch(/for thirty days/i);
+    expect(text, field).not.toMatch(/\b30 days\b/i);
+  });
+
   it('the summary and the meta description say the transcripts and audio were removed on December 12, 2026', () => {
     for (const field of ['summary', 'seoDescription']) {
       expect(story[field], field).toMatch(/transcripts and audio were removed/);
@@ -58,8 +67,8 @@ describe('the ground stop radio story', () => {
     expect(story.updated).toBe('2026-12-12');
     const note = story.body.match(/^<p><strong>Update, December 12, 2026:<\/strong>([\s\S]*?)<\/p>/)?.[1] ?? '';
     expect(note).toMatch(/transcripts and audio/);
-    expect(note).toMatch(/removed/);
-    expect(note).toMatch(/thirty days/);
+    expect(note).toMatch(/removed on December 12, 2026/);
+    expect(note).toMatch(/within thirty days of the stop/);
     expect(note).toMatch(/data provider's terms require/);
     expect(note).toMatch(/summary/);
   });

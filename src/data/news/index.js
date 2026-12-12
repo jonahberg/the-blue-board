@@ -121,13 +121,13 @@ export const articles = [
       { name: 'CNBC', url: 'https://www.cnbc.com/2026/11/13/faa-ground-stop.html' },
       { name: 'CNN live updates', url: 'https://www.cnn.com/2026/11/13/us/live-news/flights-ground-stop-faa' },
     ],
-    summary: 'Ground Stop Radio, a companion page we built, followed the FAA\'s nationwide ground stop of November 13, 2026 on air traffic control radio. Its transcripts and audio were removed on December 12, 2026, thirty days after the stop, as the data provider\'s terms require; the page now keeps a summary.',
+    summary: 'Ground Stop Radio, a companion page we built, followed the FAA\'s nationwide ground stop of November 13, 2026 on air traffic control radio. Its transcripts and audio were removed on December 12, 2026, within thirty days of the stop, as the data provider\'s terms require; the page now keeps a summary.',
     seoDescription: 'Ground Stop Radio followed the FAA\'s November 13, 2026 ground stop on air traffic control radio. Its transcripts and audio were removed on December 12, 2026.',
-    body: `<p><strong>Update, December 12, 2026:</strong> Ground Stop Radio's transcripts and audio were removed thirty days after the stop, as the data provider's terms require, and the page now keeps a written summary. This story has been updated to match.</p>
+    body: `<p><strong>Update, December 12, 2026:</strong> Ground Stop Radio's transcripts and audio were removed on December 12, 2026, within thirty days of the stop, as the data provider's terms require, and the page now keeps a written summary. This story has been updated to match.</p>
 
 <p>The FAA stopped departures nationwide on the afternoon of Friday, November 13, 2026. According to CNN and CNBC, the FAA attributed the stop to a "temporary telecommunications outage," and CNBC reported the agency said the problem was affecting multiple air route traffic control centers. CNN reported that the FAA lifted the stop Friday evening, more than four hours after departures were halted.</p>
 
-<p><a href="https://radio.theblueboard.co/">Ground Stop Radio</a> is a companion page we built to follow the stop on the radio. While it was in effect, the page listened to air traffic control frequencies and posted what pilots and controllers said about it, minutes after they said it. The transcripts, and audio of selected transmissions, were available for thirty days; they were removed on December 12, 2026, and the page now keeps a written summary of the stop.</p>
+<p><a href="https://radio.theblueboard.co/">Ground Stop Radio</a> is a companion page we built to follow the stop on the radio. While it was in effect, the page listened to air traffic control frequencies and posted what pilots and controllers said about it, minutes after they said it. The transcripts, and audio of selected transmissions, were removed on December 12, 2026, as the data provider's terms require, and the page now keeps a written summary of the stop.</p>
 
 <p>United flights were on the tape too, in exchanges between crews and controllers on frequencies logged at hubs including San Francisco, Denver and Chicago O'Hare.</p>
 
