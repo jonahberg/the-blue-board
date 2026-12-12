@@ -138,6 +138,23 @@ describe('push-subscribe API', () => {
     expect(ua5.date).toBeUndefined();
   });
 
+  it('POST drops flight numbers that cannot exist (UA1 to UA9999 only)', async () => {
+    const res = makeRes();
+    await handler(makeReq({
+      body: { subscription: VALID_SUB, watches: [{ flight: 'UA0000' }, { flight: 'UA0' }, { flight: '0' }, { flight: 'UA1' }, { flight: 'UA9999' }] },
+    }), res);
+    expect(res._status).toBe(200);
+    const [row] = mockUpsert.mock.calls[0];
+    expect(row.watches.map((w) => w.flight)).toEqual(['UA1', 'UA9999']);
+  });
+
+  it('POST reads a leading zero as the same flight (UA0929 is UA929), so a list saved that way keeps working', async () => {
+    const res = makeRes();
+    await handler(makeReq({ body: { subscription: VALID_SUB, watches: [{ flight: 'UA0929' }, { flight: '0012' }, { flight: 'UAL0007' }] } }), res);
+    const [row] = mockUpsert.mock.calls[0];
+    expect(row.watches.map((w) => w.flight)).toEqual(['UA929', 'UA12', 'UA7']);
+  });
+
   it('POST rejects an invalid (non-https) endpoint', async () => {
     const res = makeRes();
     await handler(makeReq({

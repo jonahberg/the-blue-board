@@ -18,11 +18,11 @@ import { getVapidPublicKey, isPushConfigured } from './_web-push.js';
 import { isAllowedPushEndpoint } from './_push-endpoint.js';
 import { carryWatchState } from './_watch-diff.js';
 import { pushKeysUsable } from '../src/lib/push-keys.js';
+import { FLIGHT_IDENT_RE } from '../src/lib/flight-page.js';
 
 const isRateLimited = createRateLimiter('push-subscribe', 20);
 
 const MAX_WATCHES = 10;
-const FLIGHT_RE = /^UA\d{1,4}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // The loose shape check used to find a row to DELETE. Removing a row by its endpoint string is
@@ -44,7 +44,10 @@ function normalizeFlight(raw: unknown): string | null {
   let q = raw.trim().toUpperCase().replace(/\s+/g, '');
   if (q.startsWith('UAL')) q = 'UA' + q.slice(3);
   if (/^\d{1,4}$/.test(q)) q = 'UA' + q;
-  return FLIGHT_RE.test(q) ? q : null;
+  // A leading zero is the same flight (UA0929 is UA929). The site's one rule for a flight number,
+  // UA1 to UA9999 with no leading zero (src/lib/flight-page.js), then drops one that cannot exist.
+  q = q.replace(/^UA0+(?=\d)/, 'UA');
+  return FLIGHT_IDENT_RE.test(q) ? q : null;
 }
 
 interface CleanWatch {
