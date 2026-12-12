@@ -284,11 +284,48 @@ describe('delay alerts from minutes, not words (finding 3)', () => {
     expect(r.body).toBe('Now expected to leave ORD at 1:47 PM (scheduled 1:00 PM).');
   });
 
+  it('says UTC after each time, never local, when the origin\'s zone is unknown', () => {
+    const noZone = (estMin) => ({ ...at(estMin), origin: { iata: 'ORD', gate: 'C12', tz: '' } });
+    const r = evaluateWatch(pinned(noZone(0)), noZone(47), NOW + min(1));
+    expect(r.body).toBe('Now expected to leave ORD at 6:47 PM UTC (scheduled 6:00 PM UTC).');
+  });
+
+  it('a zone name the runtime does not know reads as unknown: UTC, labelled', () => {
+    const badZone = (estMin) => ({ ...at(estMin), origin: { iata: 'ORD', gate: 'C12', tz: 'Not/AZone' } });
+    const r = evaluateWatch(pinned(badZone(0)), badZone(47), NOW + min(1));
+    expect(r.body).toBe('Now expected to leave ORD at 6:47 PM UTC (scheduled 6:00 PM UTC).');
+  });
+
   it('no delay alert once the flight has left — the departure alert covers it', () => {
     const entry = pinned(at(10));
     const r = evaluateWatch(entry, payload({ status: 'departed', estDep: new Date(SCHED_DEP_MS + min(50)).toISOString(), actualDep: new Date(SCHED_DEP_MS + min(50)).toISOString() }), SCHED_DEP_MS + min(55));
     expect(r.kind).toBe('departed');
     expect(r.next.delayBucket).toBe(30);
+  });
+});
+
+describe('the landing time: "local" only in the destination\'s own zone', () => {
+  const landed = (destTz) => ({
+    ...payload({ status: 'landed', actualDep: '2026-10-03T18:02:00.000Z', actualArr: '2026-10-03T22:31:00.000Z' }),
+    destination: { iata: 'SFO', gate: '', tz: destTz },
+  });
+  const departedEntry = () => ({ ...pinned(), phase: 'departed' });
+
+  it('prints the destination\'s clock and says local', () => {
+    const r = evaluateWatch(departedEntry(), landed('America/Los_Angeles'), SCHED_DEP_MS + min(300));
+    expect(r.kind).toBe('landed');
+    expect(r.body).toBe('ORD→SFO has landed (3:31 PM local).');
+  });
+
+  it('with the destination\'s zone unknown, prints UTC and says so', () => {
+    const r = evaluateWatch(departedEntry(), landed(''), SCHED_DEP_MS + min(300));
+    expect(r.body).toBe('ORD→SFO has landed (10:31 PM UTC).');
+    expect(r.body).not.toMatch(/local/);
+  });
+
+  it('with a zone name the runtime does not know, prints UTC and says so', () => {
+    const r = evaluateWatch(departedEntry(), landed('Not/AZone'), SCHED_DEP_MS + min(300));
+    expect(r.body).toBe('ORD→SFO has landed (10:31 PM UTC).');
   });
 });
 
