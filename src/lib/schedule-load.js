@@ -106,26 +106,47 @@ export function swapStorageKey(hub, dir, dayStartSec) {
   return `bb_sched_${hub}_${dir}_${dayStartSec}`;
 }
 
+/** A snapshot suffix below this (Sep 2001) is not a day start: the old offsets 0, -1 and 1. */
+const MIN_DAY_START_SEC = 1e9;
+
 /**
- * Keep the swap snapshots bounded: remove this hub and direction's snapshots for every other
- * day, the old offset-keyed ones (`bb_sched_ORD_departures_0`) included, and keep `keepKey`.
- * Called after a snapshot is written, so each hub and direction holds one. Storage errors are
+ * How far from the start of the hub's current day a snapshot's day may start and be kept: 36 h,
+ * so yesterday and tomorrow stay even when a clock change makes a day 23 or 25 hours long, and
+ * the day before yesterday goes.
+ */
+export const SWAP_SNAPSHOT_WINDOW_SEC = 36 * 3600;
+
+/**
+ * Keep the swap snapshots bounded. For this hub and direction, remove the old undated keys
+ * (`bb_sched_ORD_departures_0`, `_-1`, `_1`: any suffix that is not an epoch-seconds day start)
+ * and every snapshot whose day starts more than SWAP_SNAPSHOT_WINDOW_SEC before, or after, the
+ * start of the hub's CURRENT local day. Yesterday, today and tomorrow stay, so viewing Tomorrow
+ * never costs Today's baseline. (A key dated far ahead can only come from a device clock that
+ * ran ahead; it goes too, so each hub and direction holds at most three.) Storage errors are
  * swallowed, as the snapshot's own are: it is an enhancement, never a reason to fail a board.
  *
  * @param {Storage|null|undefined} storage
  * @param {string} hub
  * @param {string} dir
- * @param {string} keepKey  the snapshot just written (`swapStorageKey`).
+ * @param {number} todayStartSec  start of the hub's current local day, SECONDS
+ *   (`getStartOfHubDay(hub, 0)`), not the day being written. Unknown: only undated keys go.
  */
-export function pruneSwapSnapshots(storage, hub, dir, keepKey) {
+export function pruneSwapSnapshots(storage, hub, dir, todayStartSec) {
   try {
     if (!storage) return;
     const prefix = `bb_sched_${hub}_${dir}_`;
+    const today = Number(todayStartSec);
     // Collect first: removing while indexing shifts the keys under the loop.
     const stale = [];
     for (let i = 0; i < storage.length; i += 1) {
       const key = storage.key(i);
-      if (key && key !== keepKey && key.startsWith(prefix)) stale.push(key);
+      if (!key || !key.startsWith(prefix)) continue;
+      const suffix = key.slice(prefix.length);
+      const dayStart = /^\d+$/.test(suffix) ? Number(suffix) : NaN;
+      const undated = !(dayStart >= MIN_DAY_START_SEC);
+      const outside =
+        dayStart < today - SWAP_SNAPSHOT_WINDOW_SEC || dayStart > today + SWAP_SNAPSHOT_WINDOW_SEC;
+      if (undated || outside) stale.push(key);
     }
     for (const key of stale) storage.removeItem(key);
   } catch {

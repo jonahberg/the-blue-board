@@ -53,8 +53,8 @@ function Probe() {
   return null;
 }
 
-/** One page load at `at`: mount the store, load ORD's departures for Today, return that board. */
-async function visit(at: Date, types: Record<string, string>): Promise<Board> {
+/** One page load at `at`: mount the store, load ORD's departures for `day` (Today by default), return that board. */
+async function visit(at: Date, types: Record<string, string>, day = 0): Promise<Board> {
   vi.setSystemTime(at);
   api.types = types;
   render(
@@ -65,9 +65,9 @@ async function visit(at: Date, types: Record<string, string>): Promise<Board> {
     </UiProvider>,
   );
   await act(async () => {
-    await seen!.load('ORD', 'departures', 0);
+    await seen!.load('ORD', 'departures', day);
   });
-  const board = seen!.boards[boardKey('ORD', 'departures', 0)];
+  const board = seen!.boards[boardKey('ORD', 'departures', day)];
   cleanup();
   return board;
 }
@@ -109,21 +109,33 @@ describe('equipment swaps compare a board only with the same hub-local day', () 
     expect(board.swaps).toEqual([{ flight: 'UA100', oldAc: 'B738', newAc: 'B39M', reg: '' }]);
   });
 
-  it("storage stays bounded: writing a day's snapshot removes this hub and direction's other days", async () => {
-    const fridayKey = swapStorageKey('ORD', 'departures', getStartOfHubDay('ORD', 0, FRIDAY_3PM));
-    const saturdayKey = swapStorageKey('ORD', 'departures', getStartOfHubDay('ORD', 0, SATURDAY_3PM));
-    expect(saturdayKey).not.toBe(fridayKey);
-    localStorage.setItem(fridayKey, '{}');
+  it("viewing Tomorrow keeps Today's snapshot: a reload of Today still reports a real swap since it", async () => {
+    await visit(SATURDAY_3PM, FRIDAY_TYPES);
+    expect((await visit(SATURDAY_3PM, SATURDAY_TYPES, 1)).swaps).toEqual([]);
+    const board = await visit(SATURDAY_5PM, { ...FRIDAY_TYPES, UA100: 'B39M' });
+    expect(board.swaps).toEqual([{ flight: 'UA100', oldAc: 'B738', newAc: 'B39M', reg: '' }]);
+  });
+
+  it('storage stays bounded: writing a snapshot removes the old undated keys and days older than yesterday', async () => {
+    const dayKey = (offset: number) => swapStorageKey('ORD', 'departures', getStartOfHubDay('ORD', offset, SATURDAY_3PM));
+    localStorage.setItem(dayKey(-3), '{}');
+    localStorage.setItem(dayKey(-2), '{}');
+    localStorage.setItem(dayKey(-1), '{}');
+    localStorage.setItem(dayKey(1), '{}');
     localStorage.setItem('bb_sched_ORD_departures_0', '{}');
     localStorage.setItem('bb_sched_ORD_departures_-1', '{}');
+    localStorage.setItem('bb_sched_ORD_departures_1', '{}');
     localStorage.setItem('bb_sched_ORD_arrivals_0', '{}');
     localStorage.setItem('bb_sched_DEN_departures_0', '{}');
     localStorage.setItem('bb_watched_flights', '[]');
 
     await visit(SATURDAY_3PM, SATURDAY_TYPES);
 
-    expect(snapshotKeys()).toEqual(['bb_sched_DEN_departures_0', 'bb_sched_ORD_arrivals_0', saturdayKey].sort());
-    expect(JSON.parse(localStorage.getItem(saturdayKey) || '{}')).toEqual(SATURDAY_TYPES);
+    // Yesterday, today and tomorrow stay; other hubs and directions are not this write's to touch.
+    expect(snapshotKeys()).toEqual(
+      ['bb_sched_DEN_departures_0', 'bb_sched_ORD_arrivals_0', dayKey(-1), dayKey(0), dayKey(1)].sort(),
+    );
+    expect(JSON.parse(localStorage.getItem(dayKey(0)) || '{}')).toEqual(SATURDAY_TYPES);
     expect(localStorage.getItem('bb_watched_flights')).toBe('[]');
   });
 });

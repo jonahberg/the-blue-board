@@ -56,23 +56,61 @@ describe('swap snapshots stay bounded (pruneSwapSnapshots)', () => {
     };
   }
 
-  it("removes this hub and direction's other days and the old offset keys, and nothing else", () => {
-    const keep = swapStorageKey('ORD', 'departures', 1765519200);
+  const TODAY = 1765519200; // a start of hub-local day, seconds
+  const H = 3600;
+  const key = (sec) => swapStorageKey('ORD', 'departures', sec);
+
+  it("keeps yesterday, today and tomorrow; removes older days and the old offset keys; touches nothing else", () => {
     const storage = memoryStorage({
-      [keep]: '{}',
-      [swapStorageKey('ORD', 'departures', 1765432800)]: '{}',
+      [key(TODAY - 72 * H)]: '{}',
+      [key(TODAY - 48 * H)]: '{}',
+      [key(TODAY - 24 * H)]: '{}',
+      [key(TODAY)]: '{}',
+      [key(TODAY + 24 * H)]: '{}',
       bb_sched_ORD_departures_0: '{}',
       'bb_sched_ORD_departures_-1': '{}',
       bb_sched_ORD_departures_1: '{}',
       bb_sched_ORD_arrivals_0: '{}',
+      [swapStorageKey('ORD', 'arrivals', TODAY - 72 * H)]: '{}',
       bb_sched_DEN_departures_0: '{}',
       bb_sched_preload_ts: '1',
       bb_watched_flights: '[]',
     });
-    pruneSwapSnapshots(storage, 'ORD', 'departures', keep);
+    pruneSwapSnapshots(storage, 'ORD', 'departures', TODAY);
     expect(storage.keys()).toEqual(
-      [keep, 'bb_sched_ORD_arrivals_0', 'bb_sched_DEN_departures_0', 'bb_sched_preload_ts', 'bb_watched_flights'].sort(),
+      [
+        key(TODAY - 24 * H),
+        key(TODAY),
+        key(TODAY + 24 * H),
+        'bb_sched_ORD_arrivals_0',
+        swapStorageKey('ORD', 'arrivals', TODAY - 72 * H),
+        'bb_sched_DEN_departures_0',
+        'bb_sched_preload_ts',
+        'bb_watched_flights',
+      ].sort(),
     );
+  });
+
+  it('keeps yesterday across a clock change (a 25-hour day) and cuts at 36 hours before today', () => {
+    const storage = memoryStorage({
+      [key(TODAY - 25 * H)]: '{}',
+      [key(TODAY - 36 * H)]: '{}',
+      [key(TODAY - 36 * H - 1)]: '{}',
+    });
+    pruneSwapSnapshots(storage, 'ORD', 'departures', TODAY);
+    expect(storage.keys()).toEqual([key(TODAY - 25 * H), key(TODAY - 36 * H)].sort());
+  });
+
+  it('removes a key dated more than 36 hours ahead (written while the device clock ran ahead)', () => {
+    const storage = memoryStorage({ [key(TODAY + 25 * H)]: '{}', [key(TODAY + 72 * H)]: '{}' });
+    pruneSwapSnapshots(storage, 'ORD', 'departures', TODAY);
+    expect(storage.keys()).toEqual([key(TODAY + 25 * H)]);
+  });
+
+  it('removes only the old undated keys when the current day is unknown', () => {
+    const storage = memoryStorage({ [key(TODAY - 72 * H)]: '{}', bb_sched_ORD_departures_0: '{}' });
+    pruneSwapSnapshots(storage, 'ORD', 'departures', Number.NaN);
+    expect(storage.keys()).toEqual([key(TODAY - 72 * H)]);
   });
 
   it('never throws on a storage that fails or cannot enumerate', () => {

@@ -368,7 +368,8 @@ export function ScheduleProvider({
       // it on a cache hit would silently wipe the badges the first load earned. It runs only
       // on a real fetch, and the result rides on the board so revisiting keeps the badges.
       // The snapshot is keyed by the board's own day (`dayStartSec`, the start of day it was
-      // fetched for), so a board is never compared with another day's.
+      // fetched for), so a board is never compared with another day's. Storage is bounded around
+      // the hub's CURRENT day: yesterday, today and tomorrow stay (pruneSwapSnapshots).
       let swaps: EquipmentSwap[] = [];
       if (detectSwaps) {
         const storage = safeLocalStorage();
@@ -377,7 +378,7 @@ export function ScheduleProvider({
             const snapshotKey = swapStorageKey(hub, dir, dayStartSec) as string;
             const detected = detectEquipmentSwaps(rows, snapshotKey, storage) as { swaps: EquipmentSwap[] };
             swaps = detected.swaps || [];
-            pruneSwapSnapshots(storage, hub, dir, snapshotKey);
+            pruneSwapSnapshots(storage, hub, dir, getStartOfHubDay(hub, 0) as number);
           } catch {
             /* a swap snapshot is an enhancement; never fail a board over it */
           }
