@@ -4,6 +4,21 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.15] - 2026-12-11
+
+**The hubs page now shows each hub's day so far on its card, and Newark's hub page has a Construction link like the other hubs.**
+
+### Added
+- **Each of the nine cards on `/hubs` shows that hub's day:** the on-time share and confirmed cancellations, how many of the day's departures have left, and how old the data is, for example "Today: 82% on time · 0 canceled" over "398 of 646 departed · data 42m old". The page's title has said "Live Status & Delays" all along, and until now it showed no figure: a reader had to open each hub to compare them.
+- **The figures are the hub page's own.** Each card reads the same stored board as the departures board on that hub's page, through the same request, and words it with the same code, so a card and the page it links to cannot disagree. That request reads stored data only and cannot spend schedule-provider units.
+- **A card shows nothing rather than a doubtful number.** With no board for the hub, a board whose age is unknown, or one six hours old or older, the card stays the plain card it was. Data an hour old or older says so in the warning colour as well as in words. Before the first departure of the hub's day the card prints the cancellations and "0 of 13 departed", with no on-time share and never "0%".
+- **One line under the cards says what the figures are:** today's United departures at each hub, by the hub's own clock, and that on time means a departure left within 30 minutes of schedule. It shows only while a card has a figure.
+- **Nothing moves as the figures arrive.** Each card holds two lines of height from the first paint. The page asks again every five minutes while it is open and in view, and re-counts the ages each minute in between.
+
+### Changed
+- **Newark's hub page has a "Construction" link in its jump row,** like the other six full hub pages. Its terminal note was already on the page, with nothing pointing at it. Old Trackers addresses for Newark's projects now land on this page.
+- **Newark's terminal note also covers the AirTrain replacement:** the Port Authority's $3.5 billion project to replace AirTrain Newark, which opened in 1996. Construction began in October 2025, passenger service on the new system is expected in 2030, and shuttle buses replace the AirTrain between the Airport Train Station and parking lot P4 at times during the work. Checked on Dec 11 against the Port Authority's project page and its January 13, 2026 release.
+
 ## [1.37.12] - 2026-12-09
 
 **The Trackers section is removed. Its old addresses forward to the hub pages.**

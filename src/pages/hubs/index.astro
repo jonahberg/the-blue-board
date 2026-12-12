@@ -3,6 +3,7 @@ import { hubOrder, hubs } from '../../data/hubs/index.js';
 import { HUB_LINE_LONG, HUB_LINE_SHORT, TRACKED_BOARDS } from '../../data/facts.js';
 import BaseLayout from '../../components/site/BaseLayout.astro';
 import { NAS_STATUS_HREF } from '../../lib/hub-link.js';
+import { ON_TIME_GRACE_MIN } from '../../lib/hub-health.js';
 import { STARLINK_TAB_HREF } from '../../lib/starlink-link.js';
 import { LIVE_TAB_HREF, SCHEDULE_TAB_HREF, WEATHER_TAB_HREF } from '../../lib/tab-links.js';
 import { withBrand } from '../../lib/page-seo.js';
@@ -153,6 +154,15 @@ const itemListSchema = {
                     FAA cap explained →
                   </a>
                 )}
+                {/* The hub's day so far, filled by src/scripts/hubs-index-live.ts with the figures
+                    on the hub's own page (same request, same words). Two lines of height are held
+                    from the first paint, so the figures arriving move nothing; a card with no
+                    reading hides the block and gives the height back. Text only: the card stays
+                    one link, and nothing here is a live region. */}
+                <div data-hub-live={hub.iata} class="mb-3 min-h-10 text-xs leading-5 text-muted-foreground">
+                  <p data-hl-headline></p>
+                  <p data-hl-detail class="text-[11px]"></p>
+                </div>
                 <a
                   class="mt-auto inline-flex min-h-11 w-fit items-center rounded-md bg-primary-fill px-4 text-xs font-semibold text-primary-foreground after:absolute after:inset-0 after:rounded-lg hover:bg-primary-fill/90"
                   href={`/hubs/${key}`}
@@ -164,6 +174,12 @@ const itemListSchema = {
           })
         }
       </ul>
+      {/* What the figures on the cards are. Shown by the script only while a card has a figure:
+          with none (no script, or no board answered) there is nothing here to explain. */}
+      <p data-hub-live-note hidden class="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+        Today's United departures at each hub, by the hub's own clock, from the same board as its
+        hub page. On time means a departure left within {ON_TIME_GRACE_MIN} minutes of schedule.
+      </p>
     </section>
 
     <ContentSection heading="United Airlines Hub Network">
@@ -278,4 +294,5 @@ const itemListSchema = {
 
     <SupportNote variant="card" placement="hubs-index-end" checkedAgainst="Hub routes are cross-checked against The Blue Board's own departure boards and United's announcements." />
   </div>
+  <script src="../../scripts/hubs-index-live.ts"></script>
 </BaseLayout>
