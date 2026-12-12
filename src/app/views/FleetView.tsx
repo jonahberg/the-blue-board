@@ -37,6 +37,7 @@ import {
   starlinkMainlineShare,
 } from '@/lib/fleet-utils.js';
 import { matchAircraft } from '@/lib/fleet-match.js';
+import { feedStaleness } from '@/lib/feed-stale.js';
 import { EXPRESS_STALE_DAYS, summarizeExpressFleet } from '@/lib/express-fleet.js';
 import { expressSearchChip, expressSearchChips } from '@/lib/express-fleet-chips.js';
 import { filterExpressFleet, sortExpressFleet } from '@/lib/express-fleet-view.js';
@@ -117,7 +118,7 @@ export default function FleetView() {
     expressDb,
     expressStatus,
   } = useFleet();
-  const { flights, lastGoodTs } = useFeed();
+  const { flights, lastGoodTs, freshness } = useFeed();
   const { setTab, fleetLink, coldFleetLink } = useUi();
 
   const [search, setSearch] = useState('');
@@ -187,6 +188,8 @@ export default function FleetView() {
     () => (lastGoodTs ? new Date(lastGoodTs).toISOString().slice(11, 19) : null),
     [lastGoodTs],
   );
+  // The header chip's rule: while it reads STALE the pulse says STALE too, never LIVE.
+  const feedStale = feedStaleness({ flightCount: flights.length, freshness, lastGoodTs }).stale;
 
   // ONE Starlink % for the ring, the "Mainline Fleet" chip (F93) and the Starlink tab's
   // Mainline bar: see starlinkMainlineShare.
@@ -526,6 +529,7 @@ export default function FleetView() {
               utilPct={null}
               utilisation={[]}
               updatedAt={updatedAt}
+              stale={feedStale}
               loading={false}
               fleetFailed
             />
@@ -551,6 +555,7 @@ export default function FleetView() {
             utilPct={util.pct}
             utilisation={utilisation}
             updatedAt={updatedAt}
+            stale={feedStale}
             loading={loading}
             onShowAirborne={showAirborne}
             typeFilter={typeFilter}

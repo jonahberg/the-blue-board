@@ -30,6 +30,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Card } from '@/components/ui/card';
+import { feedStaleness } from '@/lib/feed-stale.js';
 import { matchAircraft } from '@/lib/fleet-match.js';
 import { starlinkMainlineShare } from '@/lib/fleet-utils.js';
 import { HUB_ORDER } from '@/lib/hub-health.js';
@@ -208,6 +209,14 @@ export default function StarlinkView() {
   );
   const airborneCount = Object.keys(airborneByTail).length;
   const hasLive = feed.flights.length > 0;
+  // The header chip's rule (src/lib/feed-stale.js): while it reads STALE, the airborne chip, the
+  // board's subtitle and the source line stop saying "now" / "live" and give the feed's own time.
+  // Two primitives, so the memoised hero and the memos below change only when the feed's state does.
+  const { stale: feedStale, asOf: feedAsOf } = feedStaleness({
+    flightCount: feed.flights.length,
+    freshness: feed.freshness,
+    lastGoodTs: feed.lastGoodTs,
+  });
   const hasFlights = Object.keys(flightsByTail).length > 0;
 
   /** Hub-local abbreviation for `formatFlightTime()`; non-hubs fall back inside that helper. */
@@ -335,8 +344,14 @@ export default function StarlinkView() {
     [flightsByTail],
   );
   const boardFreshness = useMemo(
-    () => starlinkScheduleFreshness({ syncedAt: boardSyncedAt, servedFrom: boardServedFrom, nowMs }) as string,
-    [boardSyncedAt, boardServedFrom, nowMs],
+    () =>
+      starlinkScheduleFreshness({
+        syncedAt: boardSyncedAt,
+        servedFrom: boardServedFrom,
+        nowMs,
+        airborne: { stale: feedStale, asOf: feedAsOf },
+      }) as string,
+    [boardSyncedAt, boardServedFrom, nowMs, feedStale, feedAsOf],
   );
   const boardFooter = useMemo(
     () => starlinkBoardFooter({ syncedAt: boardSyncedAt, servedFrom: boardServedFrom, nowMs }) as string,
@@ -493,8 +508,9 @@ export default function StarlinkView() {
         syncedAt: starlink.syncedAt,
         servedFrom: starlink.servedFrom,
         nowMs,
+        airborne: { stale: feedStale, asOf: feedAsOf },
       }) as string | null,
-    [starlink.syncedAt, starlink.servedFrom, nowMs],
+    [starlink.syncedAt, starlink.servedFrom, nowMs, feedStale, feedAsOf],
   );
 
   const canFilterMap = starlink.tails.size > 0 && !starlink.degraded;
@@ -507,6 +523,8 @@ export default function StarlinkView() {
         barsNote={barsNote}
         newThisWeek={newTails.size}
         airborneCount={airborneCount}
+        airborneStale={feedStale}
+        airborneAsOf={feedAsOf}
         canFilterMap={canFilterMap}
         verified={showLedger ? (mismatches.summary?.verifiedStarlink ?? null) : null}
         checked={mismatches.summary?.totalPlanes ?? null}
