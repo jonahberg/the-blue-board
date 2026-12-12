@@ -148,6 +148,34 @@ describe('privacy page: the code it describes', () => {
     expect(apiFiles.filter((f) => /createRateLimiter\(['"]/.test(read(f))).length).toBeGreaterThan(15);
   });
 
+  // Dec 2026 review: the page said "briefly", and the email sign-up limit counts a whole hour. The
+  // page names every window the limits use, read from the code, so it cannot fall behind a longer one.
+  it('says how long the IP address is held, from the limit windows in the code', () => {
+    const ms = (expr) => expr.split('*').reduce((product, n) => product * Number(n.trim().replace(/_/g, '')), 1);
+    const windows = new Set();
+    for (const f of sourceFiles('api')) {
+      const src = read(f);
+      // createRateLimiter(name, max[, windowMs]): 60 s when no window is given (api/_rate-limit.ts).
+      for (const call of src.matchAll(/createRateLimiter\(\s*'[^']+'\s*,\s*\d+\s*(?:,\s*([\d_\s*]+))?\)/g)) {
+        windows.add(call[1] ? ms(call[1]) : 60_000);
+      }
+      // The two endpoints with their own limiter count back from now.
+      if (/rateLimitByIp/.test(src)) for (const m of src.matchAll(/ipLog\[0\] < now - ([\d_]+)/g)) windows.add(ms(m[1]));
+    }
+    expect(read('api/_rate-limit.ts')).toMatch(/windowMs: number = 60_000/);
+    const words = (w) => (w % 3_600_000 === 0
+      ? (w === 3_600_000 ? 'the last hour' : `the last ${w / 3_600_000} hours`)
+      : (w === 60_000 ? 'the last minute' : `the last ${w / 60_000} minutes`));
+    expect([...windows].sort((a, b) => a - b).map(words)).toEqual(['the last minute', 'the last hour']);
+    const sentence = /Your IP address[^.]*\.[^.]*\./.exec(text)?.[0] ?? '';
+    for (const w of windows) expect(sentence, words(w)).toContain(words(w));
+    expect(sentence).not.toContain('briefly');
+    // After its window it goes at the next cleanup pass or with the instance: each limiter deletes it.
+    for (const f of ['api/_rate-limit.ts', 'api/flight-times.ts', 'api/fr24-flight.ts']) {
+      expect(read(f), f).toMatch(/if \(!v\.length\) \w+\.delete\(k\)/);
+    }
+  });
+
   it('the third parties the page names are every outside host the content security policy lets a page load', () => {
     const vercel = JSON.parse(read('vercel.json'));
     const csp = vercel.headers.flatMap((rule) => rule.headers).find((h) => h.key === 'Content-Security-Policy').value;
