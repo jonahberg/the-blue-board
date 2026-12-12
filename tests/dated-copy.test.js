@@ -9,7 +9,7 @@
  *  - Dulles Concourse E: opened November 10, 2026 (the page already said "open since").
  *  - O'Hare Concourse E: broke ground November 17, 2026.
  *  - Houston departures of the Polaris Studio 787-9: the first-flight date is not confirmed, so
- *    the page says they were scheduled to begin on October 24, 2026.
+ *    the fleet guide and the 787-9 page say they were scheduled to begin on October 24, 2026.
  *  - Houston–Cartagena: United's start date is December 17, 2026, after this change, so the
  *    sentence names the date United scheduled rather than claiming it happened.
  */
@@ -19,6 +19,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { _787_9_dreamliner } from '../src/data/fleet/787-9-dreamliner.js';
 import { a321neo } from '../src/data/fleet/a321neo.js';
 import { hubs } from '../src/data/hubs/index.js';
 
@@ -49,6 +50,14 @@ describe('Polaris Studio 787-9 Houston departures (start date not confirmed)', (
     expect(fleetIndex).not.toMatch(/departures scheduled from October 24, 2026/);
     expect(fleetIndex.replace(/\s+/g, ' ')).toMatch(
       /<a href=\{hubHref\('IAH'\)\}>Houston<\/a> departures were scheduled to begin on October 24, 2026\./,
+    );
+  });
+
+  it('the 787-9 page says the same in its Routes & Hubs list', () => {
+    const html = _787_9_dreamliner.contentHtml;
+    expect(html).not.toMatch(/Elevated jets scheduled to São Paulo, Tokyo Narita and Sydney from October 24, 2026/);
+    expect(html).toContain(
+      'Elevated jets were scheduled to begin flying to São Paulo, Tokyo Narita and Sydney on October 24, 2026, and to London Heathrow on January 5, 2027',
     );
   });
 });
