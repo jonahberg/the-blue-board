@@ -39,6 +39,9 @@ export default function BmacToast() {
     writeString(STORAGE_KEYS.bmacDismissed, String(Date.now()));
     dismissBmacToast();
   };
+  // A tap on the link is remembered like a tap on the support strip's button: 90 days without
+  // the toast (`bmacEligible`). Until Dec 2026 only a dismiss was stored.
+  const tapped = () => writeString(STORAGE_KEYS.bmacTapped, String(Date.now()));
 
   return (
     <div
@@ -60,6 +63,7 @@ export default function BmacToast() {
         target="_blank"
         rel="noopener noreferrer"
         data-support="landed-toast"
+        onClick={tapped}
         className="mt-2.5 inline-flex min-h-11 items-center rounded-md bg-primary-fill px-4 text-xs font-semibold text-primary-foreground pointer-fine:md:min-h-9"
       >
         {coverButtonLabel(status)}
