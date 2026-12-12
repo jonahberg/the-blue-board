@@ -4,7 +4,7 @@ import BaseLayout from '../components/site/BaseLayout.astro';
 
 const title = 'Privacy Policy | The Blue Board';
 const description =
-  "What The Blue Board collects (your email, if you sign up), where it lives, what it's used for, and how to unsubscribe or delete it.";
+  "What The Blue Board collects (your email if you sign up, a push address if you turn on flight alerts), where it lives, what it's for, and how to delete it.";
 ---
 
 <BaseLayout title={title} description={description} canonical="/privacy">
@@ -21,10 +21,11 @@ const description =
     <div class="mt-6 max-w-2xl space-y-4 text-sm leading-relaxed text-muted-foreground">
       <p>
         The Blue Board is a free, ad-free United Airlines ops dashboard built by one person. The
-        short version: the only personal data we collect ourselves is what you give us when you
-        sign up for email updates, we use it only to send you those updates, and we never sell it.
-        If you donate, the payment processor takes the payment on its own page and tells us about
-        the donation (see below).
+        short version: the only personal data we collect ourselves is what you choose to give us —
+        your email address if you sign up for email updates, and your browser's push address and
+        the flights you watch if you turn on background flight alerts. We use it only to send you
+        those emails and alerts, and we never sell it. If you donate, the payment processor takes
+        the payment on its own page and tells us about the donation (see below).
       </p>
 
       <h2 class="pt-4 text-base font-bold text-foreground">What we collect</h2>
@@ -42,17 +43,31 @@ const description =
           signed up from (e.g. the dashboard's &ldquo;Stay in the loop&rdquo; strip or the dashboard
           popup).
         </li>
+        <li>
+          <strong class="font-semibold text-foreground">Flight alerts</strong> — only if you turn on
+          background alerts for flights you watch: the push address your browser creates for this
+          site and the two keys that come with it, and the flight numbers you watch, each with the
+          date and route of the flight we follow and what we last saw of it (status, gate, delay,
+          aircraft), so we alert you only when something changes. No email address, name or account.
+        </li>
       </ul>
       <p>
-        Your IP address is used transiently in server memory to rate-limit signups; it is not stored
-        with your email. We don't run ads or ad trackers.
+        Your IP address is used transiently in server memory to rate-limit signups, for email and
+        for alerts; it is not stored with your email or your alert record. We don't run ads or ad
+        trackers.
       </p>
 
       <h2 class="pt-4 text-base font-bold text-foreground">Where it lives and who processes it</h2>
       <ul class="list-disc space-y-1 pl-5">
         <li>
           <strong class="font-semibold text-foreground">Supabase</strong> — stores the signup list
-          (email, feature request, source).
+          (email, feature request, source) and the flight-alert records.
+        </li>
+        <li>
+          <strong class="font-semibold text-foreground">Your browser's push service</strong> — delivers
+          each flight alert to your browser. It is run by the company that makes the browser: Google
+          for Chrome and most other Chromium browsers, Apple for Safari, Mozilla for Firefox, and
+          Microsoft for Edge.
         </li>
         <li>
           <strong class="font-semibold text-foreground">Resend</strong> — delivers our emails and
@@ -61,7 +76,7 @@ const description =
         <li>
           <strong class="font-semibold text-foreground">Vercel</strong> — hosts the site and collects
           cookieless, anonymized usage data: page views and interaction events via Vercel Web
-          Analytics, and performance metrics via Vercel Speed Insights.
+          Analytics.
         </li>
         <li>
           <strong class="font-semibold text-foreground">Anthropic, through Vercel's AI Gateway</strong> —
@@ -74,7 +89,9 @@ const description =
           tells Stripe which link on the site it was (for example, the footer), and Stripe records
           that label with the payment. If you give a display name at checkout, it may be shown on the
           site beside the day your donation covered, and we keep it with the donation's amount and
-          time in Supabase; your email address and payment details stay with Stripe.
+          time in Supabase; your email address and payment details stay with Stripe. Each donation
+          also emails the site's owner a short note through Resend with its amount, time, the link
+          it came from and that display name, never your email address or card details.
         </li>
         <li>
           <strong class="font-semibold text-foreground">Buy Me a Coffee</strong> — handles monthly
@@ -84,8 +101,9 @@ const description =
 
       <h2 class="pt-4 text-base font-bold text-foreground">What it's used for</h2>
       <p>
-        A welcome email when you sign up, plus the launch updates and news digests you asked for.
-        Nothing else.
+        Your email address: a welcome email when you sign up, plus the launch updates and news
+        digests you asked for. Your flight-alert record: a notification when something changes on a
+        flight you watch. Nothing else.
       </p>
 
       <h2 class="pt-4 text-base font-bold text-foreground">No selling</h2>
@@ -98,6 +116,15 @@ const description =
           href="mailto:hello@theblueboard.co"
           class="underline underline-offset-2 hover:text-foreground">hello@theblueboard.co</a
         > to unsubscribe or have your data deleted entirely — same address for any privacy question.
+      </p>
+      <p>
+        Flight alerts: on the dashboard, in the browser you turned them on in, open Watched flights
+        and remove the flights (Remove beside each, or Clear all). Removing a flight takes it off the
+        record; removing the last one stops the alerts and deletes the record. Until then we keep
+        it, except that we also delete it when your browser's push service says the address no
+        longer works, or after several failed sends in a row. Remove your flights before you block
+        this site's notifications in your browser: once they are blocked, the watch list can no
+        longer reach the record.
       </p>
     </div>
   </div>
