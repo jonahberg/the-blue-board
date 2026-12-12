@@ -105,6 +105,14 @@ export type UiValue = {
    */
   coldFleetLink: FleetDeepLinks;
 
+  /**
+   * The query string the page was opened on (after `initialTab` moved any parameters out of the
+   * hash), read once when the dashboard starts. The Live view reads its `?hub=` from this, not from
+   * the address bar: a tab the visitor picks before the Live view's file has loaded takes the link
+   * extras out of the address (`setTab`), and the hub they arrived with must still apply.
+   */
+  arrivalSearch: string;
+
   /** The last hub link that arrived at the Schedule tab from another tab (`ScheduleLink`). */
   scheduleLink: ScheduleLink | null;
   followScheduleLink: (hub: string) => void;
@@ -194,6 +202,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [fleetLink, setFleetLink] = useState<FleetLink | null>(null);
   // After `initialTab`, which first moves parameters trapped after the '#' into the query.
   const [coldFleetLink] = useState<FleetDeepLinks>(initialFleetLink);
+  const [arrivalSearch] = useState(() => (typeof window === 'undefined' ? '' : window.location.search));
   const [scheduleLink, setScheduleLink] = useState<ScheduleLink | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [aircraftReg, setAircraftReg] = useState<string | null>(null);
@@ -344,6 +353,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
       fleetLink,
       followFleetLink,
       coldFleetLink,
+      arrivalSearch,
       scheduleLink,
       followScheduleLink,
       searchOpen,
@@ -378,6 +388,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
       fleetLink,
       followFleetLink,
       coldFleetLink,
+      arrivalSearch,
       scheduleLink,
       followScheduleLink,
       searchOpen,

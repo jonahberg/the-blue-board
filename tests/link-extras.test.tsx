@@ -140,6 +140,17 @@ describe('while the dashboard lands, the address stays as the link wrote it', ()
     mountAt('/?tab=live&hub=ORD');
     expect(readLiveHubDeepLink(['ORD'])).toBe('ORD');
   });
+
+  it('/?hub=ORD: a tab picked before the Live view has read its hub leaves the hub for the Live view', () => {
+    mountAt('/?hub=ORD&utm_source=hubpage');
+    act(() => ui!.setTab('schedule'));
+    // The address no longer carries the hub…
+    expect(address()).toBe('/?utm_source=hubpage#schedule');
+    expect(readLiveHubDeepLink(['ORD'])).toBeNull();
+    // …but the copy taken when the dashboard landed does, and the Live view reads that.
+    expect(ui!.arrivalSearch).toBe('?hub=ORD&utm_source=hubpage');
+    expect(readLiveHubDeepLink(['ORD'], ui!.arrivalSearch)).toBe('ORD');
+  });
 });
 
 describe('the flight link stays through a tab change', () => {

@@ -80,9 +80,11 @@ function fleetDeepLinksFrom(params: URLSearchParams): FleetDeepLinks {
  * filtering the map to nothing. The Live view seeds its hub filter with this and centres on
  * the hub: a pure read of the address that the owning view does itself.
  */
-export function readLiveHubDeepLink(knownHubs: readonly string[]): string | null {
-  if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
+export function readLiveHubDeepLink(knownHubs: readonly string[], search?: string): string | null {
+  // `search`: the query the dashboard landed on (`arrivalSearch` in the UI store), which the Live
+  // view passes because a tab picked before its file loaded has taken `?hub=` out of the address.
+  if (search === undefined && typeof window === 'undefined') return null;
+  const params = new URLSearchParams(search ?? window.location.search);
   const hub = params.get('hub')?.trim().toUpperCase();
   if (!hub || !knownHubs.includes(hub)) return null;
   const tab = resolveTabParam(params.get('tab'));

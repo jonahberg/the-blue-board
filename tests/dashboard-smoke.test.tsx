@@ -34,6 +34,31 @@ const FEED = {
 
 const ctl = vi.hoisted(() => ({ statsThrows: false, overlayScriptMissing: false }));
 
+// The Live view's file, switchable to "still loading" (it waits on `live.gate`), and every hub it
+// read from the arrival link (`readLiveHubDeepLink`, passed through unchanged).
+const live = vi.hoisted(() => ({ gate: null as Promise<void> | null, hubsRead: [] as (string | null)[] }));
+vi.mock('../src/app/views/LiveView', async (importOriginal) => {
+  const { use } = await import('react');
+  const real = (await importOriginal<typeof import('../src/app/views/LiveView')>()).default;
+  return {
+    default: function MaybeLoadingLiveView() {
+      if (live.gate) use(live.gate);
+      return real();
+    },
+  };
+});
+vi.mock('../src/app/state/deep-links', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/app/state/deep-links')>();
+  return {
+    ...actual,
+    readLiveHubDeepLink: (...args: Parameters<typeof actual.readLiveHubDeepLink>) => {
+      const hub = actual.readLiveHubDeepLink(...args);
+      live.hubsRead.push(hub);
+      return hub;
+    },
+  };
+});
+
 // One overlay from each of the dashboard's two overlay blocks, switchable to fail as a script file
 // that did not load does (a new version went out while the page was open).
 const OVERLAY_SCRIPT_MISSING = 'Failed to fetch dynamically imported module: https://theblueboard.co/_astro/Overlay.OLDHASH.js';
@@ -128,8 +153,10 @@ afterEach(() => {
   cleanup();
   ctl.statsThrows = false;
   ctl.overlayScriptMissing = false;
+  live.gate = null;
   sessionStorage.clear();
   consoleErrors.length = 0;
+  window.history.replaceState(null, '', '/');
 });
 
 afterAll(() => {
@@ -194,6 +221,32 @@ describe('<Dashboard/> smoke', () => {
     // The rest of the island still works: another tab renders normally.
     const sources = await openTab('Sources');
     expect(sources.panel.textContent).not.toMatch(/hit an error/);
+  }, 20000);
+
+  it('/?hub=ORD: a tab picked before the Live view’s file has loaded leaves the hub for the Live view', async () => {
+    window.history.replaceState(null, '', '/?hub=ORD');
+    let release: () => void = () => {};
+    live.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    live.hubsRead.length = 0;
+    await act(async () => {
+      render(<Dashboard />);
+    });
+
+    // The Live view is still waiting on its file; the visitor picks Schedule, which takes the
+    // link extras out of the address.
+    await openTab('Schedule');
+    expect(window.location.search).toBe('');
+    expect(live.hubsRead).toEqual([]);
+
+    // The Live view's file arrives, and the Live view reads the hub the visitor arrived with.
+    await act(async () => {
+      live.gate = null;
+      release();
+    });
+    await vi.waitFor(() => expect(live.hubsRead.length).toBeGreaterThan(0), { timeout: 4000 });
+    expect(live.hubsRead[0]).toBe('ORD');
   }, 20000);
 
   it('an overlay whose script file failed to load takes nothing down: the dashboard stays up', async () => {
