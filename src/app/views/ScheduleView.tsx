@@ -32,10 +32,11 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getTypicalFleetStats } from '@/lib/equipment-swaps.js';
 import { faaFeedCurrent } from '@/lib/faa-freshness.js';
-import { getHubDayLabel, getStartOfHubDay } from '@/lib/hubTz.js';
+import { getHubDayLabel } from '@/lib/hubTz.js';
 import {
   boardAsOfMs,
   boardConditionAt,
+  boardIsForDay,
   boardLoadMessage,
   emptyBoardReason,
   formatBoardAsOf,
@@ -103,18 +104,30 @@ export default function ScheduleView() {
 
   // One load path for every way the selection can change: the controls, a deep link, and the
   // search palette's `goto` all just set `current`.
+  //
+  // A board held in memory is shown only for the hub day it was fetched for (boardIsForDay): at the
+  // hub's midnight the same key names the next day. Such a board is replaced once, by the load a
+  // reload would make, when the tab renders while it is being looked at; a view kept mounted behind
+  // another tab renders too, and asks nothing until it is shown. Meanwhile the tab shows its loading
+  // state, or its error state if that load fails, and never the old day. There is no timer.
+  const nowMs = Date.now();
   const key = boardKey(hub, dir, day);
-  const board = boards[key];
+  const stored = boards[key];
+  const board = boardIsForDay(stored, hub, day, nowMs) ? stored : undefined;
+  const otherDay = Boolean(stored) && !board;
+  const replaceOtherDay = otherDay && ui.tab === 'schedule';
   const isLoading = Boolean(loading[key]);
   const error = errors[key];
   useEffect(() => {
     if (!hub) return;
-    if (boards[key] || loading[key]) return;
+    if (board || loading[key]) return;
+    if (otherDay && (!replaceOtherDay || errors[key])) return;
     void load(hub, dir, day);
-    // `boards`/`loading` are read, not depended on: a board landing must not re-trigger a
-    // load, and the guard above already reads their current values.
+    // `boards`/`loading`/`errors` are read, not depended on: a board landing must not re-trigger a
+    // load, and the guard above already reads their current values. `stored` is a dependency: a
+    // board asked for just before the hub's midnight that lands after it is the old day's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hub, dir, day, key, load]);
+  }, [hub, dir, day, key, load, stored, replaceOtherDay]);
 
   // A hub counts as viewed when the Schedule tab shows its board, with why it shows it. A board
   // set while another tab shows (`/?hub=DEN` on Live) counts when Schedule opens; a board with no
@@ -164,14 +177,9 @@ export default function ScheduleView() {
     setSort(DEFAULT_SORT);
   }, [scheduleLink]);
 
-  const dayStartSec = useMemo(() => {
-    if (!hub) return 0;
-    try {
-      return getStartOfHubDay(hub, day) as number;
-    } catch {
-      return 0;
-    }
-  }, [hub, day]);
+  // The rows are dated against the day the board on screen was fetched for, which is the day the
+  // selected offset means now (a memo on [hub, day] kept the old day past the hub's midnight).
+  const dayStartSec = board?.dayStartSec ?? 0;
 
   const rows = board?.rows ?? [];
   const swaps = board?.swaps ?? [];
@@ -206,7 +214,6 @@ export default function ScheduleView() {
   // The rows' "as of" note, formatted against the clock at this render, not inside a memo: a board
   // from another hub-local day carries its date ("Dec 11, 3:10 PM CST"), and one left on screen
   // past the hub's midnight gains it on the next render (formatBoardAsOf).
-  const nowMs = Date.now();
   const asOfMs = board ? (boardAsOfMs(board.meta, board.fetchedAt) as number) : 0;
   const asOf = board ? (formatBoardAsOf(asOfMs, model.hubTz, nowMs) as string) : '';
 
@@ -368,7 +375,7 @@ export default function ScheduleView() {
             Retry
           </Button>
         </div>
-      ) : isLoading && !board ? (
+      ) : (isLoading && !board) || otherDay ? (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
             <Plane aria-hidden="true" className="mr-1 inline size-3.5 align-[-2px]" />
