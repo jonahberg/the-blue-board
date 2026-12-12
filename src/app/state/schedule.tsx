@@ -48,6 +48,7 @@ import {
   aggCacheGet,
   aggCacheKey,
   aggCacheSet,
+  pruneSwapSnapshots,
   retryDelayMs,
   serverClockOffsetSec,
   shouldRetryPartial,
@@ -353,7 +354,11 @@ export function ScheduleProvider({
       dir: BoardDirection,
       day: number,
       result: ScheduleResponse,
-      { detectSwaps, fromCache }: { detectSwaps: boolean; fromCache: boolean },
+      {
+        detectSwaps,
+        fromCache,
+        dayStartSec,
+      }: { detectSwaps: boolean; fromCache: boolean; dayStartSec: number },
     ) => {
       const key = boardKey(hub, dir, day);
       const rows = (result.flights || []) as Record<string, unknown>[];
@@ -362,17 +367,17 @@ export function ScheduleProvider({
       // Swap detection DIFFS against the stored snapshot and then overwrites it, so running
       // it on a cache hit would silently wipe the badges the first load earned. It runs only
       // on a real fetch, and the result rides on the board so revisiting keeps the badges.
+      // The snapshot is keyed by the board's own day (`dayStartSec`, the start of day it was
+      // fetched for), so a board is never compared with another day's.
       let swaps: EquipmentSwap[] = [];
       if (detectSwaps) {
         const storage = safeLocalStorage();
         if (storage) {
           try {
-            const detected = detectEquipmentSwaps(
-              rows,
-              swapStorageKey(hub, dir, day),
-              storage,
-            ) as { swaps: EquipmentSwap[] };
+            const snapshotKey = swapStorageKey(hub, dir, dayStartSec) as string;
+            const detected = detectEquipmentSwaps(rows, snapshotKey, storage) as { swaps: EquipmentSwap[] };
             swaps = detected.swaps || [];
+            pruneSwapSnapshots(storage, hub, dir, snapshotKey);
           } catch {
             /* a swap snapshot is an enhancement; never fail a board over it */
           }
@@ -432,6 +437,7 @@ export function ScheduleProvider({
         commitBoard(hub, dir, day, result, {
           detectSwaps: !wasCached,
           fromCache: wasCached || Boolean(result.cached),
+          dayStartSec: timestamp,
         });
         // Today's board is the only one where "now" is inside the list, so it is the only
         // one worth anchoring. Tomorrow and yesterday open at the top, as they should. The
@@ -539,6 +545,7 @@ export function ScheduleProvider({
             commitBoard(hub, 'departures', 0, result, {
               detectSwaps: false,
               fromCache: Boolean(result.cached),
+              dayStartSec: timestamp,
             });
             loaded += 1;
           }

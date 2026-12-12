@@ -90,12 +90,47 @@ export function aggCacheSet(cache, key, value, max = AGG_CACHE_MAX_BOARDS) {
 
 /**
  * localStorage key for the equipment-swap snapshot (storage contract, inventory §29).
- * `bb_sched_<hub>_<dir>_<day>` holding `{flightNumber: icaoAircraftCode}` — underscores,
- * not the hyphens of `boardKey()`, because that is what shipped and what returning
- * visitors already have on disk.
+ * `bb_sched_<hub>_<dir>_<dayStartSec>` holding `{flightNumber: icaoAircraftCode}` — underscores,
+ * not the hyphens of `boardKey()`, because that is what shipped.
+ *
+ * The last part is the board's start of hub-local day (Unix seconds, `getStartOfHubDay`), so a
+ * board is only ever compared with an earlier load of the same day. It used to be the day
+ * OFFSET (0 for Today): Saturday's first Today was compared with Friday's, and every flight
+ * number that simply flies a different type on Saturday was reported as a swap.
+ *
+ * @param {string} hub
+ * @param {string} dir
+ * @param {number} dayStartSec  start of the board's hub-local day, SECONDS.
  */
-export function swapStorageKey(hub, dir, day) {
-  return `bb_sched_${hub}_${dir}_${day}`;
+export function swapStorageKey(hub, dir, dayStartSec) {
+  return `bb_sched_${hub}_${dir}_${dayStartSec}`;
+}
+
+/**
+ * Keep the swap snapshots bounded: remove this hub and direction's snapshots for every other
+ * day, the old offset-keyed ones (`bb_sched_ORD_departures_0`) included, and keep `keepKey`.
+ * Called after a snapshot is written, so each hub and direction holds one. Storage errors are
+ * swallowed, as the snapshot's own are: it is an enhancement, never a reason to fail a board.
+ *
+ * @param {Storage|null|undefined} storage
+ * @param {string} hub
+ * @param {string} dir
+ * @param {string} keepKey  the snapshot just written (`swapStorageKey`).
+ */
+export function pruneSwapSnapshots(storage, hub, dir, keepKey) {
+  try {
+    if (!storage) return;
+    const prefix = `bb_sched_${hub}_${dir}_`;
+    // Collect first: removing while indexing shifts the keys under the loop.
+    const stale = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key && key !== keepKey && key.startsWith(prefix)) stale.push(key);
+    }
+    for (const key of stale) storage.removeItem(key);
+  } catch {
+    /* storage unavailable or full: nothing to bound */
+  }
 }
 
 /**

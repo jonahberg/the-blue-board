@@ -17,6 +17,7 @@ import {
   describeBoardCondition,
   formatBoardAsOf,
   hubTzAbbrev,
+  pruneSwapSnapshots,
   retryDelayMs,
   serverClockOffsetSec,
   shouldAutoScroll,
@@ -33,9 +34,56 @@ describe('cache + storage keys are the shipped strings', () => {
     expect(aggCacheKey('ORD', 'departures', 1757649600)).toBe('agg-ORD-departures-1757649600');
   });
 
-  it('swap snapshot key uses underscores and a signed day offset', () => {
-    expect(swapStorageKey('ORD', 'departures', 0)).toBe('bb_sched_ORD_departures_0');
-    expect(swapStorageKey('DEN', 'arrivals', -1)).toBe('bb_sched_DEN_arrivals_-1');
+  it("swap snapshot key uses underscores and the board's start of hub-local day", () => {
+    expect(swapStorageKey('ORD', 'departures', 1765519200)).toBe('bb_sched_ORD_departures_1765519200');
+    expect(swapStorageKey('DEN', 'arrivals', 1765436400)).toBe('bb_sched_DEN_arrivals_1765436400');
+  });
+});
+
+describe('swap snapshots stay bounded (pruneSwapSnapshots)', () => {
+  /** A Storage stand-in with the enumeration API (length, key) the prune needs. */
+  function memoryStorage(initial = {}) {
+    const map = new Map(Object.entries(initial));
+    return {
+      get length() {
+        return map.size;
+      },
+      key: (i) => [...map.keys()][i] ?? null,
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+      keys: () => [...map.keys()].sort(),
+    };
+  }
+
+  it("removes this hub and direction's other days and the old offset keys, and nothing else", () => {
+    const keep = swapStorageKey('ORD', 'departures', 1765519200);
+    const storage = memoryStorage({
+      [keep]: '{}',
+      [swapStorageKey('ORD', 'departures', 1765432800)]: '{}',
+      bb_sched_ORD_departures_0: '{}',
+      'bb_sched_ORD_departures_-1': '{}',
+      bb_sched_ORD_departures_1: '{}',
+      bb_sched_ORD_arrivals_0: '{}',
+      bb_sched_DEN_departures_0: '{}',
+      bb_sched_preload_ts: '1',
+      bb_watched_flights: '[]',
+    });
+    pruneSwapSnapshots(storage, 'ORD', 'departures', keep);
+    expect(storage.keys()).toEqual(
+      [keep, 'bb_sched_ORD_arrivals_0', 'bb_sched_DEN_departures_0', 'bb_sched_preload_ts', 'bb_watched_flights'].sort(),
+    );
+  });
+
+  it('never throws on a storage that fails or cannot enumerate', () => {
+    const throwing = {
+      get length() {
+        throw new Error('SecurityError');
+      },
+    };
+    expect(() => pruneSwapSnapshots(throwing, 'ORD', 'departures', 'k')).not.toThrow();
+    expect(() => pruneSwapSnapshots({ getItem: () => null }, 'ORD', 'departures', 'k')).not.toThrow();
+    expect(() => pruneSwapSnapshots(null, 'ORD', 'departures', 'k')).not.toThrow();
   });
 });
 
