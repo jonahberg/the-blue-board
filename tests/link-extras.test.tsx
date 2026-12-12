@@ -103,6 +103,32 @@ describe('a tab the visitor picks drops the link extras', () => {
   });
 });
 
+describe('a tab change that changes nothing leaves the link alone', () => {
+  it('/?hub=ORD&utm_source=hubpage: the Live view centring on the hub (focusOn → Live) keeps the link', () => {
+    mountAt('/?hub=ORD&utm_source=hubpage');
+    expect(ui!.tab).toBe('live');
+    // The Live view's own deep-link effect centres the map, which asks for the Live tab again.
+    act(() => ui!.focusOn(41.97, -87.9));
+    // The query is the link's; the hash is written as the live site writes it.
+    expect(address()).toBe('/?hub=ORD&utm_source=hubpage#live');
+    expect(readLiveHubDeepLink(['ORD'])).toBe('ORD');
+  });
+
+  it('tapping the tab already showing (the phone tab bar does) leaves the address unchanged', () => {
+    mountAt('/?tab=schedule&hub=ewr');
+    expect(address()).toBe('/?tab=schedule&hub=ewr#schedule');
+    act(() => ui!.setTab('schedule'));
+    expect(address()).toBe('/?tab=schedule&hub=ewr#schedule');
+  });
+
+  it('picking another tab after that still drops the link extras', () => {
+    mountAt('/?tab=schedule&hub=ewr');
+    act(() => ui!.setTab('schedule'));
+    act(() => ui!.setTab('weather'));
+    expect(address()).toBe('/#weather');
+  });
+});
+
 describe('while the dashboard lands, the address stays as the link wrote it', () => {
   it('/?tab=schedule&hub=ewr still names the board it opened', () => {
     mountAt('/?tab=schedule&hub=ewr');

@@ -217,6 +217,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
 
   const setTab = useCallback(
     (id: TabId, options?: { hash?: boolean; scrollTo?: string }) => {
+      // The tab showing (or last asked for) before this call, read before it is overwritten.
+      const previousTab = latestTab.current;
       setTabState(id);
       latestTab.current = id;
       if (countingTabs.current) trackTabOpen(id);
@@ -228,12 +230,15 @@ export function UiProvider({ children }: { children: ReactNode }) {
       // While the dashboard lands, the address stays as the link wrote it, plus the hash: the views
       // still read it (the Live view's `?hub=`). After that, a tab the visitor picks drops the link
       // extras, as a followed link does, so a reload or a copied link opens the tab showing rather
-      // than the one `?tab=` named. The flight link stays (`FLIGHT_LINK_PARAMS`).
+      // than the one `?tab=` named. The flight link stays (`FLIGHT_LINK_PARAMS`). Only a real change
+      // of tab does this: asking for the tab already showing (the phone tab bar's current tab, the
+      // Live view centring on a linked hub through `focusOn`) keeps the link, as before.
       if (options?.hash !== false && typeof window !== 'undefined') {
         try {
-          const address = landed.current
-            ? addressAfterFollow(window.location, TAB_HASHES[id], { keep: FLIGHT_LINK_PARAMS })
-            : `${window.location.pathname}${window.location.search}${TAB_HASHES[id]}`;
+          const address =
+            landed.current && id !== previousTab
+              ? addressAfterFollow(window.location, TAB_HASHES[id], { keep: FLIGHT_LINK_PARAMS })
+              : `${window.location.pathname}${window.location.search}${TAB_HASHES[id]}`;
           window.history.replaceState(null, '', address);
         } catch {
           // A browser that refuses history calls (Safari past its rate limit) keeps the old
