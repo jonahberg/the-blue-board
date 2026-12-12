@@ -11,7 +11,8 @@
  *    into an airframe (seat config, WiFi, IFE).
  *  - `starlink.tails` — a Set, because the map recolours every marker against it on each
  *    poll. When `/api/starlink-data` fails we fall back to the static `/data/starlink.json`
- *    roster and mark the tier `degraded`: in that state the Starlink filter and the
+ *    roster and mark the tier `degraded`, as we do when the endpoint itself answers with that
+ *    same file (`servedFrom: 'static'`): in that state the Starlink filter and the
  *    "confirmed" badge must not claim more than the fallback can support.
  *  - `loadFailed` — the fleet panels show a retry state rather than an empty table.
  *  - `expressDb` / `expressByReg` — the United Express fleet (`/api/express-fleet` joined with
@@ -35,6 +36,7 @@ import { buildExpressFleet, indexExpressFleet } from '@/lib/express-fleet.js';
 import { applyStarlinkWifiOverlay } from '@/lib/fleet-utils.js';
 import { indexSpecialAircraft } from '@/lib/special-aircraft.js';
 import { applyVerifiedStarlinkOverrides } from '@/lib/starlink-overrides.js';
+import { starlinkRosterDegraded } from '@/lib/starlink-roster.js';
 import {
   fetchExpressFleet,
   fetchFleetDb,
@@ -191,7 +193,9 @@ export function FleetProvider({ children }: { children: ReactNode }) {
           // Schedules sent inline came in this same response, so they share its sync.
           flightsSyncedAt: inline ? (data.syncedAt ?? null) : current.flightsSyncedAt,
           flightsServedFrom: inline ? (data.servedFrom ?? null) : current.flightsServedFrom,
-          degraded: false,
+          // The endpoint's last resort is the committed roster file, the same one the fallback
+          // below loads: degraded too, so nothing shows it as current.
+          degraded: starlinkRosterDegraded(data.servedFrom),
         }));
       } else {
         try {

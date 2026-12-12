@@ -226,6 +226,20 @@ export function freshnessAgo(lastUpdated, now = Date.now()) {
 export const STARLINK_SCHEDULE_STALE_MS = 6 * 60 * 60 * 1000;
 
 /**
+ * Whether a roster `/api/starlink-data` answered with is the degraded tier: `'static'` is the
+ * roster file committed in the repository, served when the tracker and the stored snapshot both
+ * failed. It is the same file the page's own fallback loads when the endpoint fails outright
+ * (state/fleet.tsx), carries no sync time and no schedules, and may be weeks old, so the page
+ * treats it the same way: the tab says it is an older saved roster, and nothing claims it is live.
+ * A "-stale" tier is our own recent sync and is not degraded.
+ * @param {string|null|undefined} servedFrom
+ * @returns {boolean}
+ */
+export function starlinkRosterDegraded(servedFrom) {
+  return servedFrom === 'static';
+}
+
+/**
  * Whether the served schedule is stale, and how old it is in words.
  * @param {{syncedAt?: string|null, servedFrom?: string|null, nowMs?: number}} input
  * @returns {{ago: string|null, stale: boolean}}

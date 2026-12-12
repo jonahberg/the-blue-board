@@ -74,7 +74,7 @@ import { useFleet } from '../state/fleet';
 import { useNow } from '../state/hooks';
 import { usePrefs } from '../state/prefs';
 import { useUi } from '../state/ui';
-import { DeparturesBoard, BOARD_UNAVAILABLE_NOTE } from './starlink/DeparturesBoard';
+import { DeparturesBoard, BOARD_DEGRADED_NOTE, BOARD_UNAVAILABLE_NOTE } from './starlink/DeparturesBoard';
 import type { WindowHours } from './starlink/DeparturesBoard';
 import { makeIsStarlinkFlight } from './live/starlink-match';
 import { IndustryStrip } from './starlink/IndustryStrip';
@@ -562,7 +562,11 @@ export default function StarlinkView() {
         />
       ) : (
         <p className="text-xs text-muted-foreground" id="sl-board-note" aria-live="polite">
-          {flightsLoading ? 'Loading the hub departures board…' : BOARD_UNAVAILABLE_NOTE}
+          {flightsLoading
+            ? 'Loading the hub departures board…'
+            : starlink.degraded
+              ? BOARD_DEGRADED_NOTE
+              : BOARD_UNAVAILABLE_NOTE}
         </p>
       )}
 
