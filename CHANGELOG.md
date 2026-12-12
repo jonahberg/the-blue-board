@@ -11,6 +11,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 ### Changed
 - **The "Stay in the loop" pop-up is now a one-line strip under the board.** It arrives at the moment the pop-up used to open: after the same amount of use, once the page has been quiet for 3 seconds, with no dialog or panel open and the tab in view. The sign-up form opens only when a visitor taps "Get updates". Nothing covers the board any more.
 - **Arriving counts as asking.** When the strip arrives it stores what closing the pop-up stored, so it stays away for 30 days, as the pop-up did.
+- **A visitor who left the page with the pop-up still open is no longer asked again soon.** The pop-up stored nothing until it was closed, so it could open again on a later visit. Of its 252 opens in the 30 days to Dec 8, 165 were closed and 8 ended in a sign-up, which leaves up to 79 that ended that way. The strip stores on arrival, so that visitor now gets the email ask once in 30 days and the money strip on the other visits.
 - **Both strips' buttons are outline buttons, not filled blue,** and both strips sit in one shared band of the same height (`src/app/features/engagement-band.ts`).
 - **Closing the sign-up form with Escape returns focus to "Get updates".** After a sign-up, focus goes to "Find a flight".
 - **`email_prompt` analytics:** `shown` now means the strip arrived (it was the pop-up opening), a new `open` means its button was tapped, `later` is the strip's ✕ (it was the pop-up's close), `submit` is unchanged. `waitlist_strip` no longer fires. Sign-ups through the strip are stored with the source `deep-use`.
@@ -18,7 +19,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ### Unchanged
 - **The money strip,** apart from its outline button and the shared band. When it appears, what it stores and its `donate_prompt` events are as they were.
-- **How often each ask appears.** A daily reader who ignores both sees the money strip 29 times and the email ask once in 30 days, before and after. The 60/40 split, one ask per visit, the 30 days after a ✕, the 90 days after a tap on the money button, and every other support link (header, flight page, landed toast) are as they were.
+- **How often each ask appears, for a reader who closed the pop-up.** A daily reader who closed the pop-up, and now leaves the strip alone, sees the money strip 29 times and the email ask once in 30 days, before and after. (The one visitor for whom it differs is under Changed: one who left with the pop-up still open.) The 60/40 split, one ask per visit, the 30 days after a ✕, the 90 days after a tap on the money button, and every other support link (header, flight page, landed toast) are as they were.
 
 ### Removed
 - **`EmailPrompt.tsx`,** the component that opened the pop-up by itself.
