@@ -32,7 +32,29 @@ const FEED = {
   '3a1b2d': row('UA456', 'N27213', 39.8, -104.7),
 };
 
-const ctl = vi.hoisted(() => ({ statsThrows: false }));
+const ctl = vi.hoisted(() => ({ statsThrows: false, overlayScriptMissing: false }));
+
+// One overlay from each of the dashboard's two overlay blocks, switchable to fail as a script file
+// that did not load does (a new version went out while the page was open).
+const OVERLAY_SCRIPT_MISSING = 'Failed to fetch dynamically imported module: https://theblueboard.co/_astro/Overlay.OLDHASH.js';
+vi.mock('../src/app/features/BriefSheet', async (importOriginal) => {
+  const real = (await importOriginal<typeof import('../src/app/features/BriefSheet')>()).default;
+  return {
+    default: function MaybeMissingBriefSheet() {
+      if (ctl.overlayScriptMissing) throw new TypeError(OVERLAY_SCRIPT_MISSING);
+      return real();
+    },
+  };
+});
+vi.mock('../src/app/features/DisclaimerDialog', async (importOriginal) => {
+  const real = (await importOriginal<typeof import('../src/app/features/DisclaimerDialog')>()).default;
+  return {
+    default: function MaybeMissingDisclaimerDialog() {
+      if (ctl.overlayScriptMissing) throw new TypeError(OVERLAY_SCRIPT_MISSING);
+      return real();
+    },
+  };
+});
 
 // A switch, not a replacement: the real StatsView renders unless a test asks it to crash.
 vi.mock('../src/app/views/StatsView', async (importOriginal) => {
@@ -105,6 +127,8 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   ctl.statsThrows = false;
+  ctl.overlayScriptMissing = false;
+  sessionStorage.clear();
   consoleErrors.length = 0;
 });
 
@@ -168,6 +192,27 @@ describe('<Dashboard/> smoke', () => {
     expect(screen.queryByText(/The dashboard hit an error/)).toBeNull();
 
     // The rest of the island still works: another tab renders normally.
+    const sources = await openTab('Sources');
+    expect(sources.panel.textContent).not.toMatch(/hit an error/);
+  }, 20000);
+
+  it('an overlay whose script file failed to load takes nothing down: the dashboard stays up', async () => {
+    // The one reload for a failed script load was already tried this session (src/lib/chunk-reload.js),
+    // so what is left is the overlays' own boundary, which renders nothing.
+    sessionStorage.setItem('bb_chunk_reload', '1');
+    ctl.overlayScriptMissing = true;
+    await act(async () => {
+      render(<Dashboard />);
+    });
+    await vi.waitFor(() => expect(consoleErrors.some((e) => e.includes('[ErrorBoundary]'))).toBe(true));
+
+    // One catch per overlay block: each has its own boundary.
+    await vi.waitFor(() =>
+      expect(consoleErrors.filter((e) => e.includes('[ErrorBoundary] The overlays crashed'))).toHaveLength(2),
+    );
+    expect(screen.queryByText(/The dashboard hit an error/)).toBeNull();
+    expect(consoleErrors.some((e) => e.includes('[ErrorBoundary] The dashboard crashed'))).toBe(false);
+    // The tabs still work.
     const sources = await openTab('Sources');
     expect(sources.panel.textContent).not.toMatch(/hit an error/);
   }, 20000);

@@ -3,6 +3,11 @@
  * unmounts the whole island and leaves the visitor on a black page (the v1.8.0 map-focus crash,
  * Sep 26 2026). Each tab gets its own boundary so a broken view is contained to that tab, and
  * the whole dashboard gets an outer one so an overlay failure still leaves a way back.
+ *
+ * A script file that failed to load (a tab or overlay chunk gone after a new version went out, or
+ * a network drop) is the one error a page load fixes and "Try again" never can, because React keeps
+ * the failed load. For it, any boundary reloads the page once per tab session
+ * (`reloadOnceForChunkError`, src/lib/chunk-reload.js); a second failure gets the error screen.
  */
 
 import { Component } from 'react';
@@ -10,10 +15,18 @@ import type { ErrorInfo, ReactNode } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { isChunkLoadError, reloadOnceForChunkError } from '@/lib/chunk-reload.js';
+import { safeSessionStorage } from '../state/storage';
 
 type Props = {
   /** What broke, for the message: "This tab", "The dashboard". */
   scope: string;
+  /**
+   * The overlays' boundary: a script file that failed to load renders nothing instead of the error
+   * screen, so one missing overlay does not take the dashboard down. Any other error goes on to
+   * the boundary above, as it did before this boundary existed.
+   */
+  quiet?: boolean;
   children: ReactNode;
 };
 
@@ -29,12 +42,17 @@ export class ErrorBoundary extends Component<Props, State> {
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // Surfaces in the browser console (and any error tooling) instead of vanishing silently.
     console.error(`[ErrorBoundary] ${this.props.scope} crashed:`, error, info.componentStack);
+    reloadOnceForChunkError(error, safeSessionStorage(), () => window.location.reload());
   }
 
   private reset = () => this.setState({ error: null });
 
   render() {
     if (!this.state.error) return this.props.children;
+    if (this.props.quiet) {
+      if (isChunkLoadError(this.state.error)) return null;
+      throw this.state.error;
+    }
     return (
       <div className="p-4">
         <Alert variant="destructive">
