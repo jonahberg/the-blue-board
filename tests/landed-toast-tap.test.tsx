@@ -86,6 +86,15 @@ describe('the landed toast remembers a tap on its link', () => {
     expect(toastLink()).toBeNull();
   });
 
+  it('a middle-click (opening the link in a new tab) counts as a tap; a right-click does not', async () => {
+    await landed();
+    fireEvent(toastLink()!, new MouseEvent('auxclick', { bubbles: true, button: 2 }));
+    expect(localStorage.getItem('bb-bmac-tapped')).toBeNull();
+    const tappedAt = Date.now();
+    fireEvent(toastLink()!, new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    expect(Number(localStorage.getItem('bb-bmac-tapped'))).toBe(tappedAt);
+  });
+
   it('asks again once the 90 days are over', async () => {
     localStorage.setItem('bb-bmac-tapped', String(NOW - 91 * DAY));
     await landed();
