@@ -4,6 +4,14 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.16] - 2026-12-12
+
+**A donor's name now shows on the day their gift covers.**
+
+### Fixed
+- **A gift that covers a full day is shown under its donor's name.** The support page says a name added at checkout shows on the day you cover. Each day used to be paid from the oldest money first, so once an earlier gift had left a few dollars over, the next full-day gift read "2 supporters" instead of its donor's name, and so did every full-day gift after it. A gift's own money now pays for its own days first. Older leftover money waits until leftovers add up to a day, and that day still reads "N supporters".
+- **Which days are covered does not change.** For any history of gifts the same dates are covered, the same number of them, with the same amount left over. Only whose name is on a day can differ (`allocateDays` in `src/lib/cover-a-day.js`).
+
 ## [1.37.13] - 2026-12-10
 
 **The email pop-up no longer opens by itself. It is now a one-line strip under the board.**
