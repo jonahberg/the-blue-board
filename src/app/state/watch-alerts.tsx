@@ -23,6 +23,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { findLiveFlight } from '@/lib/my-flights.js';
+import { holdsPushSubscription } from '@/lib/push-held.js';
 import {
   applyWatchChanges,
   evaluateWatchObservation,
@@ -83,28 +84,40 @@ export function WatchAlertsProvider({ children }: { children: ReactNode }) {
       const what = kind === 'delay' ? `Delayed ${obs.delayMin} min` : obs.text;
       const was = kind === 'status' && entry.status ? ` (was: ${entry.status})` : '';
       const message = `🔔 ${obs.flight}${route ? ` ${route}` : ''}: ${what}${was}`;
-      if (typeof document !== 'undefined' && document.hidden) {
-        // Not visible — the browser's own notification is the only channel that reaches
-        // someone who has tabbed away from a flight they are waiting on.
-        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          try {
-            const notification = new Notification('The Blue Board', {
-              body: `${obs.flight}: ${what}${was}`,
-              icon: '/icons/icon-192.png',
-              tag: `bb-watch-${obs.flight}`,
-              data: { flight: obs.flight },
-            });
-            notification.onclick = () => {
-              window.focus();
-              select({ kind: 'ident', ident: obs.flight });
-            };
-          } catch {
-            /* a notification that cannot be shown must never break a load */
-          }
-        }
-      } else {
+      const showInPage = () => {
         setAlert({ message, key: Date.now() });
         announce(message);
+      };
+      if (typeof document !== 'undefined' && document.hidden) {
+        // Not visible — the browser's own notification is the only channel that reaches
+        // someone who has tabbed away from a flight they are waiting on. When this browser
+        // holds a push subscription, the server's push is that notification: a second one
+        // from the tab, under another tag, would show the same event twice. The banner is
+        // set instead, for when they come back.
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          void holdsPushSubscription(typeof navigator !== 'undefined' ? navigator : undefined).then((held) => {
+            if (held) {
+              showInPage();
+              return;
+            }
+            try {
+              const notification = new Notification('The Blue Board', {
+                body: `${obs.flight}: ${what}${was}`,
+                icon: '/icons/icon-192.png',
+                tag: `bb-watch-${obs.flight}`,
+                data: { flight: obs.flight },
+              });
+              notification.onclick = () => {
+                window.focus();
+                select({ kind: 'ident', ident: obs.flight });
+              };
+            } catch {
+              /* a notification that cannot be shown must never break a load */
+            }
+          });
+        }
+      } else {
+        showInPage();
       }
       // Inventory §12: a watched flight LANDING is the one moment the donation ask is made —
       // only on a real transition into landed (never a re-statement, never a presumed

@@ -101,3 +101,67 @@ describe('in-tab watch alerts from the My Flights polling path', () => {
     expect((JSON.parse(localStorage.getItem(KEY) || '[]') as WatchedFlight[])[0].status).toBe('Landed');
   });
 });
+
+describe('a hidden tab: one operating-system notification per alert, not two', () => {
+  let shown: { title: string; options: NotificationOptions }[];
+  let subscription: object | null;
+
+  beforeEach(() => {
+    shown = [];
+    subscription = null;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    vi.stubGlobal(
+      'Notification',
+      class {
+        static permission = 'granted';
+        onclick: (() => void) | null = null;
+        constructor(title: string, options: NotificationOptions) {
+          shown.push({ title, options });
+        }
+      },
+    );
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration: async () => ({ pushManager: { getSubscription: async () => subscription } }) },
+    });
+  });
+  afterEach(() => {
+    delete (document as { hidden?: boolean }).hidden;
+    delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+    vi.unstubAllGlobals();
+  });
+
+  async function mount() {
+    const handle: { current: WatchAlertsValue | null } = { current: null };
+    await act(async () => {
+      render(
+        <WatchProvider>
+          <WatchAlertsProvider>
+            <Probe into={handle} />
+          </WatchAlertsProvider>
+        </WatchProvider>,
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return handle;
+  }
+
+  it('leaves it to the server push when this browser holds a push subscription, and keeps the in-page banner', async () => {
+    subscription = { endpoint: 'https://push.example/x' };
+    const handle = await mount();
+    expect(shown).toHaveLength(0);
+    expect(handle.current?.alert?.message).toBe('🔔 UA2059 ROC→ORD: Landed (was: En Route)');
+    expect(ui.announce).toHaveBeenCalledWith('🔔 UA2059 ROC→ORD: Landed (was: En Route)');
+    expect(ui.showBmacToast).toHaveBeenCalledWith('UA2059');
+  });
+
+  it('shows its own notification when this browser holds no push subscription', async () => {
+    const handle = await mount();
+    expect(shown).toHaveLength(1);
+    expect(shown[0].options.body).toBe('UA2059: Landed (was: En Route)');
+    expect(shown[0].options.tag).toBe('bb-watch-UA2059');
+    expect(handle.current?.alert).toBeNull();
+  });
+});
