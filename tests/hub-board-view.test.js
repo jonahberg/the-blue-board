@@ -14,7 +14,6 @@ import {
   hubBoardRows,
   hubBoardStamp,
   hubBoardTruth,
-  heldHubBoardTruth,
 } from '../src/lib/hub-board-view.js';
 import { STATUS_PILL, delayToneClass as dashboardDelayTone } from '../src/app/views/schedule/tone';
 import {
@@ -376,95 +375,38 @@ describe("a hub page row's flight number opens that row's leg", () => {
   });
 });
 
-// Dec 2026: the number of flights that have left a hub on a day cannot go down, but one answer can
-// carry fewer untimed departures than the one before it (a cold instance served it without the live
-// feed's sightings, or a flight number's sighting moved on to its second leg). The page holds the
-// departed figure it has printed for that hub and board day; everything else is the newest answer's.
-describe('heldHubBoardTruth', () => {
-  const otherParts = (truth) => {
-    const { departed: _departed, ...rest } = truth;
-    return rest;
+// Two rare cases where an answer says fewer departed than the one before it. The page prints each
+// answer's own figure, so the line can dip by those flights for one refresh, or until the provider
+// records their times. No hold is applied: holding the highest printed figure produced lines no
+// answer says (more departed than scheduled, a flight both departed and presumed, a flight kept as
+// departed after the provider moved it back to delayed). See src/scripts/hub-board.ts renderTruth.
+describe('the departed figure is each answer\'s own, even where it dips', () => {
+  const expectEachAnswerAsIs = (answers) => {
+    for (const payload of answers) {
+      const truth = hubBoardTruth(payload);
+      expect(truth.departed).toBe(payload.totals.departed + payload.totals.untimed);
+      expect(truth.otp).toBe(payload.totals.departed > 0 ? payload.totals.otp : null);
+    }
   };
-  /** The page's sequence of lines: what it prints, beside what the answer alone says. */
-  const walk = (answers) => {
-    let held = null;
-    return answers.map((payload) => {
-      const out = heldHubBoardTruth(held, payload);
-      held = out.held;
-      return { payload, held, printed: out.truth, unheld: hubBoardTruth(payload) };
-    });
-  };
-  const expectHeldRun = (run) => {
-    let previous = -1;
-    run.forEach(({ printed, unheld }, k) => {
-      expect(printed.departed, `step ${k}`).toBeGreaterThanOrEqual(previous);
-      expect(printed.departed, `step ${k}`).toBeGreaterThanOrEqual(unheld.departed);
-      // The scheduled count, on-time share, canceled and presumed counts are the newest answer's.
-      expect(otherParts(printed), `step ${k}`).toEqual(otherParts(unheld));
-      previous = printed.departed;
-    });
-  };
+  const dips = (answers) =>
+    answers.filter((p, k) => k > 0 && hubBoardTruth(p).departed < hubBoardTruth(answers[k - 1]).departed).length;
 
-  it('a first answer, and one without the untimed count, print exactly as the unheld line', () => {
-    const payload = payloadFor(ordBoard());
-    expect(heldHubBoardTruth(null, payload).truth).toEqual(hubBoardTruth(payload));
-    const cached = payloadFor(ordBoard());
-    delete cached.totals.untimed;
-    expect(heldHubBoardTruth(null, cached).truth).toEqual(hubBoardTruth(cached));
-    expect(heldHubBoardTruth(null, cached).truth.departed).toBe(cached.totals.departed);
-    expect(heldHubBoardTruth(null, payload).held).toEqual({ hub: 'ORD', dayStart: ORD_DAY_START, departed: 3 });
-  });
-
-  it('holds through one answer served without the live-feed overlay, then follows the answers again', () => {
+  it('an answer built without the live feed\'s sightings (a cold instance) prints its own, lower figure', () => {
     const plan = morningPlan();
     const coldAt = cst('09:00');
-    const run = walk(MORNING_STEPS.map((nowSec) => morningAnswer(plan, nowSec, { overlay: nowSec !== coldAt })));
+    const answers = MORNING_STEPS.map((nowSec) => morningAnswer(plan, nowSec, { overlay: nowSec !== coldAt }));
+    expectEachAnswerAsIs(answers);
     const k = MORNING_STEPS.indexOf(coldAt);
-    // The case happens: that answer alone says fewer departed than the one before it.
-    expect(run[k].unheld.departed).toBeLessThan(run[k - 1].unheld.departed);
-    expect(run[k].printed.departed).toBe(run[k - 1].printed.departed);
-    expectHeldRun(run);
-    // The next answer is past the held figure again, and the page prints the answers from there on.
-    expect(run[k + 1].unheld.departed).toBeGreaterThanOrEqual(run[k].printed.departed);
-    for (const step of run.slice(k + 1)) expect(step.printed).toEqual(step.unheld);
+    expect(hubBoardTruth(answers[k]).departed).toBeLessThan(hubBoardTruth(answers[k - 1]).departed);
+    expect(dips(answers)).toBe(1); // that one answer; the next is back above it
+    expect(hubBoardTruth(answers[k + 1]).departed).toBeGreaterThanOrEqual(hubBoardTruth(answers[k - 1]).departed);
   });
 
-  it('holds a flight whose number has moved on to its second leg', () => {
-    const run = walk(MORNING_STEPS.map((nowSec) => morningAnswer(morningPlan({ secondLeg: true }), nowSec)));
-    // The case happens: UA306's sighting moves to IAH-BOS, its ORD row falls back to presumed.
-    const dips = run.filter((step, k) => k > 0 && step.unheld.departed < run[k - 1].unheld.departed);
-    expect(dips.length).toBeGreaterThan(0);
-    expectHeldRun(run);
-  });
-
-  it('starts again when the board day changes, and is never carried to another hub', () => {
-    const today = payloadFor(ordBoard()); // ORD, today's board, 3 departed
-    const held = { hub: 'ORD', dayStart: ORD_DAY_START, departed: 40 };
-    expect(heldHubBoardTruth(held, today).truth.departed).toBe(40);
-    const nextDay = { ...today, dayStart: ORD_TOMORROW_START };
-    expect(heldHubBoardTruth(held, nextDay)).toEqual({
-      truth: hubBoardTruth(nextDay),
-      held: { hub: 'ORD', dayStart: ORD_TOMORROW_START, departed: 3 },
-    });
-    expect(heldHubBoardTruth({ ...held, hub: 'DEN' }, today).truth).toEqual(hubBoardTruth(today));
-    // A morning run straight after a held 200 from the day before is the new day's figures.
-    const yesterday = { ...today, dayStart: ORD_DAY_START - 86400, totals: { ...today.totals, departed: 200 } };
-    const run = walk([yesterday, ...MORNING_STEPS.slice(0, 30).map((t) => morningAnswer(morningPlan(), t))]);
-    expect(run[0].printed.departed).toBe(200 + today.totals.untimed);
-    for (const step of run.slice(1)) expect(step.printed).toEqual(step.unheld);
-    expect(run[1].printed.departed).toBeLessThan(200);
-  });
-
-  it('holds nothing for an answer that does not say which hub and day its board is', () => {
-    const payload = payloadFor(ordBoard());
-    const held = { hub: 'ORD', dayStart: ORD_DAY_START, departed: 40 };
-    for (const undated of [{ ...payload, dayStart: null }, { ...payload, hub: '' }]) {
-      expect(heldHubBoardTruth(held, undated)).toEqual({ truth: hubBoardTruth(undated), held: null });
-    }
-  });
-
-  it('keeps what it held through an answer with no board to print', () => {
-    const held = { hub: 'ORD', dayStart: ORD_DAY_START, departed: 40 };
-    expect(heldHubBoardTruth(held, { status: 'empty', totals: null })).toEqual({ truth: null, held });
+  it('a flight number whose sighting moves on to its second leg leaves the figure, one lower', () => {
+    const plan = morningPlan({ secondLeg: true });
+    const answers = MORNING_STEPS.map((nowSec) => morningAnswer(plan, nowSec));
+    expectEachAnswerAsIs(answers);
+    // UA306's sighting moves to IAH-BOS and its ORD row falls back to presumed: one dip.
+    expect(dips(answers)).toBeGreaterThan(0);
   });
 });

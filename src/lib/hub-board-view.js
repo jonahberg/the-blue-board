@@ -131,38 +131,6 @@ export function hubBoardTruth(payload) {
 }
 
 /**
- * @typedef {{hub: string, dayStart: number, departed: number}} HeldDeparted
- *   The departed figure a page has printed for one hub's board day.
- */
-
-/**
- * The board truth as the page prints it: the newest answer's, except that the departed figure never
- * goes below the highest this page has already printed for the same hub and board day (Dec 2026).
- *
- * The flights that have left a hub on a day cannot go down, but one answer can carry fewer untimed
- * departures than the one before it: a cold instance served it without the live feed's sightings, or
- * a flight number's sighting moved on to its second leg and its first leg fell back to "presumed".
- * The day is the answer's own (`hub`, `dayStart`: the hub-local midnight of its board), never the
- * device's clock; a new day, another hub, or an answer that does not say which, starts again from the
- * answer. Only `departed` is held: everything else is the newest answer's. Pure: the page script
- * keeps `held` between calls and passes it back.
- *
- * @param {HeldDeparted|null} held  what the previous call returned as `held`, or null.
- * @param {any} payload  the /api/hub-board body.
- * @returns {{truth: ReturnType<typeof hubBoardTruth>, held: HeldDeparted|null}}
- */
-export function heldHubBoardTruth(held, payload) {
-  const truth = hubBoardTruth(payload);
-  if (!truth) return { truth, held };
-  const hub = String(payload?.hub || '');
-  const dayStart = Number(payload?.dayStart);
-  if (!hub || !Number.isFinite(dayStart) || dayStart <= 0) return { truth, held: null };
-  const sameBoardDay = !!held && held.hub === hub && held.dayStart === dayStart;
-  const departed = sameBoardDay ? Math.max(held.departed, truth.departed) : truth.departed;
-  return { truth: { ...truth, departed }, held: { hub, dayStart, departed } };
-}
-
-/**
  * @typedef {object} HubBoardViewRow
  * @property {string} key
  * @property {string} time  hub-local "HH:MM".

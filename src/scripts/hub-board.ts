@@ -15,7 +15,7 @@
  * reserved height; a failed refresh keeps the board it already has, re-cut to this clock.
  */
 
-import { HUB_BOARD_CANCELED_NOTE, heldHubBoardTruth, hubBoardRows, hubBoardStamp } from '../lib/hub-board-view.js';
+import { HUB_BOARD_CANCELED_NOTE, hubBoardRows, hubBoardStamp, hubBoardTruth } from '../lib/hub-board-view.js';
 import { replaceChildrenKeepingFocus } from './flight-link';
 
 type ViewRow = ReturnType<typeof hubBoardRows>[number];
@@ -38,9 +38,6 @@ if (root) {
   const template = q<HTMLTemplateElement>('template[data-hb-row]');
 
   let payload: Payload | null = null;
-  // The departed figure this page has printed for the answer's hub and board day: the flights that
-  // have left cannot go down, so a later answer that says fewer does not lower it (hub-board-view.js).
-  let heldDeparted: ReturnType<typeof heldHubBoardTruth>['held'] = null;
   let lastLoad = 0;
   let loading = false;
 
@@ -85,8 +82,14 @@ if (root) {
 
   const renderTruth = (p: Payload) => {
     if (!truth) return;
-    const { truth: t, held } = heldHubBoardTruth(heldDeparted, p);
-    heldDeparted = held;
+    // The line is the newest answer's alone, departed figure included. That figure can be lower than
+    // the one before it in two rare cases: an answer built without the live feed's sightings (a cold
+    // instance whose read ran out of time), or a flight number whose sighting has moved on to its
+    // second leg. No hold is applied on purpose: holding the highest figure printed (tried, Dec 2026)
+    // printed lines the answers never say, such as "11 scheduled · 13 departed" after a thinner board
+    // was written, a flight counted both departed and presumed, and a flight kept as departed after
+    // the provider moved it back to delayed.
+    const t = hubBoardTruth(p);
     truth.replaceChildren();
     if (!t) {
       truth.hidden = true;
