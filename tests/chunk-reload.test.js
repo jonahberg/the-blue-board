@@ -65,6 +65,19 @@ describe('reloadOnceForChunkError', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('does not reload while the browser says it is offline, and keeps the one reload for later', () => {
+    // Offline, the reload would only swap a page full of planes for an offline copy; the missing
+    // file gets its tab's error screen instead, as it always did.
+    const storage = fakeStorage();
+    const reload = vi.fn();
+    expect(reloadOnceForChunkError(CHROME, storage, reload, { offline: true })).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    expect(storage.getItem(CHUNK_RELOAD_KEY)).toBeNull();
+    // Back online, the next failed load still gets its one reload.
+    expect(reloadOnceForChunkError(CHROME, storage, reload, { offline: false })).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('does not reload for any other error, and records nothing', () => {
     const storage = fakeStorage();
     const reload = vi.fn();

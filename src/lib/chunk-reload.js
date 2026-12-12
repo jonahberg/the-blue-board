@@ -41,16 +41,21 @@ export function isChunkLoadError(error) {
  * Reload the page for a script file that failed to load, at most once per tab session. True when it
  * reloaded. It does not for any other error, when a reload was already tried, or when the attempt
  * cannot be recorded (no session storage, or a write that throws or does not stick): an attempt that
- * is not on record could repeat on every load.
+ * is not on record could repeat on every load. Nor while the browser says it is offline: the file
+ * is missing because the connection is, and a reload would only swap the page the visitor has (the
+ * planes already on the map) for an offline copy. Nothing is recorded then, so the one reload is
+ * still there once the connection is back.
  *
  * @param {unknown} error  what the error boundary caught.
  * @param {{getItem: (k: string) => string|null, setItem: (k: string, v: string) => void} | null} storage
  *   the tab's session storage, or null when it is unavailable.
  * @param {() => void} reload  reloads the page.
+ * @param {{offline?: boolean}} [options]  `offline`: the browser says it is offline
+ *   (`navigator.onLine === false`).
  * @returns {boolean}
  */
-export function reloadOnceForChunkError(error, storage, reload) {
-  if (!storage || !isChunkLoadError(error)) return false;
+export function reloadOnceForChunkError(error, storage, reload, { offline = false } = {}) {
+  if (offline || !storage || !isChunkLoadError(error)) return false;
   try {
     if (storage.getItem(CHUNK_RELOAD_KEY) !== null) return false;
     storage.setItem(CHUNK_RELOAD_KEY, '1');

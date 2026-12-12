@@ -7,7 +7,8 @@
  * A script file that failed to load (a tab or overlay chunk gone after a new version went out, or
  * a network drop) is the one error a page load fixes and "Try again" never can, because React keeps
  * the failed load. For it, any boundary reloads the page once per tab session
- * (`reloadOnceForChunkError`, src/lib/chunk-reload.js); a second failure gets the error screen.
+ * (`reloadOnceForChunkError`, src/lib/chunk-reload.js), never while the browser says it is
+ * offline; a second failure, or one while offline, gets the error screen.
  */
 
 import { Component } from 'react';
@@ -42,7 +43,11 @@ export class ErrorBoundary extends Component<Props, State> {
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // Surfaces in the browser console (and any error tooling) instead of vanishing silently.
     console.error(`[ErrorBoundary] ${this.props.scope} crashed:`, error, info.componentStack);
-    reloadOnceForChunkError(error, safeSessionStorage(), () => window.location.reload());
+    // Not while the browser says it is offline: the tab shows its error screen and the rest of the
+    // page (the planes already on the map) stays.
+    reloadOnceForChunkError(error, safeSessionStorage(), () => window.location.reload(), {
+      offline: typeof navigator !== 'undefined' && navigator.onLine === false,
+    });
   }
 
   private reset = () => this.setState({ error: null });

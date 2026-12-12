@@ -124,6 +124,31 @@ describe('a script file that failed to load', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('while the browser says it is offline, does not reload: the tab shows its error screen, the rest stays', async () => {
+    // The map is loaded, the connection is gone, and a tab not opened before is tapped: the
+    // service worker answers for the missing file with an error. Reloading would lose the planes.
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const View = missingScript();
+    await act(async () => {
+      render(
+        <div>
+          <p>map stays</p>
+          <ErrorBoundary scope="This tab">
+            <Suspense fallback={<p>loading</p>}>
+              <View />
+            </Suspense>
+          </ErrorBoundary>
+        </div>,
+      );
+    });
+    await vi.waitFor(() => expect(crashed('This tab')).toBe(true));
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByText('map stays')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('This tab hit an error');
+    // The one reload is still there for when the connection is back.
+    expect(sessionStorage.getItem(CHUNK_RELOAD_KEY)).toBeNull();
+  });
+
   it('any other error does not reload: the error screen, as before', () => {
     render(
       <ErrorBoundary scope="This tab">
