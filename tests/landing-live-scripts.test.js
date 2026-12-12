@@ -188,6 +188,48 @@ describe.skipIf(!hasDist)('src/scripts/hub-board.ts on /hubs/ord', () => {
     }
   });
 
+  // Dec 2026: a refresh served by a cold instance without the live feed's sightings says fewer
+  // departed than the answer before it; the page keeps the figure it printed for that board day.
+  it('a refresh that says fewer departed for the same board day leaves the figure where it was; a new day starts again', async () => {
+    mountPage('hubs/ord.html');
+    const answer = ({ live, dayStart = ORD_DAY_START }) => {
+      const seen = makeRow({ ident: 'UA200', sched: cst('14:55') });
+      if (live) seen.live = { seenAt: (NOW_SEC - 120) * 1000 };
+      return buildHubBoardPayload({
+        hub: 'ORD', timeZone: 'America/Chicago', nowSec: NOW_SEC,
+        today: { data: { flights: [seen, makeRow({ ident: 'UA201', sched: cst('16:00') })], meta: {} }, refreshedAt: NOW_SEC * 1000, dayStart, completeness: 1 },
+      });
+    };
+    const cold = answer({ live: false });
+    expect(cold.totals).toMatchObject({ departed: 0, untimed: 0 }); // the answer alone says 0
+    const fetchMock = vi.fn(async () => jsonResponse(answer({ live: true })));
+    vi.stubGlobal('fetch', fetchMock);
+    await import('../src/scripts/hub-board.ts');
+    await vi.waitFor(() => expect(board().dataset.state).toBe('live'));
+    const truth = () => textAt(board().querySelector('[data-hb-truth]'), 360);
+    const firstPill = () => board().querySelector('[data-hb-list] > li [data-f="pill"]').textContent;
+    expect(truth()).toBe('Today: 2 scheduled · 1 departed · no on-time share yet · 0 canceled');
+    expect(firstPill()).toBe('Departed');
+
+    const refresh = async (next, untilPill) => {
+      fetchMock.mockImplementation(async () => jsonResponse(next));
+      vi.setSystemTime(Date.now() + 2 * 60 * 1000);
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.waitFor(() => expect(firstPill()).toBe(untilPill)); // the new answer is painted
+    };
+    await refresh(cold, 'Expected');
+    // The rows are the newest answer's; the departed figure is the one already printed.
+    expect(truth()).toBe('Today: 2 scheduled · 1 departed · no on-time share yet · 0 canceled');
+
+    await refresh(answer({ live: true, dayStart: ORD_DAY_START + 86400 }), 'Departed');
+    await refresh(answer({ live: false, dayStart: ORD_DAY_START + 86400 }), 'Expected');
+    // Held within the new day too, from that day's own first answer, never from the day before.
+    expect(truth()).toBe('Today: 2 scheduled · 1 departed · no on-time share yet · 0 canceled');
+    await refresh(answer({ live: false, dayStart: ORD_DAY_START + 2 * 86400 }), 'Expected');
+    await vi.waitFor(() => expect(truth()).toBe('Today: 2 scheduled · 0 departed · no on-time share yet · 0 canceled'));
+  });
+
   it('a failed refresh keeps the board on screen, re-cut to the page’s own clock', async () => {
     mountPage('hubs/ord.html');
     const fetchMock = vi.fn(async () => jsonResponse(okPayload()));

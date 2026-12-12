@@ -15,7 +15,7 @@
  * reserved height; a failed refresh keeps the board it already has, re-cut to this clock.
  */
 
-import { HUB_BOARD_CANCELED_NOTE, hubBoardRows, hubBoardStamp, hubBoardTruth } from '../lib/hub-board-view.js';
+import { HUB_BOARD_CANCELED_NOTE, heldHubBoardTruth, hubBoardRows, hubBoardStamp } from '../lib/hub-board-view.js';
 import { replaceChildrenKeepingFocus } from './flight-link';
 
 type ViewRow = ReturnType<typeof hubBoardRows>[number];
@@ -38,6 +38,9 @@ if (root) {
   const template = q<HTMLTemplateElement>('template[data-hb-row]');
 
   let payload: Payload | null = null;
+  // The departed figure this page has printed for the answer's hub and board day: the flights that
+  // have left cannot go down, so a later answer that says fewer does not lower it (hub-board-view.js).
+  let heldDeparted: ReturnType<typeof heldHubBoardTruth>['held'] = null;
   let lastLoad = 0;
   let loading = false;
 
@@ -82,7 +85,8 @@ if (root) {
 
   const renderTruth = (p: Payload) => {
     if (!truth) return;
-    const t = hubBoardTruth(p);
+    const { truth: t, held } = heldHubBoardTruth(heldDeparted, p);
+    heldDeparted = held;
     truth.replaceChildren();
     if (!t) {
       truth.hidden = true;

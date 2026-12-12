@@ -14,6 +14,7 @@ import {
   hubBoardRows,
   hubBoardStamp,
   hubBoardTruth,
+  heldHubBoardTruth,
 } from '../src/lib/hub-board-view.js';
 import { STATUS_PILL, delayToneClass as dashboardDelayTone } from '../src/app/views/schedule/tone';
 import {
@@ -35,6 +36,82 @@ const payloadFor = (board, nowSec = NOW_SEC, extra = {}) =>
     today: { data: board, refreshedAt: nowSec * 1000, dayStart: ORD_DAY_START, completeness: 1 },
     ...extra,
   });
+
+// ── A morning at ORD in two-minute steps, through the real pipeline ──
+// The stored snapshot (refreshed every 90 minutes, recording departure times only for flights that
+// left ten minutes before it was taken), the live feed's sightings over it (applySightingsToBoard,
+// as /api/hub-board serves it), then buildHubBoardPayload.
+const MORNING_DESTS = ['LGA', 'DEN', 'SFO', 'BOS', 'LAX', 'EWR', 'IAH', 'MCO'];
+const MORNING_DELAYS = [0, 5, 12, 25, 40, 3, 0, 18];
+const MORNING_STEPS = Array.from({ length: 181 }, (_, k) => cst('06:00') + k * 120);
+
+/**
+ * 36 departures from 06:00 to 11:50. The provider marks every fifth departed without a time, has no
+ * word on UA333, and confirms UA321 canceled. With `secondLeg`, the provider never updates UA306
+ * (only the live feed knows it left) and its number flies on from IAH 40 minutes after landing.
+ */
+function morningPlan({ secondLeg = false } = {}) {
+  return Array.from({ length: 36 }, (_, i) => {
+    const sched = cst('06:00') + i * 600;
+    const out = sched + MORNING_DELAYS[i % 8] * 60;
+    const p = {
+      ident: `UA${300 + i}`, sched, out, wheelsUp: out + 12 * 60, landed: out + 100 * 60,
+      dest: MORNING_DESTS[i % 8], reg: `N${37000 + i}`,
+      untimedByProvider: i % 5 === 4, noWord: i === 33, canceled: i === 21,
+    };
+    if (secondLeg && i === 6) {
+      p.providerSilent = true;
+      p.secondLeg = { origin: p.dest, dest: 'BOS', wheelsUp: p.landed + 40 * 60 };
+    }
+    return p;
+  });
+}
+
+function morningSnapshot(plan, takenAt) {
+  return {
+    meta: { generatedAt: takenAt },
+    flights: plan.map((p) => {
+      const left = p.out <= takenAt - 600; // the provider is ten minutes behind
+      const base = { ident: p.ident, sched: p.sched, dest: p.dest, reg: p.reg };
+      if (p.canceled) return makeRow({ ...base, text: 'canceled', generic: 'canceled' });
+      if (p.noWord) return makeRow({ ...base, text: 'canceleduncertain', generic: 'canceled_uncertain' });
+      if (!left || p.providerSilent) return makeRow(base);
+      return makeRow({ ...base, real: p.untimedByProvider ? null : p.out, text: 'departed', generic: 'departed' });
+    }),
+  };
+}
+
+/** The sightings cache at `nowSec`: one record per flight number, its latest leg's. */
+function morningSightings(plan, nowSec) {
+  const map = new Map();
+  for (const p of plan) {
+    if (p.canceled || nowSec < p.wheelsUp) continue;
+    if (p.secondLeg && nowSec >= p.secondLeg.wheelsUp) {
+      map.set(p.ident, { reg: p.reg, origin: p.secondLeg.origin, dest: p.secondLeg.dest, airborneAtMs: nowSec * 1000, seenAtMs: nowSec * 1000 });
+      continue;
+    }
+    const inAir = nowSec < p.landed;
+    map.set(p.ident, {
+      reg: p.reg, origin: 'ORD', dest: p.dest,
+      airborneAtMs: (inAir ? nowSec : p.landed - 60) * 1000,
+      seenAtMs: (inAir ? nowSec : p.landed + 300) * 1000,
+    });
+  }
+  return map;
+}
+
+/** /api/hub-board's answer at `nowSec`; `overlay: false` is a cold instance whose sightings read ran out of time. */
+function morningAnswer(plan, nowSec, { overlay = true, dayStart = ORD_DAY_START } = {}) {
+  const takenAt = cst('05:30') + Math.floor((nowSec - cst('05:30')) / 5400) * 5400;
+  const snapshot = morningSnapshot(plan, takenAt);
+  const board = overlay
+    ? applySightingsToBoard(snapshot, morningSightings(plan, nowSec), nowSec * 1000, { dir: 'departures' })
+    : snapshot;
+  return buildHubBoardPayload({
+    hub: 'ORD', timeZone: 'America/Chicago', nowSec,
+    today: { data: board, refreshedAt: takenAt * 1000, dayStart, completeness: 1 },
+  });
+}
 
 describe('the colour encoding is the dashboard phone board’s', () => {
   it('HUB_BOARD_STATUS_PILL is STATUS_PILL from tone.ts, key for key', () => {
@@ -247,53 +324,12 @@ describe('hubBoardTruth', () => {
   // buildHubBoardPayload. An earlier version added only the untimed rows on screen, so the figure
   // fell each time one scrolled off before the next snapshot recorded its time.
   it('through a morning, never goes down and never says fewer than the rows shown as departed', () => {
-    const DESTS = ['LGA', 'DEN', 'SFO', 'BOS', 'LAX', 'EWR', 'IAH', 'MCO'];
-    const DELAYS = [0, 5, 12, 25, 40, 3, 0, 18];
-    const plan = Array.from({ length: 36 }, (_, i) => {
-      const sched = cst('06:00') + i * 600;
-      const out = sched + DELAYS[i % 8] * 60;
-      return {
-        ident: `UA${300 + i}`, sched, out, wheelsUp: out + 12 * 60, landed: out + 100 * 60,
-        dest: DESTS[i % 8], reg: `N${37000 + i}`,
-        // The provider: every fifth flight marked departed without a time; UA333 has no word at all.
-        untimedByProvider: i % 5 === 4, noWord: i === 33, canceled: i === 21,
-      };
-    });
-    const snapshotAt = (takenAt) => ({
-      meta: { generatedAt: takenAt },
-      flights: plan.map((p) => {
-        const left = p.out <= takenAt - 600; // the provider is ten minutes behind
-        const base = { ident: p.ident, sched: p.sched, dest: p.dest, reg: p.reg };
-        if (p.canceled) return makeRow({ ...base, text: 'canceled', generic: 'canceled' });
-        if (p.noWord) return makeRow({ ...base, text: 'canceleduncertain', generic: 'canceled_uncertain' });
-        if (!left) return makeRow(base);
-        return makeRow({ ...base, real: p.untimedByProvider ? null : p.out, text: 'departed', generic: 'departed' });
-      }),
-    });
-    const sightingsAt = (nowSec) => {
-      const map = new Map();
-      for (const p of plan) {
-        if (p.canceled || nowSec < p.wheelsUp) continue;
-        const inAir = nowSec < p.landed;
-        map.set(p.ident, {
-          reg: p.reg, origin: 'ORD', dest: p.dest,
-          airborneAtMs: (inAir ? nowSec : p.landed - 60) * 1000,
-          seenAtMs: (inAir ? nowSec : p.landed + 300) * 1000,
-        });
-      }
-      return map;
-    };
-
+    const plan = morningPlan();
     let previous = -1;
     let stepsWithUntimed = 0;
     let stepsTheLiveSiteContradicts = 0;
-    for (let nowSec = cst('06:00'); nowSec <= cst('12:00'); nowSec += 120) {
-      const takenAt = cst('05:30') + Math.floor((nowSec - cst('05:30')) / 5400) * 5400;
-      const board = applySightingsToBoard(snapshotAt(takenAt), sightingsAt(nowSec), nowSec * 1000, { dir: 'departures' });
-      const payload = buildHubBoardPayload({
-        hub: 'ORD', timeZone: 'America/Chicago', nowSec,
-        today: { data: board, refreshedAt: takenAt * 1000, dayStart: ORD_DAY_START, completeness: 1 },
-      });
+    for (const nowSec of MORNING_STEPS) {
+      const payload = morningAnswer(plan, nowSec);
       const truth = hubBoardTruth(payload);
       const shownDeparted = hubBoardRows(payload, nowSec)
         .filter((r) => ['departed', 'enroute', 'landed'].includes(r.status.cls) && !r.status.label.endsWith('*')).length;
@@ -337,5 +373,98 @@ describe("a hub page row's flight number opens that row's leg", () => {
     expect(rows.find((r) => r.ident === 'UA104').flightHref).toBe(`/flight/UA104?from=ORD&to=BOS&date=${day}`);
     const suffixed = rows.find((r) => r.ident === 'UA526');
     expect(suffixed.flightHref).toBeNull();
+  });
+});
+
+// Dec 2026: the number of flights that have left a hub on a day cannot go down, but one answer can
+// carry fewer untimed departures than the one before it (a cold instance served it without the live
+// feed's sightings, or a flight number's sighting moved on to its second leg). The page holds the
+// departed figure it has printed for that hub and board day; everything else is the newest answer's.
+describe('heldHubBoardTruth', () => {
+  const otherParts = (truth) => {
+    const { departed: _departed, ...rest } = truth;
+    return rest;
+  };
+  /** The page's sequence of lines: what it prints, beside what the answer alone says. */
+  const walk = (answers) => {
+    let held = null;
+    return answers.map((payload) => {
+      const out = heldHubBoardTruth(held, payload);
+      held = out.held;
+      return { payload, held, printed: out.truth, unheld: hubBoardTruth(payload) };
+    });
+  };
+  const expectHeldRun = (run) => {
+    let previous = -1;
+    run.forEach(({ printed, unheld }, k) => {
+      expect(printed.departed, `step ${k}`).toBeGreaterThanOrEqual(previous);
+      expect(printed.departed, `step ${k}`).toBeGreaterThanOrEqual(unheld.departed);
+      // The scheduled count, on-time share, canceled and presumed counts are the newest answer's.
+      expect(otherParts(printed), `step ${k}`).toEqual(otherParts(unheld));
+      previous = printed.departed;
+    });
+  };
+
+  it('a first answer, and one without the untimed count, print exactly as the unheld line', () => {
+    const payload = payloadFor(ordBoard());
+    expect(heldHubBoardTruth(null, payload).truth).toEqual(hubBoardTruth(payload));
+    const cached = payloadFor(ordBoard());
+    delete cached.totals.untimed;
+    expect(heldHubBoardTruth(null, cached).truth).toEqual(hubBoardTruth(cached));
+    expect(heldHubBoardTruth(null, cached).truth.departed).toBe(cached.totals.departed);
+    expect(heldHubBoardTruth(null, payload).held).toEqual({ hub: 'ORD', dayStart: ORD_DAY_START, departed: 3 });
+  });
+
+  it('holds through one answer served without the live-feed overlay, then follows the answers again', () => {
+    const plan = morningPlan();
+    const coldAt = cst('09:00');
+    const run = walk(MORNING_STEPS.map((nowSec) => morningAnswer(plan, nowSec, { overlay: nowSec !== coldAt })));
+    const k = MORNING_STEPS.indexOf(coldAt);
+    // The case happens: that answer alone says fewer departed than the one before it.
+    expect(run[k].unheld.departed).toBeLessThan(run[k - 1].unheld.departed);
+    expect(run[k].printed.departed).toBe(run[k - 1].printed.departed);
+    expectHeldRun(run);
+    // The next answer is past the held figure again, and the page prints the answers from there on.
+    expect(run[k + 1].unheld.departed).toBeGreaterThanOrEqual(run[k].printed.departed);
+    for (const step of run.slice(k + 1)) expect(step.printed).toEqual(step.unheld);
+  });
+
+  it('holds a flight whose number has moved on to its second leg', () => {
+    const run = walk(MORNING_STEPS.map((nowSec) => morningAnswer(morningPlan({ secondLeg: true }), nowSec)));
+    // The case happens: UA306's sighting moves to IAH-BOS, its ORD row falls back to presumed.
+    const dips = run.filter((step, k) => k > 0 && step.unheld.departed < run[k - 1].unheld.departed);
+    expect(dips.length).toBeGreaterThan(0);
+    expectHeldRun(run);
+  });
+
+  it('starts again when the board day changes, and is never carried to another hub', () => {
+    const today = payloadFor(ordBoard()); // ORD, today's board, 3 departed
+    const held = { hub: 'ORD', dayStart: ORD_DAY_START, departed: 40 };
+    expect(heldHubBoardTruth(held, today).truth.departed).toBe(40);
+    const nextDay = { ...today, dayStart: ORD_TOMORROW_START };
+    expect(heldHubBoardTruth(held, nextDay)).toEqual({
+      truth: hubBoardTruth(nextDay),
+      held: { hub: 'ORD', dayStart: ORD_TOMORROW_START, departed: 3 },
+    });
+    expect(heldHubBoardTruth({ ...held, hub: 'DEN' }, today).truth).toEqual(hubBoardTruth(today));
+    // A morning run straight after a held 200 from the day before is the new day's figures.
+    const yesterday = { ...today, dayStart: ORD_DAY_START - 86400, totals: { ...today.totals, departed: 200 } };
+    const run = walk([yesterday, ...MORNING_STEPS.slice(0, 30).map((t) => morningAnswer(morningPlan(), t))]);
+    expect(run[0].printed.departed).toBe(200 + today.totals.untimed);
+    for (const step of run.slice(1)) expect(step.printed).toEqual(step.unheld);
+    expect(run[1].printed.departed).toBeLessThan(200);
+  });
+
+  it('holds nothing for an answer that does not say which hub and day its board is', () => {
+    const payload = payloadFor(ordBoard());
+    const held = { hub: 'ORD', dayStart: ORD_DAY_START, departed: 40 };
+    for (const undated of [{ ...payload, dayStart: null }, { ...payload, hub: '' }]) {
+      expect(heldHubBoardTruth(held, undated)).toEqual({ truth: hubBoardTruth(undated), held: null });
+    }
+  });
+
+  it('keeps what it held through an answer with no board to print', () => {
+    const held = { hub: 'ORD', dayStart: ORD_DAY_START, departed: 40 };
+    expect(heldHubBoardTruth(held, { status: 'empty', totals: null })).toEqual({ truth: null, held });
   });
 });
