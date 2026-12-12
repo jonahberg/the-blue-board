@@ -823,9 +823,11 @@ function isLiveFeedFallbackEnabled(): boolean {
 function shouldAttemptLiveFeedFallback(hub: string, ts: number): boolean {
   if (!isLiveFeedFallbackEnabled()) return false;
   const hubUpper = hub.toUpperCase();
-  // Same start-of-day fix as the official rescue gate: also accept the dashboard's canonical
-  // hub-local today, so the no-credit live-feed rescue isn't disabled before 6 AM hub-local.
-  return ts === getStartOfDayForHub(hubUpper) || ts === getStartOfHubDay(hubUpper, 0);
+  // The live feed only ever shows today's aircraft, so it stands in only for the hub's calendar
+  // today (the day the dashboard calls Today). The IROPS 6 AM day (getStartOfDayForHub) is not
+  // accepted: before 06:00 hub-local it is YESTERDAY's start, and the Yesterday board was then
+  // filled with this morning's flights.
+  return ts === getStartOfHubDay(hubUpper, 0);
 }
 
 function toFiniteNumber(value: any): number | null {
