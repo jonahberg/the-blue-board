@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { hubs } from '../src/data/hubs/index.js';
-import { demoteHubCtaRow, linkKeyRoutesHubs, splitCompactLiveBar, stripLeadingEmoji } from '../src/lib/hub-content.js';
+import { demoteHubCtaRow, htmlText, linkKeyRoutesHubs, splitCompactLiveBar, stripLeadingEmoji } from '../src/lib/hub-content.js';
 
 const EMOJI = /\p{Extended_Pictographic}/u;
 const anchors = (html) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => ({ href: m[1], text: m[2] }));
@@ -190,7 +190,7 @@ describe('hub copy promises no refresh rate the page does not have', () => {
       expect(data.contentHtml).not.toMatch(/Updated every 30|live status panel/i);
       // The page's own words, the visible FAQ among them (its FAQPage search data is read from it):
       // a sentence that names 30 seconds must be about the live map.
-      const text = data.contentHtml.replace(/<[^>]*>/g, '');
+      const text = htmlText(data.contentHtml);
       for (const m of text.matchAll(/[^.]*\b30 seconds\b[^.]*\./g)) {
         expect(m[0], `${key}: ${m[0]}`).toMatch(/live map/);
       }

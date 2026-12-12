@@ -17,7 +17,7 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
 import { hubOrder, hubs } from '../src/data/hubs/index.js';
-import { hubFaqEntries } from '../src/lib/hub-content.js';
+import { htmlText, hubFaqEntries } from '../src/lib/hub-content.js';
 
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 
@@ -42,6 +42,28 @@ function faqSearchData(document) {
   }
   return null;
 }
+
+describe('htmlText', () => {
+  it('leaves no tag behind when one tag is split around another', () => {
+    const text = htmlText('<scr<script>ipt>alert(1)</scr</script>ipt>');
+    expect(text).not.toContain('<script');
+    expect(text).not.toMatch(/<\/?[a-z]/i);
+  });
+
+  it('a block tag leaves a space, an inline tag leaves nothing, and whitespace collapses', () => {
+    expect(htmlText('<p>One <a href="/?a=1&b=2">link</a> and <strong>bold</strong>.</p><p>Two.</p>')).toBe('One link and bold. Two.');
+    expect(htmlText('  <h3>\n Q? </h3>  ')).toBe('Q?');
+  });
+
+  it('decodes entities only after the tags are gone, so text written as &lt;b&gt; stays text', () => {
+    expect(htmlText('Use &lt;b&gt; for bold &amp; &#39;quotes&#39;&nbsp;here')).toBe("Use <b> for bold & 'quotes' here");
+    expect(htmlText('<p>a &lt; b</p>')).toBe('a < b');
+  });
+
+  it('reads nothing from a missing string', () => {
+    expect(htmlText(undefined)).toBe('');
+  });
+});
 
 describe('hubFaqEntries', () => {
   it('reads the questions and the text of their answers, and nothing outside the FAQ section', () => {

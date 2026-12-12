@@ -101,11 +101,27 @@ const FAQ_HEADING = /<h2\b[^>]*\bid="faq"[^>]*>[\s\S]*?<\/h2>/;
 const FAQ_ENTRY = /<h3\b[^>]*>([\s\S]*?)<\/h3>([\s\S]*?)(?=<h3\b|$)/g;
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
-/** HTML → the text a reader sees: tags dropped (a block tag leaves a space), entities decoded. */
-function htmlText(html) {
-  return html
-    .replace(/<\/?(?:p|div|br|li|ul|ol|h[1-6])\b[^>]*>/gi, ' ')
-    .replace(/<[^>]*>/g, '')
+/**
+ * HTML → the text a reader sees: tags dropped (a block tag leaves a space), then entities decoded,
+ * then whitespace collapsed. Each tag step repeats until the string stops changing, so a tag split
+ * around another (`<scr<script>ipt>`) cannot leave one behind; entities are decoded only after the
+ * tags are gone, so copy written as `&lt;b&gt;` stays visible text.
+ *
+ * @param {string} html
+ * @returns {string}
+ */
+export function htmlText(html) {
+  let text = String(html ?? '');
+  let previous;
+  do {
+    previous = text;
+    text = text.replace(/<\/?(?:p|div|br|li|ul|ol|h[1-6])\b[^>]*>/gi, ' ');
+  } while (text !== previous);
+  do {
+    previous = text;
+    text = text.replace(/<[^>]*>/g, '');
+  } while (text !== previous);
+  return text
     .replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (entity, dec, hex, name) => {
       if (dec) return String.fromCodePoint(Number(dec));
       if (hex) return String.fromCodePoint(parseInt(hex, 16));
