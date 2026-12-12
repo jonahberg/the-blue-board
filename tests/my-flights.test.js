@@ -190,6 +190,55 @@ describe('resolveMyFlightRoute', () => {
   it('does not ask for a backfill when only one end is known', () => {
     expect(resolveMyFlightRoute('', { origin: { iata: 'DEN' } }).needsBackfill).toBe(false);
   });
+
+  // A route saved from a live row with no airport ("DEN→?", the aircraft dialog's watch button)
+  // kept its "?" as if it were a code, so the card read "DEN → ?" for good.
+  describe('a "?" or empty end is unknown, and the flight\'s own data fills it', () => {
+    const denBos = { origin: { iata: 'DEN' }, destination: { iata: 'BOS' } };
+
+    it('"DEN→?" takes the destination from the payload and asks for a backfill', () => {
+      expect(resolveMyFlightRoute('DEN→?', denBos)).toEqual({
+        origCode: 'DEN',
+        destCode: 'BOS',
+        route: 'DEN→BOS',
+        needsBackfill: true,
+      });
+    });
+
+    it('"?→BOS" takes the origin from the payload', () => {
+      expect(resolveMyFlightRoute('?→BOS', denBos)).toMatchObject({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
+    });
+
+    it('"?→?" fills both ends', () => {
+      expect(resolveMyFlightRoute('?→?', denBos)).toMatchObject({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
+    });
+
+    it('an empty end ("DEN→") is filled the same way', () => {
+      expect(resolveMyFlightRoute('DEN→', denBos)).toMatchObject({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
+    });
+
+    it('before the payload arrives, an unknown end is empty rather than "?" (the header prints the "?" itself)', () => {
+      expect(resolveMyFlightRoute('DEN→?', null)).toMatchObject({ origCode: 'DEN', destCode: '', needsBackfill: false });
+      expect(resolveMyFlightRoute('?→?', null)).toMatchObject({ origCode: '', destCode: '', needsBackfill: false });
+    });
+
+    it('is never completed from another leg of the number: the payload must agree on the known end', () => {
+      // UA1872 flies MCO→IAH→MSP. A saved "IAH→?" must not become IAH→IAH from the first leg.
+      const mcoIah = { origin: { iata: 'MCO' }, destination: { iata: 'IAH' } };
+      expect(resolveMyFlightRoute('IAH→?', mcoIah)).toMatchObject({ origCode: 'IAH', destCode: '', needsBackfill: false });
+      expect(resolveMyFlightRoute('?→MSP', mcoIah)).toMatchObject({ origCode: '', destCode: 'MSP', needsBackfill: false });
+    });
+
+    it('a diverted payload fills the origin but never the destination (it names where the aircraft went)', () => {
+      const diverted = { origin: { iata: 'DEN' }, destination: { iata: 'COS' }, diverted: true };
+      expect(resolveMyFlightRoute('DEN→?', diverted)).toMatchObject({ origCode: 'DEN', destCode: '', needsBackfill: false });
+      expect(resolveMyFlightRoute('?→BOS', diverted)).toMatchObject({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
+    });
+
+    it('a complete saved route is left exactly as it was', () => {
+      expect(resolveMyFlightRoute('ORD→DEN', denBos)).toEqual({ origCode: 'ORD', destCode: 'DEN', route: 'ORD→DEN', needsBackfill: false });
+    });
+  });
 });
 
 describe('myFlightGateLabels', () => {

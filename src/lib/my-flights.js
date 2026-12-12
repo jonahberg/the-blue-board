@@ -341,19 +341,56 @@ function reconcileImpl(td, liveFlight, nowMs) {
  * stored route should be rewritten now that both ends are known — the caller persists
  * it, because writing storage during a render is how you get an infinite loop.
  *
+ * A '?' end (a live row with no airport: the aircraft dialog saves "DEN→?") and an empty end are
+ * UNKNOWN, not codes, and are filled like a missing route. Only from a payload that agrees with
+ * the end that is known, though: one flight number flies several legs a day (UA1872 MCO→IAH→MSP),
+ * and "IAH→?" must not become IAH→IAH from the first leg. A diverted payload's destination is
+ * where the aircraft went, not the route, so it fills no destination.
+ *
  * @param {string|null|undefined} watchedRoute  e.g. 'ORD→DEN'.
  * @param {Object|null|undefined} td
  * @returns {{origCode: string, destCode: string, route: string, needsBackfill: boolean}}
  */
 export function resolveMyFlightRoute(watchedRoute, td) {
-  const parts = String(watchedRoute || '').split(/[→\-]/);
-  const origCode = (parts[0] || '').trim() || td?.origin?.iata || '';
-  const destCode = (parts[1] || '').trim() || td?.destination?.iata || '';
+  const saved = savedRouteEnds(watchedRoute);
+  const agrees = payloadAgreesWithEnds(saved, td);
+  const origCode = saved.origin || (agrees ? td?.origin?.iata || '' : '');
+  const destCode = saved.destination || (agrees && !td?.diverted ? td?.destination?.iata || '' : '');
   const route = origCode && destCode ? `${origCode}→${destCode}` : String(watchedRoute || '');
-  const needsBackfill = Boolean(
-    origCode && destCode && (!watchedRoute || String(watchedRoute).includes('?')),
-  );
+  const needsBackfill = Boolean(origCode && destCode && (!saved.origin || !saved.destination));
   return { origCode, destCode, route, needsBackfill };
+}
+
+/**
+ * The two ends of a saved route, '' for one that is not known ('?' or empty).
+ *
+ * @param {string|null|undefined} watchedRoute  'ORD→DEN', 'ORD-DEN', 'DEN→?', ''.
+ * @returns {{origin: string, destination: string}}
+ */
+function savedRouteEnds(watchedRoute) {
+  const parts = String(watchedRoute || '').split(/[→\-]/);
+  const end = (part) => {
+    const code = String(part || '').trim();
+    return code === '?' ? '' : code;
+  };
+  return { origin: end(parts[0]), destination: end(parts[1]) };
+}
+
+/**
+ * Does a flight-times payload agree with the known ends of a saved route? Compared end by end, and
+ * a code missing on either side never vetoes (as `liveFlightMatchesLeg`). A diverted payload's
+ * destination is the airport it went to, so it is not held against the saved one.
+ *
+ * @param {{origin: string, destination: string}} saved  savedRouteEnds().
+ * @param {Object|null|undefined} td
+ * @returns {boolean}
+ */
+function payloadAgreesWithEnds(saved, td) {
+  const origin = String(td?.origin?.iata || '').trim().toUpperCase();
+  const destination = String(td?.destination?.iata || '').trim().toUpperCase();
+  if (saved.origin && origin && origin !== saved.origin.toUpperCase()) return false;
+  if (saved.destination && destination && !td?.diverted && destination !== saved.destination.toUpperCase()) return false;
+  return true;
 }
 
 /**
