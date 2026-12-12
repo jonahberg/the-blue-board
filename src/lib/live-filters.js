@@ -6,8 +6,8 @@
 // updateHubStats :1945-1976). The DOM writes, the marker diffing and the toggle state
 // stay with their callers; only the maths lives here.
 
-import { getPhase, getPhaseGroup } from './flight-phase.js';
 import { haversineNm } from './geo.js';
+import { phaseGroupOf } from './live-stats.js';
 
 /**
  * A hub filter matches a flight out to 93 NAUTICAL MILES (~172 km), not just at the gate:
@@ -55,8 +55,11 @@ export function filterLiveFlights(flights, filters = {}, deps = {}) {
         (f.onGround && hubEntry && haversineNm(f.lat, f.lon, hubEntry.lat, hubEntry.lon) < HUB_PROXIMITY_NM);
       if (!matchesHub) return false;
     }
+    // The sidebar counts' own rule (`phaseGroupOf`: Ground whenever the feed or the telemetry says
+    // so), so a phase shows exactly the aircraft its count counts. Telemetry alone put a takeoff
+    // or landing roll (on-ground flag, 50 kt or more) under Cruise while the count said Ground.
     if (phaseGroup) {
-      if (getPhaseGroup(getPhase(f.alt, f.vr, f.spd).phase) !== phaseGroup) return false;
+      if (phaseGroupOf(f) !== phaseGroup) return false;
     }
     if (starlinkOnly && !(isStarlink && isStarlink(f))) return false;
     return true;
