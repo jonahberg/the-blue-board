@@ -119,7 +119,7 @@ describe('_web-push', () => {
   describe('sendPush: endpoint allowlist at send time (Oct 28 2026)', () => {
     // A row stored before api/push-subscribe.ts checked the push service must not make the cron
     // POST to an arbitrary URL. Skipped as an ordinary failure (gone:false), so this check never
-    // deletes a row by itself (watch-alerts removes a row only on "gone").
+    // deletes a row by itself (watch-alerts sorts it as cannot-work, src/lib/push-failure.js).
     it.each([
       ['an internal address', 'https://169.254.169.254/latest/meta-data'],
       ['a look-alike host', 'https://fcm.googleapis.com.attacker.com/x'],

@@ -349,7 +349,7 @@ describe('watch-alerts cron', () => {
     expect(calls.updates).toHaveLength(0);
   });
 
-  it('keeps a subscription however many sends it has failed before: only "gone" removes one', async () => {
+  it('keeps a subscription that arrives with failed_count 3 when nothing fails this run', async () => {
     const { client, calls } = makeSupabase({
       rows: [{ id: 's1', endpoint: 'https://push/s1', p256dh: 'p', auth: 'a', failed_count: 3,
         watches: [{ ...PINNED(), phase: 'departed', lastStatus: 'Departed' }] }],
