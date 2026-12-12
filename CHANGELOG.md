@@ -4,6 +4,17 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.20] - 2026-12-12
+
+**The feed, sitemaps and llms files load for any client, the privacy page says what the site really stores, and a hub page's departed count matches its board.**
+
+### Fixed
+- **The feed, the sitemaps and the llms files are served whatever the `Accept` header.** A client that asked for `/feed.xml` as RSS, a sitemap as XML or `/llms.txt` as plain text got a 406 naming only HTML and Markdown. A request for a known file now goes straight to the static file (`isStaticAssetPath`); only page routes can answer 406, and pages negotiate as before.
+- **The privacy page says what flight alerts store and how to delete it.** It names the push address and keys, the watched flights and what was last seen of them, the push services that deliver alerts, and how the record is removed. It also lists the map and radar tile hosts the dashboard loads from, adds an "In your browser" section for what is kept on the device, says how long an IP address is held for rate limits, notes that a donation emails the site's owner its amount and optional display name, drops a service the site no longer loads, and carries a "Last updated" date. Tests tie the sentences to the code (stored columns, allowed hosts, storage keys, limiter windows).
+- **A hub page's departed count no longer reads lower than its own board.** A flight shown as departed with no departure time recorded yet was left out of "N departed", so the line could count fewer departures than the rows under it. The board data now carries a whole-board `untimed` count and the line adds it. Known limit: the figure is each answer's own, so in two rare cases (an answer built without the live overlay; a sighting that moves to a flight number's second leg) it can step down until the next answer.
+- **"N canceled" says it counts confirmed cancellations only**, in words from tablet width up and in the tooltip at every width, using the Schedule tab's wording.
+- **The documents written for AI agents say what is true.** The Markdown version of `/news` points to the feed and the sitemap for the full story list; the llms files name the four pages that have a Markdown version and say what an address under `/flight/` answers.
+
 ## [1.37.19] - 2026-12-12
 
 **A flight alert that fails to send is sent on the next run instead of being lost, and a busy push service can no longer cost a subscription.**
