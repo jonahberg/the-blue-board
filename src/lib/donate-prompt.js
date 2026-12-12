@@ -7,7 +7,7 @@
 // (`features/SupportStrip.tsx`), and these rules are its rules, unchanged:
 //
 // One ask per visit. The first time the trigger fires, `chooseDeepUseAsk`
-// (src/lib/deep-use-ask.js) picks the support strip, the email dialog or the email strip, and
+// (src/lib/deep-use-ask.js) picks the support strip or the email strip, and
 // the caller latches that choice for the page's life. (Since Nov 22 2026 the strip's early
 // moments, src/lib/support-moment.js, may roll it sooner: the second flight's panel closed, or 60 s
 // after a social post.) The support ask is chosen about 60% of
@@ -15,8 +15,8 @@
 // a tap on its button, stored under the same key as the modal's answers (`bb_donate_prompt`,
 // same `<outcome>:<epoch ms>` format), so every quiet period already running carries over.
 //
-// `donatePromptMayOpen` / `DONATE_QUIET_MS` are the pause rule the remaining modal ask, the
-// email dialog, still waits on (`useDeepUsePause` in `state/deep-use.ts`).
+// `donatePromptMayOpen` / `DONATE_QUIET_MS` are the pause rule the email strip waits on before it
+// arrives (`useDeepUsePause` in `state/deep-use.ts`).
 
 /** Stored as `<outcome>:<epoch ms>`, e.g. `later:1791300000000`. */
 export const DONATE_PROMPT_STORAGE_KEY = 'bb_donate_prompt';
@@ -74,8 +74,7 @@ export function donatePromptEligible(storage, now = Date.now()) {
 }
 
 /**
- * May a deep-use MODAL open at this instant? Since the support ask became a strip (Nov 2026)
- * only the email dialog waits on this (`EmailPrompt.tsx`).
+ * May the email strip arrive at this instant (`WaitlistStrip.tsx`)?
  * @param {{now: number, lastActivity: number, otherDialogOpen: boolean, hidden: boolean}} s
  * @returns {boolean}
  */

@@ -13,8 +13,8 @@
  *   3. focus goes to the panel on open, and back to the control on Escape, on a second click on
  *      the control and on a click outside onto nothing focusable; About is one click away;
  *   4. the tooltip stays shut while the panel is open; narrowing below `md` closes it;
- *   5. while it is open no deep-use ask arrives beside it (the support strip, the email strip) or
- *      over it (the email dialog); each comes once it closes, and a strip already showing stays.
+ *   5. while it is open no deep-use ask arrives beside it (the support strip, the email strip);
+ *      each comes once it closes, and a strip already showing stays.
  * No Stripe URL is typed here: every expected href comes from the helpers that build them.
  */
 
@@ -40,7 +40,6 @@ const { default: DisclaimerDialog } = await import('../src/app/features/Disclaim
 const { default: SupportStrip } = await import('../src/app/features/SupportStrip');
 const { default: WaitlistStrip } = await import('../src/app/features/WaitlistStrip');
 const { default: WaitlistDialog } = await import('../src/app/features/WaitlistDialog');
-const { default: EmailPrompt } = await import('../src/app/features/EmailPrompt');
 const { UiProvider } = await import('../src/app/state/ui');
 const { PrefsProvider } = await import('../src/app/state/prefs');
 const { resetSupportSheet, useSupportSheet } = await import('../src/app/state/support-sheet');
@@ -417,7 +416,6 @@ function asksTree() {
           <SupportStrip />
           <WaitlistStrip />
           <WaitlistDialog />
-          <EmailPrompt />
         </UiProvider>
       </PrefsProvider>
     </TooltipProvider>
@@ -426,7 +424,6 @@ function asksTree() {
 
 const supportStrip = () => document.querySelector('a[data-support="deep-use-prompt"]');
 const emailStrip = () => screen.queryByRole('button', { name: 'Get updates' });
-const emailDialog = () => screen.queryByRole('dialog', { name: /Stay in the loop/ });
 const events = (name: string) => track.mock.calls.filter(([n]) => n === name).map(([, data]) => data);
 
 async function fakeOpenPanel() {
@@ -445,7 +442,7 @@ async function fakeEscape() {
   expect(panel()).toBeNull();
 }
 
-/** The pause the email dialog waits for, plus one poll and Radix's open. */
+/** The pause the email strip waits for, plus one poll. */
 function pause() {
   act(() => vi.advanceTimersByTime(DONATE_QUIET_MS + 1000));
   act(() => vi.advanceTimersByTime(0));
@@ -523,19 +520,21 @@ describe('SupportPanel — no deep-use ask arrives while it is open', () => {
     expect(events('donate_prompt')).toEqual([{ action: 'shown', trigger: 'time' }]);
   });
 
-  it('the email dialog does not open over the panel, and opens after a pause once it has closed', async () => {
+  it('the email strip does not arrive beside the panel, and arrives after a pause once it has closed', async () => {
     resetDeepUseAsk(() => EMAIL);
     render(asksTree());
     await fakeOpenPanel();
     await reachDeepUse();
     for (let i = 0; i < 10; i += 1) pause();
     expect(deepUseAskThisVisit()).toBe('email');
-    expect(emailDialog()).toBeNull();
+    expect(emailStrip()).toBeNull();
     expect(events('email_prompt')).toEqual([]);
+    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).toBeNull();
     await fakeEscape();
     pause();
-    expect(emailDialog()).not.toBeNull();
+    expect(emailStrip()).not.toBeNull();
     expect(events('email_prompt')).toEqual([{ action: 'shown' }]);
+    expect(localStorage.getItem(EMAIL_PROMPT_STORAGE_KEY)).not.toBeNull();
   });
 
   it('the email strip waits for the panel to close', async () => {
@@ -548,9 +547,10 @@ describe('SupportPanel — no deep-use ask arrives while it is open', () => {
     await flush();
     expect(deepUseAskThisVisit()).toBe('waitlist');
     expect(emailStrip()).toBeNull();
-    expect(events('waitlist_strip')).toEqual([]);
+    expect(events('email_prompt')).toEqual([]);
     await fakeEscape();
+    pause();
     expect(emailStrip()).not.toBeNull();
-    expect(events('waitlist_strip')).toEqual([{ action: 'shown' }]);
+    expect(events('email_prompt')).toEqual([{ action: 'shown' }]);
   });
 });

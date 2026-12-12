@@ -57,15 +57,15 @@ export type EngagementState = {
   ready: boolean;
   /**
    * Which surface opened the waitlist dialog, sent as the signup's `source`. `'popup'` is the
-   * dialog's historical value (the `?waitlist=1` link keeps it); `'dashboard'` marks a signup
-   * that came through the Oct 2026 strip; `'deep-use'` one that came through the dialog the
-   * deep-use trigger opened by itself (`EmailPrompt.tsx`, Oct 28 2026). All three are in the
-   * API's `VALID_SOURCES`; `'deep-use'` needs sql/019 for the table's CHECK constraint.
+   * dialog's own value (the `?waitlist=1` link keeps it); `'deep-use'` marks a signup that came
+   * through the deep-use email ask, the "Stay in the loop" strip's button (`WaitlistStrip.tsx`).
+   * Both are in the API's `VALID_SOURCES`; `'deep-use'` needs sql/019 for the table's CHECK
+   * constraint.
    */
   waitlistSource: WaitlistSource;
 };
 
-export type WaitlistSource = 'popup' | 'dashboard' | 'deep-use';
+export type WaitlistSource = 'popup' | 'deep-use';
 
 let state: EngagementState = {
   clicks: 0,
