@@ -15,7 +15,11 @@ function loadFixtureText(name) {
 const airportEventsRich = loadFixture('faa-airport-events.json');
 const airportEventsMinimal = loadFixture('faa-airport-events-minimal.json');
 const airportEventsPrograms = loadFixture('faa-airport-events-programs.json');
-const airportStatusXml = loadFixtureText('faa-airport-status.xml');
+// The FAA's XML source as it answered on Dec 12 2026 at 21:08Z, trimmed to four airports (it also
+// listed general-aviation closures at FLL, SAN and LAS).
+const airportStatusXml = loadFixtureText('faa-airport-status-2026-12-12.xml');
+// A quiet moment: the document's head with no Delay_type block (nothing in effect anywhere).
+const QUIET_XML = '<AIRPORT_STATUS_INFORMATION><Update_Time>Sat Dec 12 21:08:42 2026 GMT</Update_Time><Dtd_File>http://www.fly.faa.gov/AirportStatus.dtd</Dtd_File></AIRPORT_STATUS_INFORMATION>';
 
 function createRes() {
   return {
@@ -45,7 +49,7 @@ function mockJsonResponse(airports = []) {
 }
 
 // Minimal valid XML API response (nasstatus.faa.gov/api/airport-status-information)
-function mockXmlResponse(xml = '<AIRPORT_STATUS_INFORMATION></AIRPORT_STATUS_INFORMATION>') {
+function mockXmlResponse(xml = QUIET_XML) {
   return {
     ok: true,
     text: async () => xml,
@@ -235,8 +239,8 @@ describe('FAA handler', () => {
         // JSON primary fails
         return { ok: false, status: 503 };
       }
-      // XML fallback succeeds with empty data
-      return mockXmlResponse('<AIRPORT_STATUS_INFORMATION></AIRPORT_STATUS_INFORMATION>');
+      // XML fallback succeeds: a quiet moment, nothing in effect
+      return mockXmlResponse(QUIET_XML);
     });
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -244,6 +248,7 @@ describe('FAA handler', () => {
     await handler(makeReq(), res);
 
     expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual([]);
     expect(callCount).toBe(2); // JSON + XML
     warnSpy.mockRestore();
   });
@@ -272,43 +277,149 @@ describe('FAA handler', () => {
     errSpy.mockRestore();
   });
 
-  it('parses a populated XML fallback document (JSON primary down)', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (String(url).includes('airport-events')) return { ok: false, status: 503 };
-      return mockXmlResponse(airportStatusXml);
-    });
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
 
+// Dec 12 2026: with the JSON source down, the XML reader answered 200 `[]` while the FAA's XML listed
+// a ground delay program at Newark. It expected a layout the FAA does not send (the real document
+// repeats <Delay_type> blocks, each with a <Name> and one *_List), and an answer it could not read
+// was served, and kept, as "no programs".
+describe('FAA handler — the XML source when the JSON source is down', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    __resetFaaHandlerForTests();
+    __resetRateLimitersForTests();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  async function serveXml(xml) {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (
+      String(url).includes('airport-events') ? { ok: false, status: 503 } : mockXmlResponse(xml)
+    ));
     const res = createRes();
     await handler(makeReq(), res);
+    return res;
+  }
 
+  const doc = (blocks) => `<AIRPORT_STATUS_INFORMATION><Update_Time>Sat Dec 12 21:08:42 2026 GMT</Update_Time><Dtd_File>http://www.fly.faa.gov/AirportStatus.dtd</Dtd_File>${blocks}</AIRPORT_STATUS_INFORMATION>`;
+
+  /** What a page reads from an answer: the flags, the notice, and each program's kind, reason and figures. */
+  function meaning(airports) {
+    return Object.fromEntries(airports.map((a) => [a.airportCode, {
+      groundStop: a.groundStop, groundDelay: a.groundDelay, departureDelay: a.departureDelay, arrivalDelay: a.arrivalDelay, closure: a.closure,
+      notam: a.notam,
+      programs: a.programs.map((p) => ({
+        type: p.type, reason: p.reason, minDelay: p.minDelay ?? null, maxDelay: p.maxDelay ?? null, trend: p.trend ?? null,
+        // The JSON source alone gives departure delays an average.
+        ...(p.type === 'ground_delay' ? { avgDelay: p.avgDelay } : {}),
+      })),
+    }]));
+  }
+
+  // The site's own /api/faa at the same minute, from the JSON source, for the same four airports. The
+  // general-aviation closures there are notices (`notam`), not closures.
+  const JSON_PATH_SAME_MINUTE = {
+    EWR: {
+      groundStop: false, groundDelay: true, departureDelay: false, arrivalDelay: false, closure: false,
+      notam: 'TO NON SKED TRANSIENT GA ACFT EXC 24HR PPR 973-624-1660',
+      programs: [{ type: 'ground_delay', reason: 'other', minDelay: null, maxDelay: 540, trend: null, avgDelay: 38 }],
+    },
+    DAL: {
+      groundStop: false, groundDelay: false, departureDelay: true, arrivalDelay: false, closure: false,
+      notam: null,
+      programs: [{ type: 'departure_delay', reason: 'STAFF:Staffing', minDelay: 16, maxDelay: 30, trend: 'Increasing' }],
+    },
+    LAX: {
+      groundStop: false, groundDelay: false, departureDelay: false, arrivalDelay: false, closure: false,
+      notam: 'TO NON SKED TRANSIENT GA ACFT EXC 24HR PPR CTC ATLANTIC AVIATION 310-258-9884 OR SIGNATURE AVIATION 310-410-9605',
+      programs: [],
+    },
+    HNL: {
+      groundStop: false, groundDelay: false, departureDelay: false, arrivalDelay: false, closure: false,
+      notam: 'TO F-35 VTOL',
+      programs: [],
+    },
+  };
+
+  it("reads the FAA's real document as the JSON source read the same minute", async () => {
+    const res = await serveXml(airportStatusXml);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['X-BB-FAA-Stale']).toBeUndefined();
+    expect(meaning(res.body)).toEqual(JSON_PATH_SAME_MINUTE);
+    const ewr = res.body.find((a) => a.airportCode === 'EWR');
+    expect(ewr).toMatchObject({ avgDelay: 38, maxDelay: 540 });
+    expect(ewr.delays).toEqual([{ reason: 'other', type: 'ground_delay', avgDelay: 38, minDelay: null, maxDelay: 540, trend: null, endTime: null }]);
+  });
+
+  it('answers no programs for a well-formed document that lists none', async () => {
+    const res = await serveXml(QUIET_XML);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual([]);
+  });
+
+  it('reads ground stops and arrival delays', async () => {
+    // No captured document has held a ground stop, so this one's element names are not from the FAA's
+    // feed: the reader takes any entry in the list that names an airport.
+    const res = await serveXml(doc(
+      '<Delay_type><Name>Ground Stop Programs</Name><Ground_Stop_List><Program><ARPT>SFO</ARPT><Reason>low ceilings</Reason><End_Time>3:00 pm PST</End_Time></Program></Ground_Stop_List></Delay_type>'
+      + '<Delay_type><Name>General Arrival/Departure Delay Info</Name><Arrival_Departure_Delay_List><Delay><ARPT>BOS</ARPT><Reason>WX:Low Ceilings</Reason><Arrival_Departure Type="Arrival"><Min>31 minutes</Min><Max>45 minutes</Max><Trend>Decreasing</Trend></Arrival_Departure></Delay></Arrival_Departure_Delay_List></Delay_type>',
+    ));
+    expect(res.statusCode).toBe(200);
+    expect(meaning(res.body)).toEqual({
+      SFO: {
+        groundStop: true, groundDelay: false, departureDelay: false, arrivalDelay: false, closure: false, notam: null,
+        programs: [{ type: 'ground_stop', reason: 'low ceilings', minDelay: null, maxDelay: null, trend: null }],
+      },
+      BOS: {
+        groundStop: false, groundDelay: false, departureDelay: false, arrivalDelay: true, closure: false, notam: null,
+        programs: [{ type: 'arrival_delay', reason: 'WX:Low Ceilings', minDelay: 31, maxDelay: 45, trend: 'Decreasing' }],
+      },
+    });
+    // Not an absolute time, so the page never reads it as one (faa-freshness.js programEndMs).
+    expect(res.body[0].programs[0].endTime).toBe('3:00 pm PST');
+  });
+
+  it('a closure of the whole airport is a closure; a closure to some traffic or at set hours is a notice', async () => {
+    const res = await serveXml(doc('<Delay_type><Name>Airport Closures</Name><Airport_Closure_List>'
+      + '<Airport><ARPT>BUF</ARPT><Reason>!BUF 12/045 BUF AD AP CLSD SNOW REMOVAL 2612121500-2612121700</Reason><Start>Dec 12 at 15:00 UTC.</Start><Reopen>Dec 12 at 17:00 UTC.</Reopen></Airport>'
+      + '<Airport><ARPT>ASE</ARPT><Reason>!ASE 12/003 ASE AD AP CLSD DLY 0700-1300 2612010700-2703011300</Reason><Start>Dec 01 at 07:00 UTC.</Start><Reopen>Mar 01 at 13:00 UTC.</Reopen></Airport>'
+      + '</Airport_Closure_List></Delay_type>'));
     expect(res.statusCode).toBe(200);
     const byCode = Object.fromEntries(res.body.map((a) => [a.airportCode, a]));
-
-    // Ground Delay: "5 hours and 45 minutes" / "6 hours" decoded via the XML root path
-    const ord = byCode.ORD;
-    expect(ord.groundDelay).toBe(true);
-    expect(ord.avgDelay).toBe(345);
-    expect(ord.maxDelay).toBe(360);
-
-    // Ground Stop (single Delay element → toArray object-wrapping branch)
-    const sfo = byCode.SFO;
-    expect(sfo.groundStop).toBe(true);
-    expect(sfo.programs[0].reason).toBe('LOW CEILINGS');
-
-    // Arrival_Departure_Delay whose Reason contains 'depart' → departure_delay
-    const ewr = byCode.EWR;
-    expect(ewr.departureDelay).toBe(true);
-    expect(ewr.minDelay).toBe(16);
-    expect(ewr.maxDelay).toBe(30);
-
-    // Airport Closure: reason truncated to first 8 words
-    const dca = byCode.DCA;
-    expect(dca.closure).toBe(true);
-    expect(dca.programs[0].reason).toBe('Runway closed for snow and ice removal operations');
-
-    warnSpy.mockRestore();
+    expect(byCode.BUF).toMatchObject({ closure: true, notam: null });
+    expect(byCode.BUF.programs).toEqual([{ type: 'closure', reason: '!BUF 12/045 BUF AD AP CLSD SNOW REMOVAL' }]);
+    expect(byCode.ASE).toMatchObject({ closure: false, programs: [], delays: [], notam: 'DLY 0700-1300' });
   });
+
+  it('a block that names no airport (an airspace flow program) is passed over', async () => {
+    const res = await serveXml(doc(
+      '<Delay_type><Name>Airspace Flow Programs</Name><Airspace_Flow_List><Airspace_Flow><CTL_Element>FCAA05</CTL_Element><Reason>WEATHER / THUNDERSTORMS</Reason><Avg>50 minutes</Avg></Airspace_Flow></Airspace_Flow_List></Delay_type>'
+      + '<Delay_type><Name>Ground Delay Programs</Name><Ground_Delay_List><Ground_Delay><ARPT>EWR</ARPT><Reason>other</Reason><Avg>38 minutes</Avg><Max>9 hours</Max></Ground_Delay></Ground_Delay_List></Delay_type>',
+    ));
+    expect(res.statusCode).toBe(200);
+    expect(res.body.map((a) => a.airportCode)).toEqual(['EWR']);
+    expect(res.body[0].groundDelay).toBe(true);
+  });
+
+  // A document the reader cannot fully read is a failed fetch, never "no programs".
+  const UNREADABLE = {
+    'an empty body': '',
+    'an HTML page': '<html><body>Access Denied</body></html>',
+    'a root with no report in it': '<AIRPORT_STATUS_INFORMATION></AIRPORT_STATUS_INFORMATION>',
+    'a document cut off mid-way': airportStatusXml.slice(0, 900),
+    'the layout the reader used to expect': doc('<Delay_type><Ground_Delay><Delay><ARPT>ORD</ARPT><Reason>WEATHER / THUNDERSTORMS</Reason><Avg>45 minutes</Avg><Max>1 hour</Max></Delay></Ground_Delay></Delay_type>'),
+    'a known list whose entries name no airport': doc('<Delay_type><Name>Ground Delay Programs</Name><Ground_Delay_List><Ground_Delay><Airport>EWR</Airport><Reason>other</Reason><Avg>38 minutes</Avg></Ground_Delay></Ground_Delay_List></Delay_type>'),
+    'an unknown list that names airports': doc('<Delay_type><Name>Ground Stop Programs</Name><Ground_Stop_Programs><Program><ARPT>SFO</ARPT><Reason>low ceilings</Reason></Program></Ground_Stop_Programs></Delay_type>'),
+    'a delay that is neither arrival nor departure': doc('<Delay_type><Name>General Arrival/Departure Delay Info</Name><Arrival_Departure_Delay_List><Delay><ARPT>DAL</ARPT><Reason>STAFF:Staffing</Reason><Arrival_Departure><Min>16 minutes</Min><Max>30 minutes</Max></Arrival_Departure></Delay></Arrival_Departure_Delay_List></Delay_type>'),
+  };
+  for (const [what, xml] of Object.entries(UNREADABLE)) {
+    it(`${what}: the FAA status is unavailable (502), not "no programs"`, async () => {
+      const res = await serveXml(xml);
+      expect(res.statusCode).toBe(502);
+      expect(res.body).toEqual({ error: 'Upstream service unavailable' });
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining('no last-known-good answer to serve'));
+    });
+  }
 });
 
 // Nov 7 2026: nasstatus.faa.gov answered 403 on BOTH endpoints for ~4 minutes and the handler
@@ -398,30 +509,34 @@ describe('FAA handler — last-known-good when both sources fail', () => {
     expect(stale.headers['X-BB-FAA-Stale']).toBe('60');
   });
 
-  it('an empty or non-FAA XML body is never stored as the last good answer', async () => {
+  it('an XML body the reader cannot read is never answered or stored as "no programs"', async () => {
     const xmlOnly = (xml) => async (url) => (
       String(url).includes('airport-events') ? { ok: false, status: 403 } : mockXmlResponse(xml)
     );
-    // No last good yet: answered as before, with no programs and a short cache.
-    for (const xml of ['', '<html><body>Access Denied</body></html>']) {
+    const wrongLayout = '<AIRPORT_STATUS_INFORMATION><Update_Time>Sat Dec 12 21:08:42 2026 GMT</Update_Time><Delay_type><Ground_Delay><Delay><ARPT>EWR</ARPT><Reason>other</Reason></Delay></Ground_Delay></Delay_type></AIRPORT_STATUS_INFORMATION>';
+    // No last good yet: the error the page reads as "FAA status unavailable", not an empty list.
+    for (const xml of ['', '<html><body>Access Denied</body></html>', wrongLayout]) {
       __resetFaaHandlerForTests();
       const res = await serveOnce(xmlOnly(xml));
-      expect(res.statusCode).toBe(200);
-      expect(res.body).toEqual([]);
-      expect(res.headers['Cache-Control']).toBe('s-maxage=60');
+      expect(res.statusCode).toBe(502);
+      expect(res.headers['X-BB-FAA-Stale']).toBeUndefined();
     }
 
     // With a good answer on hand, the unreadable body is not believed over it…
-    __resetFaaHandlerForTests();
-    await serveOnce(good);
-    later(60_000);
-    const res = await serveOnce(xmlOnly('<html><body>Access Denied</body></html>'));
-    expect(res.body[0].airportCode).toBe('EWR');
-    expect(res.headers['X-BB-FAA-Stale']).toBe('60');
-    // …and it did not replace it.
-    later(120_000);
-    const again = await serveOnce(bothForbidden);
-    expect(again.body[0].airportCode).toBe('EWR');
-    expect(again.headers['X-BB-FAA-Stale']).toBe('120');
+    for (const xml of ['<html><body>Access Denied</body></html>', wrongLayout]) {
+      __resetFaaHandlerForTests();
+      vi.setSystemTime(T0);
+      await serveOnce(good);
+      later(60_000);
+      const res = await serveOnce(xmlOnly(xml));
+      expect(res.statusCode).toBe(200);
+      expect(res.body[0].airportCode).toBe('EWR');
+      expect(res.headers['X-BB-FAA-Stale']).toBe('60');
+      // …and it did not replace it.
+      later(120_000);
+      const again = await serveOnce(bothForbidden);
+      expect(again.body[0].airportCode).toBe('EWR');
+      expect(again.headers['X-BB-FAA-Stale']).toBe('120');
+    }
   });
 });

@@ -1,9 +1,10 @@
-import { XMLParser } from 'fast-xml-parser';
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { waitUntil } from '@vercel/functions';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { createRateLimiter } from './_rate-limit.js';
 import { __resetFaaLastGoodForTests, loadStoredFaaAnswer, storeFaaAnswer } from './_faa-last-good.js';
 import { FAA_LAST_GOOD_MAX_AGE_MS, pickFaaLastGood } from '../src/lib/faa-last-good.js';
+import { isWholeAirportClosure } from '../src/lib/ops-health.js';
 
 const isRateLimited = createRateLimiter('faa', 60);
 
@@ -223,6 +224,16 @@ function validateJsonResponse(data: unknown): data is any[] {
 }
 
 // --- XML fallback path: /api/airport-status-information ---
+// The document repeats <Delay_type> blocks, each a <Name> and one list (the real feed, Dec 12 2026):
+//   Ground_Delay_List > Ground_Delay: ARPT, Reason, Avg, Max
+//   Arrival_Departure_Delay_List > Delay: ARPT, Reason, Arrival_Departure Type="Arrival|Departure" (Min, Max, Trend)
+//   Airport_Closure_List > Airport: ARPT, Reason (the NOTAM), Start, Reopen
+//   Ground_Stop_List: ARPT, Reason, End_Time. No captured document has held one yet, so the entries of
+//   every list are read by content (whatever in the list names an airport), not by element name.
+// Until Dec 12 2026 the reader expected `Delay_type.Ground_Delay.Delay`, a layout the FAA does not send,
+// and answered `[]` while the XML listed a ground delay program at Newark. It now gives what the JSON
+// path gives for the same moment, less what only the JSON source has (runway configuration, de-icing,
+// a delay program's end time and advisory, a departure delay's average).
 
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
@@ -231,9 +242,46 @@ const xmlParser = new XMLParser({
   trimValues: true,
 });
 
-/** null when the body is not an FAA status document (a parse error, or a 200 that is really an
- *  HTML block page): that is a failed fetch, not "no delays anywhere". */
+const XML_LISTS = ['Ground_Delay_List', 'Ground_Stop_List', 'Arrival_Departure_Delay_List', 'Airport_Closure_List'] as const;
+
+/** A NOTAM closing the airport to some traffic only ("AD AP CLSD TO NON SKED TRANSIENT GA ACFT …",
+ *  "… CLSD TO F-35 VTOL"). The JSON source lists these as a notice (`freeForm`), never as a closure. */
+const CLOSED_TO_SOME_TRAFFIC = /\bCLSD\s+TO\b/;
+
+/** The notice text as the JSON source gives it: what follows "CLSD", less the NOTAM's validity
+ *  ("!EWR 12/069 EWR AD AP CLSD TO … 973-624-1660 2612091452-2612141100" → "TO … 973-624-1660"). */
+function closureNotice(notam: string): string {
+  const after = notam.match(/\bCLSD\s+(.+)$/)?.[1] ?? notam;
+  return after.replace(/\s+\d{10}-(?:\d{10}(?:EST)?|PERM)$/, '').trim() || notam;
+}
+
+/** The entries of one list, each naming an airport; [] for an empty list; null when any entry names none. */
+function xmlListEntries(list: unknown): any[] | null {
+  if (list === '' || list === null || list === undefined) return [];
+  if (typeof list !== 'object') return null;
+  const entries = Object.values(list).flatMap((v) => toArray(v as any));
+  return entries.every((e) => e && typeof e === 'object' && str((e as any).ARPT)) ? entries : null;
+}
+
+/** How many airports (ARPT elements) a parsed document names, wherever they sit. */
+function countXmlAirports(node: unknown): number {
+  if (Array.isArray(node)) return node.reduce((n: number, v) => n + countXmlAirports(v), 0);
+  if (!node || typeof node !== 'object') return 0;
+  let n = 0;
+  for (const [key, value] of Object.entries(node)) n += key === 'ARPT' ? (Array.isArray(value) ? value.length : 1) : countXmlAirports(value);
+  return n;
+}
+
+/** null when the body is not an FAA status document the reader can read in full: malformed or cut
+ *  off, an HTML block page, a root with no report time, or any airport it names in a place or a form
+ *  this reader does not know. That is a failed fetch, never "no delays anywhere". A report with no
+ *  Delay_type block is a real quiet moment: []. */
 function parseXmlFallback(xml: string): FAAAirport[] | null {
+  // A cut-off body still parses into part of a document; only a whole one is read.
+  if (XMLValidator.validate(xml) !== true) {
+    console.warn('FAA XML fallback returned a malformed or incomplete document');
+    return null;
+  }
   let parsed: any;
   try {
     parsed = xmlParser.parse(xml);
@@ -241,81 +289,75 @@ function parseXmlFallback(xml: string): FAAAirport[] | null {
     console.warn('FAA XML parse error:', parseErr.message);
     return null;
   }
-  if (!parsed || typeof parsed !== 'object' || !('AIRPORT_STATUS_INFORMATION' in parsed || 'Delay_type' in parsed)) {
-    console.warn('FAA XML fallback returned a document with no AIRPORT_STATUS_INFORMATION root');
+  const root = parsed?.AIRPORT_STATUS_INFORMATION;
+  if (!root || typeof root !== 'object' || !str(root.Update_Time)) {
+    console.warn('FAA XML fallback returned a document that is not an airport status report');
     return null;
   }
 
-  // Collect all delays by airport, then group into FAAAirport objects
-  const byAirport = new Map<string, FAAProgram[]>();
+  // Collect all programs (and the notices that are not programs) by airport, then build FAAAirport objects
+  const byAirport = new Map<string, { programs: FAAProgram[]; notam: string | null }>();
 
-  function ensure(code: string): FAAProgram[] {
-    if (!byAirport.has(code)) byAirport.set(code, []);
+  function ensure(code: string): { programs: FAAProgram[]; notam: string | null } {
+    if (!byAirport.has(code)) byAirport.set(code, { programs: [], notam: null });
     return byAirport.get(code)!;
   }
 
-  // Ground Delays
-  for (const entry of toArray(
-    parsed?.AIRPORT_STATUS_INFORMATION?.Delay_type?.Ground_Delay?.Delay ??
-    parsed?.Delay_type?.Ground_Delay?.Delay
-  )) {
-    const arpt = str(entry?.ARPT);
-    if (!arpt) continue;
-    ensure(arpt).push({
-      type: 'ground_delay',
-      reason: str(entry?.Reason),
-      avgDelay: parseDelayMinutes(entry?.Avg),
-      maxDelay: parseDelayMinutes(entry?.Max),
-    });
+  let read = 0;
+  for (const block of toArray(root.Delay_type)) {
+    if (!block || typeof block !== 'object') return null;
+    for (const list of XML_LISTS) {
+      if (!(list in block)) continue;
+      const entries = xmlListEntries((block as any)[list]);
+      if (!entries) {
+        console.warn(`FAA XML fallback: ${list} has an entry with no airport`);
+        return null;
+      }
+      for (const entry of entries) {
+        read++;
+        const at = ensure(str(entry.ARPT));
+        const reason = str(entry.Reason);
+        if (list === 'Ground_Delay_List') {
+          at.programs.push({ type: 'ground_delay', reason, avgDelay: parseDelayMinutes(entry.Avg), maxDelay: parseDelayMinutes(entry.Max) });
+        } else if (list === 'Ground_Stop_List') {
+          at.programs.push({ type: 'ground_stop', reason, endTime: str(entry.End_Time || entry.EndTime) || null });
+        } else if (list === 'Arrival_Departure_Delay_List') {
+          const legs = toArray(entry.Arrival_Departure);
+          if (legs.length === 0) return null;
+          for (const leg of legs) {
+            const kind = str((leg as any)?.['@_Type']).toLowerCase();
+            if (kind !== 'arrival' && kind !== 'departure') {
+              console.warn(`FAA XML fallback: a delay at ${str(entry.ARPT)} is neither arrival nor departure`);
+              return null;
+            }
+            at.programs.push({
+              type: kind === 'departure' ? 'departure_delay' : 'arrival_delay',
+              reason,
+              minDelay: parseDelayMinutes((leg as any).Min),
+              maxDelay: parseDelayMinutes((leg as any).Max),
+              trend: str((leg as any).Trend) || null,
+            });
+          }
+        } else if (isWholeAirportClosure(reason) && !CLOSED_TO_SOME_TRAFFIC.test(reason)) {
+          // Screened on the whole NOTAM (the general-aviation rule, isWholeAirportClosure), before it is cut.
+          at.programs.push({ type: 'closure', reason: reason.split(' ').slice(0, 8).join(' ') });
+        } else {
+          // Closed to some traffic, or at set hours: a notice, as the JSON source gives it (the last one wins).
+          at.notam = closureNotice(reason);
+        }
+      }
+    }
   }
-
-  // Ground Stops
-  for (const entry of toArray(
-    parsed?.AIRPORT_STATUS_INFORMATION?.Delay_type?.Ground_Stop?.Delay ??
-    parsed?.Delay_type?.Ground_Stop?.Delay
-  )) {
-    const arpt = str(entry?.ARPT);
-    if (!arpt) continue;
-    ensure(arpt).push({
-      type: 'ground_stop',
-      reason: str(entry?.Reason),
-      endTime: str(entry?.End_Time || entry?.EndTime) || null,
-    });
-  }
-
-  // Arrival/Departure Delays
-  for (const entry of toArray(
-    parsed?.AIRPORT_STATUS_INFORMATION?.Delay_type?.Arrival_Departure_Delay?.Delay ??
-    parsed?.Delay_type?.Arrival_Departure_Delay?.Delay
-  )) {
-    const arpt = str(entry?.ARPT);
-    const reason = str(entry?.Reason);
-    if (!arpt) continue;
-    const isDep = reason.toLowerCase().includes('depart');
-    ensure(arpt).push({
-      type: isDep ? 'departure_delay' : 'arrival_delay',
-      reason,
-      minDelay: parseDelayMinutes(entry?.Min),
-      maxDelay: parseDelayMinutes(entry?.Max),
-    });
-  }
-
-  // Airport Closures
-  for (const entry of toArray(
-    parsed?.AIRPORT_STATUS_INFORMATION?.Delay_type?.Airport_Closure?.Airport ??
-    parsed?.Delay_type?.Airport_Closure?.Airport
-  )) {
-    const arpt = str(entry?.ARPT);
-    if (!arpt) continue;
-    ensure(arpt).push({
-      type: 'closure',
-      reason: str(entry?.Reason).split(' ').slice(0, 8).join(' '),
-    });
+  // An airport named anywhere this reader did not read (an unknown list, a renamed block) means the
+  // layout has changed: not understood, so not "nothing there".
+  if (read !== countXmlAirports(root)) {
+    console.warn('FAA XML fallback names airports in a layout this reader does not know');
+    return null;
   }
 
   // Build FAAAirport objects from grouped programs
   const results: FAAAirport[] = [];
-  for (const [code, programs] of byAirport) {
+  for (const [code, { programs, notam }] of byAirport) {
     let worstAvg: number | null = null;
     let worstMin: number | null = null;
     let worstMax: number | null = null;
@@ -330,7 +372,7 @@ function parseXmlFallback(xml: string): FAAAirport[] | null {
       programs,
       runwayConfig: null, // Not available in XML
       deicing: false,     // Not available in XML
-      notam: null,        // Not available in XML
+      notam,
       groundStop: programs.some(p => p.type === 'ground_stop'),
       groundDelay: programs.some(p => p.type === 'ground_delay'),
       departureDelay: programs.some(p => p.type === 'departure_delay'),
@@ -342,7 +384,7 @@ function parseXmlFallback(xml: string): FAAAirport[] | null {
       delays: programs.map(p => ({
         reason: p.reason || p.type, type: p.type,
         avgDelay: p.avgDelay ?? null, minDelay: p.minDelay ?? null,
-        maxDelay: p.maxDelay ?? null, endTime: p.endTime ?? null,
+        maxDelay: p.maxDelay ?? null, trend: p.trend ?? null, endTime: p.endTime ?? null,
       })),
     });
   }
@@ -534,10 +576,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   let airports: FAAAirport[] | null = null;
-  // Set when neither source produced a usable answer. `untrusted` is a 200 that cannot be believed
-  // (an empty body, or something that is not an FAA document); with no last good answer to serve
-  // instead it is still answered as `[]`, as it always was. Anything else is an error.
-  let failure: { status: 502 | 504; detail: string; untrusted?: boolean } | null = null;
+  // Set when neither source produced a usable answer. A 200 that cannot be believed (an empty body,
+  // or an XML document the reader cannot read) is one too: answering it as `[]` told every page
+  // "no FAA programs" during a Newark ground delay program (Dec 12 2026).
+  let failure: { status: 502 | 504; detail: string } | null = null;
 
   try {
     // Try JSON primary with exponential backoff
@@ -579,10 +621,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!upstream.ok) {
         failure = { status: 502, detail: `XML fallback returned ${upstream.status}` };
       } else if (!upstream.body || !upstream.body.trim()) {
-        failure = { status: 502, detail: 'XML fallback returned an empty body', untrusted: true };
+        failure = { status: 502, detail: 'XML fallback returned an empty body' };
       } else {
         airports = parseXmlFallback(upstream.body);
-        if (!airports) failure = { status: 502, detail: 'XML fallback returned an unreadable document', untrusted: true };
+        if (!airports) failure = { status: 502, detail: 'XML fallback returned an unreadable document' };
       }
     }
   } catch (e: any) {
@@ -623,12 +665,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('X-BB-FAA-Stale', String(ageSec));
     return res.status(200).json(lastGood.airports);
-  }
-
-  if (failure?.untrusted) {
-    console.warn(`FAA ${detail}; answering with no programs`);
-    res.setHeader('Cache-Control', 's-maxage=60');
-    return res.status(200).json([]);
   }
 
   // Past here the request genuinely fails: these are the entries the error feed should count.
