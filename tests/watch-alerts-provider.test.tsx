@@ -102,13 +102,15 @@ describe('in-tab watch alerts from the My Flights polling path', () => {
   });
 });
 
-describe('a hidden tab: one operating-system notification per alert, not two', () => {
+describe('a hidden tab and a push subscription', () => {
+  // The server's push does not cover every event the tab sees: it follows at most 10 flights, its
+  // watch ends with the leg while the tab moves on to the next day's, and a row can be removed. So
+  // the tab never leaves its own notification to the push.
   let shown: { title: string; options: NotificationOptions }[];
-  let subscription: object | null;
+  const subscription = { endpoint: 'https://push.example/x' };
 
   beforeEach(() => {
     shown = [];
-    subscription = null;
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     vi.stubGlobal(
       'Notification',
@@ -148,16 +150,7 @@ describe('a hidden tab: one operating-system notification per alert, not two', (
     return handle;
   }
 
-  it('leaves it to the server push when this browser holds a push subscription, and keeps the in-page banner', async () => {
-    subscription = { endpoint: 'https://push.example/x' };
-    const handle = await mount();
-    expect(shown).toHaveLength(0);
-    expect(handle.current?.alert?.message).toBe('🔔 UA2059 ROC→ORD: Landed (was: En Route)');
-    expect(ui.announce).toHaveBeenCalledWith('🔔 UA2059 ROC→ORD: Landed (was: En Route)');
-    expect(ui.showBmacToast).toHaveBeenCalledWith('UA2059');
-  });
-
-  it('shows its own notification when this browser holds no push subscription', async () => {
+  it('still shows its own notification while this browser holds a push subscription', async () => {
     const handle = await mount();
     expect(shown).toHaveLength(1);
     expect(shown[0].options.body).toBe('UA2059: Landed (was: En Route)');
