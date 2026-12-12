@@ -152,8 +152,8 @@ Curated coverage of United fleet, route, and operations news, each story written
 its primary sources linked.
 
 - News index: https://theblueboard.co/news
-- Individual stories: https://theblueboard.co/news/{slug} — the current list is in
-  https://theblueboard.co/news-sitemap.xml
+- Individual stories: https://theblueboard.co/news/{slug} — every story is listed in the
+  RSS feed below and in https://theblueboard.co/sitemap.xml
 - RSS feed: https://theblueboard.co/feed.xml
 
 ${DISCLAIMER}

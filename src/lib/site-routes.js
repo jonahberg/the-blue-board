@@ -69,6 +69,19 @@ export function normalizePathname(pathname) {
 }
 
 /**
+ * True when the path is a file the site serves as itself, not a page: one of ASSET_PATHS (the
+ * feed, the sitemaps, the llms files…) or anything under ASSET_PREFIXES. Content negotiation never
+ * applies to these (src/lib/agent-negotiation.js), so none of them can be answered 406.
+ *
+ * @param {string} pathname
+ * @returns {boolean}
+ */
+export function isStaticAssetPath(pathname) {
+  const path = normalizePathname(pathname);
+  return ASSET_PATHS.includes(path) || ASSET_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+/**
  * True when the path could plausibly be served by this site — a known page, a page under a
  * known section, or a static asset. False means "definitely a 404".
  *

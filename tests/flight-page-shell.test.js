@@ -305,3 +305,38 @@ describe('vercel.json routing for flight pages', () => {
     expect(sitemap).not.toMatch(/flight/i);
   });
 });
+
+// Dec 2026 review: llms.txt / llms-full.txt said a missing page inside a section gets the site's HTML
+// 404. Under /flight/ that is not what happens, so the files say what does, and this asks the
+// resolver and the handler (shell from the fake fetch, so it runs offline and without dist/).
+describe('what the llms files say about addresses under /flight/', () => {
+  const llms = ['llms.txt', 'llms-full.txt'].map((name) => [name, readFileSync(join(ROOT, 'public', name), 'utf8')]);
+
+  for (const [name, source] of llms) {
+    it(`${name}: a flight number answers with its page, record or not; anything else is a 404 lookup page`, async () => {
+      const sentence = /Under\s+\/flight\/,[\s\S]*?\./.exec(source)?.[0]?.replace(/\s+/g, ' ');
+      expect(sentence, name).toBe(
+        'Under /flight/, a flight number such as /flight/UA929 answers with that number\'s flight page whether or not we have a record of it (ua929 or UAL929 redirect there first), and any other address answers 404 with the flight lookup page.',
+      );
+      const { resolveAgentResponse } = await import('../src/lib/agent-negotiation.js');
+      fsState.hideShell = true;
+      fetchSpy.mockImplementation(async () => new Response(FAKE_SHELL, { status: 200 }));
+      for (const ident of ['UA929', 'UA9999']) {
+        // Not a 404 for a Markdown client either: the middleware hands it to the page.
+        expect(resolveAgentResponse({ pathname: `/flight/${ident}`, accept: 'text/markdown' })).toEqual({ kind: 'html' });
+        const res = await call({ ident }); // the handler reads no data: a number we have no record of is the same page
+        expect(res.statusCode, ident).toBe(200);
+        expect(tag(res.body, /data-flight-ident="([^"]*)"/)).toBe(ident);
+      }
+      for (const ident of ['ua929', 'UAL929']) {
+        const res = await call({ ident });
+        expect(res.statusCode, ident).toBe(308);
+        expect(res.headers.Location).toBe('/flight/UA929');
+      }
+      const junk = await call({ ident: 'hello' });
+      expect(junk.statusCode).toBe(404);
+      expect(tag(junk.body, /<h1[^>]*>([^<]*)<\/h1>/)).toBe('Find a United flight'); // the lookup page
+      expect(resolveAgentResponse({ pathname: '/flight/hello', accept: 'text/markdown' })).toEqual({ kind: 'html' });
+    });
+  }
+});

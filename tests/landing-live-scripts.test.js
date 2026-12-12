@@ -7,8 +7,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { statStripCopy } from '../src/lib/board-stats.js';
 import { buildHubBoardPayload, emptyHubBoard } from '../src/lib/hub-board.js';
-import { NOW_SEC, ORD_DAY_START, ordBoard } from './fixtures/hub-board-board.js';
+import { NOW_SEC, ORD_DAY_START, cst, makeRow, ordBoard } from './fixtures/hub-board-board.js';
 
 const DIST = resolve(__dirname, '..', 'dist');
 const hasDist = existsSync(join(DIST, 'index.html'));
@@ -38,6 +39,21 @@ const paintedOffLink = (root) =>
       return (toks.includes('text-primary') || toks.includes('underline')) && !el.closest('a, button');
     })
     .map((el) => el.outerHTML.slice(0, 100));
+/**
+ * The words a visitor gets at `width` px, as the built stylesheet lays them out: an element with
+ * the `hidden` attribute or the `hidden` class is out, unless an `md:` display class brings it back
+ * from 768 px; `md:hidden` takes one out from there. (display:none is out of the accessibility tree
+ * too, so this is also what a screen reader reads.)
+ */
+const textAt = (node, width) => {
+  if (node.nodeType === 3) return node.textContent;
+  if (node.nodeType !== 1 || node.hidden) return '';
+  const cls = [...node.classList];
+  const wide = width >= 768;
+  if (wide && cls.includes('md:hidden')) return '';
+  if (cls.includes('hidden') && !(wide && cls.some((c) => /^md:(inline|inline-block|inline-flex|block|flex|grid)$/.test(c)))) return '';
+  return [...node.childNodes].map((child) => textAt(child, width)).join('');
+};
 const jsonResponse = (body, init = {}) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' }, ...init });
 
@@ -93,10 +109,64 @@ describe.skipIf(!hasDist)('src/scripts/hub-board.ts on /hubs/ord', () => {
     expect(board().querySelector('[data-hb-stamp]').textContent).toBe('Data as of 14:18 CST · 42m ago');
     const truth = board().querySelector('[data-hb-truth]');
     expect(truth.hidden).toBe(false);
-    expect(truth.textContent).toBe('Today: 16 scheduled · 3 departed · 67% on time · 1 canceled');
+    // A phone reads the line as before; from md (768 px) the count says it is confirmed only. On a
+    // phone the longer line took a third line on a partly loaded board and moved the page 19 px.
+    expect(textAt(truth, 360)).toBe('Today: 16 scheduled · 3 departed · 67% on time · 1 canceled');
+    expect(textAt(truth, 390)).toBe('Today: 16 scheduled · 3 departed · 67% on time · 1 canceled');
+    expect(textAt(truth, 768)).toBe('Today: 16 scheduled · 3 departed · 67% on time · 1 canceled (confirmed only)');
+    // The note is there once, as words: no second copy for screen readers, no label over it.
+    expect(truth.textContent.match(/confirmed only/g)).toHaveLength(1);
+    expect(truth.querySelector('.sr-only, [aria-label], [aria-hidden]')).toBeNull();
+    // At every width the count carries the Schedule tab's own Canceled tooltip (board-stats.js).
+    const canceled = [...truth.children].find((group) => group.textContent.includes('canceled'));
+    expect(canceled.getAttribute('title')).toBe(statStripCopy('departures').canceled.title);
     expect(board().querySelector('[data-hb-fallback]').hidden).toBe(true);
     expect(board().querySelector('[aria-live]')).toBeNull();
     expect(paintedOffLink(board())).toEqual([]);
+  });
+
+  // Seen on /hubs/gum (Dec 2026): "0 departed" above a row marked "Departed LIVE".
+  it('never says fewer departed than the rows it sits above show', async () => {
+    mountPage('hubs/ord.html');
+    const seen = makeRow({ ident: 'UA200', sched: cst('14:55') });
+    seen.live = { seenAt: (NOW_SEC - 120) * 1000 };
+    const payload = buildHubBoardPayload({
+      hub: 'ORD',
+      timeZone: 'America/Chicago',
+      nowSec: NOW_SEC,
+      today: {
+        data: { flights: [seen, makeRow({ ident: 'UA201', sched: cst('16:00') })], meta: {} },
+        refreshedAt: NOW_SEC * 1000,
+        dayStart: ORD_DAY_START,
+        completeness: 1,
+      },
+    });
+    expect(payload.totals.departed).toBe(0); // the server counts recorded departure times only
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(payload)));
+    await import('../src/scripts/hub-board.ts');
+    await vi.waitFor(() => expect(board().dataset.state).toBe('live'));
+    const first = board().querySelector('[data-hb-list] > li');
+    expect(first.querySelector('[data-f="pill"]').textContent).toBe('Departed');
+    expect(first.querySelector('[data-f="live"]')).not.toBeNull();
+    expect(textAt(board().querySelector('[data-hb-truth]'), 360)).toBe(
+      'Today: 2 scheduled · 1 departed · no on-time share yet · 0 canceled',
+    );
+    expect(textAt(board().querySelector('[data-hb-truth]'), 1024)).toBe(
+      'Today: 2 scheduled · 1 departed · no on-time share yet · 0 canceled (confirmed only)',
+    );
+  });
+
+  // The note's classes only work if the build emitted them: Tailwind writes a utility only when a
+  // source file uses it, and md:inline was in none before this note.
+  it('the built stylesheet hides the note below md and shows it from md', () => {
+    const html = readFileSync(join(DIST, 'hubs/ord.html'), 'utf8');
+    const css = [...html.matchAll(/href="(\/_astro\/[^"]+\.css)"/g)]
+      .map((m) => readFileSync(join(DIST, m[1]), 'utf8'))
+      .join('\n');
+    expect(css).toMatch(/\.hidden\{display:none\}/);
+    const rule = /[{}]\.md\\:inline\{display:inline\}/.exec(css);
+    expect(rule, 'md:inline').not.toBeNull();
+    expect(css.slice(css.lastIndexOf('@media', rule.index), rule.index)).toMatch(/^@media \(width>=48rem\)\{/);
   });
 
   it('keeps the static line and releases the reserved height when the board is unavailable', async () => {
