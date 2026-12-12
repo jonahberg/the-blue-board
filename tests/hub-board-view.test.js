@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { delayColorVar } from '../src/lib/delay-format.js';
 import { buildHubBoardPayload } from '../src/lib/hub-board.js';
+import { applySightingsToBoard } from '../src/lib/reg-overlay.js';
 import { statStripCopy } from '../src/lib/board-stats.js';
 import {
   HUB_BOARD_CANCELED_NOTE,
@@ -215,25 +216,100 @@ describe('hubBoardTruth', () => {
     return row;
   };
 
-  it('never prints fewer departures than the rows below it show as departed', () => {
+  it('counts a flight the live feed saw leave, which has no recorded time yet', () => {
     const board = { flights: [seenLeaving('UA200', cst('14:55')), makeRow({ ident: 'UA201', sched: cst('16:00') })], meta: {} };
     const payload = payloadFor(board);
     const rows = hubBoardRows(payload, NOW_SEC);
     expect(rows[0]).toMatchObject({ ident: 'UA200', status: { cls: 'departed', live: true } });
-    expect(payload.totals.departed).toBe(0); // recorded departure times only
-    expect(hubBoardTruth(payload, NOW_SEC)).toMatchObject({ departed: 1, otp: null });
+    expect(payload.totals).toMatchObject({ departed: 0, untimed: 1 }); // recorded times, and the rest
+    expect(hubBoardTruth(payload)).toMatchObject({ departed: 1, otp: null });
   });
 
-  it('adds those rows to the recorded departures without counting a timed one twice', () => {
+  it('adds the whole board\'s untimed departures to the recorded ones; the on-time share is the recorded ones\'', () => {
     const board = ordBoard();
     board.flights.push(seenLeaving('UA200', cst('14:55')));
     const payload = payloadFor(board);
-    // UA104 is on the list too, with a recorded time: it is already one of the three.
-    expect(hubBoardRows(payload, NOW_SEC).map((r) => r.ident)).toContain('UA104');
-    expect(payload.totals.departed).toBe(3);
-    expect(hubBoardTruth(payload, NOW_SEC)).toMatchObject({ departed: 4, otp: 67 });
-    // With nothing departed on the list but timed rows, the figure is the server's.
-    expect(hubBoardTruth(payloadFor(ordBoard()), NOW_SEC)).toMatchObject({ departed: 3 });
+    expect(payload.totals).toMatchObject({ departed: 3, untimed: 1, otp: 67 });
+    expect(hubBoardTruth(payload)).toMatchObject({ departed: 4, otp: 67 });
+  });
+
+  it('an answer without the untimed count (an older cached copy) reads as the live site does', () => {
+    const board = ordBoard();
+    board.flights.push(seenLeaving('UA200', cst('14:55')));
+    const payload = payloadFor(board);
+    delete payload.totals.untimed;
+    expect(hubBoardTruth(payload)).toEqual({ scheduled: 17, departed: 3, presumed: 0, otp: 67, canceled: 1, partialPct: null });
+  });
+
+  // A morning at ORD in two-minute steps, through the real pipeline: the stored snapshot (refreshed
+  // every 90 minutes, recording departure times only for flights that left before it was taken), the
+  // live feed's sightings over it (applySightingsToBoard, as /api/hub-board serves it), then
+  // buildHubBoardPayload. An earlier version added only the untimed rows on screen, so the figure
+  // fell each time one scrolled off before the next snapshot recorded its time.
+  it('through a morning, never goes down and never says fewer than the rows shown as departed', () => {
+    const DESTS = ['LGA', 'DEN', 'SFO', 'BOS', 'LAX', 'EWR', 'IAH', 'MCO'];
+    const DELAYS = [0, 5, 12, 25, 40, 3, 0, 18];
+    const plan = Array.from({ length: 36 }, (_, i) => {
+      const sched = cst('06:00') + i * 600;
+      const out = sched + DELAYS[i % 8] * 60;
+      return {
+        ident: `UA${300 + i}`, sched, out, wheelsUp: out + 12 * 60, landed: out + 100 * 60,
+        dest: DESTS[i % 8], reg: `N${37000 + i}`,
+        // The provider: every fifth flight marked departed without a time; UA333 has no word at all.
+        untimedByProvider: i % 5 === 4, noWord: i === 33, canceled: i === 21,
+      };
+    });
+    const snapshotAt = (takenAt) => ({
+      meta: { generatedAt: takenAt },
+      flights: plan.map((p) => {
+        const left = p.out <= takenAt - 600; // the provider is ten minutes behind
+        const base = { ident: p.ident, sched: p.sched, dest: p.dest, reg: p.reg };
+        if (p.canceled) return makeRow({ ...base, text: 'canceled', generic: 'canceled' });
+        if (p.noWord) return makeRow({ ...base, text: 'canceleduncertain', generic: 'canceled_uncertain' });
+        if (!left) return makeRow(base);
+        return makeRow({ ...base, real: p.untimedByProvider ? null : p.out, text: 'departed', generic: 'departed' });
+      }),
+    });
+    const sightingsAt = (nowSec) => {
+      const map = new Map();
+      for (const p of plan) {
+        if (p.canceled || nowSec < p.wheelsUp) continue;
+        const inAir = nowSec < p.landed;
+        map.set(p.ident, {
+          reg: p.reg, origin: 'ORD', dest: p.dest,
+          airborneAtMs: (inAir ? nowSec : p.landed - 60) * 1000,
+          seenAtMs: (inAir ? nowSec : p.landed + 300) * 1000,
+        });
+      }
+      return map;
+    };
+
+    let previous = -1;
+    let stepsWithUntimed = 0;
+    let stepsTheLiveSiteContradicts = 0;
+    for (let nowSec = cst('06:00'); nowSec <= cst('12:00'); nowSec += 120) {
+      const takenAt = cst('05:30') + Math.floor((nowSec - cst('05:30')) / 5400) * 5400;
+      const board = applySightingsToBoard(snapshotAt(takenAt), sightingsAt(nowSec), nowSec * 1000, { dir: 'departures' });
+      const payload = buildHubBoardPayload({
+        hub: 'ORD', timeZone: 'America/Chicago', nowSec,
+        today: { data: board, refreshedAt: takenAt * 1000, dayStart: ORD_DAY_START, completeness: 1 },
+      });
+      const truth = hubBoardTruth(payload);
+      const shownDeparted = hubBoardRows(payload, nowSec)
+        .filter((r) => ['departed', 'enroute', 'landed'].includes(r.status.cls) && !r.status.label.endsWith('*')).length;
+      const at = `at ${new Date(nowSec * 1000).toISOString().slice(11, 16)}Z`;
+      expect(truth.departed, at).toBeGreaterThanOrEqual(previous);
+      expect(truth.departed, at).toBeGreaterThanOrEqual(shownDeparted);
+      // The on-time share is exactly what the live site prints: the recorded departures'.
+      expect(truth.otp, at).toBe(payload.totals.departed > 0 ? payload.totals.otp : null);
+      previous = truth.departed;
+      if (payload.totals.untimed > 0) stepsWithUntimed++;
+      if (shownDeparted > payload.totals.departed) stepsTheLiveSiteContradicts++;
+    }
+    // The run exercises the case: untimed departures on most steps, and steps where the live site's
+    // recorded-only figure sat under rows showing more departures than it.
+    expect(stepsWithUntimed).toBeGreaterThan(100);
+    expect(stepsTheLiveSiteContradicts).toBeGreaterThan(0);
   });
 
   // Dec 2026: "0 canceled" counts only what the schedule provider has confirmed, as the dashboard's

@@ -21,7 +21,6 @@ import { delayFigure, runwayDelayMarker } from './schedule-row-display.js';
 import { buildScheduleRow, formatSchedTime } from './schedule-row-model.js';
 import { classifySchedStatus } from './schedule-status.js';
 import { flightLegHref } from './flight-leg.js';
-import { operatedOutcome } from './hub-health.js';
 
 /**
  * `classifySchedStatus().cls` → the status pill's token classes. The same encoding as the
@@ -92,44 +91,6 @@ export function hubBoardStamp(payload, nowSec) {
 }
 
 /**
- * The flights the board paints by `nowSec`: at most `limit`, from where the dashboard's NOW divider
- * would sit (the CDN copy can be minutes old, so the server sends spares).
- *
- * @param {any} payload  the /api/hub-board body.
- * @param {number} nowSec
- * @param {number} [limit]
- * @returns {any[]}
- */
-function paintedFlights(payload, nowSec, limit = HUB_BOARD_VISIBLE_ROWS) {
-  const flights = Array.isArray(payload?.flights) ? payload.flights : [];
-  if (!flights.length) return [];
-  const start = firstFutureIndex(flights.map(departureEffectiveTime), nowSec);
-  if (start < 0) return [];
-  return flights.slice(start, start + limit);
-}
-
-/** A departures-board status that says the flight has left (the board's own "operated" keys). */
-const LEFT_KEYS = new Set(['departed', 'enroute', 'landed']);
-
-/**
- * How many painted rows of today's board show a flight as departed (no asterisk) with no departure
- * time the on-time rule can score: the live flight feed saw it leave, or the provider said so
- * without a time. The server's `departed` counts recorded times only (operatedOutcome), so none of
- * these is in it, and a row WITH a scored time always is: its evidence is in the payload, so the
- * server classified it the same way. A row from tomorrow's board (`nextDay`) is not today's.
- */
-function paintedUntimedDepartures(payload, nowSec) {
-  let n = 0;
-  for (const flight of paintedFlights(payload, nowSec)) {
-    if (flight?.nextDay) continue;
-    const status = classifySchedStatus(flight, HUB_BOARD_DIR, nowSec);
-    if (!LEFT_KEYS.has(status.key) || status.presumed || status.inferred) continue;
-    if (operatedOutcome(flight, HUB_BOARD_DIR, status.key) === null) n++;
-  }
-  return n;
-}
-
-/**
  * The day's board truth as display parts, or null when there is no board.
  *
  * `canceled` is confirmed cancellations only. Before the first departure there is no on-time
@@ -141,21 +102,21 @@ function paintedUntimedDepartures(payload, nowSec) {
  * dashboard prints them as their own count. So does this: `presumed` rides beside `departed`.
  *
  * A flight the live feed saw leave has no recorded time either, but its row says "Departed" (LIVE),
- * and on /hubs/gum one sat under "0 departed" (Dec 2026). So with `nowSec` (the page's clock, the
- * one its rows are cut by) the painted rows like it are added: the line never says fewer departed
- * than the list under it shows. The on-time share stays the recorded departures'.
+ * and on /hubs/gum one sat under "0 departed" (Dec 2026). So the server's whole-board count of
+ * those (`totals.untimed`, the Schedule tab's "Departed · not timed") is added: one figure from one
+ * source, which only grows as the day goes on. The on-time share stays the recorded departures'.
+ * An answer without `untimed` (a copy cached before it existed) reads as it always did.
  *
  * @param {any} payload  the /api/hub-board body.
- * @param {number} [nowSec]  the page's clock; without it, the server's figures as sent.
  * @returns {{scheduled:number, departed:number, presumed:number, otp:number|null, canceled:number,
  *   partialPct:number|null}|null}
  */
-export function hubBoardTruth(payload, nowSec) {
+export function hubBoardTruth(payload) {
   const t = payload?.totals;
   if (!t || !Number.isFinite(Number(t.scheduled)) || Number(t.scheduled) <= 0) return null;
   const recorded = Number(t.departed) || 0;
   const otp = recorded > 0 && Number.isFinite(Number(t.otp)) && t.otp !== null ? Number(t.otp) : null;
-  const untimed = Number.isFinite(nowSec) ? paintedUntimedDepartures(payload, nowSec) : 0;
+  const untimed = Number(t.untimed) > 0 ? Number(t.untimed) : 0;
   const completeness = Number(payload?.completeness);
   const partialPct =
     payload?.partial && Number.isFinite(completeness) && completeness < 1 ? Math.round(completeness * 100) : null;
@@ -196,12 +157,14 @@ export function hubBoardTruth(payload, nowSec) {
  * @returns {HubBoardViewRow[]}
  */
 export function hubBoardRows(payload, nowSec, limit = HUB_BOARD_VISIBLE_ROWS) {
-  const painted = paintedFlights(payload, nowSec, limit);
-  if (!painted.length) return [];
+  const flights = Array.isArray(payload?.flights) ? payload.flights : [];
+  if (!flights.length) return [];
+  const start = firstFutureIndex(flights.map(departureEffectiveTime), nowSec);
+  if (start < 0) return [];
   const hub = String(payload.hub || '');
   const timeZone = payload.timeZone;
 
-  return painted.map((flight, index) => {
+  return flights.slice(start, start + limit).map((flight, index) => {
     const status = classifySchedStatus(flight, HUB_BOARD_DIR, nowSec);
     const row = buildScheduleRow(flight, {
       hub,
