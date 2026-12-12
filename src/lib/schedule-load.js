@@ -401,16 +401,43 @@ export function emptyBoardReason({ rawCount, partial, deferred }) {
 /**
  * F16: the first viewer of a today board older than the 1h TTL is served that old board while
  * the server refreshes it in the background — and, with no polling on the board, kept looking at
- * it. Re-request such a board once, after the stale serve's 60s CDN object has expired, so the
- * viewer picks up the refresh their own visit triggered.
+ * it. Re-request such a board after the stale serve's 60s CDN object has expired, so the viewer
+ * picks up the refresh their own visit triggered.
  *
- * @param {{day: number, stale?: boolean, dataAge?: number, followUp?: boolean}} input
- *   `followUp` marks a load that is itself the re-request (never chain them).
- * @returns {number|null}  delay in ms, or null for no re-request.
+ * That re-request usually gets the old board again. /api/schedule sends an old board with
+ * `s-maxage=60, stale-while-revalidate=600`, so the CDN answers the re-request from its old copy
+ * and only then fetches the fresh one in the background (Dec 10 2026: the fresh copy was in
+ * place about a second after such a request). So when the re-request comes back still old, ask
+ * once more a little later to collect it. Never a third re-request: a server that declined to
+ * rebuild stays old, and the viewer keeps the board with its "as of" notice.
+ *
+ * @param {{day: number, stale?: boolean, dataAge?: number, reasks?: number}} input
+ *   `reasks` is how many re-requests this view of the board has already made (0 for the load).
+ * @returns {number|null}  delay in ms before the next re-request, or null for none.
  */
 export const STALE_FOLLOW_UP_MS = 75_000;
-export function staleFollowUpDelayMs({ day, stale, dataAge, followUp = false }) {
-  if (followUp || day !== 0) return null;
+export const STALE_SECOND_FOLLOW_UP_MS = 20_000;
+export const MAX_STALE_FOLLOW_UPS = 2;
+export function staleFollowUpDelayMs({ day, stale, dataAge, reasks = 0 }) {
+  const made = Number(reasks) || 0;
+  if (day !== 0 || made >= MAX_STALE_FOLLOW_UPS) return null;
   const old = Number(dataAge) > 3600;
-  return stale || old ? STALE_FOLLOW_UP_MS : null;
+  if (!stale && !old) return null;
+  return made === 0 ? STALE_FOLLOW_UP_MS : STALE_SECOND_FOLLOW_UP_MS;
+}
+
+/**
+ * F16: the last re-request is sent only to collect the fresh board, so its answer is used only
+ * when it is that: complete, with rows, and not one the page would ask about again. Anything
+ * else (partial, empty, or old again, perhaps an older copy from another server instance) is
+ * dropped, and the page stays as the request before left it. The load itself and the first
+ * re-request are put on screen whatever they bring, as they always were.
+ *
+ * @param {{reasks?: number, partial?: boolean, rowCount?: number, stale?: boolean, dataAge?: number}} answer
+ * @returns {boolean} true when the answer must not replace the board on screen.
+ */
+export function dropsLastReask({ reasks = 0, partial, rowCount, stale, dataAge }) {
+  if ((Number(reasks) || 0) < MAX_STALE_FOLLOW_UPS) return false;
+  if (partial || !(Number(rowCount) > 0)) return true;
+  return Boolean(stale) || Number(dataAge) > 3600;
 }

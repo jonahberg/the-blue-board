@@ -42,12 +42,14 @@ import {
 import { HUB_TZ, defaultSchedDayOffset, getStartOfHubDay } from '@/lib/hubTz.js';
 import {
   MAX_SCHEDULE_RETRIES,
+  MAX_STALE_FOLLOW_UPS,
   PRELOAD_HUBS,
   PRELOAD_TTL_MS,
   SCHEDULE_TIMEOUT_MS,
   aggCacheGet,
   aggCacheKey,
   aggCacheSet,
+  dropsLastReask,
   retryDelayMs,
   serverClockOffsetSec,
   shouldRetryPartial,
@@ -408,7 +410,7 @@ export function ScheduleProvider({
     [],
   );
 
-  // One pending stale follow-up per board (F16); see staleFollowUpDelayMs.
+  // One pending stale follow-up per board (F16), at most two per view; see staleFollowUpDelayMs.
   const followUps = useRef(new Map<BoardKey, ReturnType<typeof setTimeout>>());
   useEffect(() => {
     const timers = followUps.current;
@@ -419,14 +421,45 @@ export function ScheduleProvider({
   }, []);
 
   const runLoad = useCallback(
-    async (hub: string, dir: BoardDirection, day: number, followUp = false) => {
+    async (
+      hub: string,
+      dir: BoardDirection,
+      day: number,
+      reasks = 0,
+      // The answer a re-request's timer took out of the page's cache to make room for a new one.
+      held: { cacheKey: string; answer: ScheduleResponse } | null = null,
+    ) => {
       const key = boardKey(hub, dir, day);
+      // A re-request that changes nothing on screen leaves the cache as it found it too, so a
+      // later load of the board is answered as it would have been.
+      const putBack = () => {
+        if (held) aggCacheSet(aggCache.current, held.cacheKey, held.answer);
+      };
       setLoading((prev) => ({ ...prev, [key]: true }));
       try {
         const timestamp = getStartOfHubDay(hub, day) as number;
         const cacheKey = aggCacheKey(hub, dir, timestamp);
         const wasCached = aggCache.current.has(cacheKey);
-        const result = await fetchWithRetries(hub, dir, timestamp);
+        // The last re-request is one attempt, not the retry ladder: its answer is used only when
+        // it is the fresh board, so a partial one is not worth chasing.
+        const result =
+          reasks >= MAX_STALE_FOLLOW_UPS
+            ? await fetchBoard(hub, dir, timestamp)
+            : await fetchWithRetries(hub, dir, timestamp);
+        if (
+          boardsRef.current[key] &&
+          dropsLastReask({
+            reasks,
+            partial: Boolean(result.partial),
+            rowCount: (result.flights || []).length,
+            stale: Boolean(result.stale),
+            dataAge: Number(result.meta?.dataAge),
+          })
+        ) {
+          aggCache.current.delete(cacheKey);
+          putBack();
+          return;
+        }
         // Both halves of the shipped `result.cached || result.fromLocalCache` test: the
         // API's own cache hit, and this session's in-memory aggregation cache.
         commitBoard(hub, dir, day, result, {
@@ -437,25 +470,32 @@ export function ScheduleProvider({
         // one worth anchoring. Tomorrow and yesterday open at the top, as they should. The
         // signal names THIS board: by the time a slow load lands the viewer may be reading a
         // different one, and that board must not be yanked to a NOW line it never asked for.
-        if (day === 0 && !followUp) setAutoScroll((prev) => ({ key, n: (prev?.n ?? 0) + 1 }));
+        if (day === 0 && reasks === 0) setAutoScroll((prev) => ({ key, n: (prev?.n ?? 0) + 1 }));
         diffWatched((result.flights || []) as Record<string, unknown>[], dir, result.meta ?? null);
         const delay = staleFollowUpDelayMs({
           day,
           stale: Boolean(result.stale),
           dataAge: Number(result.meta?.dataAge),
-          followUp,
+          reasks,
         }) as number | null;
         if (delay !== null && !followUps.current.has(key)) {
           followUps.current.set(
             key,
             setTimeout(() => {
               followUps.current.delete(key);
+              const answer = aggCache.current.get(cacheKey);
               aggCache.current.delete(cacheKey);
-              void runLoad(hub, dir, day, true);
+              void runLoad(hub, dir, day, reasks + 1, answer ? { cacheKey, answer } : null);
             }, delay),
           );
         }
       } catch (error) {
+        // A re-request that fails leaves the board the viewer is reading where it is: an old
+        // board under its "as of" notice is worth more than an error in its place.
+        if (reasks > 0 && boardsRef.current[key]) {
+          putBack();
+          return;
+        }
         const message = error instanceof Error ? error.message : 'Schedule load failed';
         setErrors((prev) => ({ ...prev, [key]: message }));
       } finally {
@@ -466,7 +506,7 @@ export function ScheduleProvider({
         });
       }
     },
-    [commitBoard, diffWatched, fetchWithRetries],
+    [commitBoard, diffWatched, fetchBoard, fetchWithRetries],
   );
 
   /**
