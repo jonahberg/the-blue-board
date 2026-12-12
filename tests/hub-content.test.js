@@ -208,7 +208,7 @@ describe('/hubs/iad Concourse E callout', () => {
   it('is the informational callout, with no emoji, and keeps its #construction anchor', () => {
     expect(box, 'the #construction callout').toBeTruthy();
     expect(box[1]).toBe('highlight-box');
-    expect(box[2]).toMatch(/^<strong>Concourse E Opens November 10, 2026:<\/strong> United and MWAA unveiled/);
+    expect(box[2]).toMatch(/^<strong>Concourse E Opened November 10, 2026:<\/strong> United and MWAA unveiled/);
     expect(EMOJI.test(box[2])).toBe(false);
   });
 });

@@ -1,0 +1,76 @@
+/**
+ * Fleet and hub copy that described past dates as still to come (Dec 12, 2026).
+ *
+ * Each sentence was checked against a published report. Where a report confirmed the event, the
+ * sentence says it happened, with its date; where none did, it says only what was scheduled, which
+ * stays true either way:
+ *  - A321XLR transatlantic flights, Washington Dulles to Dublin and Amsterdam: began December 1,
+ *    2026 (post-flight reports in the aviation press).
+ *  - Dulles Concourse E: opened November 10, 2026 (the page already said "open since").
+ *  - O'Hare Concourse E: broke ground November 17, 2026.
+ *  - Houston departures of the Polaris Studio 787-9: the first-flight date is not confirmed, so
+ *    the page says they were scheduled to begin on October 24, 2026.
+ *  - Houston–Cartagena: United's start date is December 17, 2026, after this change, so the
+ *    sentence names the date United scheduled rather than claiming it happened.
+ */
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { a321neo } from '../src/data/fleet/a321neo.js';
+import { hubs } from '../src/data/hubs/index.js';
+
+const fleetIndex = readFileSync(resolve(__dirname, '../src/pages/fleet/index.astro'), 'utf8');
+const xlrFaq = a321neo.faqSchema.find((f) => /A321XLR/.test(f.question))?.answer ?? '';
+
+describe('the A321XLR began transatlantic flying on December 1, 2026', () => {
+  it('the fleet guide says the first two flights began, not that they are scheduled', () => {
+    expect(fleetIndex).not.toMatch(/are scheduled from December 1, 2026/);
+    expect(fleetIndex).not.toMatch(/It is scheduled to start replacing/);
+    expect(fleetIndex.replace(/\s+/g, ' ')).toMatch(
+      /its first transatlantic flights, <a href=\{hubHref\('IAD'\)\}>Washington Dulles<\/a> to Dublin and Amsterdam, began on December 1, 2026\./,
+    );
+  });
+
+  it('the A321neo page says so in its body and in its FAQ (and so in its FAQ search data)', () => {
+    for (const [where, text] of [['contentHtml', a321neo.contentHtml], ['FAQ', xlrFaq]]) {
+      expect(text, where).not.toMatch(/scheduled (?:from|to move to transatlantic flying on)[^.]*December 1, 2026/);
+    }
+    expect(xlrFaq).toMatch(/its first transatlantic flights, Washington Dulles to Dublin and Amsterdam, began on December 1, 2026\./);
+    expect(a321neo.contentHtml).toMatch(/and began transatlantic flying on <strong>December 1, 2026<\/strong>\./);
+    expect(a321neo.contentHtml).toMatch(/Dulles–Dublin, began on December 1, 2026\./);
+  });
+});
+
+describe('Polaris Studio 787-9 Houston departures (start date not confirmed)', () => {
+  it('says they were scheduled to begin on October 24, 2026, and not that they are scheduled', () => {
+    expect(fleetIndex).not.toMatch(/departures scheduled from October 24, 2026/);
+    expect(fleetIndex.replace(/\s+/g, ' ')).toMatch(
+      /<a href=\{hubHref\('IAH'\)\}>Houston<\/a> departures were scheduled to begin on October 24, 2026\./,
+    );
+  });
+});
+
+describe('hub pages', () => {
+  it('IAD: Concourse E opened on November 10, 2026', () => {
+    const html = hubs.iad.contentHtml;
+    expect(html).not.toMatch(/Concourse E Opens November 10/);
+    expect(html).not.toMatch(/said it opens to travelers/);
+    expect(html).toContain('<strong>Concourse E Opened November 10, 2026:</strong>');
+    expect(html).toContain('United said it would open to travelers November 10');
+  });
+
+  it('ORD: Concourse E broke ground on November 17, 2026; its first 14 gates are expected in 2030', () => {
+    const html = hubs.ord.contentHtml;
+    expect(html).not.toMatch(/break ground in fall 2026/);
+    expect(html).toContain('a new Concourse E broke ground on November 17, 2026, and its first 14 gates are expected to open in 2030;');
+  });
+
+  it('IAH: Cartagena is named with the start date United scheduled, December 17, 2026', () => {
+    const html = hubs.iah.contentHtml;
+    expect(html).not.toMatch(/Cartagena \(CTG\) starting in December 2026/);
+    expect(html).toContain('Cartagena (CTG), which United scheduled to start on December 17, 2026');
+  });
+});
