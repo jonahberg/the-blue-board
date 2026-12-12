@@ -43,6 +43,12 @@ import type { SupportStatus } from '../state/support-status';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const UNKNOWN: SupportStatus = { configured: false };
+/**
+ * Said once, under the calendar (Dec 2026). "Today" and every day here are US Central dates
+ * (`COVER_TIME_ZONE`), so in Honolulu late in the evening the ring is already on tomorrow, and in
+ * Guam in the morning it is still on yesterday.
+ */
+const CENTRAL_TIME_LINE = 'Days are counted in US Central time.';
 
 function cellClass(covered: boolean, today: boolean): string {
   const base = 'flex h-7 items-center justify-center rounded-sm font-mono text-[10px] tabular-nums';
@@ -104,6 +110,7 @@ export function CoverADay({ active }: { active: boolean }) {
               <span className="size-2.5 rounded-sm ring-2 ring-foreground" /> Today
             </li>
           </ul>
+          <p className="mt-1 text-[10px] text-muted-foreground">{CENTRAL_TIME_LINE}</p>
         </div>
       ) : null}
 
