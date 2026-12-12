@@ -44,6 +44,7 @@ vi.mock('resend', () => ({
 import handler, { WELCOME_EMAIL_DAILY_CAP } from '../api/waitlist.js';
 import { waitUntil } from '@vercel/functions';
 import { supportUrl } from '../src/lib/support-link.js';
+import { UNSUPPORTED_EMAIL_MESSAGE } from '../src/lib/waitlist-email.js';
 
 // Use unique IPs per test to avoid rate limiter collisions
 let ipCounter = 100;
@@ -481,6 +482,43 @@ describe('waitlist API', () => {
       await handler(makeReq({ body: { email: 'a@' + 'b.'.repeat(50_000) + ' ' } }), res);
       expect(res._status).toBe(400);
       expect(mockUpsert).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── Dec 2026: the table's own address rule ─────────────────────────────
+  // sql/006's waitlist_email_format is stricter than the shape check above. An address that
+  // passed the shape check but not the table's rule used to fail the insert and answer 500
+  // "please try again", for good. Now it is refused up front, in plain words.
+
+  describe('addresses the table cannot store', () => {
+    it.each([
+      "pat.o'neil@example.com",
+      'josé@example.com',
+      'user@bücher.example',
+      'first&last@example.com',
+      'user@example.com.',
+      'user@sub_domain.example.com',
+    ])('%s: a 400 that says it is the list\'s limit, before touching the table', async (email) => {
+      const res = makeRes();
+      await handler(makeReq({ body: { email } }), res);
+      expect(res._status).toBe(400);
+      expect(res._json).toEqual({ error: UNSUPPORTED_EMAIL_MESSAGE });
+      expect(mockUpsert).not.toHaveBeenCalled();
+    });
+
+    it('checks the address as it would be stored (trimmed and lowercased)', async () => {
+      const res = makeRes();
+      await handler(makeReq({ body: { email: '  Dana.R+Board@Example.COM  ' } }), res);
+      expect(res._status).toBe(200);
+      expect(mockUpsert.mock.calls[0][0].email).toBe('dana.r+board@example.com');
+    });
+
+    it('keeps the old 400 for input that is not an address at all', async () => {
+      for (const email of ['not-an-email', 'two@@example.com', 'a b@example.com']) {
+        const res = makeRes();
+        await handler(makeReq({ body: { email } }), res);
+        expect(res._json, email).toEqual({ error: 'Invalid or missing email address' });
+      }
     });
   });
 

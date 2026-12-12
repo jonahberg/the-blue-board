@@ -7,6 +7,7 @@ import { SOCIAL_PROOF_USERS, HUB_LINE_LONG } from '../src/data/facts.js';
 import { escapeHtml } from '../src/lib/escape.js';
 import { supportUrl } from '../src/lib/support-link.js';
 import { ANY_AMOUNT_LINE, CORE_LINE_FLYERS, HELP_COVER_LABEL, THIRTY_LINE, UNIT_LINE } from '../src/lib/cover-a-day.js';
+import { UNSUPPORTED_EMAIL_MESSAGE, waitlistCanStore } from '../src/lib/waitlist-email.js';
 
 // 5 submissions per IP per hour. Each new address that passes here triggers a welcome email
 // (sendWelcomeEmail → Resend), so the ceiling is the backstop against welcome-email spam to
@@ -14,6 +15,8 @@ import { ANY_AMOUNT_LINE, CORE_LINE_FLYERS, HELP_COVER_LABEL, THIRTY_LINE, UNIT_
 // would be 5-per-60s (≈300/hr) — 60x looser than the stated hourly intent.
 const isRateLimited = createRateLimiter('waitlist', 5, 60 * 60 * 1000);
 
+// Is the input shaped like an address at all? One that is but that the table's own rule refuses
+// (waitlistCanStore, src/lib/waitlist-email.js) gets UNSUPPORTED_EMAIL_MESSAGE instead.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // RFC 5321's limit on a forward-path. Checked before EMAIL_RE so an oversized body never reaches
 // the regex or the table.
@@ -318,6 +321,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const normalizedEmail = trimmedEmail.toLowerCase();
+  // The table's rule, checked on the address as it would be stored. No address on the list can
+  // fail it, so this answer says nothing about who is signed up.
+  if (!waitlistCanStore(normalizedEmail)) {
+    return res.status(400).json({ error: UNSUPPORTED_EMAIL_MESSAGE });
+  }
   const safeSource = typeof source === 'string' && VALID_SOURCES.has(source) ? source : 'popup';
   const safeFeatureRequest =
     typeof featureRequest === 'string' ? featureRequest.slice(0, 500) : null;
