@@ -262,12 +262,15 @@ function closureNotice(notam: string): string {
   return after.replace(/\s+\d{10}-(?:\d{10}(?:EST)?|PERM)$/, '').trim() || notam;
 }
 
-/** The entries of one list, each naming an airport; [] for an empty list; null when any entry names none. */
+/** The entries of one list, each naming an airport in plain text; [] for an empty list; null when any
+ *  entry names none. An attribute on the list element (`@_…`) is not an entry. */
 function xmlListEntries(list: unknown): any[] | null {
   if (list === '' || list === null || list === undefined) return [];
   if (typeof list !== 'object') return null;
-  const entries = Object.values(list).flatMap((v) => toArray(v as any));
-  return entries.every((e) => e && typeof e === 'object' && str((e as any).ARPT)) ? entries : null;
+  const entries = Object.entries(list).filter(([key]) => !key.startsWith('@_')).flatMap(([, v]) => toArray(v as any));
+  // An ARPT carrying attributes parses to an object, whose text would read "[object Object]".
+  const named = (e: any) => e && typeof e === 'object' && (typeof e.ARPT === 'string' || typeof e.ARPT === 'number') && str(e.ARPT);
+  return entries.every(named) ? entries : null;
 }
 
 /** How many airports (ARPT elements) a parsed document names, wherever they sit. */
@@ -283,7 +286,10 @@ function countXmlAirports(node: unknown): number {
  *  off, an HTML block page, a root with no report time, or any airport it names in a place or a form
  *  this reader does not know. That is a failed fetch, never "no delays anywhere". A report with no
  *  Delay_type block is a real quiet moment: []. */
-function parseXmlFallback(xml: string): FAAAirport[] | null {
+function parseXmlFallback(body: string): FAAAirport[] | null {
+  // A byte-order mark or whitespace before the XML declaration says nothing (the validator rejects a
+  // declaration that is not first).
+  const xml = body.replace(/^\uFEFF/, '').trimStart();
   // A cut-off body still parses into part of a document; only a whole one is read.
   if (XMLValidator.validate(xml) !== true) {
     console.warn('FAA XML fallback returned a malformed or incomplete document');

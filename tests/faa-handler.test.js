@@ -455,6 +455,25 @@ describe('FAA handler — the XML source when the JSON source is down', () => {
     expect(res.body[0].groundDelay).toBe(true);
   });
 
+  // Dec 12 2026 review: a byte-order mark or whitespace before the XML declaration, or an attribute on a
+  // list element, made the whole document unreadable. Neither changes what it says.
+  it('reads the same document with a byte-order mark or whitespace first, or an attribute on a list', async () => {
+    const declared = `<?xml version="1.0" encoding="UTF-8"?>${airportStatusXml}`;
+    const forms = {
+      'a byte-order mark before the declaration': `\uFEFF${declared}`,
+      'whitespace before the declaration': `\r\n  ${declared}`,
+      'a byte-order mark, no declaration': `\uFEFF${airportStatusXml}`,
+      'an attribute on a list element': airportStatusXml.replace('<Ground_Delay_List>', '<Ground_Delay_List count="1">').replace('<Airport_Closure_List>', '<Airport_Closure_List updated="2026-12-12T21:08:42Z">'),
+    };
+    for (const [what, xml] of Object.entries(forms)) {
+      __resetFaaHandlerForTests();
+      __resetRateLimitersForTests();
+      const res = await serveXml(xml);
+      expect(res.statusCode, what).toBe(200);
+      expect(meaning(res.body), what).toEqual(JSON_PATH_SAME_MINUTE);
+    }
+  });
+
   // A document the reader cannot fully read is a failed fetch, never "no programs".
   const UNREADABLE = {
     'an empty body': '',
@@ -464,6 +483,7 @@ describe('FAA handler — the XML source when the JSON source is down', () => {
     'the layout the reader used to expect': doc('<Delay_type><Ground_Delay><Delay><ARPT>ORD</ARPT><Reason>WEATHER / THUNDERSTORMS</Reason><Avg>45 minutes</Avg><Max>1 hour</Max></Delay></Ground_Delay></Delay_type>'),
     'a known list whose entries name no airport': doc('<Delay_type><Name>Ground Delay Programs</Name><Ground_Delay_List><Ground_Delay><Airport>EWR</Airport><Reason>other</Reason><Avg>38 minutes</Avg></Ground_Delay></Ground_Delay_List></Delay_type>'),
     'an unknown list that names airports': doc('<Delay_type><Name>Ground Stop Programs</Name><Ground_Stop_Programs><Program><ARPT>SFO</ARPT><Reason>low ceilings</Reason></Program></Ground_Stop_Programs></Delay_type>'),
+    'an airport code that is not plain text': doc('<Delay_type><Name>Ground Delay Programs</Name><Ground_Delay_List><Ground_Delay><ARPT x="1">EWR</ARPT><Reason>other</Reason><Avg>38 minutes</Avg></Ground_Delay></Ground_Delay_List></Delay_type>'),
     'a delay that is neither arrival nor departure': doc('<Delay_type><Name>General Arrival/Departure Delay Info</Name><Arrival_Departure_Delay_List><Delay><ARPT>DAL</ARPT><Reason>STAFF:Staffing</Reason><Arrival_Departure><Min>16 minutes</Min><Max>30 minutes</Max></Arrival_Departure></Delay></Arrival_Departure_Delay_List></Delay_type>'),
   };
   for (const [what, xml] of Object.entries(UNREADABLE)) {
