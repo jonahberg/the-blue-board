@@ -64,11 +64,13 @@ const MAX_SENDS_PER_RUN = 200;
 //                was 0 and otherwise stays as it is, and the row is never removed for it. The
 //                retries end when the watch retires (api/_watch-diff.ts retireIfDone, at most 36 h
 //                after departure).
-// So a passing failure can add at most 1 to the count, however often it happens: the fewest
-// cannot-work failures that can remove a row is 2 (after a passing one) and normally 3, and one
-// cannot-work answer alone never removes a row. A successful send resets the count to 0. Rows with
-// failed_count above 0 are served after every other row, so they only use what is left of the
-// run's send limit.
+// So a passing failure can add at most 1 to the count, however often it happens. For a count this
+// version wrote, the fewest cannot-work failures that can remove a row is 2 (after a passing one)
+// and normally 3: one cannot-work answer alone never removes it. A row the earlier code left at a
+// count of 2 or more, from failures of any kind, is removed by its first cannot-work answer (the
+// earlier code would have removed it after that answer too, one run later). A successful send
+// resets the count to 0. Rows with failed_count above 0 are served after every other row, so they
+// only use what is left of the run's send limit.
 const MAX_CANNOT_WORK_FAILS = 3;
 const RESOLVE_ABORT_MS = 9000; // per-flight upstream timeout
 const FEED_ABORT_MS = 8000; // per attempt of the one live-feed read per run
