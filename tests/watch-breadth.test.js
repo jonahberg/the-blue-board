@@ -405,16 +405,31 @@ describe('review scenarios: one level on both sides, words that match the items'
     expect(w.template.items.slice(0, 2).map((i) => i.fact_ids[0])).toEqual(['faa.active.EWR.dep', 'net.index']);
   });
 
-  it('a whole bad yesterday does not make tonight "Some Delays" through the average (review item 3); under 50% still disrupts', () => {
+  it('a whole bad yesterday does not make tonight "Some Delays" through the average (review item 3), nor "Disrupted" under 50%', () => {
     const night = '2026-11-11T08:00:00Z'; // 3 AM ET: every US board is yesterday's
     const bad = { ORD: 60, DEN: 66, IAH: 68, EWR: 62, SFO: 65, IAD: 70, LAX: 69 };
     const r = both(at({ nowIso: night, otp: bad }));
     agree(r, 'calm', []);
     expect(r.side.status.todayAvg).toBeNull();
     expect(r.side.status.avg).toBe(66);
+    // Until Dec 2026 a finished day under 50% made the night "Disrupted" in the present tense.
     const worse = both(at({ nowIso: night, otp: { ...bad, ORD: 48 } }));
-    expect(worse.tone).toBe('disrupted');
-    expect(worse.side.chip.level).toBe('significant');
+    agree(worse, 'calm', []);
+    expect(worse.side.ops).toEqual({ level: 'normal', text: '' });
+    expect(worse.template.headline).toBe('Several United hubs ran behind yesterday.');
+    const ord = worse.facts.find((f) => f.id === 'otp.ORD');
+    expect(ord.statement).toMatch(/48% of departures yesterday/);
+    expect(ord.toneFloor).toBe('calm');
+    expect(worse.template.traveler_note).toBeNull();
+  });
+
+  it('Newark’s finished day at 45% read at 2:30 AM ET: calm, Smooth Ops, and said as yesterday’s', () => {
+    const r = both(at({ nowIso: '2026-11-11T07:30:00Z', otp: { EWR: 45 } }));
+    agree(r, 'calm', []);
+    expect(r.side.chip.label).toBe('Smooth Ops');
+    expect(r.side.ops).toEqual({ level: 'normal', text: '' });
+    expect(r.template.headline).toBe("Newark ran behind yesterday; today's figures are not in yet.");
+    expect(r.template.items.some((i) => i.fact_ids.includes('otp.EWR') && /yesterday/.test(i.text))).toBe(true);
   });
 
   it('a thin hub under 50% no longer reads "Disrupted" on the chip: the brief never counted it either', () => {

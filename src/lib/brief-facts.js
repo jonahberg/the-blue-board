@@ -22,8 +22,8 @@
 //                delay program, an on-time figure under 70% today, FAA delays of 45 minutes or more and
 //                a hub's cancellations at 10% are marked `impairs` instead, and how many hubs are
 //                impaired is weighed by the network status (`net.status`, whose floor is
-//                networkStatus()'s level). A ground stop or closure at a hub, a hub under 50% and the
-//                index at 40 or more are still "disrupted" on their own.
+//                networkStatus()'s level). A ground stop or closure at a hub, a hub under 50% today and
+//                the index at 40 or more are still "disrupted" on their own.
 //   - impairs    (optional) the United hub this fact shows impaired now (ops-health.js hubImpairments):
 //                it marks the hub a calm brief must still name, and is never a tone by itself.
 //   - material   the part of the fact that, when it changes, warrants a new brief: the story, not the
@@ -234,8 +234,9 @@ export function maxTone(...tones) {
  * its facts carry `impairs` and the words name it (brief-template.js, brief-verify.js). `otp.soft`
  * (two hubs soft today) and `faa.active.count` (delay programs at two hubs) say the same on their
  * own. Far fewer flights in the air than usual (`air.normal`) is a watch or disrupted floor of its
- * own. "Disrupted" is unchanged: a ground stop or closure at a hub, a hub under 50%, the index at 40
- * or more, the network status "Disrupted". A program at an airport that is not a hub, a possible
+ * own. "Disrupted" is a ground stop or closure at a hub, a hub under 50% today (Dec 2026: no longer a
+ * reading from yesterday's board), the index at 40 or more, the network status "Disrupted". A
+ * program at an airport that is not a hub, a possible
  * program, weather and yesterday's figures are calm (Nov 2026: a Seattle delay program set a
  * "Watch" brief beside a "Smooth Ops" header).
  * @param {Array<{toneFloor?: string}>} facts
@@ -775,9 +776,10 @@ export function buildBriefFacts(sources, { nowMs }) {
         at: iso(r.at),
         link: { tab: 'schedule', hub },
         severity,
-        // Under 50% disrupts the network on its own (unchanged). Under 70% TODAY impairs the hub: one
-        // such hub is named, not a tone (computeTone, Nov 22 2026); yesterday's reading never is.
-        toneFloor: r.otp < 50 ? 'disrupted' : 'calm',
+        // Under 50% TODAY disrupts the network on its own. Under 70% TODAY impairs the hub: one such hub
+        // is named, not a tone (computeTone, Nov 22 2026). Yesterday's reading never does either (Dec
+        // 2026: Newark's finished Friday at 45% made the 2:30 AM ET brief "Disrupted" in the present tense).
+        toneFloor: r.otp < 50 && !yesterday ? 'disrupted' : 'calm',
         ...(r.otp < BRIEF_SOFT_HUB_OTP && !yesterday ? { impairs: hub } : {}),
         // A reading from yesterday's board (by the board's own day): the calm template names a soft one
         // as yesterday's, never as now (brief-template.js).
