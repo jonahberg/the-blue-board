@@ -248,7 +248,7 @@ describe('board "as of" instant', () => {
     // Seen live: a board built at 2:03 PM reached the browser at 2:57 PM with a small dataAge (the
     // age when the server answered; the answer then sat in the network cache) and read "2:57 PM".
     const meta = { generatedAt: BUILT_SEC, dataAge: 60 };
-    expect(formatBoardAsOf(boardAsOfMs(meta, FETCHED_MS), 'America/Chicago')).toMatch(/^2:03\s?PM CST$/);
+    expect(formatBoardAsOf(boardAsOfMs(meta, FETCHED_MS), 'America/Chicago', FETCHED_MS)).toMatch(/^2:03\s?PM CST$/);
   });
 
   it('the same board shown again later (fetchedAt re-stamped) still reads its build time', () => {
@@ -312,7 +312,8 @@ describe("board's true age (boardAgeSec)", () => {
 describe('hub-local formatting', () => {
   it('formats the as-of stamp as h:mm A TZ in the hub zone', () => {
     // 2026-09-13T23:12:00Z is 18:12 in Chicago (CDT).
-    const text = formatBoardAsOf(Date.parse('2026-09-13T23:12:00Z'), 'America/Chicago');
+    const at = Date.parse('2026-09-13T23:12:00Z');
+    const text = formatBoardAsOf(at, 'America/Chicago', at);
     expect(text).toMatch(/^6:12 ?\s?PM\s+CDT$/);
   });
 
@@ -329,7 +330,44 @@ describe('hub-local formatting', () => {
     // The NRT board read "── NOW · 12:56 GMT+9 ──".
     expect(hubTzAbbrev('Asia/Tokyo', new Date('2026-09-13T23:12:00Z'))).toBe('JST');
     expect(hubTzAbbrev('Pacific/Guam', new Date('2026-09-13T23:12:00Z'))).toBe('ChST');
-    expect(formatBoardAsOf(Date.parse('2026-09-13T23:12:00Z'), 'Asia/Tokyo')).toMatch(/^8:12\s?AM JST$/);
+    const at = Date.parse('2026-09-13T23:12:00Z');
+    expect(formatBoardAsOf(at, 'Asia/Tokyo', at)).toMatch(/^8:12\s?AM JST$/);
+  });
+});
+
+describe('the as-of stamp names the date when the board is from another hub-local day', () => {
+  const ORD = 'America/Chicago';
+
+  it('on the same hub-local date the stamp is unchanged: time and zone only', () => {
+    const built = Date.parse('2026-12-11T20:03:00Z'); // 2:03 PM CST
+    expect(formatBoardAsOf(built, ORD, Date.parse('2026-12-11T23:59:00Z'))).toMatch(/^2:03\s?PM CST$/);
+  });
+
+  it("yesterday's board seen today reads with its date", () => {
+    const built = Date.parse('2026-12-11T21:10:00Z'); // Dec 11, 3:10 PM CST
+    expect(formatBoardAsOf(built, ORD, Date.parse('2026-12-12T21:00:00Z'))).toMatch(/^Dec 11, 3:10\s?PM CST$/);
+  });
+
+  it("a board built just before the hub's midnight and seen just after carries its date", () => {
+    const built = Date.parse('2026-12-12T05:55:00Z'); // Dec 11, 11:55 PM CST
+    const seen = Date.parse('2026-12-12T06:05:00Z'); // Dec 12, 12:05 AM CST
+    expect(formatBoardAsOf(built, ORD, seen)).toMatch(/^Dec 11, 11:55\s?PM CST$/);
+  });
+
+  it("decides by the hub's local date, not the device's (NRT)", () => {
+    // Built 10:00 AM JST and seen 11:00 PM JST the same Tokyo day; on a US device these two
+    // instants fall on different dates (Dec 11 and Dec 12 in Pacific time). No date.
+    expect(formatBoardAsOf(Date.parse('2026-12-12T01:00:00Z'), 'Asia/Tokyo', Date.parse('2026-12-12T14:00:00Z')))
+      .toMatch(/^10:00\s?AM JST$/);
+    // Built 11:30 PM JST and seen 12:30 AM JST the next Tokyo day; on a US device both are Dec 12.
+    expect(formatBoardAsOf(Date.parse('2026-12-12T14:30:00Z'), 'Asia/Tokyo', Date.parse('2026-12-12T15:30:00Z')))
+      .toMatch(/^Dec 12, 11:30\s?PM JST$/);
+  });
+
+  it('a degraded board banner states the date too, through the same stamp', () => {
+    const asOf = formatBoardAsOf(Date.parse('2026-12-11T21:10:00Z'), ORD, Date.parse('2026-12-12T21:00:00Z'));
+    const out = describeBoardCondition({ degraded: true, meta: { dataAge: 60 } }, { asOf, ageSec: 86400 - 600 });
+    expect(out.message).toMatch(/^Statuses as of Dec 11, 3:10\s?PM CST \(24h old\)/);
   });
 });
 

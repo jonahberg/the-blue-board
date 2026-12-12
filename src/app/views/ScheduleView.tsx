@@ -204,16 +204,12 @@ export default function ScheduleView() {
     iropsHubRates: irops.hubRates,
   });
 
-  const asOf = useMemo(
-    () =>
-      board
-        ? (formatBoardAsOf(
-            boardAsOfMs(board.meta, board.fetchedAt) as number,
-            model.hubTz,
-          ) as string)
-        : '',
-    [board, model.hubTz],
-  );
+  // Formatted against the clock at this render, not inside a memo: a board from another hub-local
+  // day carries its date ("Dec 11, 3:10 PM CST"), and one left on screen past the hub's midnight
+  // gains it on the next render (formatBoardAsOf).
+  const asOf = board
+    ? (formatBoardAsOf(boardAsOfMs(board.meta, board.fetchedAt) as number, model.hubTz, Date.now()) as string)
+    : '';
 
   // The count is the board's RAW row total, not `model.rows.length`: the shipped line
   // reported what the cached response carried, and a filtered view must not make the

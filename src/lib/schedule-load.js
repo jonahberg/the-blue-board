@@ -261,10 +261,19 @@ export function boardAgeSec(meta, serverNowMs, nowMs = Date.now()) {
 }
 
 /**
- * "7:12 PM CDT" in the board's hub timezone — the absolute stamp the staleness banner and
- * the "Scheduled (as of …)" rows show. A relative age alone made viewers do clock maths.
+ * "7:12 PM CDT" in the board's hub timezone — the absolute stamp the staleness banner, the quiet
+ * "data as of" label and the "Scheduled (as of …)" rows show. A relative age alone made viewers
+ * do clock maths.
+ *
+ * A board built on another hub-local date than `nowMs`'s gets the site's short date in front,
+ * "Dec 11, 3:10 PM CST", so a copy from another day (the offline copy can be served hours or days
+ * later) never reads as today's. The dates are the HUB's, never the device's.
+ *
+ * @param {number} ms  when the board was built (boardAsOfMs).
+ * @param {string} timeZone  the hub's zone.
+ * @param {number} [nowMs]  the device clock.
  */
-export function formatBoardAsOf(ms, timeZone) {
+export function formatBoardAsOf(ms, timeZone, nowMs = Date.now()) {
   const date = new Date(ms);
   try {
     const text = date.toLocaleTimeString('en-US', {
@@ -274,10 +283,19 @@ export function formatBoardAsOf(ms, timeZone) {
       timeZoneName: 'short',
     });
     const named = ZONE_NAMES[timeZone];
-    return named ? text.replace(/GMT[+-]\d+(:\d+)?$/, named) : text;
+    const time = named ? text.replace(/GMT[+-]\d+(:\d+)?$/, named) : text;
+    if (!Number.isFinite(nowMs) || hubDate(ms, timeZone) === hubDate(nowMs, timeZone)) return time;
+    return `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone })}, ${time}`;
   } catch {
     return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   }
+}
+
+/** "2026-12-11": the calendar date at `ms` in `timeZone`. Throws on a bad zone, as the caller expects. */
+function hubDate(ms, timeZone) {
+  return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).format(
+    new Date(ms),
+  );
 }
 
 /**
