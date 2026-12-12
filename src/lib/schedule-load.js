@@ -414,6 +414,38 @@ export function describeBoardCondition(result, { asOf, ageSec } = {}) {
 }
 
 /**
+ * The board's condition as the Schedule tab shows it (describeBoardCondition), with the banner
+ * settled once per board.
+ *
+ * A banner (a partial, degraded or stale board) is an alert region: a screen reader re-reads it
+ * whenever its text changes, and the view re-renders every second. So its age, tone and "as of"
+ * stamp are judged at `shownAtMs`, the moment this board object was first shown, and stay
+ * byte-identical for as long as it is on screen. The quiet "data as of" label is not an alert and
+ * carries no relative age, so it follows `nowMs`: it can appear, or gain its date, while the board
+ * is on screen. Whether there is a banner at all depends only on the board's flags, so a board that
+ * is clean when shown never turns into one.
+ *
+ * @param {{partial?: boolean, degraded?: boolean, stale?: boolean, meta?: object|null,
+ *   serverNowMs?: number|null}} board
+ * @param {{asOfMs: number, timeZone: string, shownAtMs: number, nowMs?: number}} clocks
+ *   `asOfMs`: boardAsOfMs(). `shownAtMs`: when this board object was first shown.
+ */
+export function boardConditionAt(board, { asOfMs, timeZone, shownAtMs, nowMs = Date.now() }) {
+  const result = {
+    partial: Boolean(board?.partial),
+    degraded: Boolean(board?.degraded),
+    stale: Boolean(board?.stale),
+    meta: board?.meta ?? {},
+  };
+  const at = (ms) => ({
+    asOf: formatBoardAsOf(asOfMs, timeZone, ms),
+    ageSec: boardAgeSec(board?.meta, board?.serverNowMs, ms),
+  });
+  const settled = describeBoardCondition(result, at(shownAtMs));
+  return settled.kind === 'banner' ? settled : describeBoardCondition(result, at(nowMs));
+}
+
+/**
  * How many advanced filters are narrowing the board. Drives the drawer toggle's label, so
  * a viewer can never be filtered down to 12 rows with no visible reason.
  */

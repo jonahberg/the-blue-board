@@ -12,6 +12,7 @@ import {
   aggCacheSet,
   boardAgeSec,
   boardAsOfMs,
+  boardConditionAt,
   boardLoadMessage,
   completenessSuffix,
   describeBoardCondition,
@@ -400,6 +401,50 @@ describe('completeness suffix', () => {
 
   it('is empty when the API sent no completeness', () => {
     expect(completenessSuffix({ partial: true, degraded: false, meta: {} })).toBe('');
+  });
+});
+
+describe('boardConditionAt: the banner is settled when the board is shown; the quiet label follows the clock', () => {
+  const ORD = 'America/Chicago';
+  const SHOWN = Date.parse('2026-12-12T21:00:00Z'); // 3 PM CST
+  const builtMinAgo = (min) => SHOWN - min * 60_000;
+  const board = (flags, min) => ({ ...flags, meta: { generatedAt: builtMinAgo(min) / 1000, dataAge: 60 }, serverNowMs: null });
+  const at = (b, laterMin) =>
+    boardConditionAt(b, { asOfMs: b.meta.generatedAt * 1000, timeZone: ORD, shownAtMs: SHOWN, nowMs: SHOWN + laterMin * 60_000 });
+
+  it('a banner rendered an hour later is identical in every field', () => {
+    const b = board({ degraded: true }, 70);
+    expect(at(b, 0).message).toMatch(/\(70m old\)/);
+    expect(at(b, 60)).toEqual(at(b, 0));
+  });
+
+  it('its tone does not flip when the board crosses 6 hours on screen', () => {
+    const b = board({ stale: true }, 5 * 60 + 50);
+    expect(at(b, 30)).toEqual(at(b, 0));
+    expect(at(b, 30).tone).toBe('aging');
+  });
+
+  it("its stamp does not gain a date when the hub's midnight passes on screen", () => {
+    const b = board({ degraded: true }, 0);
+    const lateShown = Date.parse('2026-12-12T05:50:00Z'); // Dec 11, 11:50 PM CST
+    const opts = { asOfMs: lateShown, timeZone: ORD, shownAtMs: lateShown };
+    const before = boardConditionAt(b, { ...opts, nowMs: lateShown });
+    const after = boardConditionAt(b, { ...opts, nowMs: lateShown + 20 * 60_000 }); // 12:10 AM
+    expect(after).toEqual(before);
+    expect(after.message).toMatch(/^Statuses as of 11:50\s?PM CST/);
+  });
+
+  it('the quiet label follows the clock: it appears past 10 minutes and gains its date after midnight', () => {
+    const b = board({}, 8);
+    expect(at(b, 0).kind).toBe('none');
+    expect(at(b, 4)).toMatchObject({ kind: 'age-chip' });
+    expect(at(b, 4).message).toMatch(/^data as of 2:52\s?PM CST$/);
+    expect(at(b, 10 * 60).message).toMatch(/^data as of Dec 12, 2:52\s?PM CST$/);
+  });
+
+  it('a board clean when shown never turns into a banner', () => {
+    const b = board({}, 70);
+    for (const later of [0, 30, 6 * 60, 24 * 60]) expect(at(b, later).kind).not.toBe('banner');
   });
 });
 
