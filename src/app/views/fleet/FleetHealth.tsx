@@ -24,7 +24,7 @@ import { RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
-import { starlinkShareCaption } from '@/lib/fleet-utils.js';
+import { FLEET_DB_AS_OF, formatFleetAsOf, starlinkShareCaption } from '@/lib/fleet-utils.js';
 import type { STARLINK_TAB_HREF } from '@/lib/starlink-link.js';
 import { DashLink } from '../../features/DashLink';
 
@@ -108,6 +108,11 @@ export function FleetHealth({
               </p>
               <p className="text-xs">
                 {health.active} active ({health.activePct}%) · {health.nonActive} out of service
+              </p>
+              {/* These counts and the bars below are the fleet database file, not the live feed:
+                  under a "Live" heading they need its date beside them (the airborne half is live). */}
+              <p className="text-[10px] text-muted-foreground">
+                Fleet database as of <time dateTime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time>
               </p>
             </div>
           </div>
