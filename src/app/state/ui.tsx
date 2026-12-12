@@ -18,6 +18,7 @@ import { bmacEligible } from '@/lib/engagement.js';
 import { DEFAULT_TAB, TAB_HASHES } from '../tabs';
 import { safeLocalStorage } from './storage';
 import { canonicalizeHashParams, cleanTabHash } from '@/lib/tab-hash.js';
+import { FLIGHT_LINK_PARAMS, addressAfterFollow } from '@/lib/followed-link.js';
 import { trackTabOpen } from '@/lib/view-tracking.js';
 import type { TabId } from '../tabs';
 import type { Flight } from '../data/types';
@@ -210,6 +211,9 @@ export function UiProvider({ children }: { children: ReactNode }) {
   // landing count below sees a tab the deep-link handler set in the same mount.
   const latestTab = useRef<TabId>(tab);
   const countingTabs = useRef(false);
+  // True once the dashboard has mounted, set with `countingTabs` below: a tab change before then is
+  // the deep-link handler applying the address the page opened on; after, it is the visitor's.
+  const landed = useRef(false);
 
   const setTab = useCallback(
     (id: TabId, options?: { hash?: boolean; scrollTo?: string }) => {
@@ -220,9 +224,17 @@ export function UiProvider({ children }: { children: ReactNode }) {
       // `replaceState`: the tab bar is navigation within one page and must not fill the visitor's
       // back button with eight entries. A followed link that changes the tab pushes its one entry
       // itself and calls this with `hash: false` (state/follow-link.tsx).
+      //
+      // While the dashboard lands, the address stays as the link wrote it, plus the hash: the views
+      // still read it (the Live view's `?hub=`). After that, a tab the visitor picks drops the link
+      // extras, as a followed link does, so a reload or a copied link opens the tab showing rather
+      // than the one `?tab=` named. The flight link stays (`FLIGHT_LINK_PARAMS`).
       if (options?.hash !== false && typeof window !== 'undefined') {
         try {
-          window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${TAB_HASHES[id]}`);
+          const address = landed.current
+            ? addressAfterFollow(window.location, TAB_HASHES[id], { keep: FLIGHT_LINK_PARAMS })
+            : `${window.location.pathname}${window.location.search}${TAB_HASHES[id]}`;
+          window.history.replaceState(null, '', address);
         } catch {
           // A browser that refuses history calls (Safari past its rate limit) keeps the old
           // address; the tab still changes, and a caller (a followed link) carries on.
@@ -237,6 +249,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
   // `/?tab=schedule` counts Schedule, not the Live the first render showed.
   useEffect(() => {
     countingTabs.current = true;
+    landed.current = true;
     trackTabOpen(latestTab.current);
   }, []);
 

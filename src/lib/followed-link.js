@@ -26,17 +26,29 @@ export const DEEP_LINK_PARAMS = Object.freeze([
 ]);
 
 /**
+ * The flight link's parameters (`?flight=`, or its older name `?q=`), which a tab the visitor picks
+ * keeps (`setTab` in src/app/state/ui.tsx): until the live feed has answered, the link is still
+ * being followed (`useDeepLinks` reads it then), and while the flight sheet is open `?flight=` is
+ * its shareable address. The sheet takes both out when it closes.
+ */
+export const FLIGHT_LINK_PARAMS = Object.freeze(['flight', 'q']);
+
+/**
  * The address a followed link leaves in the history: the path, the query without the dashboard's
  * own deep-link parameters (the old ones would outrank the hash on a reload), every other
- * parameter kept, and the new tab's hash.
+ * parameter kept, and the new tab's hash. A tab the visitor picks leaves the same address, keeping
+ * the flight link (`keep: FLIGHT_LINK_PARAMS`).
  *
  * @param {{pathname: string, search: string}} loc  the address the link was followed from.
  * @param {string} hash  the destination tab's hash, with its '#' ('#schedule').
+ * @param {{keep?: readonly string[]}} [options]  deep-link parameters to leave in place.
  * @returns {string}
  */
-export function addressAfterFollow({ pathname, search }, hash) {
+export function addressAfterFollow({ pathname, search }, hash, { keep = [] } = {}) {
   const params = new URLSearchParams(search);
-  for (const key of DEEP_LINK_PARAMS) params.delete(key);
+  for (const key of DEEP_LINK_PARAMS) {
+    if (!keep.includes(key)) params.delete(key);
+  }
   const query = params.toString();
   return `${pathname}${query ? `?${query}` : ''}${hash}`;
 }

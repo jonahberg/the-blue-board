@@ -228,7 +228,12 @@ export function useDeepLinks(deps: DeepLinkDeps) {
     const aircraft = params.get('aircraft');
     if (aircraft) depsRef.current.openAircraft(aircraft.toUpperCase());
 
-    if (params.get('waitlist') === '1') depsRef.current.setWaitlistOpen(true);
+    // Applied, it leaves the address bar (the rest stays), so a reload or a copied link does not
+    // reopen a dialog the visitor has since closed.
+    if (params.get('waitlist') === '1') {
+      depsRef.current.setWaitlistOpen(true);
+      removeFromAddress(['waitlist']);
+    }
 
     // ?watch=UA929 — last, so it decides the tab. The parameters leave the address bar either
     // way: a reload or a copied link must not re-add a flight the visitor has since removed.
@@ -272,9 +277,32 @@ export function useDeepLinks(deps: DeepLinkDeps) {
         f.reg.toUpperCase() === ident
       );
     });
-    if (match) depsRef.current.select({ kind: 'flight', flight: match });
+    // Airborne: the flight sheet opens and owns `?flight=` from here (it writes it while open and
+    // takes it and `?q=` out when it closes, FlightSheet.tsx).
+    if (match) {
+      depsRef.current.select({ kind: 'flight', flight: match });
+      return;
+    }
     // Not airborne. Say so rather than opening a lookup that cannot answer yet.
-    else if (FR24_LOOKUP_AVAILABLE) depsRef.current.openFr24(ident);
+    if (FR24_LOOKUP_AVAILABLE) depsRef.current.openFr24(ident);
     else depsRef.current.announce(`${ident} is not in the live feed right now. Flight lookup is not available yet.`);
+    // Either way the link has been applied: it leaves the address (the rest stays), so a reload or
+    // a copied link does not offer it again.
+    removeFromAddress(['flight', 'q']);
   }, [flights]);
+}
+
+/**
+ * Take applied link parameters out of the address bar, keeping everything else, without a history
+ * entry. A browser that refuses the history call (Safari past its rate limit) keeps the old
+ * address, and nothing throws.
+ */
+function removeFromAddress(keys: string[]) {
+  try {
+    const url = new URL(window.location.href);
+    for (const key of keys) url.searchParams.delete(key);
+    window.history.replaceState(window.history.state, '', url);
+  } catch {
+    // Refused: the address keeps the parameters; what they asked for has already happened.
+  }
 }
