@@ -57,13 +57,18 @@ const MAX_SENDS_PER_RUN = 200;
 // A failed send is one of three kinds (src/lib/push-failure.js):
 //   gone         the push address no longer exists: the row is removed at once.
 //   cannot-work  trying again will not help: the alert is not retried (the new state is stored),
-//                and the row is removed once failed_count reaches MAX_CANNOT_WORK_FAILS.
-//   passing      a network error, timeout, 429, 5xx, 401 or 403: the old state is kept so the alert
-//                goes out on a later run, and the row is never removed for it. The retries end when
-//                the watch retires (api/_watch-diff.ts retireIfDone, at most 36 h after departure).
-// failed_count counts the runs in a row with a failed send, of either kind; a successful send
-// resets it. Rows with failed_count above 0 are served after every other row, so they only use what
-// is left of the run's send limit.
+//                failed_count goes up by 1, and the row is removed when it reaches
+//                MAX_CANNOT_WORK_FAILS.
+//   passing      a network error, timeout, 429, 5xx, 401 or 403 (or any other status): the old
+//                state is kept so the alert goes out on a later run. failed_count becomes 1 if it
+//                was 0 and otherwise stays as it is, and the row is never removed for it. The
+//                retries end when the watch retires (api/_watch-diff.ts retireIfDone, at most 36 h
+//                after departure).
+// So a passing failure can add at most 1 to the count, however often it happens: the fewest
+// cannot-work failures that can remove a row is 2 (after a passing one) and normally 3, and one
+// cannot-work answer alone never removes a row. A successful send resets the count to 0. Rows with
+// failed_count above 0 are served after every other row, so they only use what is left of the
+// run's send limit.
 const MAX_CANNOT_WORK_FAILS = 3;
 const RESOLVE_ABORT_MS = 9000; // per-flight upstream timeout
 const FEED_ABORT_MS = 8000; // per attempt of the one live-feed read per run
@@ -373,7 +378,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Persist state / failure bookkeeping. A push has already fired for notifying watches, so an
     // unpersisted state write means a duplicate notification next run — capture and count write
     // errors instead of silently swallowing them (supabase-js resolves with {error}, never throws).
-    const failedCount = (Number(sub.failed_count) || 0) + 1;
+    const priorFails = Number(sub.failed_count) || 0;
+    const failedCount = failure === 'cannot-work' ? priorFails + 1 : priorFails > 0 ? priorFails : 1;
     if (gone || (failure === 'cannot-work' && failedCount >= MAX_CANNOT_WORK_FAILS)) {
       const { error } = await supabase.from('watch_subscriptions').delete().eq('id', sub.id);
       if (error) {

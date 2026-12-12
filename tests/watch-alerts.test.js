@@ -365,7 +365,7 @@ describe('watch-alerts cron', () => {
     expect(calls.deletes).toHaveLength(0);
   });
 
-  it('bumps (not resets) failed_count when a send fails without going gone, and keeps the old state', async () => {
+  it('a passing failure keeps failed_count (does not reset it) and keeps the old state', async () => {
     const { client, calls } = makeSupabase({
       rows: [{ id: 's1', endpoint: 'https://push/s1', p256dh: 'p', auth: 'a', failed_count: 1,
         watches: [PINNED()] }],
@@ -380,7 +380,7 @@ describe('watch-alerts cron', () => {
     expect(res._json.failuresBumped).toBe(1);
     expect(res._json.subsDeleted).toBe(0);
     expect(calls.updates).toHaveLength(1);
-    expect(calls.updates[0].payload.failed_count).toBe(2);
+    expect(calls.updates[0].payload.failed_count).toBe(1); // passing never raises it past 1
     // The alert was not delivered, so the watch still reads as before it: the next run sends it.
     expect(calls.updates[0].payload.watches).toEqual([PINNED()]);
   });
@@ -445,14 +445,14 @@ describe('watch-alerts cron', () => {
       ['HTTP 401', { ok: false, statusCode: 401, gone: false, stage: 'response' }],
       ['HTTP 403', { ok: false, statusCode: 403, gone: false, stage: 'response' }],
       ['a network error', { ok: false, statusCode: 0, gone: false, stage: 'network' }],
-    ])('%s keeps the old state and never removes the row, whatever failed_count says', async (_name, result) => {
+    ])('%s keeps the old state, never removes the row and leaves a failed_count above 0 as it is', async (_name, result) => {
       fetchMock.mockResolvedValue(flightResponse({ status: 'Departed' }));
       sendPush.mockResolvedValue(result);
       const row = { id: 's1', endpoint: 'https://push/s1', p256dh: 'p', auth: 'a', failed_count: 10, watches: [PINNED()] };
 
       const out = await runOnce(row);
       expect(out.calls.deletes).toHaveLength(0);
-      expect(out.row.failed_count).toBe(11);
+      expect(out.row.failed_count).toBe(10);
       expect(out.row.watches).toEqual([PINNED()]);
     });
 
@@ -517,6 +517,49 @@ describe('watch-alerts cron', () => {
       const out = await runOnce({ id: 's1', endpoint: 'https://push/s1', p256dh: 'p', auth: 'a', failed_count: 1, watches: [PINNED()] });
       expect(out.calls.deletes).toHaveLength(0);
       expect(out.row.failed_count).toBe(2);
+    });
+
+    it('a passing failure sets failed_count to 1 from 0, and run after run never moves it past 1', async () => {
+      fetchMock.mockResolvedValue(flightResponse({ status: 'Departed' }));
+      sendPush.mockResolvedValue({ ok: false, statusCode: 503, gone: false, stage: 'response' });
+      let row = { id: 's1', endpoint: 'https://push/s1', p256dh: 'p', auth: 'a', failed_count: 0, watches: [PINNED()] };
+      for (let run = 1; run <= 5; run++) {
+        const out = await runOnce(row);
+        expect(out.row.failed_count).toBe(1);
+        expect(out.calls.deletes).toHaveLength(0);
+        row = out.row;
+      }
+    });
+
+    it('two passing failures then one cannot-work leave the row in place, with failed_count 2', async () => {
+      fetchMock.mockResolvedValue(flightResponse({ status: 'Departed' }));
+      sendPush
+        .mockResolvedValueOnce({ ok: false, statusCode: 503, gone: false, stage: 'response' })
+        .mockResolvedValueOnce({ ok: false, statusCode: 0, gone: false, stage: 'network' })
+        .mockResolvedValueOnce({ ok: false, statusCode: 400, gone: false, stage: 'response' });
+      let row = { id: 's1', endpoint: 'https://push/s1', p256dh: 'p', auth: 'a', failed_count: 0, watches: [PINNED()] };
+      for (let run = 1; run <= 3; run++) {
+        const out = await runOnce(row);
+        expect(out.calls.deletes).toHaveLength(0);
+        row = out.row;
+      }
+      expect(sendPush).toHaveBeenCalledTimes(3);
+      expect(row.failed_count).toBe(2);
+    });
+
+    it('three cannot-work failures in a row remove the row', async () => {
+      fetchMock.mockResolvedValue(flightResponse({ status: 'Departed' }));
+      sendPush.mockResolvedValue({ ok: false, statusCode: 400, gone: false, stage: 'response' });
+      // Each run needs news to send, so each starts from a watch that has not seen the departure.
+      let row = { id: 's1', endpoint: 'https://push/s1', p256dh: 'p', auth: 'a', failed_count: 0, watches: [PINNED()] };
+      const deletes = [];
+      for (let run = 1; run <= 3; run++) {
+        const out = await runOnce(row);
+        deletes.push(out.calls.deletes.length);
+        row = { ...out.row, watches: [PINNED()] };
+      }
+      expect(sendPush).toHaveBeenCalledTimes(3);
+      expect(deletes).toEqual([0, 0, 1]);
     });
 
     it('gone removes the row at once, whatever failed_count says', async () => {
