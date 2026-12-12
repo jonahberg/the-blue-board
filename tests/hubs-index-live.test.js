@@ -90,12 +90,50 @@ describe('hubCardReading', () => {
       }
     });
 
+    // The three cases above are the ones the hub page refuses today. This grid holds the two
+    // pages together whatever it refuses tomorrow: for every mix of totals a board could carry
+    // (and some it could not), a card prints exactly when the hub page has totals to print, and
+    // then the hub page's own share, cancellations and schedule size.
+    it('prints exactly when the hub page has totals, over a grid of totals', () => {
+      const counts = [undefined, null, 0, 1, 5, 12, '7', 'x', -3, Number.NaN];
+      const shares = [null, undefined, 0, 83, '90', 'x'];
+      const base = payloadFor();
+      let printed = 0;
+      let blank = 0;
+      for (const scheduled of counts) {
+        for (const departed of counts) {
+          for (const canceled of counts) {
+            for (const otp of shares) {
+              const payload = { ...base, totals: { ...base.totals, scheduled, departed, canceled, otp } };
+              const label = JSON.stringify({ scheduled: String(scheduled), departed: String(departed), canceled: String(canceled), otp: String(otp) });
+              const truth = hubBoardTruth(payload);
+              const reading = read(payload, NOW_SEC, { minDeparted: 1 });
+              expect(reading === null, label).toBe(truth === null);
+              if (!truth) {
+                blank += 1;
+                continue;
+              }
+              printed += 1;
+              const share = truth.otp === null ? '' : `${truth.otp}% on time · `;
+              expect(text(reading.headline), label).toBe(`${share}${truth.canceled} canceled`);
+              expect(line(reading.detail), label).toBe(`${truth.scheduled} scheduled`);
+            }
+          }
+        }
+      }
+      expect(printed + blank).toBe(counts.length ** 3 * shares.length);
+      expect(printed).toBeGreaterThan(1000);
+      expect(blank).toBeGreaterThan(1000);
+    });
+
     it('says the board’s age in the site’s own words, second by second up to the six-hour line', () => {
       const payload = payloadFor();
       const at = payload.generatedAt;
       const edges = [0, 1, 89, 90, 91, 3599, 3600, 3601, 5399, 5400, 5401, 19799, 19800, 21599];
-      const sweep = Array.from({ length: Math.ceil(21600 / 7) }, (_, i) => i * 7);
-      for (const ageSec of [...edges, ...sweep]) {
+      // Every second from 0 to 21,599, then the edges once more by name.
+      const everySecond = Array.from({ length: 21600 }, (_, i) => i);
+      expect(everySecond.at(-1)).toBe(21599);
+      for (const ageSec of [...everySecond, ...edges]) {
         const reading = read(payload, at + ageSec);
         const words = formatDataAge(ageSec);
         expect(line(reading.age), `${ageSec}s`).toBe(words === 'just now' ? 'as of just now' : `as of ${words} ago`);

@@ -31,7 +31,7 @@
 // is not written yet. The hub page still shows an old or partial board with the caveat beside it;
 // a card has two short lines and no room for one, so it stays the plain card it was.
 //
-// Each line is at most two short groups: the narrowest card is 203 px wide, and a third group or
+// Each line is at most two short groups: the narrowest card has 203 px for text, and a third group or
 // a longer phrase wraps to a third line and moves the card as it fills.
 //
 // No DOM, so it is tested directly; src/scripts/hubs-index-live.ts sets `textContent` with what

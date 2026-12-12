@@ -91,6 +91,15 @@ const goAway = () => setHidden(true);
 const pass = async (ms) => {
   await vi.advanceTimersByTimeAsync(ms);
 };
+/** Real turns of the event loop (not faked), for an answer's body to be read. The clock stands still. */
+const turns = async () => {
+  for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve));
+};
+/** Run the page's clock to exactly `ms` after the page opened, then let what that started finish. */
+const until = async (ms) => {
+  await pass(NOW_SEC * 1000 + ms - Date.now());
+  await turns();
+};
 
 /** Undo what a case's page module subscribed to, so the next case's module is the only one alive. */
 let undo = [];
@@ -140,9 +149,11 @@ describe.skipIf(!hasDist)('the built /hubs page', () => {
       expect(classes, hub).toContain('hidden');
       expect(classes, hub).toContain(SCRIPTING);
       // Two lines of `leading-5` (20 px) are the 40 px of `min-h-10`. A taller line, or larger
-      // text that wraps on the 203 px card, outgrows the held height and moves the card.
+      // text that wraps in the narrowest card's 203 px, outgrows the held height and moves the card.
       expect(classes, hub).toContain('leading-5');
       expect(classes, hub).toContain('text-xs');
+      // The gap above the button: a figure line must not sit on it.
+      expect(classes, hub).toContain('mb-3');
       expect(classes.filter((c) => /^(leading-|text-(xs|sm|base|lg|\[)|min-h-)/.test(c)).sort(), hub).toEqual(['leading-5', 'min-h-10', 'text-xs']);
       expect([...block(hub).querySelector('[data-hl-headline]').classList], hub).toEqual([]);
       expect([...block(hub).querySelector('[data-hl-detail]').classList], hub).toEqual(['text-[11px]']);
@@ -224,6 +235,23 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts on /hubs', () => {
     await settled();
 
     expect(asked(fetchMock)).toEqual(everyHubOnce);
+  });
+
+  // The site answers with `Vary: Accept` (vercel.json), so the CDN keeps one copy per Accept
+  // value. A card shares its hub page's cached answer only while it asks with the same header.
+  it('asks with the hub page’s own Accept header, so the two share one cached answer', async () => {
+    mountPage();
+    const fetchMock = fetchFor();
+    vi.stubGlobal('fetch', fetchMock);
+    await import('../src/scripts/hubs-index-live.ts');
+    await settled();
+
+    for (const [, init] of fetchMock.mock.calls) expect(init.headers).toEqual({ Accept: 'application/json' });
+    const hubPage = readFileSync(resolve(__dirname, '..', 'src', 'scripts', 'hub-board.ts'), 'utf8');
+    expect(hubPage).toContain("headers: { Accept: 'application/json' }");
+    const vercel = JSON.parse(readFileSync(resolve(__dirname, '..', 'vercel.json'), 'utf8'));
+    const vary = vercel.headers.flatMap((rule) => rule.headers).find((header) => header.key === 'Vary');
+    expect(vary.value).toMatch(/\bAccept\b/);
   });
 
   it('prints each hub’s day in the hub page’s own figures, and the time they are true as of', async () => {
@@ -380,12 +408,13 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts on /hubs', () => {
     await import('../src/scripts/hubs-index-live.ts');
     await vi.waitFor(() => expect(block('GUM').dataset.state).toBe('live'));
 
-    await pass(7_000);
+    // To the tenth of a second: still waiting just before eight seconds, given up just after.
+    await until(7_950);
     expect(block('DEN').dataset.state).toBeUndefined();
     expect(block('DEN').hidden).toBe(false);
 
-    await pass(1_500);
-    await vi.waitFor(() => expect(block('DEN').dataset.state).toBe('unavailable'));
+    await until(8_050);
+    expect(block('DEN').dataset.state).toBe('unavailable');
     expect(block('DEN').hidden).toBe(true);
     expect(block('ORD').dataset.state).toBe('live');
   });
@@ -448,6 +477,29 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts on /hubs', () => {
     expect(block('ORD').dataset.state).toBe('live');
     expect(lineText('ORD', 'headline')).toBe('Today: 83% on time · 1 canceled');
     expect(block('ORD').querySelector('[data-hl-age]').className).toContain('text-bb-warn');
+    expect(noteInSight()).toBe(true);
+  });
+
+  it('an empty answer to a refresh keeps the readings on screen too, as the hub page keeps its board', async () => {
+    mountPage();
+    const fetchMock = fetchFor();
+    vi.stubGlobal('fetch', fetchMock);
+    await import('../src/scripts/hubs-index-live.ts');
+    await settled();
+    expect(lineText('ORD', 'detail')).toBe('19 scheduled · as of 42m ago');
+
+    // Forty minutes on, still the same day at every hub, the store has no board to give.
+    const later = NOW_SEC + 40 * 60;
+    fetchMock.mockImplementation(async (url) => jsonResponse(emptyHubBoard(hubOf(url), HUB_TZ[hubOf(url)], later)));
+    vi.setSystemTime(later * 1000);
+    comeBack();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2 * HUBS.length));
+    await turns();
+    for (const hub of HUBS) {
+      expect(block(hub).dataset.state, hub).toBe('live');
+      expect(lineText(hub, 'headline'), hub).toBe('Today: 83% on time · 1 canceled');
+      expect(lineText(hub, 'detail'), hub).toBe('19 scheduled · as of 82m ago');
+    }
     expect(noteInSight()).toBe(true);
   });
 
@@ -530,6 +582,46 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts: when it asks again', 
     // And not again until five more have passed.
     await pass(3 * 60_000);
     expect(fetchMock).toHaveBeenCalledTimes(2 * HUBS.length);
+  });
+
+  // Real answers take time. The page must still ask again five minutes after it last asked, not
+  // slip to the tick after (six minutes) because the answers landed a moment into the first one.
+  it.each([50, 2_000, 7_900])('asks again every five minutes when the answers take %i ms to arrive', async (latency) => {
+    mountPage();
+    const startedAt = [];
+    const fetchMock = fetchFor(async () => {
+      startedAt.push(Date.now() - NOW_SEC * 1000);
+      await new Promise((resolve) => setTimeout(resolve, latency));
+      return undefined;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await import('../src/scripts/hubs-index-live.ts');
+
+    await until(latency);
+    expect(block('ORD').dataset.state).toBe('live');
+    await until(299_999);
+    expect(fetchMock).toHaveBeenCalledTimes(HUBS.length);
+    await until(300_000 + latency);
+    expect(fetchMock).toHaveBeenCalledTimes(2 * HUBS.length);
+    await until(599_999);
+    expect(fetchMock).toHaveBeenCalledTimes(2 * HUBS.length);
+    await until(600_000 + latency);
+    expect(fetchMock).toHaveBeenCalledTimes(3 * HUBS.length);
+    expect([...new Set(startedAt)]).toEqual([0, 300_000, 600_000]);
+  });
+
+  it('a tab shown again while the first answers are still on their way does not ask twice', async () => {
+    mountPage();
+    const fetchMock = fetchFor((hub, init) => hang(init));
+    vi.stubGlobal('fetch', fetchMock);
+    await import('../src/scripts/hubs-index-live.ts');
+    await until(1_000);
+    expect(fetchMock).toHaveBeenCalledTimes(HUBS.length);
+
+    goAway();
+    comeBack();
+    await until(2_000);
+    expect(fetchMock).toHaveBeenCalledTimes(HUBS.length);
   });
 
   it('re-counts the ages one minute on, without asking', async () => {

@@ -19,8 +19,8 @@
  * card keeps the two lines of height the page holds for it.
  *
  * Failure is quiet by design, one card at a time: a hub with no usable reading hides its block,
- * which gives back those two lines (the cards below it move up), and stays the plain card it was;
- * a later refresh that brings a reading takes the two lines again.
+ * which gives back those two lines and the gap under them (the cards below it move up), and
+ * stays the plain card it was; a later refresh that brings a reading takes that space again.
  * A failed refresh keeps the readings on screen with their age re-cut to this clock; a reading
  * that passes six hours old, or whose day ends at the hub, while the page is open is taken down.
  *
@@ -161,9 +161,14 @@ if (blocks.length) {
     }
   };
 
-  /** Ask again when the copy is five minutes old; otherwise only re-cut the ages. */
+  /**
+   * Ask again on the tick five minutes after the last answers; otherwise only re-cut the ages.
+   * Half a tick of slack: `lastLoad` is when the answers landed (up to eight seconds after they
+   * were asked for), and a browser's ticks run a few milliseconds early or late, so an exact
+   * five-minute comparison misses the fifth tick and the page would ask every six minutes.
+   */
   const tick = () => {
-    if (Date.now() - lastLoad >= REFRESH_MS) void load();
+    if (Date.now() - lastLoad >= REFRESH_MS - TICK_MS / 2) void load();
     else render();
   };
 
