@@ -25,6 +25,13 @@ export const MAX_CONNECTION_MINUTES = 480;
  * Ordered, not combinatorial: A→B followed by B→C is a connection, C→B→A is a
  * different one, and both are worth showing when someone watches a round trip.
  *
+ * Whether two legs connect is decided by their SCHEDULED gate times (a gap above zero and
+ * under the cap); the estimates only score it. Pairing on the estimates dropped a connection
+ * the moment the inbound's estimate slipped past the outbound's departure, so the card
+ * vanished instead of saying MISSED (Dec 12 2026). Without both scheduled times the
+ * estimate-or-schedule gap decides, as before. `minutes` is that latest-times gap, and is
+ * zero or negative for a connection that is going to be missed.
+ *
  * @param {Array<{flight: string, route?: string}>} flights  watch entries.
  * @param {Array<Object|null>} timeDataArray  their /api/flight-times payloads, index-aligned.
  * @param {string[]} hubCodes
@@ -46,7 +53,11 @@ export function findWatchedConnections(flights, timeDataArray, hubCodes) {
       const depTime = td2.departure?.gate?.estimated || td2.departure?.gate?.scheduled;
       if (!arrTime || !depTime) continue;
       const minutes = (new Date(depTime).getTime() - new Date(arrTime).getTime()) / 60000;
-      if (!(minutes > 0 && minutes < MAX_CONNECTION_MINUTES)) continue;
+      const schedArr = td1.arrival?.gate?.scheduled;
+      const schedDep = td2.departure?.gate?.scheduled;
+      const scheduledMinutes =
+        schedArr && schedDep ? (new Date(schedDep).getTime() - new Date(schedArr).getTime()) / 60000 : minutes;
+      if (!(scheduledMinutes > 0 && scheduledMinutes < MAX_CONNECTION_MINUTES)) continue;
       connections.push({
         inbound: { w: flights[i], td: td1 },
         outbound: { w: flights[j], td: td2 },
@@ -154,6 +165,12 @@ export function buildConnectionIndex(connections, risks) {
  */
 export function connectionContextStr(entry) {
   if (!entry) return '';
+  // No layover to state for a missed connection (its minutes are zero or negative).
+  if (entry.risk === 'MISSED') {
+    return entry.isOutbound
+      ? `Connecting from ${entry.connFlight} via ${entry.hub}, which gets in after this flight leaves (MISSED)`
+      : `Connects to ${entry.connFlight} ${entry.hub}→${entry.dest || '?'}, which leaves before this flight gets in (MISSED)`;
+  }
   return entry.isOutbound
     ? `Connecting from ${entry.connFlight} via ${entry.hub}, ${entry.minutes}min layover (${entry.risk})`
     : `Connects to ${entry.connFlight} ${entry.hub}→${entry.dest || '?'}, ${entry.minutes}min layover (${entry.risk})`;
@@ -290,6 +307,16 @@ export function connectionCardNames(conn) {
  * @returns {{tone: 'detail'|'muted', text: string}}
  */
 export function connectionDetailLine(risk) {
+  // A missed connection stays on screen (findWatchedConnections pairs by schedule): say how late
+  // the inbound gets in, rather than a negative connection and buffer.
+  if (risk.state === 'scored' && risk.hasData && risk.risk === 'MISSED') {
+    const late = Math.max(0, -Math.round(Number(risk.connectionMin) || 0));
+    const when = late > 0 ? `${late}min after` : 'as';
+    return {
+      tone: 'detail',
+      text: `On the latest times the inbound gets in ${when} the onward flight leaves — re-book or confirm with United before counting on this connection.`,
+    };
+  }
   if (risk.state === 'scored' && risk.hasData) {
     return {
       tone: 'detail',

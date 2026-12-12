@@ -113,6 +113,75 @@ describe('findWatchedConnections', () => {
     });
     expect(findWatchedConnections(watches, [out, back], HUBS)).toHaveLength(1);
   });
+
+  // Dec 12 2026: pairs were kept only while the ESTIMATED gap was positive, so the moment the
+  // inbound's estimate slipped past the outbound's departure the connection card vanished, and the
+  // MISSED verdict (connection-risk.js) could never be shown. A pair is now a connection by its
+  // SCHEDULED times, and the estimates only score it.
+  describe('a connection is decided by the schedule, so a missed one stays and says MISSED', () => {
+    const iso = (s) => new Date(s).toISOString();
+    const bosOrd = (estArr) =>
+      td({
+        origin: { iata: 'BOS' },
+        destination: { iata: 'ORD', terminal: '1' },
+        departure: { gate: { scheduled: iso('2026-12-12T20:00:00Z'), estimated: iso('2026-12-12T20:00:00Z') } },
+        arrival: { gate: { scheduled: iso('2026-12-12T22:30:00Z'), estimated: estArr } },
+      });
+    const ordDen = td({
+      origin: { iata: 'ORD', terminal: '1' },
+      destination: { iata: 'DEN' },
+      departure: { gate: { scheduled: iso('2026-12-12T23:45:00Z'), estimated: iso('2026-12-12T23:45:00Z') } },
+      arrival: { gate: { scheduled: iso('2026-12-13T02:30:00Z') } },
+    });
+    const pair = [{ flight: 'UA1234', route: 'BOS→ORD' }, { flight: 'UA567', route: 'ORD→DEN' }];
+    const verdict = (estArr) => {
+      const found = findWatchedConnections(pair, [bosOrd(estArr), ordDen], HUBS);
+      return found.length ? computeConnectionRisk(found[0]).risk : 'not shown';
+    };
+
+    it('on time, and late with time left: paired and scored as before', () => {
+      expect(verdict(iso('2026-12-12T22:30:00Z'))).not.toBe('not shown');
+      expect(verdict(iso('2026-12-12T23:25:00Z'))).toBe('HIGH');
+    });
+
+    it('the inbound now lands after the outbound leaves: still paired, and MISSED', () => {
+      const found = findWatchedConnections(pair, [bosOrd(iso('2026-12-12T23:55:00Z')), ordDen], HUBS);
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ hub: 'ORD', minutes: -10 });
+      expect(computeConnectionRisk(found[0])).toMatchObject({ risk: 'MISSED', connectionMin: -10 });
+    });
+
+    it('the inbound lands the minute the outbound leaves: MISSED', () => {
+      expect(verdict(iso('2026-12-12T23:45:00Z'))).toBe('MISSED');
+    });
+
+    it('never a connection by schedule: not paired, even when delays make the estimated gap fit', () => {
+      // The outbound was scheduled to leave before the inbound was due; a delay does not make it
+      // the reader's connection.
+      const leavesFirst = td({
+        origin: { iata: 'ORD' },
+        destination: { iata: 'DEN' },
+        departure: { gate: { scheduled: iso('2026-12-12T22:00:00Z'), estimated: iso('2026-12-12T23:30:00Z') } },
+      });
+      expect(findWatchedConnections(pair, [bosOrd(''), leavesFirst], HUBS)).toHaveLength(0);
+      // A scheduled gap past the cap is a separate trip, however late the outbound runs.
+      const nextMorning = td({
+        origin: { iata: 'ORD' },
+        destination: { iata: 'DEN' },
+        departure: { gate: { scheduled: iso('2026-12-13T07:30:00Z'), estimated: '' } },
+      });
+      expect(findWatchedConnections(pair, [bosOrd(''), nextMorning], HUBS)).toHaveLength(0);
+    });
+
+    it('without both scheduled times the estimates decide, as before', () => {
+      const noSchedule = (arr, dep) => [
+        td({ origin: { iata: 'BOS' }, destination: { iata: 'ORD' }, arrival: { gate: { estimated: iso(arr) } } }),
+        td({ origin: { iata: 'ORD' }, destination: { iata: 'DEN' }, departure: { gate: { estimated: iso(dep) } } }),
+      ];
+      expect(findWatchedConnections(pair, noSchedule('2026-12-12T22:30:00Z', '2026-12-12T23:45:00Z'), HUBS)).toHaveLength(1);
+      expect(findWatchedConnections(pair, noSchedule('2026-12-12T23:55:00Z', '2026-12-12T23:45:00Z'), HUBS)).toHaveLength(0);
+    });
+  });
 });
 
 describe('computeConnectionRisk', () => {
@@ -261,6 +330,35 @@ describe('connectionDetailLine', () => {
 
   it('tells the passenger to rebook a disrupted leg', () => {
     expect(connectionDetailLine({ state: 'disrupted' }).text).toContain('cancelled or diverted');
+  });
+
+  // A missed connection now stays on screen (findWatchedConnections pairs by schedule), so its
+  // line must not read "-10min connection · … · -15min buffer after walking".
+  it('says how late the inbound gets in for a MISSED connection, with no negative minutes', () => {
+    const late = connectionDetailLine({ state: 'scored', hasData: true, risk: 'MISSED', connectionMin: -10, mct: 75, inTerminal: '1', outTerminal: '1', walkTime: 5, buffer: -15 });
+    expect(late.text).toBe('On the latest times the inbound gets in 10min after the onward flight leaves — re-book or confirm with United before counting on this connection.');
+    const sameMinute = connectionDetailLine({ state: 'scored', hasData: true, risk: 'MISSED', connectionMin: 0, mct: 75, inTerminal: '1', outTerminal: '1', walkTime: 5, buffer: -5 });
+    expect(sameMinute.text).toBe('On the latest times the inbound gets in as the onward flight leaves — re-book or confirm with United before counting on this connection.');
+  });
+
+  it('the BOS→ORD→DEN pair, its inbound now landing after the outbound leaves, prints that line', () => {
+    const iso = (s) => new Date(s).toISOString();
+    const inbound = td({
+      origin: { iata: 'BOS' },
+      destination: { iata: 'ORD', terminal: '1' },
+      arrival: { gate: { scheduled: iso('2026-12-12T22:30:00Z'), estimated: iso('2026-12-12T23:55:00Z') } },
+    });
+    const outbound = td({
+      origin: { iata: 'ORD', terminal: '1' },
+      destination: { iata: 'DEN' },
+      departure: { gate: { scheduled: iso('2026-12-12T23:45:00Z'), estimated: iso('2026-12-12T23:45:00Z') } },
+    });
+    const [conn] = findWatchedConnections([{ flight: 'UA1234' }, { flight: 'UA567' }], [inbound, outbound], HUBS);
+    const risk = computeConnectionRisk(conn);
+    expect(connectionDetailLine(risk).text).toContain('gets in 10min after the onward flight leaves');
+    const index = buildConnectionIndex([conn], [risk]);
+    expect(connectionContextStr(index.UA1234)).toBe('Connects to UA567 ORD→DEN, which leaves before this flight gets in (MISSED)');
+    expect(connectionContextStr(index.UA567)).toBe('Connecting from UA1234 via ORD, which gets in after this flight leaves (MISSED)');
   });
 });
 
