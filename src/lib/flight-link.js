@@ -9,8 +9,9 @@
 // Stricter than `parseFlightIdent`, which reads what a person types into an address bar:
 //   - a United prefix is required. A bare "5123" printed on a board does not say whose flight it
 //     is, so it is not linked (parseFlightIdent would read it as UA5123).
-//   - the provider's letter suffix ("UA526H") is not a flight page; the board's display layer
-//     already prints "UA526" (schedule-row-model.js displayFlightIdent), and that is what links.
+//   - the provider's letter suffix ("UA526H") is not a flight page, and it is a different flight
+//     from UA526: a row with one prints "UA526" (schedule-row-model.js displayFlightIdent) but is
+//     linked by its raw number (flight-leg.js flightLegHref), so it has no link at all.
 //   - an operating callsign (SKW5123, RPA3508, OO4737) is not a United marketing number, and
 //     `flightLink` alone never links one.
 // "UAL576" (the ICAO callsign of mainline UA576) links to /flight/UA576.

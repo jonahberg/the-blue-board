@@ -15,7 +15,7 @@
 @custom-variant landscape-phone (@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px));
 
 /* The hues the shadcn palette does not carry. Two are status: amber reads as "caution" and
-   green as "clear" across the dashboard, the hub cards, fleet content and tracker badges
+   green as "clear" across the dashboard, the hub cards and fleet content
    (red is shadcn's own `--destructive`). `bb-info` is the neutral-informative blue of an
    estimate or an advisory that is not a problem, and `bb-starlink` is the owner-approved
    Starlink violet (#A78BFA, Jul 4 2026) — an encoding, the one colour that marks Starlink

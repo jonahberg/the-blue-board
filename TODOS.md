@@ -80,9 +80,8 @@ Open work, checked against the code on 2026-11-10. Each entry names the file it 
 - [ ] **CSP `style-src 'unsafe-inline'`** (`vercel.json`). Drop it after an inline-style audit;
   `script-src` already has no `'unsafe-inline'`.
 - [ ] **Spend alerting.** Checked against the code Nov 23 2026. Capped in code: the brief's model
-  call (`BRIEF_DAILY_USD_CAP`, default $0.50 a UTC day, `api/cron/brief.ts`) and Ask's
-  (`ASK_DAILY_USD_CAP`, default $0.50, `api/ask.ts`), both counted across instances in
-  `feature_spend_daily` (`sql/022`) and closed when it cannot be read; Enhanced Radar radio status
+  call (`BRIEF_DAILY_USD_CAP`, default $0.50 a UTC day, `api/cron/brief.ts`), counted across
+  instances in `feature_spend_daily` (`sql/022`) and closed when it cannot be read; Enhanced Radar radio status
   (`ENHANCED_RADAR_DAILY_USD_CAP` / `ENHANCED_RADAR_MONTHLY_USD_CAP`, defaults $12 and $100,
   `api/_radio-status.ts`, booked in its ledger before each call); AeroDataBox
   (`AERODATABOX_DAILY_UNIT_BUDGET`, default 400 units, `api/_cost-state.ts`, across instances via
@@ -93,7 +92,7 @@ Open work, checked against the code on 2026-11-10. Each entry names the file it 
   a 5-minute pause after a gateway 402) and the official FR24 calls from `/api/fr24-flight`,
   `/api/flight-times` and `/api/aircraft-history` (rate limits and the shared 402 block only). Alerted: only AeroDataBox, at 80% of its budget,
   through the warm cron's pipeline alert (`api/cron/warm-schedules.ts` → `api/_alert.ts`, when
-  `ALERT_WEBHOOK_URL` is set). A tripped brief, Ask or radio cap, an FR24 or gateway 402, and
+  `ALERT_WEBHOOK_URL` is set). A tripped brief or radio cap, an FR24 or gateway 402, and
   delay explain's spend show only in function logs.
 - [ ] **Dependency audit in CI.** Checked Nov 23 2026. On, in the repository's settings:
   Dependabot alerts, Dependabot security updates, and CodeQL default setup (weekly and on pull

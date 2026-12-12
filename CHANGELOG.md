@@ -17,6 +17,77 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 ### Not changed
 - **Nothing on the server.** `/api/schedule` sends the same headers, so the CDN answers every request as it did, and the gates on rebuilding a board from the paid schedule provider are untouched. When the server declines to rebuild because the day's spend is ahead of its pace line, the third ask gets the old board too.
 
+## [1.37.13] - 2026-12-10
+
+**The email pop-up no longer opens by itself. It is now a one-line strip under the board.**
+
+### Changed
+- **The "Stay in the loop" pop-up is now a one-line strip under the board.** It arrives at the moment the pop-up used to open: after the same amount of use, once the page has been quiet for 3 seconds, with no dialog or panel open and the tab in view. The sign-up form opens only when a visitor taps "Get updates". Nothing covers the board any more.
+- **Arriving counts as asking.** When the strip arrives it stores what closing the pop-up stored, so it stays away for 30 days, as the pop-up did.
+- **A visitor who left the page with the pop-up still open is no longer asked again soon.** The pop-up stored nothing until it was closed, so it could open again on a later visit. Of its 252 opens in the 30 days to Dec 8, 165 were closed and 8 ended in a sign-up, which leaves up to 79 that ended that way. The strip stores on arrival, so that visitor now gets the email ask once in 30 days and the money strip on the other visits.
+- **Both strips' buttons are outline buttons, not filled blue,** and both strips sit in one shared band of the same height (`src/app/features/engagement-band.ts`).
+- **Closing the sign-up form with Escape returns focus to "Get updates".** After a sign-up, focus goes to "Find a flight".
+- **`email_prompt` analytics:** `shown` now means the strip arrived (it was the pop-up opening), a new `open` means its button was tapped, `later` is the strip's ✕ (it was the pop-up's close), `submit` is unchanged. `waitlist_strip` no longer fires. Sign-ups through the strip are stored with the source `deep-use`.
+- **Why:** in the 30 days to Dec 8 the pop-up opened 252 times, was dismissed 165 times and collected 8 addresses; the money strip was shown 914 times and its button tapped 6 times. The owner asked for both asks to stay but be less prominent. Expect fewer sign-ups than the pop-up's 8 a month.
+
+### Unchanged
+- **The money strip,** apart from its outline button and the shared band. When it appears, what it stores and its `donate_prompt` events are as they were.
+- **How often each ask appears, for a reader who closed the pop-up.** A daily reader who closed the pop-up, and now leaves the strip alone, sees the money strip 29 times and the email ask once in 30 days, before and after. (The one visitor for whom it differs is under Changed: one who left with the pop-up still open.) The 60/40 split, one ask per visit, the 30 days after a ✕, the 90 days after a tap on the money button, and every other support link (header, flight page, landed toast) are as they were.
+
+### Removed
+- **`EmailPrompt.tsx`,** the component that opened the pop-up by itself.
+
+## [1.37.12] - 2026-12-09
+
+**The Trackers section is removed. Its old addresses forward to the hub pages.**
+
+### Removed
+- **`/trackers` and the pages under it are gone:** the hub projects tracker, the control tower tracker, their per-hub pages and their CSV and JSON downloads, with the data files and components behind them.
+- **The "Infrastructure watch" card is gone from the Delays tab,** and the "Construction & Modernization" box from the eight hub pages that had one.
+- **The Trackers link is gone** from the header, the phone menu, About, the 404 page, the legal popover, the homepage's plain-HTML navigation, Newark's "More" list, the sitemap, the RSS feed, llms.txt, llms-full.txt and the Markdown version of the homepage. The contact page no longer mentions tracker corrections.
+- **The three tracker share images are gone** and are not forwarded: those addresses now answer "not found".
+- **Why:** the section took 116 of about 9,600 US page views in the 30 days to Dec 8. It was about 7,900 lines of pages, data and tests.
+
+### Changed
+- **Old tracker addresses redirect permanently.** A per-hub tracker page goes to that hub's page, with or without a trailing slash, and everything else under `/trackers` goes to `/hubs`, the CSV and JSON downloads included.
+- **`isIsoDay` moved to `src/lib/iso-day.js`,** because the news pages use it too.
+
+## [1.37.11] - 2026-12-09
+
+**"Ask the board" is removed. The search box goes back to finding a flight, a tail or a route.**
+
+### Removed
+- **The "Ask: …" row, its example questions and the answer chips are gone** from the ⌘K search and from the Live, Schedule, Fleet and Starlink tabs. Searching by flight number, tail number or route works as before, and so does every filter.
+- **`/api/ask` and its model call are gone,** with `scripts/ask-eval.mjs` and the `ASK_MODEL`, `ASK_DAILY_USD_CAP` and `ASK_MODEL_ID` settings. The brief and the delay explanation keep their own settings.
+- **Words the Ask row answered by itself no longer do anything.** Typing "denver", "starlink" or "B789" and pressing Enter used to filter the Live map or open a tab, with no model call. The search now says "Nothing airborne matches that." and offers the Schedule tab. A search with no letters in it, like "787-9", never got the Ask row: it was, and still is, read as a flight number (UA7879).
+- **A bare airport code and Enter picks a flight.** While no loaded board has a row for it, typing DEN and pressing Enter used to filter the Live map to Denver. It now opens the first flight in the air whose route includes DEN. Once a loaded board has a match the Ask row was not offered, so the search behaves as it did.
+- **The privacy page's sentence about typed questions is removed** with the feature it described.
+- **Why:** in the 30 days to Dec 8 it was used 20 times by 14 visitors, and 11 of those 20 questions were ones it could not answer. It was about 4,200 lines of code and tests.
+
+### Changed
+- **The rule that hides the on-time percentage while the Status filter picks the rows now lives in `src/lib/board-stats.js`.** It sat in an Ask file. Its behaviour is unchanged.
+
+## [1.37.10] - 2026-12-10
+
+**A flight's link on a board now opens that flight, not another flight with the same number.**
+
+### Fixed
+- **A board row's link opened the wrong flight.** One flight number is often flown as several flights in a day: UA564 flies Chicago to Houston and also Houston to Calgary. The link on the Chicago to Houston row opened the Houston to Calgary flight, on another day and another aircraft. A row's link now names its own origin, destination and day (`/flight/UA564?from=ORD&to=IAH&date=2026-12-10`), and the flight page shows that flight or says it has no record of it. The dashboard boards (table rows and phone rows), the hub page boards, and the flight page's Share and its preview card all carry it.
+
+### Added
+- **The flight page lists the other flights with the same number** for yesterday, today and tomorrow, each as a link.
+- **A flight the page has no record of says so** and offers the flights it does have.
+
+### Changed
+- **`/api/flight` accepts `from`, `to` and `date`** and answers for exactly that flight. A flight's day is the date of its scheduled departure in the origin airport's local time; a row with no scheduled departure gets a plain link, never a guessed day.
+- **A plain `/flight/UA564` still opens the flight in progress or the next to leave.** Its answer differs from before in four fields: `legs` and `asked` are new; `aircraft` and `tail` no longer come from another flight with the same number; `lastSeen.date` is the departure date at the origin; and `leg.serviceDate` for a flight only a board holds is the day the archive files it under.
+- **For a flight the archive does not hold yet, the page reads the hub's stored board.** Only 63 boards are ever read (each hub's departures for three days and arrivals for four), each at most once in five minutes per server instance, whatever addresses visitors make up.
+- **Fourteen more airports have a time zone:** Saipan, Palau, Chuuk, Pohnpei, Kosrae, Kwajalein, Majuro, Fukuoka, Nagoya, Sapporo, Evansville, Bloomington-Normal, Lansing and Kalamazoo. Their times print in the airport's own time, and their board rows link to their own flight. A test fails when a recorded board holds an airport with no zone.
+- **A board row whose flight number carries a letter suffix has no flight-page link,** because the plain number is a different flight.
+
+### Not changed yet
+- **The panel that opens when a row is tapped still looks a flight up by number alone,** so on a phone it can still show another flight with the same number. The number printed in the row is the link that opens the right flight. The panel's own fix follows separately.
+
 ## [1.37.9] - 2026-12-09
 
 **The dashboard now counts, anonymously, which tabs people open and which hub boards they look at.**

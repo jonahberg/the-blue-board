@@ -221,9 +221,9 @@ describe('useEngagement: who hears what', () => {
 
   it('a subscriber mounted later reads the store as it stands', () => {
     initEngagement();
-    act(() => setWaitlistSource('dashboard'));
+    act(() => setWaitlistSource('deep-use'));
     render(<Subscriber />);
-    expect(last()).toMatchObject({ ready: true, waitlistSource: 'dashboard' });
+    expect(last()).toMatchObject({ ready: true, waitlistSource: 'deep-use' });
   });
 });
 
@@ -246,9 +246,9 @@ describe('dismissing the waitlist dialog: the order of the store writes', () => 
     });
   }
 
-  async function openFrom(source: 'popup' | 'dashboard' | 'deep-use') {
-    // The strip and the deep-use ask both name themselves first, then open (WaitlistStrip.tsx,
-    // EmailPrompt.tsx); the `?waitlist=1` link only opens.
+  async function openFrom(source: 'popup' | 'deep-use') {
+    // The email strip names itself first, then opens (WaitlistStrip.tsx); the `?waitlist=1` link
+    // only opens.
     act(() => setWaitlistSource(source));
     await act(async () => ui!.setWaitlistOpen(true));
     expect(screen.getByRole('dialog')).toBeTruthy();
@@ -274,25 +274,14 @@ describe('dismissing the waitlist dialog: the order of the store writes', () => 
     expect(last().shownThisSession).toBe(true);
   });
 
-  it('a deep-use ask closed without a signup: the source is read before it is reset', async () => {
+  it('a strip-opened dialog closed: the shared dismissal, no record of its own, and the next opener starts from popup', async () => {
     await mountDialog();
     await openFrom('deep-use');
     await closeWithX();
 
-    // Only a deep-use close writes this record, so it proves the close saw 'deep-use'.
-    expect(localStorage.getItem('bb_email_prompt')).not.toBeNull();
-    expect(Number(localStorage.getItem('bb_waitlist_dismissed'))).toBeGreaterThan(0);
-    expect(engagementSnapshot()).toMatchObject({ shownThisSession: true, waitlistSource: 'popup', submitted: false });
-  });
-
-  it('a strip-opened dialog closed: no deep-use record, and the next opener starts from popup', async () => {
-    await mountDialog();
-    await openFrom('dashboard');
-    await closeWithX();
-
     expect(localStorage.getItem('bb_email_prompt')).toBeNull();
     expect(Number(localStorage.getItem('bb_waitlist_dismissed'))).toBeGreaterThan(0);
-    expect(engagementSnapshot()).toMatchObject({ shownThisSession: true, waitlistSource: 'popup' });
+    expect(engagementSnapshot()).toMatchObject({ shownThisSession: true, waitlistSource: 'popup', submitted: false });
   });
 
   it('a signup, then the close: submitted stays, and no "not now" record is written', async () => {

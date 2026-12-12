@@ -14,7 +14,7 @@
  *
  * The open itself is `support_open` (`state/support-sheet.ts`). It opens only on the visitor's own
  * tap, so it is not an engagement surface that pounces; being modal, it also keeps the deep-use
- * email dialog from opening over it. Escape, a tap on the dimmed board or the ✕ closes it, and
+ * email strip from arriving under it. Escape, a tap on the dimmed board or the ✕ closes it, and
  * focus goes back to the control that opened it. If the window widens past `md` while it is open
  * (a tablet turned to landscape), it stays open: it still works at any width.
  */

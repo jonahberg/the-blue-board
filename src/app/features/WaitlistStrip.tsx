@@ -1,33 +1,20 @@
 /**
- * "✈ Stay in the loop" as a STRIP, not a popup (Oct 2026).
+ * "Stay in the loop": the deep-use EMAIL ask, a slim, dismissible STRIP in the engagement slot
+ * below the panel, above the mobile nav. It never covers the board or the navigation, and nothing
+ * opens by itself: the "Stay in the loop" dialog (`WaitlistDialog.tsx`) opens only when someone
+ * asks, through this strip's "Get updates" button or the `?waitlist=1` link.
  *
- * The waitlist modal used to open by itself after five minutes of use (T1) or once a visitor
- * passed the click threshold (T2) — on a phone, straight over the schedule board they were
- * reading (QA, Oct 3 2026). Jonah's call: the passive ask becomes this slim, dismissible line
- * in the engagement slot below the panel, above the mobile nav. It never covers the board or
- * the navigation, and it waits for the visitor rather than interrupting them. The dialog
- * still opens — but only when someone asks: this strip's "Get updates" button, or the
- * `?waitlist=1` link.
+ * It arrives when and as the self-opening dialog used to open: on an 'email' or 'waitlist' visit
+ * (`chooseDeepUseAsk`), after T1 or T2 and a pause (`useDeepUsePause`: 3 quiet seconds, nothing
+ * open over the page, the tab visible), and only if the ask still stands then
+ * (`emailStripMayArrive`: another tab, or a `?waitlist=1` dialog on this page, may have answered
+ * it). Arriving is being asked: it reports `shown` and stores what a close of that dialog stored
+ * (`emailStripSeenRecords`), 30 days. Once arrived it stays until its ✕ or a sign-up; closing the
+ * dialog it opened leaves it, focus back on "Get updates".
  *
- * It has to be SEEN, though: 188 of the 192 signups to date came through the popup. So the
- * strip is a filled primary button on the primary-tinted band rather than a muted footnote,
- * and on a phone it outranks the news and tip lines for the one engagement row the slot shows
- * there (`Dashboard.tsx`).
- *
- * The rules — triggered, not submitted, not dismissed within 30 days — live in
- * `shouldShowWaitlistStrip()` (`src/lib/waitlist-gate.js`), which reads the dialog's own two
- * storage keys, so saying no to either surface quiets both. Signups that come through here
- * are sent with `source: 'dashboard'` (the dialog's link-driven ones keep `popup`), which is
- * how the two can be compared.
- *
- * Since Oct 2026 the T1/T2 trigger lives in `state/deep-use.ts` and is shared with the other
- * deep-use asks: the first time it fires, ONE ask is latched for the visit. Heavy users get
- * the support ask (a donation modal in Oct 2026; since Nov 2026 the "cover a day" strip,
- * `SupportStrip.tsx`, ahead of this one in the slot) or the email dialog (60/40 while both are
- * eligible, Oct 28 2026), and
- * this strip only when neither is (`chooseDeepUseAsk`, src/lib/deep-use-ask.js). Closing
- * the email dialog writes the dismissal this strip reads, so in practice the strip is now a
- * rare fallback rather than the deep-use ask.
+ * Analytics: `email_prompt` 'shown' (it arrived), 'open' (its button), 'later' (its ✕) and, from
+ * the dialog, 'submit'; each at most once per visit. Signups through it are sent with
+ * `source: 'deep-use'`; the link keeps `popup`.
  *
  * No live region: a strip arriving five minutes in is not news, and the live-region inventory
  * in DESIGN.md is closed. Its buttons are `data-no-engagement` so they never advance the T2
@@ -35,56 +22,62 @@
  */
 
 import { Mail, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { emailStripMayArrive, emailStripSeenRecords } from '@/lib/email-prompt.js';
 import { track } from '@/lib/track.js';
-import { shouldShowWaitlistStrip } from '@/lib/waitlist-gate.js';
-import { deepUseAskThisVisit, useDeepUseTrigger } from '../state/deep-use';
-import { setWaitlistSource, useEngagement } from '../state/engagement';
+import { deepUseAskThisVisit, useDeepUsePause, useDeepUseTrigger } from '../state/deep-use';
+import { engagementSnapshot, setWaitlistSource, useEngagement } from '../state/engagement';
 import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
-import { useHeldWhileSupportPanelOpen } from '../state/support-sheet';
 import { useUi } from '../state/ui';
-
-export { T2_SETTLE_MS } from '../state/deep-use';
+import { ENGAGEMENT_BAND } from './engagement-band';
 
 export default function WaitlistStrip() {
-  // Subscribing to the UI store also re-renders this when the dialog closes.
   const { setWaitlistOpen } = useUi();
   const engagement = useEngagement();
   const triggered = useDeepUseTrigger();
+  // null while it may still come; 'arrived' or 'not' once the pause has ended.
+  const [arrival, setArrival] = useState<'arrived' | 'not' | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
-  // Re-read on every render: closing the dialog writes the dismissal and submitting flips
-  // `submitted`, and either has to take the strip away with it.
-  // It never arrives while the desktop "Cover a day" panel is open (Dec 2 2026,
-  // state/support-sheet.ts): it waits for the panel to close, as the support strip does.
-  const visible = useHeldWhileSupportPanelOpen(
-    !dismissed &&
-      engagement.ready &&
-      triggered &&
-      deepUseAskThisVisit() === 'waitlist' &&
-      shouldShowWaitlistStrip(safeLocalStorage(), {
-        triggered,
-        submitted: engagement.submitted,
-      }),
+  // `triggered` first: the latch is decided when the moment fires, never before.
+  const ask = triggered ? deepUseAskThisVisit() : null;
+  // Decided once: polls can run again before the state below has re-rendered.
+  const decided = useRef(false);
+  useDeepUsePause(arrival === null && (ask === 'email' || ask === 'waitlist'), () => {
+    if (decided.current) return;
+    decided.current = true;
+    const now = Date.now();
+    if (!emailStripMayArrive(ask, safeLocalStorage(), now, { submitted: engagementSnapshot().submitted })) {
+      setArrival('not');
+      return;
+    }
+    for (const [key, value] of emailStripSeenRecords(now)) writeString(key, value);
+    track('email_prompt', { action: 'shown' });
+    setArrival('arrived');
+  });
+  const visible = arrival === 'arrived' && !dismissed && !engagement.submitted;
+
+  const openTracked = useRef(false);
+  const open = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      // The dialog hands focus back to what had it when it opened; a tap in Safari does not focus
+      // a button, so focus it here and the close of a dialog without an address lands back on it.
+      event.currentTarget.focus();
+      if (!openTracked.current) {
+        openTracked.current = true;
+        track('email_prompt', { action: 'open' });
+      }
+      setWaitlistSource('deep-use');
+      setWaitlistOpen(true);
+    },
+    [setWaitlistOpen],
   );
 
-  const shownTracked = useRef(false);
-  useEffect(() => {
-    if (!visible || shownTracked.current) return;
-    shownTracked.current = true;
-    track('waitlist_strip', { action: 'shown' });
-  }, [visible]);
-
-  const open = useCallback(() => {
-    track('waitlist_strip', { action: 'open' });
-    setWaitlistSource('dashboard');
-    setWaitlistOpen(true);
-  }, [setWaitlistOpen]);
-
   const dismiss = useCallback(() => {
-    track('waitlist_strip', { action: 'dismiss' });
+    track('email_prompt', { action: 'later' });
     writeString(STORAGE_KEYS.waitlistDismissed, String(Date.now()));
     setDismissed(true);
   }, []);
@@ -92,10 +85,7 @@ export default function WaitlistStrip() {
   if (!visible) return null;
 
   return (
-    <div
-      data-no-engagement
-      className="flex h-10 shrink-0 items-center gap-2 border-t border-primary/40 bg-primary/10 px-3 text-xs"
-    >
+    <div data-no-engagement className={ENGAGEMENT_BAND}>
       <Mail aria-hidden="true" className="size-4 shrink-0 text-primary" />
       <p className="min-w-0 flex-1 truncate">
         <span className="font-semibold">Stay in the loop</span>
@@ -105,8 +95,9 @@ export default function WaitlistStrip() {
           — get launch updates and new-feature announcements, no spam.
         </span>
       </p>
-      {/* 32 px buttons in a 40 px band; each keeps a 44 px hit area through its `after:` box. */}
+      {/* 32 px buttons; each keeps a 44 px hit area through its `after:` box. */}
       <Button
+        variant="outline"
         size="sm"
         className="relative h-8 shrink-0 px-3 text-xs after:absolute after:inset-x-0 after:-inset-y-1.5"
         onClick={open}

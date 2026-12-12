@@ -103,3 +103,12 @@ describe('GET /flight/:ident/card.png', () => {
     expect(failed.headers.Location).toBe('/og-image.png');
   });
 });
+
+describe('the share card is the leg the page shows', () => {
+  it('reads the leg from its address with the page\'s own parser', async () => {
+    const { loadFlightPayload } = await import('../api/flight.js');
+    const res = { headers: {}, statusCode: 200, setHeader(k, v) { this.headers[k] = v; }, status(c) { this.statusCode = c; return this; }, send() { return this; }, end() { return this; } };
+    await handler({ method: 'GET', headers: {}, query: { ident: 'UA564', from: 'ord', to: 'IAH', date: '2026-12-10' } }, res);
+    expect(loadFlightPayload).toHaveBeenLastCalledWith('UA564', expect.any(Number), { from: 'ORD', to: 'IAH', date: '2026-12-10' });
+  });
+});

@@ -126,26 +126,6 @@ if __name__ == "__main__":
         "Route changes, fleet updates & ops news, tracked live",
         os.path.join(OUT_DIR, "og-news.jpg"),
     )
-    # Trackers — the sub line carries the headline stat, so re-run this script
-    # when the numbers move (see MAINTENANCE.md monthly ritual).
-    render(
-        "THE BLUE BOARD · TRACKERS",
-        "Trackers",
-        "Living maps of aviation's long stories, updated monthly",
-        os.path.join(OUT_DIR, "og-trackers.jpg"),
-    )
-    render(
-        "THE BLUE BOARD · MODERN SKIES TRACKER",
-        "Is Your Airport Off Paper Yet?",
-        "20 towers off paper flight strips, 69 to go — check yours",
-        os.path.join(OUT_DIR, "og-tracker-atc.jpg"),
-    )
-    render(
-        "THE BLUE BOARD · UNITED HUB TRACKER",
-        "What's United Building at Your Hub?",
-        "3 flagship clubs & 36 new gates land in 2026 — every project, tracked",
-        os.path.join(OUT_DIR, "og-tracker-united-hubs.jpg"),
-    )
     for iata, city in HUBS.items():
         render(
             "THE BLUE BOARD · HUB GUIDE",

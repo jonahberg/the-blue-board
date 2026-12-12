@@ -28,6 +28,7 @@ import { scheduleRowExplainFacts } from './delay-explain-inputs.js';
 import { formatDelayMinutes } from './delay-format.js';
 import { ICAO_TO_FLEET_TYPE } from './equipment-swaps.js';
 import { faaDelayContextParts } from './faa-context.js';
+import { boardRowLeg } from './flight-leg.js';
 import { fleetTypeCodeFor } from './fleet-type-link.js';
 import { normalizeWifi } from './fleet-utils.js';
 import { hubLink, hubStatusLink } from './hub-link.js';
@@ -709,6 +710,11 @@ export function buildScheduleRow(flight, ctx) {
     // v1.12.1: what the Flight column should PRINT — the provider's letter suffix stripped
     // ("UA526H" → "UA526"). `ident` stays raw: it is the row key, the watch target, the deep link.
     identDisplay: displayFlightIdent(ident),
+    // Which leg of the number this row is (flight number, from, to, and its day: the date of its
+    // scheduled departure at the origin, src/lib/flight-leg.js). The row's flight-number link
+    // carries it, so the flight page shows THIS leg, not whichever leg of the number its own rule
+    // picks. Null for a row that cannot be dated or routed: its link is the plain flight page.
+    leg: boardRowLeg(flight, { hub, dir }),
     key: scheduleRowKey(flight, ident, schedTimeSec, reg, index),
     raw: flight,
     timeText: formatSchedTime(schedTimeSec, timeZone),

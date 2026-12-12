@@ -13,8 +13,11 @@ import {
   EMAIL_PROMPT_STORAGE_KEY,
   emailPromptEligible,
   emailPromptRecord,
+  emailStripMayArrive,
+  emailStripSeenRecords,
   parseEmailPromptRecord,
 } from '../src/lib/email-prompt.js';
+import { shouldShowWaitlistStrip } from '../src/lib/waitlist-gate.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = 1_800_000_000_000;
@@ -69,6 +72,45 @@ describe('emailPromptEligible', () => {
     expect(emailPromptEligible(null, now)).toBe(false);
     expect(emailPromptEligible(undefined, now)).toBe(false);
     expect(emailPromptEligible(throwing, now)).toBe(false);
+  });
+});
+
+describe('emailStripSeenRecords', () => {
+  it('are the two records a close of the old dialog stored: the email ask and its strip stay away 30 days', () => {
+    const records = emailStripSeenRecords(now);
+    expect(records).toEqual([
+      [EMAIL_PROMPT_STORAGE_KEY, emailPromptRecord(now)],
+      ['bb_waitlist_dismissed', String(now)],
+    ]);
+    const after = () => store(Object.fromEntries(records));
+    expect(emailPromptEligible(after(), now + 29 * DAY)).toBe(false);
+    expect(shouldShowWaitlistStrip(after(), { triggered: true, now: now + 29 * DAY })).toBe(false);
+    expect(emailPromptEligible(after(), now + 30 * DAY)).toBe(true);
+    expect(shouldShowWaitlistStrip(after(), { triggered: true, now: now + 30 * DAY })).toBe(true);
+    // Never a sign-up's key: a sign-up stays for good.
+    expect(records.map(([key]) => key)).not.toContain('bb_waitlist_submitted');
+  });
+});
+
+describe('emailStripMayArrive — the check at the end of the pause, by the latch', () => {
+  it("an 'email' visit: the email ask must still be eligible (another tab may have answered it)", () => {
+    expect(emailStripMayArrive('email', store(), now)).toBe(true);
+    expect(emailStripMayArrive('email', store({ bb_waitlist_submitted: 'true' }), now)).toBe(false);
+    expect(emailStripMayArrive('email', store(), now, { submitted: true })).toBe(false);
+    expect(emailStripMayArrive('email', store(emailQuiet), now)).toBe(false);
+    expect(emailStripMayArrive('email', store({ bb_waitlist_dismissed: String(now - DAY) }), now)).toBe(false);
+  });
+
+  it("a 'waitlist' visit: the strip's own gate must still be open", () => {
+    expect(emailStripMayArrive('waitlist', store(emailQuiet), now)).toBe(true);
+    expect(emailStripMayArrive('waitlist', store({ ...emailQuiet, bb_waitlist_dismissed: String(now - DAY) }), now)).toBe(false);
+    expect(emailStripMayArrive('waitlist', store({ bb_waitlist_submitted: 'true' }), now)).toBe(false);
+  });
+
+  it('no other visit, and no store, brings it', () => {
+    expect(emailStripMayArrive('donate', store(), now)).toBe(false);
+    expect(emailStripMayArrive(null, store(), now)).toBe(false);
+    expect(emailStripMayArrive('email', null, now)).toBe(false);
   });
 });
 

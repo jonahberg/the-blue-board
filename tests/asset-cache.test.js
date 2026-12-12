@@ -24,7 +24,7 @@ describe('static asset caching (vercel.json)', () => {
   // browser, a day at the edge, and served stale while it revalidates so a deploy is picked up
   // without blocking the load. A section missing from this list is a section every visitor
   // re-downloads on every navigation.
-  it.each(['/hubs/(.*)', '/fleet/(.*)', '/news/(.*)', '/trackers/(.*)'])(
+  it.each(['/hubs/(.*)', '/fleet/(.*)', '/news/(.*)'])(
     'caches %s pages like the other content sections',
     (source) => {
       expect(cacheControl(source), `${source} has no Cache-Control rule`).toBeTruthy();

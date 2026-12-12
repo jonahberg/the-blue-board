@@ -1,7 +1,6 @@
 /**
  * Viewer preferences. Today that is the home hub, which drives the initial map centre and
- * zoom, the Schedule tab's default hub, the 🏠 marker in the hub-health strip and the
- * tracker briefing (inventory §1).
+ * zoom, the Schedule tab's default hub and the 🏠 marker in the hub-health strip (inventory §1).
  *
  * The read/write/cycle rules live in `src/lib/home-airport.js` — including the detail that
  * clearing the hub REMOVES `bb_home_airport` rather than storing an empty string.

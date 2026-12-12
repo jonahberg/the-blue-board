@@ -1,5 +1,5 @@
--- Allow waitlist source 'deep-use' (Oct 28 2026): signups from the "Stay in the loop" dialog
--- the dashboard opens by itself for a heavy user after a pause (src/app/features/EmailPrompt.tsx).
+-- Allow waitlist source 'deep-use' (Oct 28 2026): signups through the deep-use email ask, the
+-- "Stay in the loop" strip's button (src/app/features/WaitlistStrip.tsx).
 -- api/waitlist.ts already accepts it in VALID_SOURCES.
 --
 -- APPLY BEFORE DEPLOYING the release that sends it, via the Supabase dashboard SQL editor (this

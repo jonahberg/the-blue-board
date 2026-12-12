@@ -22,7 +22,7 @@ describe('ui-audit coverage', () => {
   });
 
   it('audits a detail page under each dynamic section', () => {
-    for (const section of ['/hubs/', '/fleet/', '/news/', '/trackers/atc/']) {
+    for (const section of ['/hubs/', '/fleet/', '/news/']) {
       expect(paths.some((p) => p.startsWith(section) && p.length > section.length), section).toBe(true);
     }
   });

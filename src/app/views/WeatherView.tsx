@@ -2,10 +2,9 @@
  * Delays · Weather · Hubs.
  *
  * Two panels on a wide screen: the radar on the left, everything textual on the right in one
- * scroll — network disruption, the infrastructure briefing, NAS programs, then the nine hub
- * stations. That order is a priority order, not a layout accident: the broadest fact (is the
- * network having a day?) comes first and the most specific (what is the ceiling at GUM?)
- * comes last. Below 1024 px the two panels stack, radar first, because on a phone the map is
+ * scroll — network disruption, NAS programs, then the nine hub stations. That order is a
+ * priority order, not a layout accident: the broadest fact (is the network having a day?) comes
+ * first and the most specific (what is the ceiling at GUM?) comes last. Below 1024 px the two panels stack, radar first, because on a phone the map is
  * the thing you can read at a glance.
  *
  * The map and the cards are two views of ONE model: `buildHubCardModel()` decides each hub's
@@ -34,7 +33,6 @@ import type { HubCardModel } from './weather/HubCard';
 import { IropsSection } from './weather/IropsSection';
 import { NasPanel } from './weather/NasPanel';
 import { RadarPanel } from './weather/RadarPanel';
-import { TrackerBriefing } from './weather/TrackerBriefing';
 
 /** How long a card stays ringed after its radar marker is clicked. */
 const HIGHLIGHT_MS = 1500;
@@ -115,7 +113,6 @@ export default function WeatherView() {
 
       <div ref={panelRef} className="relative min-h-0 space-y-3 lg:overflow-y-auto lg:pr-1">
         <IropsSection />
-        <TrackerBriefing />
         <NasPanel nas={nas} />
 
         <div

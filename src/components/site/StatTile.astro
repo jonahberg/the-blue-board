@@ -1,16 +1,15 @@
 ---
 /**
  * One labelled figure in a stat row (hub live panel, fleet type header,
- * fleet index summary). Same family as the trackers' StatStrip and detail
- * tiles: the classes live in ./stat-tile.ts.
+ * fleet index summary). The classes live in ./stat-tile.ts.
  *
  * `id` is passed through to the value element so a page script can update it
  * in place — the hub live panel writes the active-flight count into `#active`.
  *
  * `subgrid`: in a row of tiles whose labels may wrap differently (the fleet index's
  * "Mainline with Starlink" takes two lines at 375 px beside a one-line neighbour), the tile
- * spans two rows of the parent grid and lays its label and figure on them, as StatStrip does,
- * so the figures sit level. The parent must be a grid of tiles only.
+ * spans two rows of the parent grid and lays its label and figure on them, so the figures sit
+ * level. The parent must be a grid of tiles only.
  *
  * `href` (links everywhere, Nov 12 2026): the place that LISTS what the figure counts — the
  * dashboard's Live map filtered to Newark for "Active United Flights (EWR)", the Fleet tab
@@ -37,7 +36,7 @@ interface Props {
 
 const { label, value, id, subgrid = false, href, class: className = '' } = Astro.props;
 
-// Kept as whole literals for Tailwind; StatStrip (src/components/trackers/) carries the same two.
+// Kept as whole literals for Tailwind.
 const LINKED_TILE = 'relative transition-colors hover:border-primary has-[a:focus-visible]:border-primary';
 const LINKED_LABEL =
   'underline decoration-muted-foreground/40 underline-offset-2 after:absolute after:inset-0 after:rounded-lg hover:decoration-foreground focus-visible:decoration-foreground';

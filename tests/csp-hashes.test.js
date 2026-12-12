@@ -14,7 +14,7 @@ import { inlineScripts, sha256 } from '../scripts/lib/csp-hashes.mjs';
 describe('inlineScripts', () => {
   it('skips JSON-LD and application/json data blocks', () => {
     const html = '<script type="application/ld+json">{"@type":"WebSite"}</script>'
-      + '<script type="application/json" data-trk-config>{"a":1}</script>';
+      + '<script type="application/json" data-config>{"a":1}</script>';
     expect(inlineScripts(html)).toEqual([]);
   });
 

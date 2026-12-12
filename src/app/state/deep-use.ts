@@ -8,17 +8,17 @@
  *
  * `deepUseAskThisVisit()` latches which ask that moment brings up — 'donate' (since Nov 2026
  * the "cover a day" support STRIP, `features/SupportStrip.tsx`, which replaced the Oct 2026
- * donation modal), 'email' (the email dialog) or 'waitlist' (the email strip)
+ * donation modal), or 'email' or 'waitlist' (the "Stay in the loop" strip, `WaitlistStrip.tsx`)
  * (`chooseDeepUseAsk`, src/lib/deep-use-ask.js) — once per page load, so answering one ask
  * does not bring another up in the same visit. The dice for the donate/email split are rolled
  * inside the latch, once.
  *
- * `useDeepUsePause()` is the manners the one remaining modal ask, the email dialog, keeps:
- * wait for a pause, never open over another dialog, sheet or popover, never into a hidden tab
+ * `useDeepUsePause()` is the manners the email strip keeps before it arrives: wait for a pause,
+ * never arrive under another dialog, sheet or popover, never into a hidden tab
  * (`donatePromptMayOpen`). The support strip does not need it: it sits below the board. Since
- * Dec 2 2026 the two strips (support and email) do wait for one thing: they never arrive while the
- * desktop header's "Cover a day" panel is open (`useHeldWhileSupportPanelOpen`,
- * state/support-sheet.ts). The panel is a `role="dialog"`, so the email dialog already waits for it.
+ * Dec 2 2026 it waits for one thing: it never arrives while the desktop header's "Cover a day"
+ * panel is open (`useHeldWhileSupportPanelOpen`, state/support-sheet.ts). The panel is a
+ * `role="dialog"`, so the email strip's pause already waits for it.
  *
  * Since Nov 22 2026 the support strip alone may come sooner (`useSupportStripMoment`, rules in
  * src/lib/support-moment.js): two seconds after the second flight's panel is closed (two or more

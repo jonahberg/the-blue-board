@@ -1,7 +1,7 @@
 // ═══ COUNTED NOUNS ═══
-// "1 TRACKED PROJECTS" shipped on the GUM tracker page (phone QA, Oct 3 2026) because each
-// page hand-rolled its own `count === 1 ? … : …`, and most of them did not bother. Every
-// place a tracker counts things goes through these three instead.
+// "1 TRACKED PROJECTS" shipped on a phone (QA, Oct 3 2026) because each page hand-rolled its
+// own `count === 1 ? … : …`, and most of them did not bother. Counts go through these two
+// instead.
 
 /**
  * The noun for a count: `plural(1, 'project')` → "project", `plural(2, 'project')` →
@@ -26,17 +26,4 @@ export function plural(count, singular, pluralForm) {
  */
 export function countLabel(count, singular, pluralForm) {
   return `${count} ${plural(count, singular, pluralForm)}`;
-}
-
-/**
- * A counted subject with its verb: "1 project is", "3 projects are". For sentences whose
- * subject is the count — "4 projects are tracked at ORD" read "1 projects are tracked at GUM".
- *
- * @param {number} count
- * @param {string} singular
- * @param {string} [pluralForm]
- * @returns {string}
- */
-export function countIs(count, singular, pluralForm) {
-  return `${countLabel(count, singular, pluralForm)} ${Number(count) === 1 ? 'is' : 'are'}`;
 }

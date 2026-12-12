@@ -114,15 +114,6 @@ describe('phone inputs are 16px (iOS zooms below that; audit F23)', () => {
   });
 });
 
-describe('links in running text are not colour-only (audit F43, WCAG 1.4.1)', () => {
-  it("TrackerPulse's in-sentence 'The Blue Board' link is underlined at rest", () => {
-    const src = readFileSync(resolve(ROOT, 'src/components/trackers/TrackerPulse.astro'), 'utf8');
-    const tag = src.match(/<a\s+href="\/"\s+class="([^"]*)">The Blue Board<\/a/);
-    expect(tag).not.toBeNull();
-    expect(tag[1].split(/\s+/)).toContain('underline');
-  });
-});
-
 // ── Link colour means link (links everywhere, Nov 12 2026) ─────────────────────────────────
 // Nothing that is not a link or a button carries `text-primary` or an underline: the owner
 // clicked a blue "UA576" that was a plain cell and nothing happened. This reads the JSX, so it
@@ -250,7 +241,7 @@ describe('link colour and underline only on links and buttons (links everywhere)
   // Every dashboard view that prints names, and the overlays, panels and shell pieces that do:
   // each tab's view and its folder, the watch panel and banner, the hub strip and the ticker, the
   // flight sheet, the aircraft, FR24 and delay dialogs, the search palette, the brief's panel and
-  // sheet, and the shared pieces a row prints (the livery badge, jargon terms, the ask chips).
+  // sheet, and the shared pieces a row prints (the livery badge, jargon terms).
   // Plus the class maps in the view folders' `.ts` modules (`classMapOffenders`).
   const tsxIn = (dir) =>
     readdirSync(resolve(ROOT, dir))
@@ -272,7 +263,6 @@ describe('link colour and underline only on links and buttons (links everywhere)
       'BriefSheet',
       'SpecialLiveryBadge',
       'JargonTerm',
-      'AskChips',
     ].map((name) => `src/app/features/${name}.tsx`),
   ];
   // The view folders' plain `.ts` modules, whose class maps a view applies (`tone.ts`).
@@ -344,14 +334,13 @@ describe('link colour and underline only on links and buttons (links everywhere)
       'src/app/features/SearchPalette.tsx',
       'src/app/features/SpecialLiveryBadge.tsx',
       'src/app/features/JargonTerm.tsx',
-      'src/app/features/AskChips.tsx',
       'src/app/shell/HubHealthStrip.tsx',
       'src/app/shell/Ticker.tsx',
     ]) {
       expect(SCOPE).toContain(file);
     }
     for (const file of SCOPE) expect(statSync(resolve(ROOT, file)).isFile(), file).toBe(true);
-    expect(SCOPE.length).toBeGreaterThanOrEqual(72);
+    expect(SCOPE.length).toBeGreaterThanOrEqual(70);
   });
 
   it('catches link colour or an underline on an element that is not a link or button', () => {
@@ -656,7 +645,7 @@ function allowlistProblems(found, allow) {
 }
 
 describe('link colour and underline only on links and buttons, on the content pages (links everywhere, part 3)', () => {
-  // The content files part 3 linked: fleet and flight pages, hubs, trackers and Newark.
+  // The content files part 3 linked: fleet and flight pages, hubs and Newark.
   const astroIn = (dir) => [...walk(resolve(ROOT, dir))].filter((p) => p.endsWith('.astro')).map((p) => relative(ROOT, p));
   const ASTRO_SCOPE = [
     'src/layouts/FleetTypeLayout.astro',
@@ -667,9 +656,7 @@ describe('link colour and underline only on links and buttons, on the content pa
     ...astroIn('src/pages/fleet'),
     ...astroIn('src/pages/flight'),
     ...astroIn('src/pages/hubs'),
-    ...astroIn('src/pages/trackers'),
     'src/pages/newark.astro',
-    ...astroIn('src/components/trackers'),
     ...readdirSync(resolve(ROOT, 'src/components/site'))
       .filter((name) => /^(Flight\w*|FleetLive|HubBoard|StatTile)\.astro$/.test(name))
       .map((name) => `src/components/site/${name}`),
@@ -704,7 +691,7 @@ describe('link colour and underline only on links and buttons, on the content pa
         scriptLinkStyleOffenders(readFileSync(resolve(ROOT, file), 'utf8'), file).map((o) => `${file}:${o.line} <${o.tag}> ${o.classes.join(' ')}`),
       ),
     ];
-    expect(seen.styled).toBeGreaterThan(40); // 47 on Nov 12 2026, nearly all of them links
+    expect(seen.styled).toBeGreaterThan(15); // 17 on Dec 9 2026, nearly all of them links
     expect(allowlistProblems(found, ALLOW)).toEqual([]);
   });
 
@@ -738,16 +725,13 @@ describe('link colour and underline only on links and buttons, on the content pa
     for (const file of [
       'src/pages/fleet/index.astro',
       'src/pages/hubs/index.astro',
-      'src/pages/trackers/united-hubs.astro',
-      'src/pages/trackers/atc/[code].astro',
-      'src/components/trackers/TrackerTable.astro',
       'src/components/site/FlightAircraftCard.astro',
       'src/components/site/HubBoard.astro',
       'src/pages/flight/index.astro',
     ]) {
       expect(ASTRO_SCOPE).toContain(file);
     }
-    expect(ASTRO_SCOPE.length).toBeGreaterThanOrEqual(25);
+    expect(ASTRO_SCOPE.length).toBeGreaterThanOrEqual(16);
   });
 
   it('catches link colour or an underline on an .astro element that is not a link, button or disclosure', () => {
@@ -899,8 +883,8 @@ function* walkData(dir) {
 
 describe('content pages keep an 11px type floor (audit F75)', () => {
   // DESIGN.md reserves arbitrary micro sizes for dense DASHBOARD chrome; the prerendered
-  // content pages had carried the legacy tracker CSS's 8–10px labels over.
-  const CONTENT = ['src/pages', 'src/components/trackers', 'src/components/site', 'src/layouts', 'src/styles/content.css'].flatMap((p) => {
+  // content pages had carried a legacy stylesheet's 8–10px labels over.
+  const CONTENT = ['src/pages', 'src/components/site', 'src/layouts', 'src/styles/content.css'].flatMap((p) => {
     const abs = resolve(ROOT, p);
     return statSync(abs).isDirectory() ? [...walk(abs)] : [abs];
   });

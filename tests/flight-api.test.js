@@ -56,6 +56,8 @@ vi.mock(process.cwd() + '/api/_reg-sightings.ts', () => ({
 }));
 
 import handler, {
+  BOARD_KEYS_MAX,
+  boardKeysKept,
   NOT_FOUND_CACHE_CONTROL,
   OK_CACHE_CONTROL,
   UNAVAILABLE_CACHE_CONTROL,
@@ -65,6 +67,8 @@ import handler, {
 import { __resetRateLimitersForTests } from '../api/_rate-limit.js';
 import { D, ORD_DAY_START, historyRows, inAirCase, ua929Row } from './fixtures/flight-page-fixtures.js';
 import { flightVerdict } from '../src/lib/flight-verdict.js';
+import { flightPageView } from '../src/lib/flight-page-view.js';
+import * as UA564 from './fixtures/ua564-2026-12-09.js';
 
 function createRes() {
   return {
@@ -257,6 +261,254 @@ describe('GET /api/flight — stored data only', () => {
     const res = await call(makeReq());
     expect(res.body).toBe(body);
   });
+});
+
+// The Schedule tab's Thursday ORD row for UA564 (ORD → IAH) must open that leg's page, never
+// Wednesday's IAH → YYC leg on its aircraft. Real data: tests/fixtures/ua564-2026-12-09.js.
+describe('GET /api/flight — one leg of a multi-leg number (UA564)', () => {
+  const ORD_DEC10_KEY = `agg:ORD:departures:${UA564.ORD_DEC10_DAY_START}`;
+  const THURSDAY = { ident: 'UA564', from: 'ORD', to: 'IAH', date: '2026-12-10' };
+  const legList = (body) => body.legs.map((l) => `${l.date} ${l.from}-${l.to}${l.selected ? ' *' : ''}`);
+  const setup = ({ history = UA564.UA564_HISTORY } = {}) => {
+    vi.setSystemTime(UA564.NOW_SEC * 1000);
+    supa.history = history.map((r) => ({ ...r }));
+    supa.snapshots.set(ORD_DEC10_KEY, snapshotRow([UA564.ORD_IAH_DEC10_BOARD_ROW], UA564.NOW_SEC - 600));
+    sightings.map = new Map([['UA564', UA564.UA564_SIGHTING]]);
+  };
+
+  it('serves the leg the link names: Thursday ORD → IAH, on its own board, without another leg’s aircraft', async () => {
+    setup();
+    const res = await call(makeReq(THURSDAY));
+    expect(res.body.status).toBe('ok');
+    expect(res.body.leg).toMatchObject({ source: 'board', dir: 'departures', hub: 'ORD', serviceDate: '2026-12-10' });
+    expect([res.body.leg.row.airport.origin.code.iata, res.body.leg.row.airport.destination.code.iata]).toEqual(['ORD', 'IAH']);
+    expect(res.body.leg.row.time.scheduled.departure).toBe(1796903100);
+    // No tail is assigned yet; Wednesday's IAH → YYC tail (N76523, the number's last sighting) is not this leg's.
+    expect(res.body.aircraft?.reg ?? null).toBeNull();
+    expect(res.body.tail).toBeNull();
+    expect(res.body.history).toMatchObject({ origin: 'ORD', dest: 'IAH' });
+    // Every leg of the number from yesterday through tomorrow, in departure order, this one marked.
+    expect(legList(res.body)).toEqual(['2026-12-09 ORD-IAH', '2026-12-09 IAH-YYC', '2026-12-10 ORD-IAH *', '2026-12-10 IAH-YYC']);
+    expect(res.body.asked).toEqual({ from: 'ORD', to: 'IAH', date: '2026-12-10' });
+    // Only that leg's boards were read.
+    expect(reads('schedule_snapshots').map((c) => c.filters.cache_key)).toContain(ORD_DEC10_KEY);
+  });
+
+  it('an old link with no leg keeps working, by the stated rule, and offers the other legs', async () => {
+    setup();
+    const res = await call(makeReq({ ident: 'UA564' }));
+    expect(res.body.status).toBe('ok');
+    expect([res.body.leg.serviceDate, res.body.leg.row.airport.origin.code.iata, res.body.leg.row.airport.destination.code.iata]).toEqual(['2026-12-09', 'IAH', 'YYC']);
+    // That leg's own tail, from its own archive row.
+    expect(res.body.aircraft.reg).toBe('N76523');
+    expect(legList(res.body)).toEqual(['2026-12-09 ORD-IAH', '2026-12-09 IAH-YYC *', '2026-12-10 ORD-IAH', '2026-12-10 IAH-YYC']);
+    expect(res.body.asked).toBeNull();
+  });
+
+  it('a leg we have no record of is not-found, never another leg: it says which, offers the ones we have, and reads no board', async () => {
+    setup();
+    for (const [asked, record] of [
+      // A route the number flies: its own record, never another route's under its name.
+      [{ from: 'ORD', to: 'IAH', date: '2026-11-01' }, { origin: 'ORD', dest: 'IAH' }],
+      // A route it does not fly: no record at all.
+      [{ from: 'AAA', to: 'BBB', date: '2026-12-10' }, null],
+    ]) {
+      __resetFlightForTests();
+      supa.calls.length = 0;
+      const res = await call(makeReq({ ident: 'UA564', ...asked }));
+      expect(res.body.status).toBe('not-found');
+      if (record) expect(res.body.history).toMatchObject(record);
+      else expect(res.body.history).toBeNull();
+      expect(res.body.leg).toBeNull();
+      expect(res.body.asked).toEqual(asked);
+      expect(legList(res.body)).toHaveLength(4);
+      expect(reads('schedule_snapshots')).toEqual([]);
+      expect(res.headers['Cache-Control']).toBe(NOT_FOUND_CACHE_CONTROL);
+    }
+  });
+
+  it("a leg the board lists before the archive has it is still served from the board", async () => {
+    setup({ history: UA564.UA564_HISTORY.filter((r) => !(r.service_date === '2026-12-10' && r.origin === 'ORD')) });
+    const res = await call(makeReq(THURSDAY));
+    expect(res.body.status).toBe('ok');
+    expect(res.body.leg).toMatchObject({ source: 'board', serviceDate: '2026-12-10' });
+    expect(res.body.leg.row.airport.destination.code.iata).toBe('IAH');
+    expect(res.body.aircraft?.reg ?? null).toBeNull();
+  });
+
+  it('a named leg from days ago that the archive still holds is served from the archive, reading no board', async () => {
+    setup();
+    vi.setSystemTime((UA564.NOW_SEC + 3 * 86400) * 1000);
+    const res = await call(makeReq({ ident: 'UA564', from: 'IAH', to: 'YYC', date: '2026-12-09' }));
+    expect(res.body.status).toBe('ok');
+    expect(res.body.leg).toMatchObject({ source: 'history', serviceDate: '2026-12-09' });
+    expect(reads('schedule_snapshots')).toEqual([]);
+    expect(res.body.aircraft.reg).toBe('N76523');
+    const view = flightPageView(res.body, UA564.NOW_SEC + 3 * 86400);
+    expect(view.routeLine).toMatch(/Houston.* to Calgary · Wed, Dec 9$/);
+    expect(view.verdict.text).toMatch(/landed/i);
+  });
+
+  it('a malformed leg is ignored (the plain page), and legs do not multiply archive reads', async () => {
+    setup();
+    const plain = await call(makeReq({ ident: 'UA564', from: 'ORD', date: '2026-12-10' }));
+    expect(plain.body.asked).toBeNull();
+    expect(plain.body.leg.row.airport.origin.code.iata).toBe('IAH');
+    await call(makeReq(THURSDAY));
+    await call(makeReq({ ...THURSDAY, from: 'ord', z: '1' }));
+    // One read of the number's archive, shared by the plain page and every leg of it.
+    expect(reads('flight_history').filter((c) => c.filters.flight_no)).toHaveLength(1);
+  });
+});
+
+// A row the visitor just clicked on a board must never lead to "no record".
+describe('GET /api/flight — a named leg the archive does not hold (yet)', () => {
+  const ORD_DEC10_KEY = `agg:ORD:departures:${UA564.ORD_DEC10_DAY_START}`;
+  const EWR_DEC10_ARR_KEY = 'agg:EWR:arrivals:1796878800';
+  // A red-eye from San Diego (not a hub) into Newark: Wed 10:30 PM PST, Thu 6:50 AM EST.
+  const SAN_DEP = 1796884200;
+  const sanRow = () => ({
+    identification: { number: { default: 'UA1234' } },
+    status: { text: 'expected', generic: { status: { text: 'scheduled', diverted: false } } },
+    time: { scheduled: { departure: SAN_DEP, arrival: SAN_DEP + 19200 }, real: {}, estimated: {} },
+    airport: { origin: { code: { iata: 'SAN' }, name: 'San Diego', info: {} }, destination: { code: { iata: 'EWR' }, name: 'Newark', info: { terminal: 'C' } } },
+    aircraft: { model: { code: 'B39M', text: 'Boeing 737 MAX 9' } },
+  });
+  beforeEach(() => vi.setSystemTime(UA564.NOW_SEC * 1000));
+
+  it('a route this number has no archive rows for is read from the board', async () => {
+    supa.history = UA564.UA564_HISTORY.filter((r) => r.origin !== 'ORD').map((r) => ({ ...r }));
+    supa.snapshots.set(ORD_DEC10_KEY, snapshotRow([UA564.ORD_IAH_DEC10_BOARD_ROW], UA564.NOW_SEC - 600));
+    const res = await call(makeReq({ ident: 'UA564', from: 'ORD', to: 'IAH', date: '2026-12-10' }));
+    expect(res.body.status).toBe('ok');
+    expect(res.body.leg).toMatchObject({ source: 'board', hub: 'ORD' });
+    expect(res.body.leg.row.airport.destination.code.iata).toBe('IAH');
+  });
+
+  it('a number the archive has never seen, clicked on its board, is served from the board', async () => {
+    supa.history = [];
+    supa.snapshots.set(EWR_DEC10_ARR_KEY, snapshotRow([sanRow()], UA564.NOW_SEC - 600));
+    const res = await call(makeReq({ ident: 'UA1234', from: 'SAN', to: 'EWR', date: '2026-12-09' }));
+    expect(res.body.status).toBe('ok');
+    expect(res.body.leg).toMatchObject({ source: 'board', dir: 'arrivals', hub: 'EWR', serviceDate: '2026-12-10' });
+    expect(res.body.leg.row.airport.origin.code.iata).toBe('SAN');
+  });
+
+  it('a leg from a non-hub airport is the leg of its departure day, though the archive files it under the arrival day', async () => {
+    supa.history = [{ flight_no: 'UA1234', service_date: '2026-12-10', origin: 'SAN', dest: 'EWR', sched_dep: SAN_DEP / 60, sched_arr: (SAN_DEP + 19200) / 60, dep_at: null, dep_basis: null, arr_at: null, arr_basis: null, status: 'expected', outcome: 'unknown', final: false, registration: null, aircraft_code: 'B39M', operator: null, airborne_at: null, last_seen: 0 }];
+    const res = await call(makeReq({ ident: 'UA1234', from: 'SAN', to: 'EWR', date: '2026-12-09' }));
+    expect(res.body.status).toBe('ok');
+    expect(res.body.legs).toEqual([{ from: 'SAN', to: 'EWR', date: '2026-12-09', dep: SAN_DEP, selected: true }]);
+  });
+
+  it('made-up legs cost no archive read beyond the first, and nothing at all for a date off the calendar', async () => {
+    supa.history = UA564.UA564_HISTORY.map((r) => ({ ...r }));
+    for (const leg of [
+      { from: 'ORD', to: 'IAH', date: '2026-12-10' },
+      { from: 'AAA', to: 'BBB', date: '2026-12-10' },
+      { from: 'ORD', to: 'IAH', date: '2026-11-01' },
+      { from: 'ORD', to: 'IAH', date: '2026-12-08' },
+    ]) await call(makeReq({ ident: 'UA564', ...leg }));
+    expect(reads('flight_history').filter((c) => c.filters.flight_no)).toHaveLength(1);
+    const bad = await call(makeReq({ ident: 'UA564', from: 'ORD', to: 'IAH', date: '2026-02-31' }));
+    expect(bad.body.asked).toBeNull();
+  });
+});
+
+// What a request with no leg answers is what it always answered, apart from the fields the day
+// rule and the tail rule change (listed in the change's notes).
+describe('GET /api/flight — a plain request, field by field', () => {
+  const SAN_DEP = 1796884200;
+  const sanArchive = (depSec, serviceDate) => ({ flight_no: 'UA1234', service_date: serviceDate, origin: 'SAN', dest: 'EWR', sched_dep: depSec / 60, sched_arr: (depSec + 19200) / 60, dep_at: null, dep_basis: null, arr_at: null, arr_basis: null, status: 'expected', outcome: 'unknown', final: false, registration: null, aircraft_code: null, operator: null, airborne_at: null, last_seen: 0 });
+  beforeEach(() => vi.setSystemTime(UA564.NOW_SEC * 1000));
+
+  it('lastSeen.date is the day the leg left (its departure day at the origin), not the archive day', async () => {
+    // Five days ago: Fri Dec 4, 10:30 PM in San Diego, filed under Newark's arrival day, Dec 5.
+    supa.history = [sanArchive(SAN_DEP - 5 * 86400, '2026-12-05')];
+    const res = await call(makeReq({ ident: 'UA1234' }));
+    expect(res.body.status).toBe('not-found');
+    expect(res.body.lastSeen).toEqual({ date: '2026-12-04', origin: 'SAN', dest: 'EWR' });
+  });
+
+  it('leg.serviceDate for a leg only its board has is the day the archive files it under', async () => {
+    // 7:30 PM Wed in San Diego, 4:50 AM Thu in Newark: archived under Thursday, Newark's arrival day.
+    supa.history = [sanArchive(SAN_DEP - 5 * 86400, '2026-12-05')];
+    const dep = SAN_DEP - 3 * 3600;
+    const row = {
+      identification: { number: { default: 'UA1234' } },
+      status: { text: 'expected', generic: { status: { text: 'scheduled', diverted: false } } },
+      time: { scheduled: { departure: dep, arrival: dep + 19200 }, real: {}, estimated: {} },
+      airport: { origin: { code: { iata: 'SAN' }, info: {} }, destination: { code: { iata: 'EWR' }, info: {} } },
+      aircraft: {},
+    };
+    supa.snapshots.set('agg:EWR:arrivals:1796878800', snapshotRow([row], UA564.NOW_SEC - 600));
+    const res = await call(makeReq({ ident: 'UA1234' }));
+    expect(res.body.status).toBe('ok');
+    expect(res.body.leg).toMatchObject({ source: 'board', serviceDate: '2026-12-10' });
+  });
+});
+
+describe('GET /api/flight — board reads have a ceiling no request can raise', () => {
+  it('made-up legs read each board at most once per five minutes, and never a board outside the days kept', async () => {
+    const { getStartOfHubDay } = await import('../src/lib/hubTz.js');
+    const nowMs = UA564.NOW_SEC * 1000;
+    vi.setSystemTime(nowMs);
+    supa.history = [];
+    const hubs = ['ORD', 'DEN', 'IAH', 'EWR', 'SFO', 'IAD', 'LAX', 'NRT', 'GUM'];
+    const pins = [];
+    for (const hub of hubs) {
+      for (const off of [-1, 0, 1]) {
+        const date = new Date(getStartOfHubDay(hub, off, new Date(nowMs)) * 1000 + 12 * 3600e3).toISOString().slice(0, 10);
+        pins.push({ from: hub, to: 'AAA', date }, { from: 'AAA', to: hub, date });
+      }
+    }
+    // Tomorrow's leg into Guam: its landing window reaches Guam's day after the kept ones.
+    pins.push({ from: 'AAA', to: 'GUM', date: '2026-12-11' });
+    for (const pin of pins) await loadFlightPayload('UA4321', nowMs, pin);
+    const first = reads('schedule_snapshots').length;
+    const kept = boardKeysKept(UA564.NOW_SEC);
+    expect(reads('schedule_snapshots').map((c) => c.filters.cache_key).filter((k) => !kept.has(k))).toEqual([]);
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThanOrEqual(BOARD_KEYS_MAX);
+    // Asked again a minute later, and with other numbers: not one more board read.
+    for (const pin of pins) await loadFlightPayload('UA4322', nowMs + 60_000, pin);
+    expect(reads('schedule_snapshots').length).toBe(first);
+    expect(BOARD_KEYS_MAX).toBe(63);
+  });
+});
+
+describe('GET /api/flight — legs across the Pacific', () => {
+  beforeEach(() => vi.setSystemTime(UA564.NOW_SEC * 1000));
+  const row = (ident, from, to, dep, arr) => ({
+    identification: { number: { default: ident } },
+    status: { text: 'expected', generic: { status: { text: 'scheduled', diverted: false } } },
+    time: { scheduled: { departure: dep, arrival: arr }, real: {}, estimated: {} },
+    airport: { origin: { code: { iata: from }, info: {} }, destination: { code: { iata: to }, info: {} } },
+    aircraft: {},
+  });
+
+  it('Honolulu to Guam, 8:30 PM Wednesday: lands Friday on Guam, two Guam days later, and is still found', async () => {
+    const { getStartOfHubDay } = await import('../src/lib/hubTz.js');
+    supa.history = [];
+    const dep = 1796884200; // 2026-12-10T06:30Z = Wed Dec 9, 8:30 PM in Honolulu
+    const gumFri = getStartOfHubDay('GUM', 1, new Date(UA564.NOW_SEC * 1000));
+    supa.snapshots.set(`agg:GUM:arrivals:${gumFri}`, snapshotRow([row('UA200', 'HNL', 'GUM', dep, dep + 8 * 3600)], UA564.NOW_SEC - 600));
+    const res = await call(makeReq({ ident: 'UA200', from: 'HNL', to: 'GUM', date: '2026-12-09' }));
+    expect(res.body.status).toBe('ok');
+    expect(res.body.leg).toMatchObject({ source: 'board', dir: 'arrivals', hub: 'GUM' });
+  });
+
+  it('Honolulu to Tokyo, 11:30 PM Wednesday: lands Friday in Tokyo, two Tokyo days later, and is found', async () => {
+    const { getStartOfHubDay } = await import('../src/lib/hubTz.js');
+    supa.history = [];
+    const dep = Date.parse('2026-12-10T09:30:00Z') / 1000; // Wed Dec 9, 11:30 PM in Honolulu
+    const nrtFri = getStartOfHubDay('NRT', 1, new Date(UA564.NOW_SEC * 1000));
+    supa.snapshots.set(`agg:NRT:arrivals:${nrtFri}`, snapshotRow([row('UA902', 'HNL', 'NRT', dep, dep + 9 * 3600)], UA564.NOW_SEC - 600));
+    const res = await call(makeReq({ ident: 'UA902', from: 'HNL', to: 'NRT', date: '2026-12-09' }));
+    expect(res.body.status).toBe('ok');
+    expect(res.body.leg).toMatchObject({ source: 'board', dir: 'arrivals', hub: 'NRT' });
+  });
+
 });
 
 describe('the flight functions cannot reach a provider', () => {

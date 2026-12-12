@@ -7,8 +7,8 @@
 import { BRIEF_DEFAULT_MODEL_ID } from './brief-prompt.js';
 
 /**
- * Claude Haiku 5.5 by its AI Gateway catalog id: the one constant the brief and "Ask the board"
- * also send, so the three features move to a new model together. The settings below are tuned to
+ * Claude Haiku 5.5 by its AI Gateway catalog id: the one constant the brief also sends, so the
+ * two features move to a new model together. The settings below are tuned to
  * this model; when the id moves, re-check them.
  */
 export const DELAY_EXPLAIN_MODEL_ID = BRIEF_DEFAULT_MODEL_ID;
