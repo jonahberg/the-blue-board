@@ -1,23 +1,27 @@
 // What one hub card on /hubs prints from that hub's /api/hub-board body
-// (src/lib/hubs-index-live.js). The card is a short form of the board on the hub's own page, so
-// its figures must be that board's (`hubBoardTruth`, `hubBoardAge`), and a card must print nothing
-// at all when it cannot stand behind a figure: no board, a board of unknown age, one past the
-// dashboard's "stale" line (data-age.js, 6 h), one only part loaded, or one for a day that is over
-// at the hub. An old or partial number printed as today's status is the failure here.
+// (src/lib/hubs-index-live.js). The card is a short form of the board on the hub's own page. It
+// keeps its OWN small copy of that board's rules (the module imports nothing, so no other page's
+// script changes), and this file holds the copy equal to the originals: `hubBoardTruth` and
+// `hubBoardStamp` (hub-board-view.js), the age ladder (data-age.js) and the hub's day
+// (hubTz.js). A card must print nothing at all when it cannot stand behind a figure: no board, a
+// board of unknown age, one past the dashboard's "stale" line (6 h), one only part loaded, or one
+// for a day that is over at the hub. An old or partial number printed as today's status is the
+// failure here.
 import { describe, expect, it } from 'vitest';
 
+import { dataAgeSeverity, formatDataAge } from '../src/lib/data-age.js';
 import { buildHubBoardPayload, emptyHubBoard } from '../src/lib/hub-board.js';
-import { hubBoardAge, hubBoardTruth } from '../src/lib/hub-board-figures.js';
-import { hubBoardStamp, hubBoardTruth as viewTruth } from '../src/lib/hub-board-view.js';
+import { hubBoardStamp, hubBoardTruth } from '../src/lib/hub-board-view.js';
 import { HUB_OTP_MIN_OPERATED } from '../src/lib/hub-health.js';
 import { hubCardReading } from '../src/lib/hubs-index-live.js';
+import { HUB_TZ, getStartOfHubDay } from '../src/lib/hubTz.js';
 import { NOW_SEC, ORD_DAY_START, busyOrdBoard, cst, makeRow, ordBoard } from './fixtures/hub-board-board.js';
 
 /** The page passes the dashboard's own minimum (src/pages/hubs/index.astro). */
 const RULES = { minDeparted: HUB_OTP_MIN_OPERATED };
 
 /**
- * The busy fixture board: 19 scheduled, 6 departed (5 on time: 83%), 1 canceled, and its own stamp
+ * The busy fixture board: 19 scheduled, 6 with a recorded departure (5 on time: 83%), 1 canceled, and its own stamp
  * 42 minutes before NOW_SEC.
  */
 const payloadFor = (board = busyOrdBoard(), { nowSec = NOW_SEC, completeness = 1 } = {}) =>
@@ -33,14 +37,14 @@ const read = (payload, nowSec = NOW_SEC, rules = RULES) => hubCardReading(payloa
 const text = (groups) =>
   groups.map((group) => group.map((run) => (typeof run === 'string' ? run : run.figure)).join('')).join(' · ');
 const line = (group) => text([group]);
-/** The second line as the page prints it: the count, then the board's time. */
+/** The second line as the page prints it: the day's schedule, then the board's time. */
 const second = (reading) => text([reading.detail, reading.age]);
 
 describe('hubCardReading', () => {
-  it('prints the on-time share and the cancellations, then the count the share rests on with the board’s time', () => {
+  it('prints the on-time share and the cancellations, then the size of the day’s schedule with the board’s time', () => {
     const reading = read(payloadFor());
     expect(text(reading.headline)).toBe('83% on time · 1 canceled');
-    expect(second(reading)).toBe('6 of 19 departed · as of 42m ago');
+    expect(second(reading)).toBe('19 scheduled · as of 42m ago');
     expect(reading.tone).toBe('recent');
   });
 
@@ -50,45 +54,135 @@ describe('hubCardReading', () => {
       [{ figure: '83%' }, ' on time'],
       [{ figure: '1' }, ' canceled'],
     ]);
-    expect(reading.detail).toEqual([{ figure: '6' }, ' of ', { figure: '19' }, ' departed']);
+    expect(reading.detail).toEqual([{ figure: '19' }, ' scheduled']);
     expect(reading.age).toEqual(['as of ', { figure: '42m' }, ' ago']);
   });
 
-  it('carries the same numbers as the board on the hub’s own page', () => {
-    const payload = payloadFor();
-    const truth = hubBoardTruth(payload);
-    const reading = read(payload);
-    expect(text(reading.headline)).toBe(`${truth.otp}% on time · ${truth.canceled} canceled`);
-    expect(line(reading.detail)).toBe(`${truth.departed} of ${truth.scheduled} departed`);
-    expect(line(reading.age)).toBe(`as of ${hubBoardAge(payload, NOW_SEC).age} ago`);
-    // The hub page reads the same two functions: one copy of the count and one of the age.
-    expect(viewTruth).toBe(hubBoardTruth);
-    expect(hubBoardStamp(payload, NOW_SEC)).toMatchObject(hubBoardAge(payload, NOW_SEC));
+  // The card has its own copy of the hub page's rules. These hold the copy to the originals.
+  describe('its own copy, held equal to the hub page’s', () => {
+    it('prints the hub page’s own share, cancellations and schedule size, board after board', () => {
+      const boards = [busyOrdBoard(), ordBoard()];
+      const extra = busyOrdBoard();
+      extra.flights.push(makeRow({ ident: 'UA130', sched: cst('12:10') }), makeRow({ ident: 'UA131', sched: cst('12:20') }));
+      boards.push(extra);
+      for (const board of boards) {
+        const payload = payloadFor(board);
+        const truth = hubBoardTruth(payload);
+        const reading = read(payload, NOW_SEC, { minDeparted: 1 });
+        expect(text(reading.headline)).toBe(`${truth.otp}% on time · ${truth.canceled} canceled`);
+        expect(line(reading.detail)).toBe(`${truth.scheduled} scheduled`);
+      }
+      // A share that is not a number is no share, on both pages; a number sent as text is one.
+      for (const [otp, printed] of [['x', null], [undefined, null], ['83', 83], [0, 0]]) {
+        const payload = { ...payloadFor(), totals: { ...payloadFor().totals, otp } };
+        expect(hubBoardTruth(payload).otp, String(otp)).toBe(printed);
+        expect(text(read(payload).headline), String(otp)).toBe(printed === null ? '1 canceled' : `${printed}% on time · 1 canceled`);
+      }
+      // And it prints exactly when the hub page has totals to print.
+      const noTotals = [
+        { ...payloadFor(), totals: null },
+        { ...payloadFor(), totals: { ...payloadFor().totals, scheduled: 0 } },
+        { ...payloadFor(), totals: { ...payloadFor().totals, scheduled: 'x' } },
+      ];
+      for (const payload of noTotals) {
+        expect(hubBoardTruth(payload)).toBeNull();
+        expect(read(payload)).toBeNull();
+      }
+    });
+
+    it('says the board’s age in the site’s own words, second by second up to the six-hour line', () => {
+      const payload = payloadFor();
+      const at = payload.generatedAt;
+      const edges = [0, 1, 89, 90, 91, 3599, 3600, 3601, 5399, 5400, 5401, 19799, 19800, 21599];
+      const sweep = Array.from({ length: Math.ceil(21600 / 7) }, (_, i) => i * 7);
+      for (const ageSec of [...edges, ...sweep]) {
+        const reading = read(payload, at + ageSec);
+        const words = formatDataAge(ageSec);
+        expect(line(reading.age), `${ageSec}s`).toBe(words === 'just now' ? 'as of just now' : `as of ${words} ago`);
+        expect(reading.tone, `${ageSec}s`).toBe(dataAgeSeverity(ageSec));
+        // The hub page's stamp says the same of the same board at the same moment.
+        expect(hubBoardStamp(payload, at + ageSec)).toMatchObject({ age: words, severity: reading.tone });
+      }
+      // From the dashboard's "stale" line on, a card prints nothing.
+      for (const ageSec of [21600, 21601, 30000, 90000]) {
+        expect(dataAgeSeverity(ageSec)).toBe('stale');
+        expect(read(payload, at + ageSec), `${ageSec}s`).toBeNull();
+      }
+      // A board stamped in the future (a clock a little off) is "just now", as on the hub page.
+      expect(line(read(payload, at - 120).age)).toBe('as of just now');
+      expect(hubBoardStamp(payload, at - 120).age).toBe('just now');
+    });
+
+    // The endpoint dates a board with getStartOfHubDay (api/hub-board.ts); the card reads the day
+    // from the answer's own time zone. Every ten minutes across both clock changes of 2026, for
+    // all nine hubs, a board from three hours earlier and one dated three hours later: the card
+    // prints exactly when that board's day is still the hub's day.
+    it('ends a board’s day at the hub’s own midnight, across both clock changes, for all nine hubs', () => {
+      const windows = [
+        [Date.parse('2026-03-06T00:00:00Z') / 1000, Date.parse('2026-03-11T00:00:00Z') / 1000],
+        [Date.parse('2026-10-30T00:00:00Z') / 1000, Date.parse('2026-11-04T00:00:00Z') / 1000],
+      ];
+      const base = payloadFor();
+      let compared = 0;
+      let printed = 0;
+      for (const hub of Object.keys(HUB_TZ)) {
+        for (const [from, to] of windows) {
+          for (let t = from; t < to; t += 600) {
+            const today = getStartOfHubDay(hub, 0, new Date(t * 1000));
+            for (const other of [t - 3 * 3600, t + 3 * 3600]) {
+              const dayStart = getStartOfHubDay(hub, 0, new Date(other * 1000));
+              const reading = read({ ...base, hub, timeZone: HUB_TZ[hub], dayStart, generatedAt: t - 600 }, t);
+              expect(reading !== null, `${hub} at ${new Date(t * 1000).toISOString()}, board day ${dayStart}`).toBe(dayStart === today);
+              compared += 1;
+              if (reading) printed += 1;
+            }
+          }
+        }
+      }
+      expect(Object.keys(HUB_TZ)).toHaveLength(9);
+      expect(compared).toBe(9 * 2 * 720 * 2);
+      // Both answers occur: most instants are more than three hours from a midnight.
+      expect(printed).toBeGreaterThan(compared / 2);
+      expect(printed).toBeLessThan(compared);
+    });
   });
 
-  // "Departed" is a RECORDED departure on a board that may be hours old; flights that have left
-  // since are the hub page's "presumed" count, which a card has no room for. So the count is tied
-  // to the board's time, which makes it true as printed, and presumed is never added to it.
-  it('ties the count to the board’s time and never folds presumed departures into it', () => {
-    const board = busyOrdBoard();
-    // Two more flights whose time passed over an hour ago with no word: presumed, not departed.
-    board.flights.push(makeRow({ ident: 'UA130', sched: cst('12:10') }), makeRow({ ident: 'UA131', sched: cst('12:20') }));
-    const payload = payloadFor(board);
-    const truth = hubBoardTruth(payload);
-    expect(truth.presumed).toBeGreaterThan(0);
-    const reading = read(payload);
-    expect(second(reading)).toBe(`${truth.departed} of ${truth.scheduled} departed · as of 42m ago`);
-    expect(line(reading.detail)).not.toContain(String(truth.departed + truth.presumed));
+  // A card prints no "departed" count. The board's count is of RECORDED departure times, and some
+  // boards never carry one: Guam's read "0 of 12 departed" at 11 in the morning with six flights
+  // past their time. The hub page prints that count with its "presumed" caveat; a card has no room
+  // for the caveat, so it prints the size of the schedule, which is true all day.
+  it('prints no count of departures: a board with no recorded times would read "0 departed" all day', () => {
+    const guam = {
+      ...payloadFor(),
+      hub: 'GUM',
+      timeZone: 'Pacific/Guam',
+      dayStart: getStartOfHubDay('GUM', 0, new Date(NOW_SEC * 1000)),
+      totals: { scheduled: 12, departed: 0, onTime: 0, late: 0, otp: null, canceled: 0, upcoming: 6, presumed: 0 },
+    };
+    const reading = read(guam);
+    expect(text(reading.headline)).toBe('0 canceled');
+    expect(second(reading)).toBe('12 scheduled · as of 42m ago');
+    expect(JSON.stringify(reading)).not.toMatch(/depart|presum|of 12/i);
+  });
+
+  it('reads the same whatever the board presumes has left, and never adds that to a figure', () => {
+    const payload = payloadFor();
+    const plain = read({ ...payload, totals: { ...payload.totals, presumed: 0 } });
+    for (const presumed of [1, 7, 500, undefined, null]) {
+      expect(read({ ...payload, totals: { ...payload.totals, presumed } }), String(presumed)).toEqual(plain);
+    }
+    expect(text(plain.headline)).toBe('83% on time · 1 canceled');
+    expect(second(plain)).toBe('19 scheduled · as of 42m ago');
   });
 
   // This page sets nine hubs side by side. One departure is "100% on time", which would rank
   // Narita and Guam first every morning; the dashboard's hub chip waits for five, and so does a card.
-  it('prints no share until the dashboard’s minimum number of departures have left', () => {
+  it('prints no share until the dashboard’s minimum number of departures have a recorded time', () => {
     expect(HUB_OTP_MIN_OPERATED).toBe(5);
     const three = read(payloadFor(ordBoard())); // 3 departed, 67% on the hub's own page
     expect(hubBoardTruth(payloadFor(ordBoard())).otp).toBe(67);
     expect(three.headline).toEqual([[{ figure: '1' }, ' canceled']]);
-    expect(second(three)).toBe('3 of 16 departed · as of 42m ago');
+    expect(second(three)).toBe('16 scheduled · as of 42m ago');
 
     const four = { ...busyOrdBoard() };
     four.flights = four.flights.filter((fl) => !['UA121', 'UA122'].includes(fl.identification.number.default));
@@ -105,7 +199,7 @@ describe('hubCardReading', () => {
     for (const rules of [undefined, {}, { minDeparted: undefined }, { minDeparted: 0 }, { minDeparted: NaN }, { minDeparted: '' }]) {
       const reading = hubCardReading(payloadFor(), NOW_SEC, rules);
       expect(text(reading.headline), JSON.stringify(rules)).toBe('1 canceled');
-      expect(second(reading)).toBe('6 of 19 departed · as of 42m ago');
+      expect(second(reading)).toBe('19 scheduled · as of 42m ago');
     }
   });
 
@@ -117,16 +211,16 @@ describe('hubCardReading', () => {
   });
 
   // Before the first recorded departure there is no share to print. The card says nothing about
-  // it rather than "0%" or a filler phrase: the next line already reads "0 of 1 departed".
+  // it rather than "0%" or a filler phrase.
   it('prints no on-time share before the first recorded departure, and never 0%', () => {
     const board = { ...ordBoard(), flights: [makeRow({ ident: 'UA1', sched: cst('15:30') })] };
     const reading = read(payloadFor(board));
     expect(reading.headline).toEqual([[{ figure: '0' }, ' canceled']]);
     expect(text(reading.headline)).not.toMatch(/%|on time|share/);
-    expect(line(reading.detail)).toBe('0 of 1 departed');
+    expect(line(reading.detail)).toBe('1 scheduled');
   });
 
-  // A share and a count from a board that is only part loaded cannot be set beside another hub's.
+  // A share and a schedule size from a board that is only part loaded cannot be set beside another hub's.
   // The hub page prints such a board with its caveat; a card has two short lines and no room.
   it('prints nothing for a board that is only part loaded', () => {
     const board = { ...busyOrdBoard(), partial: true };
@@ -161,7 +255,8 @@ describe('hubCardReading', () => {
       expect(`Today: ${text(reading.headline)}`.length, `headline at ${ageSec}s`).toBeLessThanOrEqual(34);
       expect(second(reading).length, `second line at ${ageSec}s: ${second(reading)}`).toBeLessThanOrEqual(36);
     }
-    expect(second(read(big, big.generatedAt + 30))).toBe('999 of 999 departed · as of just now');
+    expect(second(read(big, big.generatedAt + 30))).toBe('999 scheduled · as of just now');
+    expect(`Today: ${text(read(big, big.generatedAt + 30).headline)}`).toBe('Today: 100% on time · 99 canceled');
   });
 
   it('prints nothing for a board six hours old or older', () => {
@@ -170,8 +265,12 @@ describe('hubCardReading', () => {
     expect(read(payload, payload.generatedAt + 6 * 3600 - 1)).not.toBeNull();
   });
 
-  it('prints nothing when the board’s age is unknown', () => {
-    expect(read({ ...payloadFor(), generatedAt: null })).toBeNull();
+  it('prints nothing when the board’s age is unknown, exactly when the hub page has no stamp', () => {
+    const { generatedAt: _dropped, ...unstamped } = payloadFor();
+    for (const payload of [unstamped, ...[null, undefined, 0, -5, 'x', NaN].map((generatedAt) => ({ ...payloadFor(), generatedAt }))]) {
+      expect(hubBoardStamp(payload, NOW_SEC), String(payload.generatedAt)).toBeNull();
+      expect(read(payload), String(payload.generatedAt)).toBeNull();
+    }
   });
 
   it('prints nothing for an empty answer, a missing answer, or a board with no flights counted', () => {
@@ -201,9 +300,23 @@ describe('hubCardReading', () => {
     expect(read({ ...tokyo, dayStart: tokyoDayStart - 24 * 3600 })).toBeNull();
   });
 
-  it('prints nothing when the answer does not say which day its board is for', () => {
+  it('prints nothing when the answer does not say which day its board is for, or by which clock', () => {
     expect(read({ ...payloadFor(), dayStart: null })).toBeNull();
     expect(read({ ...payloadFor(), dayStart: undefined })).toBeNull();
+    expect(read({ ...payloadFor(), dayStart: 0 })).toBeNull();
+    expect(read({ ...payloadFor(), timeZone: undefined })).toBeNull();
+    // One second into the board's day is the same calendar date on any clock, the reader's own
+    // included: without the hub's time zone the card still prints nothing.
+    for (const timeZone of [undefined, null, 5]) {
+      expect(read({ ...payloadFor(), timeZone, generatedAt: ORD_DAY_START - 600 }, ORD_DAY_START + 1), String(timeZone)).toBeNull();
+    }
+    expect(read({ ...payloadFor(), generatedAt: ORD_DAY_START - 600 }, ORD_DAY_START + 1)).not.toBeNull();
+    expect(read({ ...payloadFor(), dayStart: NaN })).toBeNull();
+    expect(read({ ...payloadFor(), dayStart: 'x' })).toBeNull();
+    expect(read({ ...payloadFor(), timeZone: '' })).toBeNull();
+    expect(read({ ...payloadFor(), timeZone: 'Not/AZone' })).toBeNull();
+    // A board dated tomorrow is not today's either.
+    expect(read({ ...payloadFor(), dayStart: ORD_DAY_START + 24 * 3600 })).toBeNull();
   });
 
   it('prints nothing for an answer that is not marked ok, whatever else it carries', () => {

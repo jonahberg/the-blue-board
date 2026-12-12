@@ -33,8 +33,8 @@ function mountPage() {
 
 /**
  * A board answered as `hub` and dated as the endpoint dates it: by that hub's own day at `nowSec`
- * (api/hub-board.ts). The default is the busy fixture: 19 scheduled, 6 departed (83% on time),
- * 1 canceled, with its own stamp 42 minutes before NOW_SEC.
+ * (api/hub-board.ts). The default is the busy fixture: 19 scheduled, 6 with a recorded departure
+ * (83% on time), 1 canceled, with its own stamp 42 minutes before NOW_SEC.
  */
 const okPayload = (hub, nowSec = NOW_SEC, board = busyOrdBoard()) =>
   buildHubBoardPayload({
@@ -139,6 +139,13 @@ describe.skipIf(!hasDist)('the built /hubs page', () => {
       expect(classes, hub).toContain('min-h-10');
       expect(classes, hub).toContain('hidden');
       expect(classes, hub).toContain(SCRIPTING);
+      // Two lines of `leading-5` (20 px) are the 40 px of `min-h-10`. A taller line, or larger
+      // text that wraps on the 203 px card, outgrows the held height and moves the card.
+      expect(classes, hub).toContain('leading-5');
+      expect(classes, hub).toContain('text-xs');
+      expect(classes.filter((c) => /^(leading-|text-(xs|sm|base|lg|\[)|min-h-)/.test(c)).sort(), hub).toEqual(['leading-5', 'min-h-10', 'text-xs']);
+      expect([...block(hub).querySelector('[data-hl-headline]').classList], hub).toEqual([]);
+      expect([...block(hub).querySelector('[data-hl-detail]').classList], hub).toEqual(['text-[11px]']);
     }
     const css = readdirSync(join(DIST, '_astro'))
       .filter((name) => name.endsWith('.css'))
@@ -147,6 +154,7 @@ describe.skipIf(!hasDist)('the built /hubs page', () => {
     // The gate exists in the built styles, and the plain classes it overrides do too.
     expect(css).toMatch(/@media \(scripting:enabled\)\{[^}]*\\\[\\@media\\\(scripting\\:enabled\\\)\\\]\\:block\{display:block\}/);
     expect(css).toMatch(/\.min-h-10\{min-height:calc\(var\(--spacing\) \* 10\)\}/);
+    expect(css).toMatch(/\.leading-5\{[^}]*line-height:calc\(var\(--spacing\) \* 5\)\}/);
     expect(css).toMatch(/\.hidden\{display:none\}/);
   });
 
@@ -158,7 +166,7 @@ describe.skipIf(!hasDist)('the built /hubs page', () => {
     expect(classes).toContain(SCRIPTING);
     expect(note().hidden).toBe(false);
     expect(note().textContent.replace(/\s+/g, ' ').trim()).toBe(
-      `Today's United departures at each hub, by the hub's own clock, from the same board as its hub page. On time means a departure left within ${ON_TIME_GRACE_MIN} minutes of schedule; a hub shows a share once ${HUB_OTP_MIN_OPERATED} departures have left.`,
+      `Today's United departures at each hub, by the hub's own clock, from the same board as its hub page. On time means a departure left within ${ON_TIME_GRACE_MIN} minutes of schedule; a hub shows a share once ${HUB_OTP_MIN_OPERATED} of its departures have a recorded time.`,
     );
   });
 
@@ -180,6 +188,7 @@ describe.skipIf(!hasDist)('the built /hubs page', () => {
     const seen = new Map();
     const queue = [...sources];
     let found = false;
+    let cardChunk = '';
     while (queue.length) {
       const src = queue.pop();
       if (seen.has(src)) continue;
@@ -187,13 +196,22 @@ describe.skipIf(!hasDist)('the built /hubs page', () => {
       if (!existsSync(file)) continue;
       const code = readFileSync(file, 'utf8');
       seen.set(src, Buffer.byteLength(code));
-      if (code.includes('data-hub-live') && code.includes('/api/hub-board?hub=')) found = true;
+      if (code.includes('data-hub-live') && code.includes('/api/hub-board?hub=')) {
+        found = true;
+        cardChunk = code;
+      }
       for (const m of code.matchAll(/(?:from|import)\s*["']\.\/([\w.-]+\.js)["']/g)) queue.push(`/_astro/${m[1]}`);
     }
     expect(found, `scripts reachable from /hubs: ${[...seen.keys()].join(', ')}`).toBe(true);
     const bytes = [...seen.values()].reduce((sum, n) => sum + n, 0);
-    // About 13 KB when this was written, half of it the layout's own; the pipeline alone is ten times that.
+    // About 11 KB when this was written, most of it the layout's own; the pipeline alone is ten times that.
     expect(bytes, `${bytes} bytes across ${[...seen.keys()].join(', ')}`).toBeLessThan(20_000);
+    // The cards' script is one file that imports no other. A module it shared with another page
+    // would become a file of its own, and that page (the dashboard, when it was data-age.js)
+    // would load one more file, one step deeper. Keep the cards' rules in their own module.
+    expect(cardChunk).not.toMatch(/(?:\bfrom|\bimport)\s*["'`]/);
+    expect(cardChunk).not.toMatch(/\bimport\s*\(/);
+    expect(Buffer.byteLength(cardChunk)).toBeLessThan(6_000);
   });
 });
 
@@ -218,11 +236,20 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts on /hubs', () => {
       expect(block(hub).dataset.state, hub).toBe('live');
       expect(block(hub).hidden, hub).toBe(false);
       expect(lineText(hub, 'headline'), hub).toBe('Today: 83% on time · 1 canceled');
-      expect(lineText(hub, 'detail'), hub).toBe('6 of 19 departed · as of 42m ago');
+      expect(lineText(hub, 'detail'), hub).toBe('19 scheduled · as of 42m ago');
+    }
+    // Each line is two groups that never break inside, with a separator between them: a line
+    // wraps only between groups, and at these lengths it does not wrap at all.
+    for (const which of ['headline', 'detail']) {
+      const parts = [...block('ORD').querySelector(`[data-hl-${which}]`).children];
+      expect(parts.map((el) => (el.textContent === ' · ' ? 'separator' : 'group')), which).toEqual(['group', 'separator', 'group']);
+      for (const el of parts.filter((part) => part.textContent !== ' · ')) {
+        expect([...el.classList], `${which}: ${el.textContent}`).toContain('whitespace-nowrap');
+      }
     }
     // Counts, percentages and the age are figures: mono, with digits that line up (DESIGN.md).
     const figures = [...block('ORD').querySelectorAll('.font-mono')];
-    expect(figures.map((el) => el.textContent)).toEqual(['83%', '1', '6', '19', '42m']);
+    expect(figures.map((el) => el.textContent)).toEqual(['83%', '1', '19', '42m']);
     for (const el of figures) expect(el.className).toContain('tabular-nums');
     // Under an hour old: the age is said in the muted tone, with no warning colour.
     expect(block('ORD').querySelector('[data-hl-age]').className).not.toContain('text-bb-warn');
@@ -243,7 +270,7 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts on /hubs', () => {
 
     for (const hub of ['NRT', 'GUM']) {
       expect(lineText(hub, 'headline'), hub).toBe('Today: 1 canceled');
-      expect(lineText(hub, 'detail'), hub).toBe('3 of 16 departed · as of 42m ago');
+      expect(lineText(hub, 'detail'), hub).toBe('16 scheduled · as of 42m ago');
     }
     expect(lineText('ORD', 'headline')).toBe('Today: 83% on time · 1 canceled');
   });
@@ -257,7 +284,7 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts on /hubs', () => {
 
     for (const hub of HUBS) {
       expect(lineText(hub, 'headline'), hub).toBe('Today: 1 canceled');
-      expect(lineText(hub, 'detail'), hub).toBe('6 of 19 departed · as of 42m ago');
+      expect(lineText(hub, 'detail'), hub).toBe('19 scheduled · as of 42m ago');
     }
   });
 
@@ -280,7 +307,7 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts on /hubs', () => {
     await import('../src/scripts/hubs-index-live.ts');
     await settled();
 
-    expect(lineText('DEN', 'detail')).toBe('6 of 19 departed · as of 3h ago');
+    expect(lineText('DEN', 'detail')).toBe('19 scheduled · as of 3h ago');
     expect(block('DEN').querySelector('[data-hl-age]').className).toContain('text-bb-warn');
   });
 
@@ -341,7 +368,7 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts on /hubs', () => {
 
     release();
     await vi.waitFor(() => expect(block('DEN').dataset.state).toBe('live'));
-    expect(lineText('DEN', 'detail')).toBe('6 of 19 departed · as of 42m ago');
+    expect(lineText('DEN', 'detail')).toBe('19 scheduled · as of 42m ago');
   });
 
   it('gives up on a hub that has not answered in eight seconds, and leaves that card plain', async () => {
@@ -409,7 +436,7 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts on /hubs', () => {
     vi.stubGlobal('fetch', fetchMock);
     await import('../src/scripts/hubs-index-live.ts');
     await settled();
-    expect(lineText('ORD', 'detail')).toBe('6 of 19 departed · as of 42m ago');
+    expect(lineText('ORD', 'detail')).toBe('19 scheduled · as of 42m ago');
 
     fetchMock.mockImplementation(async () => {
       throw new TypeError('offline');
@@ -417,7 +444,7 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts on /hubs', () => {
     vi.setSystemTime((NOW_SEC + 40 * 60) * 1000);
     comeBack();
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2 * HUBS.length));
-    await vi.waitFor(() => expect(lineText('ORD', 'detail')).toBe('6 of 19 departed · as of 82m ago'));
+    await vi.waitFor(() => expect(lineText('ORD', 'detail')).toBe('19 scheduled · as of 82m ago'));
     expect(block('ORD').dataset.state).toBe('live');
     expect(lineText('ORD', 'headline')).toBe('Today: 83% on time · 1 canceled');
     expect(block('ORD').querySelector('[data-hl-age]').className).toContain('text-bb-warn');
@@ -475,7 +502,7 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts on /hubs', () => {
     }
     // Denver's midnight is an hour later: its board is still today's.
     expect(block('DEN').dataset.state).toBe('live');
-    expect(lineText('DEN', 'detail')).toBe('6 of 19 departed · as of 20m ago');
+    expect(lineText('DEN', 'detail')).toBe('19 scheduled · as of 20m ago');
     expect(noteInSight()).toBe(true);
   });
 });
@@ -493,7 +520,7 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts: when it asks again', 
     // Four minutes on: no request, but the ages have moved with the clock.
     await pass(4 * 60_000);
     expect(fetchMock).toHaveBeenCalledTimes(HUBS.length);
-    expect(lineText('ORD', 'detail')).toBe('6 of 19 departed · as of 46m ago');
+    expect(lineText('ORD', 'detail')).toBe('19 scheduled · as of 46m ago');
 
     // Past five minutes: every hub is asked once more, in card order.
     await pass(2 * 60_000);
@@ -503,6 +530,23 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts: when it asks again', 
     // And not again until five more have passed.
     await pass(3 * 60_000);
     expect(fetchMock).toHaveBeenCalledTimes(2 * HUBS.length);
+  });
+
+  it('re-counts the ages one minute on, without asking', async () => {
+    mountPage();
+    const fetchMock = fetchFor();
+    vi.stubGlobal('fetch', fetchMock);
+    await import('../src/scripts/hubs-index-live.ts');
+    await settled();
+    expect(lineText('ORD', 'detail')).toBe('19 scheduled · as of 42m ago');
+
+    await pass(59_000);
+    expect(lineText('ORD', 'detail')).toBe('19 scheduled · as of 42m ago');
+    await pass(2_000);
+    expect(lineText('ORD', 'detail')).toBe('19 scheduled · as of 43m ago');
+    await pass(60_000);
+    expect(lineText('ORD', 'detail')).toBe('19 scheduled · as of 44m ago');
+    expect(fetchMock).toHaveBeenCalledTimes(HUBS.length);
   });
 
   it('asks nothing while the tab is hidden, and catches up when it comes back', async () => {
@@ -515,11 +559,11 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts: when it asks again', 
     goAway();
     await pass(30 * 60_000);
     expect(fetchMock).toHaveBeenCalledTimes(HUBS.length);
-    expect(lineText('ORD', 'detail')).toBe('6 of 19 departed · as of 42m ago');
+    expect(lineText('ORD', 'detail')).toBe('19 scheduled · as of 42m ago');
 
     comeBack();
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2 * HUBS.length));
-    await vi.waitFor(() => expect(lineText('ORD', 'detail')).toBe('6 of 19 departed · as of 72m ago'));
+    await vi.waitFor(() => expect(lineText('ORD', 'detail')).toBe('19 scheduled · as of 72m ago'));
   });
 
   it('coming back within five minutes re-cuts the ages without asking again', async () => {
@@ -532,7 +576,7 @@ describe.skipIf(!hasDist)('src/scripts/hubs-index-live.ts: when it asks again', 
     goAway();
     vi.setSystemTime((NOW_SEC + 4 * 60) * 1000);
     comeBack();
-    await vi.waitFor(() => expect(lineText('GUM', 'detail')).toBe('6 of 19 departed · as of 46m ago'));
+    await vi.waitFor(() => expect(lineText('GUM', 'detail')).toBe('19 scheduled · as of 46m ago'));
     expect(fetchMock).toHaveBeenCalledTimes(HUBS.length);
   });
 

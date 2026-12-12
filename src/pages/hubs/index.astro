@@ -131,9 +131,10 @@ const itemListSchema = {
         Airports The Blue Board Tracks&nbsp;— 8 Hubs + NRT Gateway
       </h2>
       {/* Three across from md: the nine airports fill a 3×3 grid with no stranded last card. */}
-      {/* `data-hub-live-min`: how many departures a hub needs before its card prints an on-time
-          share. The dashboard's own minimum, handed to the page script at build time so the script
-          does not load hub-health.js for one number; with no number the script prints no share. */}
+      {/* `data-hub-live-min`: how many recorded departures a hub needs before its card prints an
+          on-time share. The dashboard's own minimum, handed to the page script at build time so the
+          script does not load hub-health.js for one number; with no number the script prints no
+          share. */}
       <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3" data-hub-live-min={HUB_OTP_MIN_OPERATED}>
         {
           hubOrder.map((key) => {
@@ -158,7 +159,8 @@ const itemListSchema = {
                   </a>
                 )}
                 {/* The hub's day so far, filled by src/scripts/hubs-index-live.ts from the board on
-                    the hub's own page (same request, same counting). While scripting is enabled
+                    the hub's own page (the same request, read by the same rules). Two lines of
+                    `leading-5` are 40 px, which is `min-h-10`. While scripting is enabled
                     the block holds two lines of height from the first paint, so the figures
                     arriving move nothing; a card that gets no reading hides the block and gives
                     the height back. With scripting off the block is not there at all
@@ -193,7 +195,7 @@ const itemListSchema = {
       >
         Today's United departures at each hub, by the hub's own clock, from the same board as its
         hub page. On time means a departure left within {ON_TIME_GRACE_MIN} minutes of schedule; a
-        hub shows a share once {HUB_OTP_MIN_OPERATED} departures have left.
+        hub shows a share once {HUB_OTP_MIN_OPERATED} of its departures have a recorded time.
       </p>
     </section>
 

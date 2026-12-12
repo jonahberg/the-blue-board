@@ -5,13 +5,15 @@
  * `script-src 'self'` with no inline script. For each card it reads `/api/hub-board?hub=…`, the
  * request the hub's own page makes: a read of the stored schedule snapshot, CDN-cached for two
  * minutes, which cannot spend metered provider units (api/hub-board.ts). It never calls
- * `/api/schedule` or `/api/irops`: a card asks the address its hub page asks and words the answer
- * with the same code, so the two differ only when the board was refreshed between their reads.
+ * `/api/schedule` or `/api/irops`: a card asks the address its hub page asks, so the two share
+ * one cached answer, and reads it by the hub page's rules (a copy, held equal by test). The two
+ * differ only when the board was refreshed between their reads.
  *
  * Every word comes from src/lib/hubs-index-live.js; this file only sets text (never innerHTML).
  * It adds no link and no live region: the card stays one link, and nine cards filling in is not
- * an announcement. That module and this file are all the page loads for its cards: neither
- * imports the hub page's row pipeline (hub-board-view.js), which is some 50 KB compressed.
+ * an announcement. That module and this file are all the page loads for its cards, in one script
+ * file that imports no other: a module shared with another page becomes one more file, one step
+ * deeper, on every page that already loaded it (see the note at the top of hubs-index-live.js).
  *
  * Each card fills when its own answer lands, so one slow hub holds no other card. Until then a
  * card keeps the two lines of height the page holds for it.
@@ -91,9 +93,9 @@ if (blocks.length) {
     });
     headline.replaceChildren(...head);
 
-    // The count, then the time it is true as of. The words say the age; the warn tone only repeats
-    // it for a board an hour old or more, as the stamp on the hub's own page does. Its figure takes
-    // the line's tone, not the figures'.
+    // The size of the day's schedule, then when the board was built. The words say the age; the
+    // warn tone only repeats it for a board an hour old or more, as the stamp on the hub's own
+    // page does. Its figure takes the line's tone, not the figures'.
     const age = group(reading.age, 'font-mono tabular-nums');
     age.dataset.hlAge = '';
     if (reading.tone !== 'recent') age.classList.add('text-bb-warn');

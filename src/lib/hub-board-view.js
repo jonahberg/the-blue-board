@@ -10,9 +10,9 @@
 // `<template>` with what it returns.
 
 import { firstFutureIndex } from './board-now.js';
+import { dataAgeSeverity, formatDataAge } from './data-age.js';
 import { delayColorVar } from './delay-format.js';
 import { hubLink } from './hub-link.js';
-import { hubBoardAge } from './hub-board-figures.js';
 import { departureEffectiveTime, HUB_BOARD_DIR, HUB_BOARD_VISIBLE_ROWS } from './hub-board.js';
 import { phoneStatusLabel, phoneTimeChange } from './schedule-phone-row.js';
 import { hubTzAbbrev } from './schedule-load.js';
@@ -20,10 +20,6 @@ import { delayFigure, runwayDelayMarker } from './schedule-row-display.js';
 import { buildScheduleRow, formatSchedTime } from './schedule-row-model.js';
 import { classifySchedStatus } from './schedule-status.js';
 import { flightLegHref } from './flight-leg.js';
-
-// The day's figures and the board's age live in hub-board-figures.js, which imports nothing from
-// the row pipeline above: the hub cards on /hubs print the same figures without loading it.
-export { hubBoardTruth } from './hub-board-figures.js';
 
 /**
  * `classifySchedStatus().cls` → the status pill's token classes. The same encoding as the
@@ -71,14 +67,47 @@ function weekdayChip(seconds, timeZone) {
  * @returns {{time: string, zone: string, age: string, severity: 'recent'|'aging'|'stale'}|null}
  */
 export function hubBoardStamp(payload, nowSec) {
-  const age = hubBoardAge(payload, nowSec);
-  if (!age) return null;
-  const at = Number(payload.generatedAt);
+  const at = Number(payload?.generatedAt);
+  if (!Number.isFinite(at) || at <= 0) return null;
+  const ageSec = Math.max(0, nowSec - at);
   return {
     time: formatSchedTime(at, payload.timeZone),
     zone: hubTzAbbrev(payload.timeZone, new Date(at * 1000)),
-    age: age.age,
-    severity: age.severity,
+    age: formatDataAge(ageSec),
+    severity: dataAgeSeverity(ageSec),
+  };
+}
+
+/**
+ * The day's board truth as display parts, or null when there is no board.
+ *
+ * `canceled` is confirmed cancellations only. Before the first departure there is no on-time
+ * share, and it is not printed as 0%.
+ *
+ * `departed` is the dashboard's "operated": a RECORDED departure time. A snapshot is often hours
+ * old, so many flights that have left since carry no time yet; the classifier calls those
+ * "presumed departed" (the scheduled time passed an hour ago without a live update), and the
+ * dashboard prints them as their own count. So does this: `presumed` rides beside `departed`.
+ *
+ * @param {any} payload  the /api/hub-board body.
+ * @returns {{scheduled:number, departed:number, presumed:number, otp:number|null, canceled:number,
+ *   partialPct:number|null}|null}
+ */
+export function hubBoardTruth(payload) {
+  const t = payload?.totals;
+  if (!t || !Number.isFinite(Number(t.scheduled)) || Number(t.scheduled) <= 0) return null;
+  const departed = Number(t.departed) || 0;
+  const otp = departed > 0 && Number.isFinite(Number(t.otp)) && t.otp !== null ? Number(t.otp) : null;
+  const completeness = Number(payload?.completeness);
+  const partialPct =
+    payload?.partial && Number.isFinite(completeness) && completeness < 1 ? Math.round(completeness * 100) : null;
+  return {
+    scheduled: Number(t.scheduled),
+    departed,
+    presumed: Number(t.presumed) || 0,
+    otp,
+    canceled: Number(t.canceled) || 0,
+    partialPct,
   };
 }
 
