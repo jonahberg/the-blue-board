@@ -8,10 +8,13 @@
 //   - Payments are taken in paid-time order over everything on record (not month by month),
 //     with one running pool of leftovers. For each payment, available = pool + its net amount;
 //     while that is at least $17, the first open day on or after the payment's date is covered
-//     and $17 is taken, oldest money first (the pool before the new payment). What is left
-//     becomes the pool. So $17 today covers today; $50 today covers today and tomorrow and pools
-//     $16; a later $5 finishes the next day with that $16. A day paid for entirely by one payment
-//     is that supporter's; a day that used anyone else's pooled money is "N supporters".
+//     and $17 is taken: from the payment's own money alone while it still has a full $17 of its
+//     own (Dec 2026: older leftovers wait, so a named $17 always reads by its name), otherwise
+//     oldest money first (the pool before the new payment). What is left becomes the pool. So
+//     $17 today covers today; $50 today covers today and tomorrow and pools $16; a later $5
+//     finishes the next day with that $16. Whose money pays never changes which days are
+//     covered. A day paid for entirely by one payment is that supporter's; a day that used
+//     anyone else's pooled money is "N supporters".
 //   - Coverage runs forward across month ends: $40 on Nov 30 covers Nov 30 and Dec 1.
 //   - The calendar is US Central (`COVER_TIME_ZONE`, America/Chicago, the owner's and United's
 //     home zone): a payment's day is its Central date, and "today" is Central's date.
@@ -208,21 +211,30 @@ export function allocateDays(rows, { timeZone = COVER_TIME_ZONE, dailyCostCents 
   let available = 0;
   for (const row of ordered) {
     const net = netCents(row);
-    pool.push({ row, cents: net });
+    const own = { row, cents: net };
+    pool.push(own);
     available += net;
     let cursor = zonedDateKey(paidMs(row), timeZone);
     let days = 0;
     while (available >= dailyCostCents && days < MAX_DAYS_PER_PAYMENT) {
       while (covered.has(cursor)) cursor = addDays(cursor, 1);
       const paidBy = [];
-      let need = dailyCostCents;
-      while (need > 0) {
-        const chunk = pool[0];
-        const take = Math.min(chunk.cents, need);
-        chunk.cents -= take;
-        need -= take;
-        if (!paidBy.includes(chunk.row)) paidBy.push(chunk.row);
-        if (chunk.cents === 0) pool.shift();
+      if (own.cents >= dailyCostCents) {
+        // A full day of this payment's own money: the day is its alone, and older leftovers wait.
+        // `own` is still the pool's last chunk here (only a day it cannot pay alone draws on it).
+        own.cents -= dailyCostCents;
+        if (own.cents === 0) pool.pop();
+        paidBy.push(row);
+      } else {
+        let need = dailyCostCents;
+        while (need > 0) {
+          const chunk = pool[0];
+          const take = Math.min(chunk.cents, need);
+          chunk.cents -= take;
+          need -= take;
+          if (!paidBy.includes(chunk.row)) paidBy.push(chunk.row);
+          if (chunk.cents === 0) pool.shift();
+        }
       }
       covered.set(cursor, paidBy);
       available -= dailyCostCents;
