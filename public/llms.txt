@@ -40,9 +40,9 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 | About · Contact · Privacy | `https://theblueboard.co/about` · `https://theblueboard.co/contact` · `https://theblueboard.co/privacy` |
 | This summary · full documentation | `/llms.txt` · `/llms-full.txt` |
 
-Send `Accept: text/markdown` and the site returns a clean Markdown representation of the
-page instead of the HTML dashboard (see acceptmarkdown.com); responses carry
-`Vary: Accept`. Nonexistent paths return a real HTTP 404, with a Markdown body listing
+Send `Accept: text/markdown` to `/`, `/fleet`, `/hubs` or `/news` and the site returns a
+Markdown version of that page instead of the HTML (see acceptmarkdown.com); every other
+page answers with its HTML. Responses carry `Vary: Accept`. Nonexistent paths return a real HTTP 404, with a Markdown body listing
 these same entry points when Markdown was requested.
 
 The live flight, delay, and schedule feeds under `/api/` are internal to the dashboard,

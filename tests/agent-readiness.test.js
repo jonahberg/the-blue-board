@@ -370,6 +370,38 @@ describe('3. Markdown content negotiation (acceptmarkdown.com)', () => {
 });
 
 describe('4. agent instruction / when-to-use', () => {
+  // Dec 2026: the news twin sent agents to news-sitemap.xml for "the current list" of stories, and
+  // that file holds only the last two days' (src/pages/news-sitemap.xml.ts). The feed and the main
+  // sitemap list every story.
+  it('the news twin points agents at files that list every story', async () => {
+    const news = agentMarkdown['/news'];
+    expect(news).not.toContain('news-sitemap.xml');
+    expect(news).toContain('https://theblueboard.co/feed.xml');
+    expect(news).toContain('https://theblueboard.co/sitemap.xml');
+    const { articles } = await import('../src/data/news/index.js');
+    const { GET: getFeed } = await import('../src/pages/feed.xml.ts');
+    const feed = await getFeed().text();
+    const sitemap = await getSitemap().text();
+    expect(articles.length).toBeGreaterThan(2);
+    for (const { slug } of articles) {
+      expect(feed, slug).toContain(`https://theblueboard.co/news/${slug}<`);
+      expect(sitemap, slug).toContain(`https://theblueboard.co/news/${slug}<`);
+    }
+  });
+
+  // Dec 2026: both llms files promised "a clean Markdown representation of the page" for any page;
+  // only the routes in agentMarkdown have one, and every other page answers with its HTML.
+  for (const [name, source] of [['llms.txt', llmsTxt], ['llms-full.txt', llmsFullTxt]]) {
+    it(`${name} names the pages that have a Markdown version, and only those`, () => {
+      const paragraph = source.split(/\n\s*\n/).find((p) => p.startsWith('Send `Accept: text/markdown`'));
+      expect(paragraph).toBeTruthy();
+      const named = [...paragraph.matchAll(/`(\/[a-z-]*)`/g)].map((m) => m[1]);
+      expect(named).toEqual(Object.keys(agentMarkdown));
+      expect(source).not.toMatch(/Markdown representation of the\s+page instead/);
+      expect(source).not.toMatch(/every page URL answers `Accept: text\/markdown`/);
+    });
+  }
+
   for (const [name, source] of [['llms.txt', llmsTxt], ['llms-full.txt', llmsFullTxt]]) {
     it(`${name} names when to use the site and how to call it`, () => {
       expect(source).toContain('## When To Use This Site');
