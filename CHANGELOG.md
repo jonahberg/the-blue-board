@@ -4,6 +4,18 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.19] - 2026-12-12
+
+**A flight alert that fails to send is sent on the next run instead of being lost, and a busy push service can no longer cost a subscription.**
+
+### Fixed
+- **A failed alert send is retried.** The alert job stored a flight's new state before it knew the send had worked, so one busy answer from the push service lost that alert for good. A failed send is now sorted into one of three kinds (`pushFailureKind`): the address is gone (the subscription is removed at once, as before); the send can never work (not retried, counted, and the subscription is removed at three); or the failure is passing, such as no answer or a busy push service (the old state is kept so the alert goes out on a later run, and the subscription is never removed for it). Subscriptions with a recent failure are served after every healthy one.
+- **Each send has a 10-second limit**, so one push service that never answers cannot hold up a run. Known limit, unchanged: the sends are made one after another and the limit bounds each send, not the run.
+- **A second alert for the same flight sounds again** instead of replacing the first one silently.
+- **Alert times name their zone honestly.** Seven airports are added to the zone table (BNE, NAN, BLR, AMM, GYE, MAN, YAP). An airport still missing prints its time as UTC and says so; "local" appears only when the zone is known.
+- **Tapping an alert opens the flight page for the watched leg** (flight, route and departure day) instead of a dashboard search by flight number, which could land on another leg or on nothing.
+- **The alerts sign-up uses the site's own flight-number rule.** A leading zero is the same flight (`UA0929` is `UA929`), numbers that cannot exist (`UA0`) are dropped, and a subscription whose keys are not the shape browsers send is refused.
+
 ## [1.37.18] - 2026-12-12
 
 **The Schedule tab says when its board was really built, equipment swaps compare a board only with the same day, and a hub's on-time chip no longer mixes days.**
