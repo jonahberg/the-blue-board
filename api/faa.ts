@@ -248,11 +248,17 @@ const XML_LISTS = ['Ground_Delay_List', 'Ground_Stop_List', 'Arrival_Departure_D
 
 /** A NOTAM closing the whole airport, in its plain form: the closure words, then nothing but the
  *  NOTAM's own validity ("!BUF 12/045 BUF AD AP CLSD 2612121500-2612121700", "… AD AP CLSD", "…-PERM").
- *  Anything else after them is a partial closure, a notice: a class of traffic ("CLSD TO NON SKED
- *  TRANSIENT GA ACFT …", "CLSD HEL", "CLSD FOR ACFT WITH WINGSPAN …"), a purpose ("CLSD SNOW REMOVAL"),
- *  set hours ("CLSD DLY 0700-1300"), an exception or a permission note. The JSON source lists the
- *  general-aviation ones as a notice (`freeForm`), never as a closure (Dec 12 2026). A reason the reader
- *  cannot place, a runway closure or an empty one is a notice too: a false "closed" paints a hub red. */
+ *  Anything else after them makes the entry a notice: a class of traffic ("CLSD TO NON SKED TRANSIENT
+ *  GA ACFT …", "CLSD HEL", "CLSD FOR ACFT WITH WINGSPAN …"), set hours ("CLSD DLY 0700-1300"), an
+ *  exception or a permission note. The JSON source lists the general-aviation ones as a notice
+ *  (`freeForm`), never as a closure (Dec 12 2026). A reason the reader cannot place, a runway closure
+ *  or an empty one is a notice too.
+ *
+ *  A choice, made knowingly: a real whole-airport closure that states its purpose ("AD AP CLSD SNOW
+ *  REMOVAL …", "AD AP CLSD DUE TO WX …") is also listed as a notice on this backup path, not as a
+ *  closure, because the words after "CLSD" cannot tell a purpose from a partial closure and a false
+ *  "closed" paints a hub red. Closures normally reach the page from the JSON source; before Dec 2026
+ *  this path showed nothing at all. Do not widen this rule without a way to tell the two apart. */
 const WHOLE_AIRPORT_CLOSED = /^(?:!\S+\s+\S+\s+\S+\s+)?(?:AD\s+AP|AD|AP)\s+CLSD(?:\s+\d{10}-(?:\d{10}(?:EST)?|PERM))?$/;
 
 /** The notice text as the JSON source gives it: what follows "CLSD", less the NOTAM's validity
