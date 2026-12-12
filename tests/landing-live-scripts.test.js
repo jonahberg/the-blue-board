@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { statStripCopy } from '../src/lib/board-stats.js';
 import { buildHubBoardPayload, emptyHubBoard } from '../src/lib/hub-board.js';
 import { NOW_SEC, ORD_DAY_START, cst, makeRow, ordBoard } from './fixtures/hub-board-board.js';
 
@@ -93,7 +94,10 @@ describe.skipIf(!hasDist)('src/scripts/hub-board.ts on /hubs/ord', () => {
     expect(board().querySelector('[data-hb-stamp]').textContent).toBe('Data as of 14:18 CST · 42m ago');
     const truth = board().querySelector('[data-hb-truth]');
     expect(truth.hidden).toBe(false);
-    expect(truth.textContent).toBe('Today: 16 scheduled · 3 departed · 67% on time · 1 canceled');
+    expect(truth.textContent).toBe('Today: 16 scheduled · 3 departed · 67% on time · 1 canceled (confirmed only)');
+    // Where the count is printed, the Schedule tab's own Canceled tooltip (board-stats.js).
+    const canceled = [...truth.children].find((group) => group.textContent.includes('canceled'));
+    expect(canceled.getAttribute('title')).toBe(statStripCopy('departures').canceled.title);
     expect(board().querySelector('[data-hb-fallback]').hidden).toBe(true);
     expect(board().querySelector('[aria-live]')).toBeNull();
     expect(paintedOffLink(board())).toEqual([]);
@@ -123,7 +127,7 @@ describe.skipIf(!hasDist)('src/scripts/hub-board.ts on /hubs/ord', () => {
     expect(first.querySelector('[data-f="pill"]').textContent).toBe('Departed');
     expect(first.querySelector('[data-f="live"]')).not.toBeNull();
     expect(board().querySelector('[data-hb-truth]').textContent).toBe(
-      'Today: 2 scheduled · 1 departed · no on-time share yet · 0 canceled',
+      'Today: 2 scheduled · 1 departed · no on-time share yet · 0 canceled (confirmed only)',
     );
   });
 

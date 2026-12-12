@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 
 import { delayColorVar } from '../src/lib/delay-format.js';
 import { buildHubBoardPayload } from '../src/lib/hub-board.js';
+import { statStripCopy } from '../src/lib/board-stats.js';
 import {
+  HUB_BOARD_CANCELED_NOTE,
   HUB_BOARD_STATUS_PILL,
   delayToneClass,
   hubBoardRows,
@@ -232,6 +234,14 @@ describe('hubBoardTruth', () => {
     expect(hubBoardTruth(payload, NOW_SEC)).toMatchObject({ departed: 4, otp: 67 });
     // With nothing departed on the list but timed rows, the figure is the server's.
     expect(hubBoardTruth(payloadFor(ordBoard()), NOW_SEC)).toMatchObject({ departed: 3 });
+  });
+
+  // Dec 2026: "0 canceled" counts only what the schedule provider has confirmed, as the dashboard's
+  // Canceled card does; the page says so where it prints the count, in the dashboard's words.
+  it('notes beside the canceled count that it is confirmed cancellations only, in the Schedule tab\'s words', () => {
+    expect(HUB_BOARD_CANCELED_NOTE.text).toBe('confirmed only');
+    expect(HUB_BOARD_CANCELED_NOTE.title).toBe(statStripCopy('departures').canceled.title);
+    expect(HUB_BOARD_CANCELED_NOTE.title).toMatch(/confirmed canceled/);
   });
 
   it('is null for the empty state', () => {

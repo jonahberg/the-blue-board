@@ -10,6 +10,7 @@
 // `<template>` with what it returns.
 
 import { firstFutureIndex } from './board-now.js';
+import { statStripCopy } from './board-stats.js';
 import { dataAgeSeverity, formatDataAge } from './data-age.js';
 import { delayColorVar } from './delay-format.js';
 import { hubLink } from './hub-link.js';
@@ -39,6 +40,17 @@ export const HUB_BOARD_STATUS_PILL = {
   diverted: 'border-bb-warn/40 bg-bb-warn/15 text-bb-warn',
   unknown: 'border-border text-muted-foreground',
 };
+
+/**
+ * The words beside the board truth's canceled count. The count is the schedule provider's
+ * confirmed cancellations only, as on the dashboard; a flight it has no word on is not in it (its
+ * row says "No update"), so "0 canceled" says so where it is printed (Dec 2026). `title` is the
+ * Schedule tab's own Canceled tooltip (board-stats.js statStripCopy), so the two cannot drift.
+ */
+export const HUB_BOARD_CANCELED_NOTE = Object.freeze({
+  text: 'confirmed only',
+  title: statStripCopy(HUB_BOARD_DIR).canceled.title,
+});
 
 /** `delayColorVar()` → text token: the dashboard's `delayToneClass()` (tone.ts), pinned by a test. */
 export function delayToneClass(minutes) {

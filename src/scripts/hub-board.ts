@@ -15,7 +15,7 @@
  * reserved height; a failed refresh keeps the board it already has, re-cut to this clock.
  */
 
-import { hubBoardRows, hubBoardStamp, hubBoardTruth } from '../lib/hub-board-view.js';
+import { HUB_BOARD_CANCELED_NOTE, hubBoardRows, hubBoardStamp, hubBoardTruth } from '../lib/hub-board-view.js';
 import { replaceChildrenKeepingFocus } from './flight-link';
 
 type ViewRow = ReturnType<typeof hubBoardRows>[number];
@@ -89,6 +89,8 @@ if (root) {
       truth.hidden = true;
       return;
     }
+    // Confirmed cancellations only, said where the count is printed (src/lib/hub-board-view.js).
+    const canceled = [figure(t.canceled), document.createTextNode(` canceled (${HUB_BOARD_CANCELED_NOTE.text})`)];
     const parts: Node[][] = [
       [el('span', 'text-foreground', 'Today'), document.createTextNode(': '), figure(t.scheduled), document.createTextNode(' scheduled')],
       t.presumed > 0
@@ -97,12 +99,13 @@ if (root) {
       t.otp === null
         ? [document.createTextNode('no on-time share yet')]
         : [figure(`${t.otp}%`), document.createTextNode(' on time')],
-      [figure(t.canceled), document.createTextNode(' canceled')],
+      canceled,
     ];
     if (t.partialPct !== null) parts.push([document.createTextNode(`board ${t.partialPct}% loaded`)]);
     parts.forEach((nodes, i) => {
       if (i > 0) truth.append(el('span', 'text-muted-foreground/60', ' · '));
       const group = el('span', 'whitespace-nowrap');
+      if (nodes === canceled) group.title = HUB_BOARD_CANCELED_NOTE.title;
       group.append(...nodes);
       truth.append(group);
     });
