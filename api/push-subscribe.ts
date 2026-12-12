@@ -17,6 +17,7 @@ import { getSupabase } from './_supabase.js';
 import { getVapidPublicKey, isPushConfigured } from './_web-push.js';
 import { isAllowedPushEndpoint } from './_push-endpoint.js';
 import { carryWatchState } from './_watch-diff.js';
+import { pushKeysUsable } from '../src/lib/push-keys.js';
 
 const isRateLimited = createRateLimiter('push-subscribe', 20);
 
@@ -143,6 +144,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Only a browser vendor's push service may be stored: the watch-alerts cron POSTs to this URL.
     if (!isAllowedPushEndpoint(endpoint)) {
       return res.status(400).json({ error: 'Unsupported push service' });
+    }
+    // Only keys a message can be encrypted to (src/lib/push-keys.js), as a browser sends them: a row
+    // with unusable keys could never receive an alert.
+    if (!pushKeysUsable(p256dh, auth)) {
+      return res.status(400).json({ error: 'Invalid subscription keys' });
     }
 
     // The client re-posts its whole list ({flight} only) on every add/remove. Carry each still-listed
