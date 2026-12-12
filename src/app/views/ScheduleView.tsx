@@ -35,8 +35,8 @@ import { faaFeedCurrent } from '@/lib/faa-freshness.js';
 import { getHubDayLabel, getStartOfHubDay } from '@/lib/hubTz.js';
 import {
   boardAsOfMs,
+  boardConditionAt,
   boardLoadMessage,
-  describeBoardCondition,
   emptyBoardReason,
   formatBoardAsOf,
   shouldAutoScroll,
@@ -203,16 +203,12 @@ export default function ScheduleView() {
     iropsHubRates: irops.hubRates,
   });
 
-  const asOf = useMemo(
-    () =>
-      board
-        ? (formatBoardAsOf(
-            boardAsOfMs(board.meta, board.fetchedAt) as number,
-            model.hubTz,
-          ) as string)
-        : '',
-    [board, model.hubTz],
-  );
+  // The rows' "as of" note, formatted against the clock at this render, not inside a memo: a board
+  // from another hub-local day carries its date ("Dec 11, 3:10 PM CST"), and one left on screen
+  // past the hub's midnight gains it on the next render (formatBoardAsOf).
+  const nowMs = Date.now();
+  const asOfMs = board ? (boardAsOfMs(board.meta, board.fetchedAt) as number) : 0;
+  const asOf = board ? (formatBoardAsOf(asOfMs, model.hubTz, nowMs) as string) : '';
 
   // The count is the board's RAW row total, not `model.rows.length`: the shipped line
   // reported what the cached response carried, and a filtered view must not make the
@@ -222,21 +218,16 @@ export default function ScheduleView() {
     [board],
   );
 
-  const condition = useMemo<BoardCondition>(
-    () =>
-      board
-        ? (describeBoardCondition(
-            {
-              partial: board.partial,
-              degraded: board.degraded,
-              stale: board.stale,
-              meta: board.meta ?? {},
-            },
-            { asOf },
-          ) as BoardCondition)
-        : { kind: 'none', message: '', suffix: '', tone: 'muted', icon: '' },
-    [board, asOf],
-  );
+  // When this board object was first shown. The staleness banner is an alert region and the view
+  // re-renders every second, so its age, tone and stamp are judged at this moment and held while
+  // the board stays on screen; a new board object (a load, a refresh, a search jump, another
+  // board picked) is judged afresh. The quiet "data as of" label follows the clock
+  // (boardConditionAt).
+  const shownAtMs = useMemo(() => Date.now(), [board]);
+
+  const condition: BoardCondition = board
+    ? (boardConditionAt(board, { asOfMs, timeZone: model.hubTz, shownAtMs, nowMs }) as BoardCondition)
+    : { kind: 'none', message: '', suffix: '', tone: 'muted', icon: '' };
 
   // One-shot: anchor a freshly loaded TODAY board at NOW, never on a filter re-render and
   // never while the viewer is on another tab. `shouldAutoScroll` also checks that the signal
