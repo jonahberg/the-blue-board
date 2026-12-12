@@ -66,13 +66,6 @@ function isSourceCheckViolation(error: { code?: string; message?: string } | nul
   return Boolean(error && error.code === '23514' && /waitlist_source_enum/.test(error.message || ''));
 }
 
-// Window for classifying a signup as "new" rather than a re-submission. After
-// the upsert returns, if created_at is within this window of now, the row was
-// just inserted (not updated-in-place by conflict). 10s absorbs clock skew
-// between Supabase and the serverless instance while still catching
-// re-submissions on the order of seconds.
-const NEW_SIGNUP_WINDOW_MS = 10_000;
-
 const FROM_ADDRESS = 'Jonah @ The Blue Board <hello@theblueboard.co>';
 const REPLY_TO = 'hello@theblueboard.co';
 
@@ -281,11 +274,37 @@ async function sendWelcomeEmailIfUnderCap(email: string): Promise<void> {
 }
 
 // The welcome email (and its cap check) run after the response is sent, so a new address and one
-// already on the list answer in the same time: both wait only for the upsert. waitUntil keeps the
+// already on the list answer in the same time: both wait only for the insert. waitUntil keeps the
 // function alive until the send finishes; outside a Vercel request it is unavailable and the
 // promise simply runs on in-process.
 function queueWelcomeEmail(email: string): void {
   const task = sendWelcomeEmailIfUnderCap(email);
+  try {
+    waitUntil(task);
+  } catch {
+    /* no request context (tests, local scripts) */
+  }
+}
+
+// An address already on the list keeps its first source and feature request; a new feature
+// request replaces the stored one. Never rejects: a failed update is logged, and the address is
+// on the list either way.
+async function replaceFeatureRequest(email: string, featureRequest: string): Promise<void> {
+  try {
+    const { error } = await getSupabase()
+      .from('waitlist')
+      .update({ feature_request: featureRequest })
+      .eq('email', email);
+    if (error) console.error('Waitlist feature request update failed:', error.message);
+  } catch (e) {
+    console.error('Waitlist feature request update error:', e);
+  }
+}
+
+// After the response, like the welcome email, so an address already on the list is answered in
+// the same time as a new one: both wait only for the insert.
+function queueFeatureRequestUpdate(email: string, featureRequest: string): void {
+  const task = replaceFeatureRequest(email, featureRequest);
   try {
     waitUntil(task);
   } catch {
@@ -331,15 +350,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     typeof featureRequest === 'string' ? featureRequest.slice(0, 500) : null;
 
   try {
-    // Atomic classification: use the upsert's returned created_at to decide if
-    // this was a fresh insert or a conflict-triggered update. The previous
-    // SELECT-before-upsert pattern had two failure modes:
-    //   1. With anon key + no SELECT policy, SELECT returned [] and every
-    //      resubmission sent a welcome email (ultrareview bug #1).
-    //   2. Two concurrent first-time submissions both saw existing=[], both
-    //      upserted, both sent email.
-    // Reading created_at from the upsert's returning-row closes both.
-    const upsert = (rowSource: string) =>
+    // The write itself says whether this request created the sign-up: an insert that skips an
+    // address already on the list (ON CONFLICT DO NOTHING) and returns the rows it created. One
+    // row, and this request alone sends the welcome email; two quick submissions of a new address
+    // (a double Enter) send it once. No row, and the address was already on the list: its first
+    // source and feature request stay. Until Dec 2026 this was an upsert that overwrote both, and
+    // "new" meant a created_at under 10 s old, so the second of two quick submissions sent the
+    // email again. (A SELECT before the write was tried earlier and dropped: two concurrent first
+    // submissions both found nothing.)
+    const insert = (rowSource: string) =>
       getSupabase()
         .from('waitlist')
         .upsert(
@@ -348,28 +367,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             source: rowSource,
             feature_request: safeFeatureRequest,
           },
-          { onConflict: 'email' }
+          { onConflict: 'email', ignoreDuplicates: true }
         )
-        .select('created_at')
-        .single();
+        .select('id');
 
-    let { data, error } = await upsert(safeSource);
+    let { data, error } = await insert(safeSource);
     if (safeSource !== 'popup' && isSourceCheckViolation(error)) {
       console.warn(`Waitlist source '${safeSource}' rejected by waitlist_source_enum — apply the sql/ migration that allows it; saved as 'popup'`);
-      ({ data, error } = await upsert('popup'));
+      ({ data, error } = await insert('popup'));
     }
 
     if (error) {
-      console.error('Waitlist upsert error:', error.message);
+      console.error('Waitlist insert error:', error.message);
       return res.status(500).json({ error: 'Something went wrong — please try again' });
     }
 
-    const createdAtMs = data?.created_at ? new Date(data.created_at).getTime() : 0;
-    const isNewSignup = createdAtMs > 0 && Date.now() - createdAtMs < NEW_SIGNUP_WINDOW_MS;
+    const created = Array.isArray(data) && data.length > 0;
 
-    // Not awaited: see queueWelcomeEmail.
-    if (isNewSignup) {
+    // Not awaited: see queueWelcomeEmail and queueFeatureRequestUpdate.
+    if (created) {
       queueWelcomeEmail(normalizedEmail);
+    } else if (safeFeatureRequest && safeFeatureRequest.trim()) {
+      queueFeatureRequestUpdate(normalizedEmail, safeFeatureRequest);
     }
 
     return res.status(200).json({ success: true });

@@ -63,6 +63,53 @@ afterEach(() => {
   ui = null;
 });
 
+describe('WaitlistDialog: one sign-up at a time', () => {
+  it('a double Enter sends one request', async () => {
+    let finish: (value: unknown) => void = () => {};
+    fetchMock.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    await openWaitlist();
+    fireEvent.change(emailField(), { target: { value: 'dana@example.com' } });
+    // Both in the same tick: the second arrives before React has re-rendered with `submitting`.
+    await act(async () => {
+      fireEvent.keyDown(emailField(), { key: 'Enter' });
+      fireEvent.keyDown(emailField(), { key: 'Enter' });
+    });
+    expect(waitlistPosts()).toHaveLength(1);
+    await act(async () => {
+      finish(answer(200, { success: true }));
+    });
+    expect(screen.getByText(/on the list/)).toBeTruthy();
+    expect(waitlistPosts()).toHaveLength(1);
+  });
+
+  it('Enter and a click on the button together send one request', async () => {
+    fetchMock.mockReturnValue(new Promise(() => {}));
+    await openWaitlist();
+    fireEvent.change(emailField(), { target: { value: 'dana@example.com' } });
+    await act(async () => {
+      fireEvent.keyDown(emailField(), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button', { name: 'Stay in the Loop' }));
+    });
+    expect(waitlistPosts()).toHaveLength(1);
+  });
+
+  it('after an answer that is not a sign-up, the next submit goes through', async () => {
+    fetchMock.mockResolvedValueOnce(answer(500, { error: 'Something went wrong — please try again' }));
+    fetchMock.mockResolvedValueOnce(answer(200, { success: true }));
+    await openWaitlist();
+    fireEvent.change(emailField(), { target: { value: 'dana@example.com' } });
+    await act(async () => {
+      fireEvent.keyDown(emailField(), { key: 'Enter' });
+    });
+    expect(screen.getByRole('alert').textContent).toBe('Something went wrong — please try again');
+    await act(async () => {
+      fireEvent.keyDown(emailField(), { key: 'Enter' });
+    });
+    expect(waitlistPosts()).toHaveLength(2);
+    expect(screen.getByText(/on the list/)).toBeTruthy();
+  });
+});
+
 describe('WaitlistDialog: what the server says about an address', () => {
   it('shows the plain-words 400 for an address the list cannot store', async () => {
     fetchMock.mockResolvedValue(answer(400, { error: UNSUPPORTED_EMAIL_MESSAGE }));

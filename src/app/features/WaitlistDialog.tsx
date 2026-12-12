@@ -13,7 +13,7 @@
  * asked again, however they arrive.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -44,6 +44,9 @@ export default function WaitlistDialog() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  // One sign-up at a time. A ref, not `submitting`: a double Enter delivers both keydowns before
+  // React re-renders, so both would still read `submitting` as false.
+  const inFlight = useRef(false);
 
   useEffect(() => {
     initEngagement();
@@ -71,12 +74,14 @@ export default function WaitlistDialog() {
   }, [setWaitlistOpen]);
 
   const submit = useCallback(async () => {
+    if (inFlight.current) return;
     const value = email.trim();
     if (!value || !EMAIL_RE.test(value)) {
       setError('Please enter a valid email address.');
       return;
     }
     setError('');
+    inFlight.current = true;
     setSubmitting(true);
     try {
       const data = await postWaitlist({
@@ -98,6 +103,7 @@ export default function WaitlistDialog() {
     } catch {
       setError('Network error. Please try again.');
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }, [email, feature, engagement.waitlistSource]);
