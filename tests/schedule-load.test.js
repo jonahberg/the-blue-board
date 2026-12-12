@@ -10,12 +10,15 @@ import {
   aggCacheGet,
   aggCacheKey,
   aggCacheSet,
+  boardAgeSec,
   boardAsOfMs,
+  boardConditionAt,
   boardLoadMessage,
   completenessSuffix,
   describeBoardCondition,
   formatBoardAsOf,
   hubTzAbbrev,
+  pruneSwapSnapshots,
   retryDelayMs,
   serverClockOffsetSec,
   shouldAutoScroll,
@@ -32,9 +35,94 @@ describe('cache + storage keys are the shipped strings', () => {
     expect(aggCacheKey('ORD', 'departures', 1757649600)).toBe('agg-ORD-departures-1757649600');
   });
 
-  it('swap snapshot key uses underscores and a signed day offset', () => {
-    expect(swapStorageKey('ORD', 'departures', 0)).toBe('bb_sched_ORD_departures_0');
-    expect(swapStorageKey('DEN', 'arrivals', -1)).toBe('bb_sched_DEN_arrivals_-1');
+  it("swap snapshot key uses underscores and the board's start of hub-local day", () => {
+    expect(swapStorageKey('ORD', 'departures', 1765519200)).toBe('bb_sched_ORD_departures_1765519200');
+    expect(swapStorageKey('DEN', 'arrivals', 1765436400)).toBe('bb_sched_DEN_arrivals_1765436400');
+  });
+});
+
+describe('swap snapshots stay bounded (pruneSwapSnapshots)', () => {
+  /** A Storage stand-in with the enumeration API (length, key) the prune needs. */
+  function memoryStorage(initial = {}) {
+    const map = new Map(Object.entries(initial));
+    return {
+      get length() {
+        return map.size;
+      },
+      key: (i) => [...map.keys()][i] ?? null,
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+      keys: () => [...map.keys()].sort(),
+    };
+  }
+
+  const TODAY = 1765519200; // a start of hub-local day, seconds
+  const H = 3600;
+  const key = (sec) => swapStorageKey('ORD', 'departures', sec);
+
+  it("keeps yesterday, today and tomorrow; removes older days and the old offset keys; touches nothing else", () => {
+    const storage = memoryStorage({
+      [key(TODAY - 72 * H)]: '{}',
+      [key(TODAY - 48 * H)]: '{}',
+      [key(TODAY - 24 * H)]: '{}',
+      [key(TODAY)]: '{}',
+      [key(TODAY + 24 * H)]: '{}',
+      bb_sched_ORD_departures_0: '{}',
+      'bb_sched_ORD_departures_-1': '{}',
+      bb_sched_ORD_departures_1: '{}',
+      bb_sched_ORD_arrivals_0: '{}',
+      [swapStorageKey('ORD', 'arrivals', TODAY - 72 * H)]: '{}',
+      bb_sched_DEN_departures_0: '{}',
+      bb_sched_preload_ts: '1',
+      bb_watched_flights: '[]',
+    });
+    pruneSwapSnapshots(storage, 'ORD', 'departures', TODAY);
+    expect(storage.keys()).toEqual(
+      [
+        key(TODAY - 24 * H),
+        key(TODAY),
+        key(TODAY + 24 * H),
+        'bb_sched_ORD_arrivals_0',
+        swapStorageKey('ORD', 'arrivals', TODAY - 72 * H),
+        'bb_sched_DEN_departures_0',
+        'bb_sched_preload_ts',
+        'bb_watched_flights',
+      ].sort(),
+    );
+  });
+
+  it('keeps yesterday across a clock change (a 25-hour day) and cuts at 36 hours before today', () => {
+    const storage = memoryStorage({
+      [key(TODAY - 25 * H)]: '{}',
+      [key(TODAY - 36 * H)]: '{}',
+      [key(TODAY - 36 * H - 1)]: '{}',
+    });
+    pruneSwapSnapshots(storage, 'ORD', 'departures', TODAY);
+    expect(storage.keys()).toEqual([key(TODAY - 25 * H), key(TODAY - 36 * H)].sort());
+  });
+
+  it('removes a key dated more than 36 hours ahead (written while the device clock ran ahead)', () => {
+    const storage = memoryStorage({ [key(TODAY + 25 * H)]: '{}', [key(TODAY + 72 * H)]: '{}' });
+    pruneSwapSnapshots(storage, 'ORD', 'departures', TODAY);
+    expect(storage.keys()).toEqual([key(TODAY + 25 * H)]);
+  });
+
+  it('removes only the old undated keys when the current day is unknown', () => {
+    const storage = memoryStorage({ [key(TODAY - 72 * H)]: '{}', bb_sched_ORD_departures_0: '{}' });
+    pruneSwapSnapshots(storage, 'ORD', 'departures', Number.NaN);
+    expect(storage.keys()).toEqual([key(TODAY - 72 * H)]);
+  });
+
+  it('never throws on a storage that fails or cannot enumerate', () => {
+    const throwing = {
+      get length() {
+        throw new Error('SecurityError');
+      },
+    };
+    expect(() => pruneSwapSnapshots(throwing, 'ORD', 'departures', 'k')).not.toThrow();
+    expect(() => pruneSwapSnapshots({ getItem: () => null }, 'ORD', 'departures', 'k')).not.toThrow();
+    expect(() => pruneSwapSnapshots(null, 'ORD', 'departures', 'k')).not.toThrow();
   });
 });
 
@@ -149,7 +237,30 @@ describe('server clock offset', () => {
 });
 
 describe('board "as of" instant', () => {
-  it('prefers meta.generatedAt', () => {
+  // /api/schedule stamps meta.generatedAt as Unix SECONDS, a number: the shape every test here uses.
+  const BUILT_SEC = Date.parse('2026-12-11T20:03:00Z') / 1000; // 2:03 PM CST
+  const FETCHED_MS = Date.parse('2026-12-11T20:57:00Z'); // 2:57 PM CST
+
+  it('prefers meta.generatedAt, sent as Unix seconds', () => {
+    expect(boardAsOfMs({ generatedAt: BUILT_SEC, dataAge: 60 }, FETCHED_MS)).toBe(BUILT_SEC * 1000);
+  });
+
+  it('a board built at 2:03 that sat in a cache reads 2:03, not the time it arrived minus dataAge', () => {
+    // Seen live: a board built at 2:03 PM reached the browser at 2:57 PM with a small dataAge (the
+    // age when the server answered; the answer then sat in the network cache) and read "2:57 PM".
+    const meta = { generatedAt: BUILT_SEC, dataAge: 60 };
+    expect(formatBoardAsOf(boardAsOfMs(meta, FETCHED_MS), 'America/Chicago', FETCHED_MS)).toMatch(/^2:03\s?PM CST$/);
+  });
+
+  it('the same board shown again later (fetchedAt re-stamped) still reads its build time', () => {
+    const meta = { generatedAt: BUILT_SEC, dataAge: 60 };
+    const later = Date.parse('2026-12-11T21:02:00Z');
+    expect(boardAsOfMs(meta, later)).toBe(boardAsOfMs(meta, FETCHED_MS));
+    expect(boardAsOfMs(meta, later)).toBe(BUILT_SEC * 1000);
+  });
+
+  it('accepts epoch milliseconds and an ISO string too', () => {
+    expect(boardAsOfMs({ generatedAt: BUILT_SEC * 1000 }, FETCHED_MS)).toBe(BUILT_SEC * 1000);
     const generatedAt = '2026-09-13T18:12:00.000Z';
     expect(boardAsOfMs({ generatedAt }, 1_700_000_000_000)).toBe(Date.parse(generatedAt));
   });
@@ -168,10 +279,67 @@ describe('board "as of" instant', () => {
   });
 });
 
+describe("board's true age (boardAgeSec)", () => {
+  const BUILT_SEC = Date.parse('2026-12-11T20:03:00Z') / 1000;
+  const SERVER_NOW_MS = Date.parse('2026-12-11T20:04:00Z'); // the server's clock for that answer
+  const DEVICE_NOW_MS = Date.parse('2026-12-11T20:57:00Z');
+
+  it('is the device clock minus generatedAt when the answer is older than the device clock', () => {
+    // dataAge said 60 s; the board is 54 minutes old.
+    expect(boardAgeSec({ generatedAt: BUILT_SEC, dataAge: 60 }, SERVER_NOW_MS, DEVICE_NOW_MS)).toBe(54 * 60);
+  });
+
+  it("uses the server's clock when the device clock runs behind it", () => {
+    const slowDevice = Date.parse('2026-12-11T19:30:00Z');
+    expect(boardAgeSec({ generatedAt: BUILT_SEC }, SERVER_NOW_MS, slowDevice)).toBe(60);
+  });
+
+  it("uses the device clock alone when the server's clock is unknown", () => {
+    expect(boardAgeSec({ generatedAt: BUILT_SEC }, null, DEVICE_NOW_MS)).toBe(54 * 60);
+    expect(boardAgeSec({ generatedAt: BUILT_SEC }, undefined, DEVICE_NOW_MS)).toBe(54 * 60);
+  });
+
+  it('is never negative', () => {
+    expect(boardAgeSec({ generatedAt: BUILT_SEC + 600 }, SERVER_NOW_MS, SERVER_NOW_MS)).toBe(0);
+  });
+
+  it("is never less than the server's dataAge: no server clock and a device clock two hours slow", () => {
+    const slowDevice = BUILT_SEC * 1000 + 60_000; // the device thinks the board is a minute old
+    expect(boardAgeSec({ generatedAt: BUILT_SEC, dataAge: 7200 }, null, slowDevice)).toBe(7200);
+  });
+
+  it('a slow device clock with the server clock present still gives the server-based age', () => {
+    const slowDevice = BUILT_SEC * 1000 + 60_000;
+    const serverNow = BUILT_SEC * 1000 + 7260_000;
+    expect(boardAgeSec({ generatedAt: BUILT_SEC, dataAge: 7200 }, serverNow, slowDevice)).toBe(7260);
+  });
+
+  it('without a usable dataAge the age is the clocks alone, as before', () => {
+    const slowDevice = BUILT_SEC * 1000 + 60_000;
+    for (const dataAge of [undefined, null, '', 'x', -5]) {
+      expect(boardAgeSec({ generatedAt: BUILT_SEC, dataAge }, null, slowDevice)).toBe(60);
+    }
+  });
+
+  it('a stale board the server called 2 hours old never reads "just now" on a slow device', () => {
+    const b = { stale: true, meta: { generatedAt: BUILT_SEC, dataAge: 7200 }, serverNowMs: null };
+    const slowDevice = BUILT_SEC * 1000 + 60_000;
+    const out = boardConditionAt(b, { asOfMs: BUILT_SEC * 1000, timeZone: 'America/Chicago', shownAtMs: slowDevice, nowMs: slowDevice });
+    expect(out.message).toContain('(2h old)');
+  });
+
+  it('is null without a usable generatedAt, so the caller keeps the dataAge rule', () => {
+    expect(boardAgeSec({ dataAge: 60 }, SERVER_NOW_MS, DEVICE_NOW_MS)).toBeNull();
+    expect(boardAgeSec({ generatedAt: 'not a date' }, SERVER_NOW_MS, DEVICE_NOW_MS)).toBeNull();
+    expect(boardAgeSec(null, SERVER_NOW_MS, DEVICE_NOW_MS)).toBeNull();
+  });
+});
+
 describe('hub-local formatting', () => {
   it('formats the as-of stamp as h:mm A TZ in the hub zone', () => {
     // 2026-09-13T23:12:00Z is 18:12 in Chicago (CDT).
-    const text = formatBoardAsOf(Date.parse('2026-09-13T23:12:00Z'), 'America/Chicago');
+    const at = Date.parse('2026-09-13T23:12:00Z');
+    const text = formatBoardAsOf(at, 'America/Chicago', at);
     expect(text).toMatch(/^6:12 ?\s?PM\s+CDT$/);
   });
 
@@ -188,7 +356,44 @@ describe('hub-local formatting', () => {
     // The NRT board read "── NOW · 12:56 GMT+9 ──".
     expect(hubTzAbbrev('Asia/Tokyo', new Date('2026-09-13T23:12:00Z'))).toBe('JST');
     expect(hubTzAbbrev('Pacific/Guam', new Date('2026-09-13T23:12:00Z'))).toBe('ChST');
-    expect(formatBoardAsOf(Date.parse('2026-09-13T23:12:00Z'), 'Asia/Tokyo')).toMatch(/^8:12\s?AM JST$/);
+    const at = Date.parse('2026-09-13T23:12:00Z');
+    expect(formatBoardAsOf(at, 'Asia/Tokyo', at)).toMatch(/^8:12\s?AM JST$/);
+  });
+});
+
+describe('the as-of stamp names the date when the board is from another hub-local day', () => {
+  const ORD = 'America/Chicago';
+
+  it('on the same hub-local date the stamp is unchanged: time and zone only', () => {
+    const built = Date.parse('2026-12-11T20:03:00Z'); // 2:03 PM CST
+    expect(formatBoardAsOf(built, ORD, Date.parse('2026-12-11T23:59:00Z'))).toMatch(/^2:03\s?PM CST$/);
+  });
+
+  it("yesterday's board seen today reads with its date", () => {
+    const built = Date.parse('2026-12-11T21:10:00Z'); // Dec 11, 3:10 PM CST
+    expect(formatBoardAsOf(built, ORD, Date.parse('2026-12-12T21:00:00Z'))).toMatch(/^Dec 11, 3:10\s?PM CST$/);
+  });
+
+  it("a board built just before the hub's midnight and seen just after carries its date", () => {
+    const built = Date.parse('2026-12-12T05:55:00Z'); // Dec 11, 11:55 PM CST
+    const seen = Date.parse('2026-12-12T06:05:00Z'); // Dec 12, 12:05 AM CST
+    expect(formatBoardAsOf(built, ORD, seen)).toMatch(/^Dec 11, 11:55\s?PM CST$/);
+  });
+
+  it("decides by the hub's local date, not the device's (NRT)", () => {
+    // Built 10:00 AM JST and seen 11:00 PM JST the same Tokyo day; on a US device these two
+    // instants fall on different dates (Dec 11 and Dec 12 in Pacific time). No date.
+    expect(formatBoardAsOf(Date.parse('2026-12-12T01:00:00Z'), 'Asia/Tokyo', Date.parse('2026-12-12T14:00:00Z')))
+      .toMatch(/^10:00\s?AM JST$/);
+    // Built 11:30 PM JST and seen 12:30 AM JST the next Tokyo day; on a US device both are Dec 12.
+    expect(formatBoardAsOf(Date.parse('2026-12-12T14:30:00Z'), 'Asia/Tokyo', Date.parse('2026-12-12T15:30:00Z')))
+      .toMatch(/^Dec 12, 11:30\s?PM JST$/);
+  });
+
+  it('a degraded board banner states the date too, through the same stamp', () => {
+    const asOf = formatBoardAsOf(Date.parse('2026-12-11T21:10:00Z'), ORD, Date.parse('2026-12-12T21:00:00Z'));
+    const out = describeBoardCondition({ degraded: true, meta: { dataAge: 60 } }, { asOf, ageSec: 86400 - 600 });
+    expect(out.message).toMatch(/^Statuses as of Dec 11, 3:10\s?PM CST \(24h old\)/);
   });
 });
 
@@ -224,6 +429,50 @@ describe('completeness suffix', () => {
   });
 });
 
+describe('boardConditionAt: the banner is settled when the board is shown; the quiet label follows the clock', () => {
+  const ORD = 'America/Chicago';
+  const SHOWN = Date.parse('2026-12-12T21:00:00Z'); // 3 PM CST
+  const builtMinAgo = (min) => SHOWN - min * 60_000;
+  const board = (flags, min) => ({ ...flags, meta: { generatedAt: builtMinAgo(min) / 1000, dataAge: 60 }, serverNowMs: null });
+  const at = (b, laterMin) =>
+    boardConditionAt(b, { asOfMs: b.meta.generatedAt * 1000, timeZone: ORD, shownAtMs: SHOWN, nowMs: SHOWN + laterMin * 60_000 });
+
+  it('a banner rendered an hour later is identical in every field', () => {
+    const b = board({ degraded: true }, 70);
+    expect(at(b, 0).message).toMatch(/\(70m old\)/);
+    expect(at(b, 60)).toEqual(at(b, 0));
+  });
+
+  it('its tone does not flip when the board crosses 6 hours on screen', () => {
+    const b = board({ stale: true }, 5 * 60 + 50);
+    expect(at(b, 30)).toEqual(at(b, 0));
+    expect(at(b, 30).tone).toBe('aging');
+  });
+
+  it("its stamp does not gain a date when the hub's midnight passes on screen", () => {
+    const b = board({ degraded: true }, 0);
+    const lateShown = Date.parse('2026-12-12T05:50:00Z'); // Dec 11, 11:50 PM CST
+    const opts = { asOfMs: lateShown, timeZone: ORD, shownAtMs: lateShown };
+    const before = boardConditionAt(b, { ...opts, nowMs: lateShown });
+    const after = boardConditionAt(b, { ...opts, nowMs: lateShown + 20 * 60_000 }); // 12:10 AM
+    expect(after).toEqual(before);
+    expect(after.message).toMatch(/^Statuses as of 11:50\s?PM CST/);
+  });
+
+  it('the quiet label follows the clock: it appears past 10 minutes and gains its date after midnight', () => {
+    const b = board({}, 8);
+    expect(at(b, 0).kind).toBe('none');
+    expect(at(b, 4)).toMatchObject({ kind: 'age-chip' });
+    expect(at(b, 4).message).toMatch(/^data as of 2:52\s?PM CST$/);
+    expect(at(b, 10 * 60).message).toMatch(/^data as of Dec 12, 2:52\s?PM CST$/);
+  });
+
+  it('a board clean when shown never turns into a banner', () => {
+    const b = board({}, 70);
+    for (const later of [0, 30, 6 * 60, 24 * 60]) expect(at(b, later).kind).not.toBe('banner');
+  });
+});
+
 describe('staleness / degradation ladder', () => {
   const asOf = '7:12 PM CDT';
 
@@ -241,6 +490,36 @@ describe('staleness / degradation ladder', () => {
     expect(out.kind).toBe('age-chip');
     expect(out.message).toBe('data as of 7:12 PM CDT');
     expect(out.tone).toBe('muted');
+  });
+
+  it("a clean board the server called fresh but that is old by now shows the chip (the board's true age)", () => {
+    // dataAge is the age when the server answered; the answer then sat in a cache for 54 minutes.
+    const out = describeBoardCondition({ meta: { dataAge: 60 } }, { asOf, ageSec: 54 * 60 });
+    expect(out.kind).toBe('age-chip');
+    expect(out.message).toBe('data as of 7:12 PM CDT');
+  });
+
+  it('a clean board with no dataAge at all still shows the chip once its true age passes 600 s', () => {
+    const out = describeBoardCondition({ meta: {} }, { asOf, ageSec: AGE_CHIP_THRESHOLD_SECONDS + 1 });
+    expect(out.kind).toBe('age-chip');
+  });
+
+  it('a clean board whose true age is under 600 s shows nothing', () => {
+    const out = describeBoardCondition({ meta: { dataAge: 60 } }, { asOf, ageSec: 120 });
+    expect(out.kind).toBe('none');
+  });
+
+  it('an unknown true age (null) keeps the dataAge rule', () => {
+    expect(describeBoardCondition({ meta: { dataAge: 60 } }, { asOf, ageSec: null }).kind).toBe('none');
+    expect(
+      describeBoardCondition({ meta: { dataAge: AGE_CHIP_THRESHOLD_SECONDS + 1 } }, { asOf, ageSec: null }).kind,
+    ).toBe('age-chip');
+  });
+
+  it("a degraded board's banner states its true age, not the age when the server answered", () => {
+    const out = describeBoardCondition({ degraded: true, meta: { dataAge: 60 } }, { asOf, ageSec: 7200 });
+    expect(out.message).toBe('Statuses as of 7:12 PM CDT (2h old) — showing the latest data we have.');
+    expect(out.tone).toBe('aging');
   });
 
   it('a board the server held back for budget says "not fetched yet", not "not responding"', () => {
