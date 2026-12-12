@@ -573,6 +573,8 @@ function hubsReporting(n, day) {
  * @property {boolean} [later]  a possible program whose window opens on a later local day (plannedFact)
  * @property {boolean} [outlier]  a healthy hub's on-time fact sent because it trails the others
  * @property {boolean} [yesterday]  a hub's on-time fact read from yesterday's board
+ * @property {'today'|'yesterday'|'mixed'} [othersDay]  on such a fact, the day of the other hubs' figures
+ *   (boardsDay), so the template can say both in their own day (Dec 2026)
  * @property {boolean} [lighterSchedule]  air.normal says the schedule is lighter than usual today
  * @property {boolean} [inLineWithSchedule]  ... and that the count in the air is in line with it (calm)
  * @property {boolean} [lightScheduleDay]  air.normal says United schedules far fewer flights for the
@@ -760,6 +762,7 @@ export function buildBriefFacts(sources, { nowMs }) {
           // Healthy: never the tone, and never a change on its own (it comes and goes with the gap).
           material: null,
           outlier: true,
+          ...(past ? { yesterday: true, othersDay } : {}),
         });
         continue;
       }
@@ -790,7 +793,7 @@ export function buildBriefFacts(sources, { nowMs }) {
         ...(r.otp < BRIEF_SOFT_HUB_OTP && !yesterday ? { impairs: hub } : {}),
         // A reading from yesterday's board (by the board's own day): the calm template names a soft one
         // as yesterday's, never as now (brief-template.js).
-        ...(yesterday ? { yesterday: true } : {}),
+        ...(yesterday ? { yesterday: true, othersDay: boardsDay(readingHubs.filter((h) => h !== hub), dayOffsets) } : {}),
         // A healthy hub is not news: its reading moving, appearing or aging out is not a change.
         material: r.otp >= BRIEF_HEALTHY_HUB_OTP ? null : `otp:${round(r.otp, 5)}`,
       });

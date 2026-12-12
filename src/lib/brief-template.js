@@ -124,7 +124,7 @@ export function templateHeadline(facts, tone = computeTone(facts)) {
 
   // Calm, with a healthy hub trailing the others: that hub, then the rest (Nov 2026).
   const trailing = sorted.find((f) => f.outlier === true);
-  if (trailing) return { headline: `${name(trailing)} trails the other hubs, which are running normally.`, fact_ids: [trailing.id] };
+  if (trailing) return { headline: trailsHeadline(trailing, name), fact_ids: [trailing.id] };
   // Calm, with the lowest hub under 80% but not soft (the lowest-hub fact, below its soft severity):
   // named as the watch headline named it before Nov 22 2026, when such a day was usually a watch.
   const min = sorted.find((f) => f.id === 'otp.min' && f.severity < 40);
@@ -132,7 +132,8 @@ export function templateHeadline(facts, tone = computeTone(facts)) {
   if (behind?.hub) {
     const othersFine = hubsWithProblems(sorted).every((h) => h === behind.hub);
     return {
-      headline: othersFine ? `${name(behind)} trails the other hubs, which are running normally.` : `${name(behind)} is running behind the other hubs.`,
+      headline: othersFine ? trailsHeadline(behind, name)
+        : behind.yesterday === true ? `Yesterday ${name(behind)} ran behind the other hubs.` : `${name(behind)} is running behind the other hubs.`,
       fact_ids: [behind.id],
     };
   }
@@ -156,6 +157,21 @@ export function templateHeadline(facts, tone = computeTone(facts)) {
   const away = sorted.filter(isNonHubProgramFact);
   if (away.length) return nonHubProgramHeadline(away);
   return { headline: 'United is running smoothly right now.', fact_ids: [] };
+}
+
+/**
+ * "Newark trails the other hubs, which are running normally.", with each figure in its own day (Dec
+ * 2026): a trailing figure from yesterday's board in the past tense with "yesterday", the others in
+ * theirs ("which ran normally", "which are running normally", or their "latest figures" when they span
+ * both days), as the on-time facts say them (brief-facts.js). A figure from today's board keeps these
+ * words. At most 11 words plus the hub's name, inside the headline's 12.
+ * @param {BriefFact} f  the trailing hub's on-time fact
+ * @param {(f: BriefFact) => string} name
+ */
+function trailsHeadline(f, name) {
+  if (f.yesterday !== true) return `${name(f)} trails the other hubs, which are running normally.`;
+  if (f.othersDay === 'mixed') return `Yesterday ${name(f)} trailed the other hubs; their latest figures are normal.`;
+  return `Yesterday ${name(f)} trailed the other hubs, ${f.othersDay === 'yesterday' ? 'which ran normally' : 'which are running normally'}.`;
 }
 
 /**

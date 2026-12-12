@@ -512,6 +512,45 @@ describe('a reading from yesterday’s board is said as yesterday’s in every f
       .toMatch(/^San Francisco \(SFO\) is at 80% on time so far today \(150 departed\), behind the other hubs, /);
   });
 
+  // The template's headline said "Newark trails the other hubs, which are running normally." about a
+  // figure from yesterday's board. It now says it in the facts' words: past tense with "yesterday" for
+  // a figure from yesterday's board, the others' "latest figures" when they span both days, and today's
+  // words unchanged for a figure from today's board.
+  it('the template headline says a trailing figure from yesterday’s board as yesterday’s', () => {
+    const healthy = { ORD: 92, DEN: 93, IAH: 94, SFO: 95, IAD: 92, LAX: 96 };
+    const headline = (nowIso, otp) => {
+      const facts = factsOf(scenario({ nowIso, otp }));
+      const template = buildTemplateBrief(facts);
+      const check = verifyBrief({ headline: template.headline, tone: template.tone, items: template.items, traveler_note: template.traveler_note }, facts);
+      expect(computeTone(facts)).toBe('calm');
+      expect(check.report.headline.status).toBe('kept');
+      expect(check.report.dropped).toEqual([]);
+      expect(template.headline.split(/\s+/).length).toBeLessThanOrEqual(12);
+      return template.headline;
+    };
+    // 2:30 AM ET: Newark's board is yesterday's, the others' boards span both days.
+    expect(headline(NIGHT, { ...healthy, EWR: 80 })).toBe('Yesterday Newark trailed the other hubs; their latest figures are normal.');
+    expect(headline(NIGHT, { EWR: 75 })).toBe('Yesterday Newark trailed the other hubs; their latest figures are normal.');
+    // 1 AM PT: every board is yesterday's.
+    expect(headline('2026-11-11T09:00:00Z', { ...healthy, EWR: 80 })).toBe('Yesterday Newark trailed the other hubs, which ran normally.');
+    // 5:30 AM PT: San Francisco's and Los Angeles' boards are still yesterday's, every other one today's.
+    expect(headline('2026-11-11T13:30:00Z', { ...healthy, SFO: 80 })).toBe('Yesterday San Francisco trailed the other hubs; their latest figures are normal.');
+    // The others all on today's board (no hub's clock allows it alone, so the fact is written out).
+    const trailing = { id: 'otp.SFO', kind: 'otp', hub: 'SFO', statement: '', values: ['80%', 'SFO', 'San Francisco'], severity: 15, toneFloor: 'calm', material: null, outlier: true, yesterday: true, othersDay: 'today' };
+    expect(templateHeadline([trailing], 'calm').headline).toBe('Yesterday San Francisco trailed the other hubs, which are running normally.');
+    // With another hub to name, "is running behind the other hubs" in the same way.
+    const facts = [
+      { id: 'otp.min', kind: 'otp', hub: 'EWR', statement: '', values: ['75%', 'EWR', 'Newark'], severity: 6, toneFloor: 'calm', material: 'min:EWR:75' },
+      { id: 'otp.EWR', kind: 'otp', hub: 'EWR', statement: '', values: ['75%', 'EWR', 'Newark'], severity: 20, toneFloor: 'calm', material: 'otp:75', yesterday: true, othersDay: 'mixed' },
+      { id: 'wx.ORD', kind: 'weather', hub: 'ORD', statement: '', values: ['ORD'], severity: 35, toneFloor: 'calm', material: 'wx:warning:' },
+    ];
+    expect(templateHeadline(facts, 'calm').headline).toBe('Yesterday Newark ran behind the other hubs.');
+    expect(templateHeadline(facts.map((f) => ({ ...f, yesterday: undefined })), 'calm').headline).toBe('Newark is running behind the other hubs.');
+    // A figure from today's board keeps today's words, whatever day the others are on.
+    expect(headline(NIGHT, { ...healthy, SFO: 80, EWR: 95 })).toBe('San Francisco trails the other hubs, which are running normally.');
+    expect(headline('2026-11-11T20:00:00Z', { ...healthy, EWR: 80 })).toBe('Newark trails the other hubs, which are running normally.');
+  });
+
   it('the prompt says the under-50% rule is about today’s board, and yesterday’s is past', () => {
     expect(BRIEF_SYSTEM_PROMPT).toContain("a hub under 50% on time on today's board (a reading from yesterday's board is past, never the present state)");
   });
