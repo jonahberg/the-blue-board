@@ -3,6 +3,7 @@ import { hubOrder, hubs } from '../../data/hubs/index.js';
 import { HUB_LINE_LONG, HUB_LINE_SHORT, TRACKED_BOARDS } from '../../data/facts.js';
 import BaseLayout from '../../components/site/BaseLayout.astro';
 import { NAS_STATUS_HREF } from '../../lib/hub-link.js';
+import { HUB_OTP_MIN_OPERATED, ON_TIME_GRACE_MIN } from '../../lib/hub-health.js';
 import { STARLINK_TAB_HREF } from '../../lib/starlink-link.js';
 import { LIVE_TAB_HREF, SCHEDULE_TAB_HREF, WEATHER_TAB_HREF } from '../../lib/tab-links.js';
 import { withBrand } from '../../lib/page-seo.js';
@@ -130,7 +131,11 @@ const itemListSchema = {
         Airports The Blue Board Tracks&nbsp;— 8 Hubs + NRT Gateway
       </h2>
       {/* Three across from md: the nine airports fill a 3×3 grid with no stranded last card. */}
-      <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+      {/* `data-hub-live-min`: how many recorded departures a hub needs before its card prints an
+          on-time share. The dashboard's own minimum, handed to the page script at build time so the
+          script does not load hub-health.js for one number; with no number the script prints no
+          share. */}
+      <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3" data-hub-live-min={HUB_OTP_MIN_OPERATED}>
         {
           hubOrder.map((key) => {
             const hub = hubSummaries[key];
@@ -153,6 +158,22 @@ const itemListSchema = {
                     FAA cap explained →
                   </a>
                 )}
+                {/* The hub's day so far, filled by src/scripts/hubs-index-live.ts from the board on
+                    the hub's own page (the same request, read by the same rules). Two lines of
+                    `leading-5` are 40 px, which is `min-h-10`. While scripting is enabled
+                    the block holds two lines of height from the first paint, so the figures
+                    arriving move nothing; a card that gets no reading hides the block and gives
+                    the height back. With scripting off the block is not there at all
+                    (`[@media(scripting:enabled)]`, as HubBoard.astro does), so the page is the
+                    plain page with no empty band. Text only: the card stays one link, and nothing
+                    here is a live region. */}
+                <div
+                  data-hub-live={hub.iata}
+                  class="mb-3 hidden min-h-10 text-xs leading-5 text-muted-foreground [@media(scripting:enabled)]:block"
+                >
+                  <p data-hl-headline></p>
+                  <p data-hl-detail class="text-[11px]"></p>
+                </div>
                 <a
                   class="mt-auto inline-flex min-h-11 w-fit items-center rounded-md bg-primary-fill px-4 text-xs font-semibold text-primary-foreground after:absolute after:inset-0 after:rounded-lg hover:bg-primary-fill/90"
                   href={`/hubs/${key}`}
@@ -164,6 +185,18 @@ const itemListSchema = {
           })
         }
       </ul>
+      {/* What the figures on the cards are. Its space is held while scripting is enabled, out of
+          sight (`invisible`) until a card has a figure, so it does not push the page down when the
+          figures arrive. The script hides it only when every hub has answered and none has a
+          figure: then there is nothing here to explain. With scripting off it is not there. */}
+      <p
+        data-hub-live-note
+        class="invisible mt-3 hidden text-[11px] leading-relaxed text-muted-foreground [@media(scripting:enabled)]:block"
+      >
+        Today's United departures at each hub, by the hub's own clock, from the same board as its
+        hub page. On time means a departure left within {ON_TIME_GRACE_MIN} minutes of schedule; a
+        hub shows a share once {HUB_OTP_MIN_OPERATED} of its departures have a recorded time.
+      </p>
     </section>
 
     <ContentSection heading="United Airlines Hub Network">
@@ -278,4 +311,5 @@ const itemListSchema = {
 
     <SupportNote variant="card" placement="hubs-index-end" checkedAgainst="Hub routes are cross-checked against The Blue Board's own departure boards and United's announcements." />
   </div>
+  <script src="../../scripts/hubs-index-live.ts"></script>
 </BaseLayout>

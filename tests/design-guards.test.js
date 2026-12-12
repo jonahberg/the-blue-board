@@ -661,7 +661,12 @@ describe('link colour and underline only on links and buttons, on the content pa
       .filter((name) => /^(Flight\w*|FleetLive|HubBoard|StatTile)\.astro$/.test(name))
       .map((name) => `src/components/site/${name}`),
   ];
-  const SCRIPT_SCOPE = ['src/scripts/fleet-live.ts', 'src/scripts/flight-page.ts', 'src/scripts/hub-board.ts'];
+  const SCRIPT_SCOPE = [
+    'src/scripts/fleet-live.ts',
+    'src/scripts/flight-page.ts',
+    'src/scripts/hub-board.ts',
+    'src/scripts/hubs-index-live.ts',
+  ];
   // `file <tag> classes` → how many such elements the file may hold (in its source: one element in
   // a .map() is one) and why they may carry link colour or an underline. Keyed by what the element
   // is, not its line, so an edit above it changes nothing; a second one, or one that has gone, fails.

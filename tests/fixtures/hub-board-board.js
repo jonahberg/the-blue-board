@@ -98,6 +98,21 @@ export function ordBoard() {
   };
 }
 
+/**
+ * `ordBoard()` plus three more departures that left on time: six recorded departures, five of them
+ * within the on-time grace, so there are enough for an on-time share wherever one needs five
+ * (hub-health.js `HUB_OTP_MIN_OPERATED`).
+ */
+export function busyOrdBoard() {
+  const board = ordBoard();
+  const more = [
+    makeRow({ ident: 'UA120', sched: cst('08:00'), real: cst('08:05'), text: 'departed', generic: 'departed', dest: 'CLE', destName: 'Cleveland' }),
+    makeRow({ ident: 'UA121', sched: cst('08:30'), real: cst('08:31'), text: 'departed', generic: 'departed', dest: 'STL', destName: 'St. Louis' }),
+    makeRow({ ident: 'UA122', sched: cst('13:00'), real: cst('13:10'), text: 'departed', generic: 'departed', dest: 'MIA', destName: 'Miami' }),
+  ];
+  return { ...board, flights: [...board.flights, ...more], total: board.flights.length + more.length };
+}
+
 /** Tonight's last two departures only — the late-evening case that needs tomorrow's board. */
 export function lateEveningBoard() {
   return {
