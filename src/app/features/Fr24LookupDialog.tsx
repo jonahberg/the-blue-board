@@ -142,7 +142,7 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 
 export default function Fr24LookupDialog() {
-  const { fr24Query, openFr24, announce } = useUi();
+  const { fr24Query, openFr24, announce, selection } = useUi();
   const { fleetDb, fleetByReg } = useFleet();
   const [state, setState] = useState<LookupState>({ phase: 'loading' });
   const [failure, setFailure] = useState<string | null>(null);
@@ -231,11 +231,13 @@ export default function Fr24LookupDialog() {
    * link in the address that names this flight (`?flight=` / `?q=`: a flight alert, the search
    * box; state/deep-links.ts opened this from it) then leaves, so a reload or a copied link does
    * not reopen it. A lookup that fails and closes itself (`fail` above) leaves the link for a
-   * reload to try again.
+   * reload to try again. While the flight sheet is open, the link is the sheet's (its shareable
+   * address, FlightSheet.tsx), even for this same flight: it stays, and the sheet takes `?flight=`
+   * and `?q=` out itself when it closes.
    */
   function closeByVisitor() {
     openFr24(null);
-    if (fr24Query) removeFlightLinkFor(fr24Query);
+    if (fr24Query && !selection) removeFlightLinkFor(fr24Query);
   }
 
   return (

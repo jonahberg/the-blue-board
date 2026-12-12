@@ -21,7 +21,7 @@
  * call when they open.
  */
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -408,6 +408,37 @@ describe('the FR24 lookup', () => {
 
     expect(seen.ui!.fr24Query).toBeNull();
     expect(address()).toBe('/?tab=schedule&flight=UA999#schedule');
+  });
+
+  it('closing a lookup over the open flight sheet for the same flight leaves the sheet’s ?flight= in place', async () => {
+    // The sheet keeps showing a flight after it leaves the live feed (it landed), and the search
+    // palette offers the lookup only for a flight no live row matches: so a lookup for the sheet's
+    // own flight can open over the sheet. `?flight=` is then the sheet's shareable address.
+    data.fr24 = {
+      ...(data.fr24 as Record<string, unknown>),
+      flight: { ...((data.fr24 as { flight: Record<string, unknown> }).flight), flightNumber: 'UA2106', callsign: 'UAL2106' },
+    };
+    mountAt('/#live');
+    act(() => seen.ui!.select({ kind: 'flight', flight: airborne() }));
+    await settle();
+    expect(address()).toBe('/?flight=UA2106#live');
+
+    data.flights = [];
+    act(() => seen.ui!.openFr24('UA2106'));
+    await settle();
+    // The lookup is the dialog (the sheet is a sheet), as in the tail test above.
+    const lookup = await vi.waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
+      if (!el) throw new Error('the lookup has not opened');
+      return el;
+    });
+    fireEvent.click(within(lookup).getByRole('button', { name: /close/i }));
+    await settle();
+
+    expect(seen.ui!.fr24Query).toBeNull();
+    expect(seen.ui!.selection).not.toBeNull();
+    expect(document.querySelector('[data-slot="sheet-content"]')).not.toBeNull();
+    expect(address()).toBe('/?flight=UA2106#live');
   });
 
   it('a followed link that closes no lookup leaves the address alone', async () => {
