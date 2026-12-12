@@ -101,11 +101,15 @@ function makeNetwork(paidAt: number | null) {
     serverHit() {
       server(Date.now());
     },
+    /** Another visitor reads the plain URL through the shared copy (and may refresh it). */
+    edgeHit() {
+      edge('/api/support-status', Date.now());
+    },
   };
 }
 
 type Line = 'open' | 'covered' | 'none';
-type Step = [number, 'open' | 'close' | 'look' | 'peek' | 'tap' | 'back' | 'hide' | 'offline' | 'online' | 'server'];
+type Step = [number, 'open' | 'close' | 'look' | 'peek' | 'tap' | 'back' | 'hide' | 'offline' | 'online' | 'server' | 'edge'];
 type Column = { looks: Line[]; requests: string[] };
 type Timeline = { paidAt: number | null; steps: Step[]; now: Column; live: Column };
 
@@ -196,6 +200,9 @@ async function run(timeline: Timeline) {
       case 'server':
         net.serverHit();
         break;
+      case 'edge':
+        net.edgeHit();
+        break;
     }
   }
   return { looks, requests: net.requests };
@@ -240,31 +247,31 @@ const TIMELINES: Record<string, Timeline> = {
   'About open at 0 s, "Cover today" tapped at 20 s, paid at 90 s, back at 100 s': {
     paidAt: 90,
     steps: [[0, 'open'], [0, 'look'], [20, 'tap'], [100, 'back'], [100, 'look'], [105, 'close'], [150, 'peek'], [250, 'peek'], [310, 'peek'], [399, 'peek']],
-    now: { looks: ['open', 'covered', 'covered', 'covered', 'covered', 'covered'], requests: ['0 plain', '100 fresh'] },
+    now: { looks: ['open', 'covered', 'covered', 'covered', 'covered', 'covered'], requests: ['0 plain', '100 fresh', '310 plain'] },
     live: { looks: ['open', 'open', 'open', 'open', 'covered', 'covered'], requests: ['0 plain', '310 plain'] },
   },
   'a wallet payer: tapped at 20 s, paid at 45 s, back at 55 s': {
     paidAt: 45,
     steps: [[0, 'open'], [0, 'look'], [20, 'tap'], [55, 'back'], [55, 'look'], [60, 'close'], [120, 'peek'], [310, 'peek']],
-    now: { looks: ['open', 'covered', 'covered', 'covered'], requests: ['0 plain', '55 fresh'] },
+    now: { looks: ['open', 'covered', 'covered', 'covered'], requests: ['0 plain', '55 fresh', '310 plain'] },
     live: { looks: ['open', 'open', 'open', 'covered'], requests: ['0 plain', '310 plain'] },
   },
   'a wallet payer whose first read meets the server memo from before the payment (About left open)': {
     paidAt: 45,
     steps: [[0, 'open'], [0, 'look'], [20, 'tap'], [40, 'server'], [55, 'back'], [55, 'look'], [99, 'look'], [100, 'look'], [130, 'close'], [310, 'peek']],
-    now: { looks: ['open', 'open', 'open', 'covered', 'covered'], requests: ['0 plain', '55 fresh', '100 fresh'] },
+    now: { looks: ['open', 'open', 'open', 'covered', 'covered'], requests: ['0 plain', '55 fresh', '100 fresh', '310 plain'] },
     live: { looks: ['open', 'open', 'open', 'open', 'covered'], requests: ['0 plain', '310 plain'] },
   },
   'the same, with About closed before the second read: the next look after 60 s asks again': {
     paidAt: 45,
     steps: [[0, 'open'], [0, 'look'], [20, 'tap'], [40, 'server'], [55, 'back'], [55, 'look'], [60, 'close'], [110, 'peek'], [120, 'peek'], [310, 'peek']],
-    now: { looks: ['open', 'open', 'open', 'covered', 'covered'], requests: ['0 plain', '55 fresh', '120 plain'] },
+    now: { looks: ['open', 'open', 'open', 'covered', 'covered'], requests: ['0 plain', '55 fresh', '120 plain', '310 plain'] },
     live: { looks: ['open', 'open', 'open', 'open', 'covered'], requests: ['0 plain', '310 plain'] },
   },
   'a slow payer: tapped at 20 s, paid at 150 s, back at 160 s': {
     paidAt: 150,
     steps: [[0, 'open'], [0, 'look'], [20, 'tap'], [160, 'back'], [160, 'look'], [165, 'close'], [200, 'peek'], [310, 'peek'], [500, 'peek']],
-    now: { looks: ['open', 'covered', 'covered', 'covered', 'covered'], requests: ['0 plain', '160 fresh', '500 plain'] },
+    now: { looks: ['open', 'covered', 'covered', 'covered', 'covered'], requests: ['0 plain', '160 fresh', '310 plain'] },
     live: { looks: ['open', 'open', 'open', 'covered', 'covered'], requests: ['0 plain', '310 plain'] },
   },
   'a visitor who never taps, and leaves and comes back ten times': {
@@ -284,6 +291,18 @@ const TIMELINES: Record<string, Timeline> = {
     steps: [[0, 'open'], [0, 'look'], [10, 'close'], [200, 'offline'], [310, 'peek'], [320, 'online'], [330, 'peek'], [400, 'peek']],
     now: { looks: ['open', 'open', 'open', 'open'], requests: ['0 plain', '310 plain', '330 plain'] },
     live: { looks: ['open', 'none', 'none', 'none'], requests: ['0 plain', '310 plain'] },
+  },
+  'other visitors move the shared copy: a look where the live code reads again reads too': {
+    // Both reads after the tap come before the payment (280 s). At 290 s a look takes the shared
+    // copy, served stale from before the payment; at 310 s the live code reads again and gets the
+    // copy another visitor refreshed at 295 s, so this code must read there as well.
+    paidAt: 280,
+    steps: [
+      [0, 'open'], [0, 'look'], [20, 'tap'], [30, 'back'], [30, 'look'], [75, 'look'], [100, 'hide'],
+      [230, 'edge'], [285, 'back'], [286, 'close'], [290, 'peek'], [295, 'edge'], [310, 'peek'], [400, 'peek'],
+    ],
+    now: { looks: ['open', 'open', 'open', 'open', 'covered', 'covered'], requests: ['0 plain', '30 fresh', '75 fresh', '290 plain', '310 plain'] },
+    live: { looks: ['open', 'open', 'open', 'open', 'covered', 'covered'], requests: ['0 plain', '310 plain'] },
   },
 };
 

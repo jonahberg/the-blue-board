@@ -22,6 +22,9 @@
  *     visible; then no more: at most two extra requests a tap, no repeating timer;
  *   - an answer that still shows today open is kept for 60 s, not five minutes, so reopening a
  *     surface asks again.
+ * Whatever is kept, a look at a moment the plain five-minute rule would read again reads too, so
+ * nothing shown is ever older than that rule alone would show (other visitors keep the CDN's copy
+ * moving, and a 60 s keep could otherwise straddle the moment the plain rule takes a newer one).
  * The tap is kept in session storage too, so a trip to the payment page in the same tab keeps it.
  * A visitor who never taps one gets exactly the five-minute behaviour above.
  */
@@ -75,6 +78,13 @@ let recheck: ReturnType<typeof setTimeout> | null = null;
 let watching = false;
 /** One per surface showing the status now: hands it an answer read after a tap. */
 const showing = new Set<(value: SupportStatus) => void>();
+/**
+ * When the plain five-minute rule last read (the moment its answer came in). A look at a moment
+ * that rule would read again always reads, even inside a 60 s keep after a tap: what shows is then
+ * never older than the plain rule alone would show, and that rule's reads are the only plain reads
+ * a visitor who never taps makes.
+ */
+let ruleAt: number | null = null;
 
 /** What a payment can change, to tell whether an answer differs from the one held at the tap. */
 function fingerprint(value: SupportStatus | undefined): string | null {
@@ -91,8 +101,9 @@ function holdFor(value: SupportStatus, now: number): number {
 }
 
 /** Take one answer in: a good one is kept; a failed one leaves a good earlier one in place. */
-function settle(json: unknown): SupportStatus {
+function settle(json: unknown, forRule: boolean): SupportStatus {
   const now = Date.now();
+  if (forRule) ruleAt = now;
   const value = parseSupportStatus(json, now) as SupportStatus;
   if (value.configured) {
     kept = { at: now, holdMs: holdFor(value, now), value, json };
@@ -104,11 +115,17 @@ function settle(json: unknown): SupportStatus {
   return value;
 }
 
-function read(url: string): Promise<SupportStatus> {
+function read(url: string, forRule: boolean): Promise<SupportStatus> {
   return fetch(url, { headers: { Accept: 'application/json' } })
     .then((res) => (res.ok ? res.json() : null))
     .catch(() => null)
-    .then(settle);
+    .then((json) => settle(json, forRule));
+}
+
+/** A read already under way stands in for the five-minute rule's read at this moment. */
+function markRule(value: SupportStatus): SupportStatus {
+  ruleAt = Date.now();
+  return value;
 }
 
 function saveTap(): void {
@@ -139,11 +156,11 @@ function restoreTap(now: number): void {
 }
 
 /** The read after a tap: a query the CDN has never seen, so not its copy from before the tap. */
-function readAfterTap(): Promise<SupportStatus> {
+function readAfterTap(forRule = false): Promise<SupportStatus> {
   const current = tap as Tap;
   current.reads += 1;
   saveTap();
-  const request = read(`${STATUS_URL}?after=${current.at}&read=${current.reads}`)
+  const request = read(`${STATUS_URL}?after=${current.at}&read=${current.reads}`, forRule)
     .then((value) => {
       for (const show of [...showing]) show(value);
       const unchanged =
@@ -202,11 +219,12 @@ function watchForTaps(): void {
 /** The status, from what is kept or one shared request. Never rejects. */
 export function loadSupportStatus(now: number = Date.now()): Promise<SupportStatus> {
   watchForTaps();
-  if (tapRead) return tapRead;
-  if (readOwed(now)) return readAfterTap();
-  if (kept && now - kept.at < kept.holdMs) return Promise.resolve(kept.value);
-  if (inFlight) return inFlight;
-  inFlight = read(STATUS_URL).finally(() => {
+  const ruleDue = ruleAt === null || now - ruleAt >= SUPPORT_STATUS_TTL_MS;
+  if (tapRead) return ruleDue ? tapRead.then(markRule) : tapRead;
+  if (readOwed(now)) return readAfterTap(ruleDue);
+  if (!ruleDue && kept && now - kept.at < kept.holdMs) return Promise.resolve(kept.value);
+  if (inFlight) return ruleDue ? inFlight.then(markRule) : inFlight;
+  inFlight = read(STATUS_URL, ruleDue).finally(() => {
     inFlight = null;
   });
   return inFlight;
@@ -216,6 +234,7 @@ export function loadSupportStatus(now: number = Date.now()): Promise<SupportStat
 export function resetSupportStatus(): void {
   kept = null;
   inFlight = null;
+  ruleAt = null;
   tap = null;
   tapRead = null;
   if (recheck) clearTimeout(recheck);
