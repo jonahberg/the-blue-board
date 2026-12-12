@@ -1294,7 +1294,10 @@ function faaActiveFact(code, p, { isHub, nowMs, asOfMs }) {
     // A delay program, or delays starting at 45 minutes or more, at a United hub (ops-health.js
     // faaItemImpairsHub, the test networkStatus applies to the same /api/faa entry).
     ...(isHub && faaItemImpairsHub(p) ? { impairs: code } : {}),
-    material: `${suffix}:${endMs ? round(endMs / 60000, 15) : 'open'}:${cause || ''}:${avg ? round(avg, 15) : ''}${endDay ? `:${endDay}` : ''}`,
+    // ":ended" once the listed end time has passed, when the text drops "until …" (Dec 2026: the cron
+    // reused a brief still saying "until 8:30 PM ET" for up to an hour). A true/false, never a clock
+    // value, so the key moves once at the end time and holds still on every run before and after.
+    material: `${suffix}:${endMs ? round(endMs / 60000, 15) : 'open'}:${cause || ''}:${avg ? round(avg, 15) : ''}${endDay ? `:${endDay}` : ''}${endMs !== null && endMs <= nowMs ? ':ended' : ''}`,
   };
 }
 

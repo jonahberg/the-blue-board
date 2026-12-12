@@ -403,6 +403,35 @@ describe('materialKey (change detection)', () => {
     expect(materialKey([fact('x', '')])).not.toBe(materialKey([]));
   });
 
+  // Dec 2026: Newark's ground stop listed until 8:30 PM ET. Once that time passed the fact's text lost
+  // "until 8:30 PM ET" but the key did not move, so the cron kept the old brief, still saying it, for
+  // up to an hour under "Facts unchanged".
+  it('moves once when a program’s listed end time passes, and holds still before and after', () => {
+    const fx = fixture('hub-ground-stop');
+    const base = Date.parse(fx.nowIso);
+    const end = Date.parse('2026-07-15T00:30:00Z'); // the EWR ground stop's endTime, 8:30 PM ET
+    // The same payload re-read at each run: boards, as-of times and observations move with the clock.
+    const run = (minutes) => {
+      const nowMs = end + minutes * 60_000;
+      const shiftS = Math.round((nowMs - base) / 1000);
+      const s = structuredClone(fx.sources);
+      for (const m of Object.values(s.irops.hubMetrics)) m.generatedAt += shiftS;
+      for (const k of Object.keys(s.asOf)) s.asOf[k] += nowMs - base;
+      for (const r of s.metar || []) if (r.obsTime) r.obsTime += shiftS;
+      const { facts } = buildBriefFacts(s, { nowMs });
+      return { key: materialKey(facts), gs: facts.find((f) => f.id === 'faa.active.EWR.gs') };
+    };
+    const [m10, m1, p5, p20, p45] = [-10, -1, 5, 20, 45].map(run);
+    expect(m10.gs.statement).toMatch(/until 8:30 PM ET/);
+    expect(p5.gs.statement).not.toMatch(/until/);
+    expect(m1.key).toBe(m10.key);
+    expect(p5.key).not.toBe(m1.key);
+    expect(p20.key).toBe(p5.key);
+    expect(p45.key).toBe(p5.key);
+    // Only the true/false "end passed" joins the key: no clock value, so it is still stable run to run.
+    expect(p5.gs.material).toBe(`${m1.gs.material}:ended`);
+  });
+
   // The ten briefs of Nov 11 2026 were all rewritten for noise. Each case below is one of the
   // fact-by-fact differences that triggered a rewrite, replayed against that morning's scenario.
   const MORNING = fixture('sfo-gdp-morning');
