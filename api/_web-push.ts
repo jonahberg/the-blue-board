@@ -39,6 +39,16 @@ export function ensureVapidConfigured(): boolean {
   return true;
 }
 
+/**
+ * The most one send may take, so one push service that takes the connection and never answers
+ * cannot use up the cron run's time (sends are made one after another). Passed to web-push as its
+ * own `timeout` option (milliseconds; web-push 3.6 destroys the request when the socket has been
+ * idle this long), and also kept as a cap on the whole send, since a socket timeout is not a limit
+ * on an answer that keeps trickling in. A send that runs out of time is reported as no answer
+ * (stage 'network'): a passing failure, retried on a later run.
+ */
+export const PUSH_SEND_TIMEOUT_MS = 10_000;
+
 export interface PushTarget {
   endpoint: string;
   keys: { p256dh: string; auth: string };
@@ -78,17 +88,28 @@ export async function sendPush(target: PushTarget, payload: object): Promise<Pus
   }
   const subscription = { endpoint: target.endpoint, keys: target.keys };
   const body = JSON.stringify(payload);
-  const options = { TTL: 3600 };
+  const options = { TTL: 3600, timeout: PUSH_SEND_TIMEOUT_MS };
   try {
     webpush.generateRequestDetails(subscription, body, options);
   } catch {
     return { ok: false, statusCode: 0, gone: false, stage: 'message' };
   }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const outOfTime = new Promise<PushSendResult>((resolve) => {
+    timer = setTimeout(() => resolve({ ok: false, statusCode: 0, gone: false, stage: 'network' }), PUSH_SEND_TIMEOUT_MS);
+  });
+  const send = (async (): Promise<PushSendResult> => {
+    try {
+      const res = await webpush.sendNotification(subscription, body, options);
+      return { ok: true, statusCode: res.statusCode || 201, gone: false };
+    } catch (e: any) {
+      const statusCode = Number(e?.statusCode) || 0;
+      return { ok: false, statusCode, gone: statusCode === 404 || statusCode === 410, stage: statusCode ? 'response' : 'network' };
+    }
+  })();
   try {
-    const res = await webpush.sendNotification(subscription, body, options);
-    return { ok: true, statusCode: res.statusCode || 201, gone: false };
-  } catch (e: any) {
-    const statusCode = Number(e?.statusCode) || 0;
-    return { ok: false, statusCode, gone: statusCode === 404 || statusCode === 410, stage: statusCode ? 'response' : 'network' };
+    return await Promise.race([send, outOfTime]);
+  } finally {
+    clearTimeout(timer);
   }
 }

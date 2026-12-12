@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pushFailureKind } from '../src/lib/push-failure.js';
+
 // Mock the web-push transport. resetModules() before each test gives a fresh _web-push module
 // (its vapidReady memo starts false) and fresh mock fns, so the memo behaviour is testable.
 vi.mock('web-push', () => ({
@@ -36,6 +38,12 @@ describe('_web-push', () => {
   });
 
   describe('sendPush', () => {
+    it('runs against a stubbed library: no test in this file can reach a push service', async () => {
+      const { webpush } = await load();
+      expect(vi.isMockFunction(webpush.sendNotification)).toBe(true);
+      expect(vi.isMockFunction(webpush.generateRequestDetails)).toBe(true);
+    });
+
     it('maps a resolved send to ok:true / gone:false with the returned statusCode', async () => {
       const { webpush, sendPush } = await load();
       webpush.sendNotification.mockResolvedValue({ statusCode: 201 });
@@ -79,14 +87,55 @@ describe('_web-push', () => {
       expect(r).toEqual({ ok: false, statusCode: 0, gone: false, stage: 'network' });
     });
 
-    it('sends with TTL:3600 and the JSON-stringified payload', async () => {
-      const { webpush, sendPush } = await load();
+    it('sends with TTL:3600, the time limit, and the JSON-stringified payload', async () => {
+      const { webpush, sendPush, PUSH_SEND_TIMEOUT_MS } = await load();
       webpush.sendNotification.mockResolvedValue({ statusCode: 201 });
       await sendPush(TARGET, { title: 'hi' });
       const [sub, body, opts] = webpush.sendNotification.mock.calls[0];
       expect(sub).toEqual({ endpoint: TARGET.endpoint, keys: TARGET.keys });
       expect(body).toBe(JSON.stringify({ title: 'hi' }));
-      expect(opts).toEqual({ TTL: 3600 });
+      // web-push's own `timeout` option, in milliseconds (its socket timeout).
+      expect(PUSH_SEND_TIMEOUT_MS).toBe(10_000);
+      expect(opts).toEqual({ TTL: 3600, timeout: 10_000 });
+    });
+
+    describe('a send that never answers', () => {
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('is a passing failure (no answer) once the time limit has passed, and not before', async () => {
+        vi.useFakeTimers();
+        const { webpush, sendPush } = await load();
+        webpush.sendNotification.mockReturnValue(new Promise(() => {}));
+        let result = null;
+        const pending = sendPush(TARGET, { title: 'hi' }).then((r) => (result = r));
+        await vi.advanceTimersByTimeAsync(9_999);
+        expect(result).toBeNull();
+        await vi.advanceTimersByTimeAsync(1);
+        await pending;
+        expect(result).toEqual({ ok: false, statusCode: 0, gone: false, stage: 'network' });
+        expect(pushFailureKind(result)).toBe('passing');
+      });
+
+      it('leaves no timer running once a send has answered', async () => {
+        vi.useFakeTimers();
+        const { webpush, sendPush } = await load();
+        webpush.sendNotification.mockResolvedValue({ statusCode: 201 });
+        await sendPush(TARGET, { title: 'hi' });
+        expect(vi.getTimerCount()).toBe(0);
+        webpush.sendNotification.mockRejectedValue({ statusCode: 503 });
+        await sendPush(TARGET, { title: 'hi' });
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it('the library\'s own socket timeout (an error with no status) is a passing failure too', async () => {
+        const { webpush, sendPush } = await load();
+        webpush.sendNotification.mockRejectedValue(new Error('Socket timeout'));
+        const result = await sendPush(TARGET, {});
+        expect(result).toEqual({ ok: false, statusCode: 0, gone: false, stage: 'network' });
+        expect(pushFailureKind(result)).toBe('passing');
+      });
     });
   });
 
@@ -113,6 +162,9 @@ describe('_web-push', () => {
       expect(() => real.generateRequestDetails(TARGET, '{}', { TTL: 3600 })).toThrow();
       const browserKeys = { p256dh: 'BMWcF7k1arE71wezaMtqjheBnFOxQ_YiCDyt9CqZRUFH16079LpZceZAugI4hCnUg3obKMyDKR3GshIlBecZL44', auth: 'GprpD0yhqVknedteClnKOA' };
       expect(() => real.generateRequestDetails({ endpoint: TARGET.endpoint, keys: browserKeys }, '{}', { TTL: 3600 })).not.toThrow();
+      // The installed library takes `timeout` by that name (an unknown option would throw) and keeps it.
+      const details = real.generateRequestDetails({ endpoint: TARGET.endpoint, keys: browserKeys }, '{}', { TTL: 3600, timeout: 10_000 });
+      expect(details.timeout).toBe(10_000);
     });
   });
 
