@@ -555,6 +555,21 @@ const FAA_UPSTREAM_TIMEOUT_MS = 8000;
 let lastGoodFaa: { airports: FAAAirport[]; at: number } | null = null;
 
 /**
+ * How long this server answers a failure again, without asking the FAA, after both sources failed with
+ * no recent good answer to serve (Dec 2026). That state used to answer a 200 the edge kept for 60
+ * seconds; its truthful error is not kept at the edge, so this is the limit instead: one pair of FAA
+ * requests and one logged error per window. A success clears it.
+ */
+export const FAA_FAILURE_HOLD_MS = 30 * 1000;
+let heldFailure: { status: 502 | 504; at: number } | null = null;
+
+/** The error answer for a failure: a 504 for a timeout, else a 502. */
+function failureAnswer(res: VercelResponse, status: 502 | 504) {
+  if (status === 504) return res.status(504).json({ error: 'Upstream timeout' });
+  return res.status(502).json({ error: 'Upstream service unavailable' });
+}
+
+/**
  * Test helper: clear the JSON-failure backoff and the last good answer. Without it, a test that
  * makes the JSON source fail leaves the next test skipping JSON for XML it never mocked — the suite
  * passed only in file order. Production never calls this.
@@ -563,6 +578,7 @@ export function __resetFaaHandlerForTests(): void {
   jsonFailCount = 0;
   lastJsonFailTime = 0;
   lastGoodFaa = null;
+  heldFailure = null;
   __resetFaaLastGoodForTests();
 }
 
@@ -592,6 +608,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (isRateLimited(req)) {
     return res.status(429).json({ error: 'Rate limited — try again shortly' });
   }
+
+  // Within FAA_FAILURE_HOLD_MS of a failure with nothing to serve: the same answer, already logged.
+  if (heldFailure && Date.now() - heldFailure.at < FAA_FAILURE_HOLD_MS) return failureAnswer(res, heldFailure.status);
 
   let airports: FAAAirport[] | null = null;
   // Set when neither source produced a usable answer. A 200 that cannot be believed (an empty body,
@@ -652,6 +671,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (airports) {
     const at = Date.now();
     lastGoodFaa = { airports, at };
+    heldFailure = null;
     // After the answer, never in front of it; at most once a minute per server.
     const stored = storeFaaAnswer(airports, at);
     if (stored) waitUntil(stored);
@@ -686,9 +706,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   // Past here the request genuinely fails: these are the entries the error feed should count.
+  // Logged once per FAA_FAILURE_HOLD_MS: the requests answered from the hold are the same failure.
   console.error(`FAA upstream unavailable (${detail}); no last-known-good answer to serve`);
-  if (failure?.status === 504) return res.status(504).json({ error: 'Upstream timeout' });
-  return res.status(502).json({ error: 'Upstream service unavailable' });
+  const status = failure?.status === 504 ? 504 : 502;
+  heldFailure = { status, at: Date.now() };
+  return failureAnswer(res, status);
 }
 
 /** Normalize a value to an array (handles undefined, single object, or array) */

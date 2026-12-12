@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
-import handler, { __resetFaaHandlerForTests } from '../api/faa.js';
+import handler, { FAA_FAILURE_HOLD_MS, __resetFaaHandlerForTests } from '../api/faa.js';
 import { __resetRateLimitersForTests } from '../api/_rate-limit.js';
 
 // Captured upstream shapes (nasstatus.faa.gov) — these fixtures model the rich JSON and the XML
@@ -612,5 +612,78 @@ describe('FAA handler — last-known-good when both sources fail', () => {
       expect(again.body[0].airportCode).toBe('EWR');
       expect(again.headers['X-BB-FAA-Stale']).toBe('120');
     }
+  });
+});
+
+// Dec 12 2026 review: with both sources failing and no recent good answer, the truthful 502 replaced a
+// 200 the edge kept for 60 seconds. A limit keeps the 502 without asking the FAA on every request: for
+// FAA_FAILURE_HOLD_MS after such a failure this server answers the same way, and logs it once.
+describe('FAA handler — after both sources fail with nothing to serve', () => {
+  const T0 = new Date('2026-12-12T21:10:00Z');
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    __resetFaaHandlerForTests();
+    __resetRateLimitersForTests();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const at = (ms) => vi.setSystemTime(new Date(T0.getTime() + ms));
+  async function serve() {
+    const res = createRes();
+    await handler(makeReq(), res);
+    return res;
+  }
+
+  it('is 30 seconds', () => {
+    expect(FAA_FAILURE_HOLD_MS).toBe(30_000);
+  });
+
+  it('ten requests inside the window: one pair of upstream requests, one error logged, the same 502 each time', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 503 });
+    for (let i = 0; i < 10; i++) {
+      at(i * 3000); // 0 s to 27 s
+      const res = await serve();
+      expect(res.statusCode).toBe(502);
+      expect(res.body).toEqual({ error: 'Upstream service unavailable' });
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(2); // the JSON source, then the XML one, once
+    expect(console.error).toHaveBeenCalledTimes(1);
+
+    // After the window the FAA is asked again, and a new failure is logged again.
+    at(FAA_FAILURE_HOLD_MS + 1000);
+    const again = await serve();
+    expect(again.statusCode).toBe(502);
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    expect(console.error).toHaveBeenCalledTimes(2);
+  });
+
+  it('a timeout is held as the 504 it was', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    expect((await serve()).statusCode).toBe(504);
+    at(10_000);
+    const held = await serve();
+    expect(held.statusCode).toBe(504);
+    expect(held.body).toEqual({ error: 'Upstream timeout' });
+    expect(fetchSpy).toHaveBeenCalledTimes(2); // both sources, on the first request only
+    expect(console.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('a success after the window clears it: the next failure serves that answer, marked stale', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 503 });
+    expect((await serve()).statusCode).toBe(502);
+    at(FAA_FAILURE_HOLD_MS + 1000);
+    fetchSpy.mockResolvedValue(mockJsonResponse([{ airportId: 'EWR', groundDelay: { impactingCondition: 'other', avgDelay: 38 } }]));
+    const fresh = await serve();
+    expect(fresh.statusCode).toBe(200);
+    at(FAA_FAILURE_HOLD_MS + 6000);
+    fetchSpy.mockResolvedValue({ ok: false, status: 503 });
+    const stale = await serve();
+    expect(stale.statusCode).toBe(200);
+    expect(stale.body[0].airportCode).toBe('EWR');
+    expect(stale.headers['X-BB-FAA-Stale']).toBe('5');
   });
 });
