@@ -13,8 +13,9 @@ import { starlinkExpressCounts, starlinkFleetSharePct } from '../src/lib/starlin
 /** Every Starlink share phrase a hub page can carry: "24% of the fleet", "~37% of the combined fleet". */
 const SHARE_RE = /(\d+)% of the (?:combined )?fleet/g;
 
+/** A hub page's prose. Its visible FAQ is part of it, and the FAQ search data is read from that. */
 function hubText(hub) {
-  return [hub.contentHtml ?? '', ...(hub.faqSchema ?? []).map((f) => f.answer ?? '')].join('\n');
+  return hub.contentHtml ?? '';
 }
 
 describe('build-time Starlink fleet share', () => {

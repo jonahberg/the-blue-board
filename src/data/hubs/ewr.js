@@ -12,32 +12,6 @@ export const ewr = {
   "twitterTitle": "United Newark (EWR) Hub — Live Delays & On-Time",
   "twitterDescription": "Delay-risk scores, cancellations, on-time performance at United's East Coast gateway. Plus the next departures.",
   "breadcrumbName": "EWR — Newark",
-  "faqSchema": [
-    {
-      "question": "Is United Airlines delayed at EWR today?",
-      "answer": "The Blue Board tracks every United Airlines flight at Newark Liberty in real time. The departures board near the top of this page lists the next United departures with their delays, plus today's on-time share and cancellations, and says what time its data is from. For flight-level detail, open EWR on The Blue Board, where the live map updates every 30 seconds."
-    },
-    {
-      "question": "What terminal is United Airlines at Newark?",
-      "answer": "United Airlines operates primarily from Terminal C at Newark Liberty International Airport, with additional flights from the new Terminal A which opened in 2023. United Club lounges are located in Terminal C. Terminal C is United's dedicated terminal with over 70 gates."
-    },
-    {
-      "question": "How many United flights depart from EWR daily?",
-      "answer": "United operates roughly 350–400 daily departures from Newark Liberty under the current FAA schedule caps, making it United's primary East Coast hub. EWR is the only United hub in the New York metropolitan area and a major transatlantic gateway. The schedule is reduced from prior years because the FAA has capped EWR at 72 total operations per hour (36 arrivals + 36 departures) through October 30, 2027."
-    },
-    {
-      "question": "Which United planes at EWR have Starlink WiFi?",
-      "answer": `Starlink satellite WiFi is free for all MileagePlus members, gate to gate. ${STARLINK_EQUIPPED_LABEL} United aircraft were equipped as of ${STARLINK_AS_OF} (about ${STARLINK_FLEET_SHARE_PCT}% of the combined fleet). The rollout began with United Express regional jets — Embraer 175s from May 2025 — and over half the regional fleet is now equipped. Newark is central to the story: the first mainline Starlink aircraft, a Boeing 737-800, flew its first passenger service out of EWR on October 15, 2025 (flight UA2940 to Houston), and the first Starlink widebody entered EWR–London Heathrow service on June 22, 2026. Check The Blue Board's Fleet tab to see whether your specific tail number is equipped.`
-    },
-    {
-      "question": "Why is Newark (EWR) so capped and delay-prone right now?",
-      "answer": "In spring 2025, the Philadelphia TRACON facility that controls EWR arrivals suffered a series of radar and radio outages — including a roughly 90-second total loss of radar and radio on April 28, 2025 — that, combined with chronic air traffic controller staffing shortages, threw Newark operations into crisis. United proactively cut about 35 daily roundtrips from May 2025, and the FAA capped EWR at 72 total operations per hour (36 arrivals + 36 departures). Those caps have been extended through October 30, 2027. Runway 4L/22R rehabilitation work compounded the 2025 delays. This ATC staffing and capacity constraint — not just weather and shared NYC airspace — is now the structural reason EWR is delay-prone."
-    },
-    {
-      "question": "What causes the most delays at EWR for United?",
-      "answer": "Newark Liberty is consistently the most delay-prone major airport in the United States. The biggest structural factor now is air traffic control: 2025 radar and radio outages at the Philadelphia TRACON plus controller staffing shortages led the FAA to cap EWR at 72 operations per hour (36 arrivals + 36 departures) through October 30, 2027. On top of that, its close proximity to JFK and LaGuardia creates shared airspace congestion, three intersecting runways limit capacity, and any weather — thunderstorms, fog, wind, snow — immediately triggers ground delay programs. EWR delays ripple across United's entire network. The Blue Board's rule-based delay risk score weighs weather, FAA programs, hub performance, and inbound aircraft to predict delays before they happen, with an AI-written explanation of what is driving it."
-    }
-  ],
   "airportSchema": {
     "name": "Newark Liberty International Airport",
     "iataCode": "EWR",

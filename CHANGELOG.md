@@ -4,6 +4,24 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.17] - 2026-12-12
+
+**Wording that was no longer true is corrected: the radio story, a few fleet and hub dates, and the hub pages' FAQ search data.**
+
+### Fixed
+- **The Ground Stop Radio story no longer promises a tape that is gone.** The companion page removed its transcripts and audio on December 12, 2026, as its data provider's terms require, and now keeps a written summary. The story's headline, summary, search description and body say so, and the story is marked as updated. The dashboard's news banner prints the new headline.
+- **Fleet and hub pages no longer describe past dates as still to come.** The A321XLR's first transatlantic flights (December 1, 2026), Dulles Concourse E's opening (November 10, 2026) and O'Hare Concourse E's groundbreaking (November 17, 2026) are written in the past tense. Dates that could not be confirmed as having happened are written as what was scheduled.
+- **Each hub page's FAQ search data is now exactly the FAQ the page shows.** The two had drifted: seven pages published a question the page never showed, and all nine worded questions or answers differently from the page. The search data is now built from the visible FAQ (`hubFaqEntries` in `src/lib/hub-content.js`), and a test compares the two on every built hub page.
+- **Narita and Guam: the "Is United delayed today?" answer points to the departures board on the page,** instead of a dashboard tab under a name the tab does not have.
+
+## [1.37.16] - 2026-12-12
+
+**A donor's name now shows on the day their gift covers.**
+
+### Fixed
+- **A gift that covers a full day is shown under its donor's name.** The support page says a name added at checkout shows on the day you cover. Each day used to be paid from the oldest money first, so once an earlier gift had left a few dollars over, the next full-day gift read "2 supporters" instead of its donor's name, and so did every full-day gift after it. A gift's own money now pays for its own days first. Older leftover money waits until leftovers add up to a day, and that day still reads "N supporters".
+- **Which days are covered does not change.** For any history of gifts the same dates are covered, the same number of them, with the same amount left over. Only whose name is on a day can differ (`allocateDays` in `src/lib/cover-a-day.js`).
+
 ## [1.37.13] - 2026-12-10
 
 **The email pop-up no longer opens by itself. It is now a one-line strip under the board.**

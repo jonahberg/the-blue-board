@@ -1,7 +1,8 @@
 /**
  * "Cover a day" (Nov 2026): $17 covers a day. A payment covers the day it is
  * made (its US Central date) or, if that day is taken, the next open day after it, never a day
- * before it; leftovers pool across payments, oldest money first, and carry across month ends.
+ * before it; leftovers pool across payments and carry across month ends. A payment pays for its
+ * own days while it has a full $17 of its own; a day it cannot pay alone takes oldest money first.
  * These pin the allocation, the time-zone edges, refunds, and every sentence and button label the
  * strip, the About section and the menu can show.
  */
@@ -21,6 +22,7 @@ import {
   addDays,
   allocateDays,
   calendarCells,
+  compareArrival,
   aboutCoverLines,
   aboutLadder,
   amountDaysPhrase,
@@ -680,5 +682,221 @@ describe('calendarCells and coverageRuns', () => {
       ['Nov 8', 'a supporter'],
       ['Nov 9', 'a supporter'],
     ]);
+  });
+});
+
+describe("a payment's own money pays for its own day first (Dec 2026)", () => {
+  // Until Dec 2026 every day was paid oldest money first, so once a gift that is not a multiple of
+  // $17 left money over, the next named $17 was paid partly with it and read "2 supporters".
+  const NOV12 = Date.parse('2026-11-12T18:00:00Z');
+  const entries = (allocation) => keys(allocation).map((key) => [key, by(allocation, key)]);
+
+  it('a named $17 after an unnamed $10 reads by its own name, and the $10 waits in the pool', () => {
+    const ten = pay(10, at(1));
+    const dana = pay(17, at(12), { display_name: 'Dana R.' });
+    const a = allocateDays([ten, dana]);
+    expect(entries(a)).toEqual([['2026-11-12', [dana]]]);
+    expect(a.poolCents).toBe(1000);
+    const s = status([ten, dana], NOV12);
+    expect(s.days).toEqual([{ day: 12, by: 'Dana R.' }]);
+    expect(todayLine(s)).toBe('Today is covered by Dana R.');
+    expect(coverButtonLabel(s)).toBe('Cover tomorrow · $17');
+  });
+
+  it('two named $17 gifts the same day after a leftover each read by their own name: today, then the next open day', () => {
+    const ten = pay(10, at(1));
+    const dana = pay(17, '2026-11-12T15:00:00Z', { display_name: 'Dana R.' });
+    const kim = pay(17, '2026-11-12T16:00:00Z', { display_name: 'Kim' });
+    const a = allocateDays([ten, dana, kim]);
+    expect(entries(a)).toEqual([
+      ['2026-11-12', [dana]],
+      ['2026-11-13', [kim]],
+    ]);
+    expect(status([ten, dana, kim], NOV12).days).toEqual([
+      { day: 12, by: 'Dana R.' },
+      { day: 13, by: 'Kim' },
+    ]);
+  });
+
+  it('leftovers still add up: two $10 gifts make a day for "2 supporters", oldest money first', () => {
+    const first = pay(10, at(1));
+    const second = pay(10, at(3));
+    const a = allocateDays([first, second]);
+    expect(entries(a)).toEqual([['2026-11-03', [first, second]]]);
+    expect(coveredByLabel(by(a, '2026-11-03'))).toBe('2 supporters');
+    expect(a.poolCents).toBe(300);
+  });
+
+  it('a day that needs leftovers lists only the people whose money paid for it', () => {
+    const first = pay(10, at(1));
+    const dana = pay(17, at(2), { display_name: 'Dana R.' });
+    const last = pay(10, at(3));
+    const a = allocateDays([first, dana, last]);
+    expect(entries(a)).toEqual([
+      ['2026-11-02', [dana]],
+      ['2026-11-03', [first, last]],
+    ]);
+    expect(a.poolCents).toBe(300);
+  });
+
+  it('a $51 gift after a leftover covers three days in a row under its name', () => {
+    const ten = pay(10, at(1));
+    const ana = pay(51, at(5), { display_name: 'Ana' });
+    const a = allocateDays([ten, ana]);
+    expect(entries(a)).toEqual([
+      ['2026-11-05', [ana]],
+      ['2026-11-06', [ana]],
+      ['2026-11-07', [ana]],
+    ]);
+    expect(a.poolCents).toBe(1000);
+    expect(coverageRuns(status([ten, ana])).map((r) => [r.text, r.by])).toEqual([['Nov 5–7', 'Ana']]);
+  });
+
+  it('a $30 gift after a leftover: its own day, then a day it shares with the leftover', () => {
+    const ten = pay(10, at(1));
+    const lee = pay(30, at(5), { display_name: 'Lee' });
+    const a = allocateDays([ten, lee]);
+    expect(entries(a)).toEqual([
+      ['2026-11-05', [lee]],
+      ['2026-11-06', [ten, lee]],
+    ]);
+    expect(a.poolCents).toBe(600);
+  });
+
+  it('a history of exact $17 multiples is laid out as before: same days, same names', () => {
+    const dana = pay(17, at(2), { display_name: 'Dana R.' });
+    const kim = pay(34, '2026-11-02T18:00:00Z', { display_name: 'Kim' });
+    const lee = pay(17, at(3), { display_name: 'Lee' });
+    const a = allocateDays([lee, kim, dana]);
+    expect(entries(a)).toEqual([
+      ['2026-11-02', [dana]],
+      ['2026-11-03', [kim]],
+      ['2026-11-04', [kim]],
+      ['2026-11-05', [lee]],
+    ]);
+    expect(a.poolCents).toBe(0);
+    expect(status([dana, kim, lee]).days.map((d) => d.by)).toEqual(['Dana R.', 'Kim', 'Kim', 'Lee']);
+  });
+
+  it('a partly refunded gift counts what remains: its leftover waits, then still helps cover a day', () => {
+    const part = pay(30, at(1), { amount_refunded_cents: 2000 });
+    const dana = pay(17, at(5), { display_name: 'Dana R.' });
+    const seven = pay(7, at(6));
+    const a = allocateDays([part, dana, seven]);
+    expect(entries(a)).toEqual([
+      ['2026-11-05', [dana]],
+      ['2026-11-06', [part, seven]],
+    ]);
+    expect(status([part, dana, seven]).days).toEqual([
+      { day: 5, by: 'Dana R.' },
+      { day: 6, by: '2 supporters' },
+    ]);
+  });
+
+  it('a fully refunded gift leaves nothing over', () => {
+    const gone = pay(10, at(1), { refunded: true, amount_refunded_cents: 1000 });
+    const kim = pay(17, at(5), { display_name: 'Kim' });
+    const a = allocateDays([gone, kim]);
+    expect(entries(a)).toEqual([['2026-11-05', [kim]]]);
+    expect(a.poolCents).toBe(0);
+  });
+
+  it('a hidden name after a leftover reads "a supporter", and a hidden leftover does not touch the next name', () => {
+    expect(status([pay(10, at(1)), pay(17, at(5), { display_name: 'Lee', hidden: true })]).days).toEqual([{ day: 5, by: 'a supporter' }]);
+    expect(status([pay(10, at(1), { display_name: 'Lee', hidden: true }), pay(17, at(5), { display_name: 'Dana R.' })]).days).toEqual([
+      { day: 5, by: 'Dana R.' },
+    ]);
+  });
+
+  it('money in other currencies still counts for nothing', () => {
+    const rows = [pay(10, at(1), { currency: 'eur' }), pay(17, at(5), { display_name: 'Dana R.' }), pay(7, at(6))];
+    expect(status(rows).days).toEqual([{ day: 5, by: 'Dana R.' }]);
+  });
+});
+
+describe('whose money pays a day never changes which days are covered (generated histories)', () => {
+  /** A small seeded generator (mulberry32), so every run sees the same histories. */
+  function seeded(seed) {
+    let t = seed >>> 0;
+    return () => {
+      t = (t + 0x6d2b79f5) >>> 0;
+      let r = Math.imul(t ^ (t >>> 15), 1 | t);
+      r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /**
+   * The days the rule covers, from the amounts alone: the calendar half of allocateDays (a running
+   * total, and the first open day on or after each payment's date), with the payment whose arrival
+   * covered each day. Whose money pays a day is no part of it.
+   */
+  function referenceDays(rows) {
+    const covered = new Map();
+    let available = 0;
+    for (const row of rows.filter((r) => netCents(r) > 0).sort(compareArrival)) {
+      available += netCents(row);
+      let cursor = zonedDateKey(Date.parse(row.paid_at));
+      while (available >= DAILY_COST_CENTS) {
+        while (covered.has(cursor)) cursor = addDays(cursor, 1);
+        covered.set(cursor, row);
+        available -= DAILY_COST_CENTS;
+        cursor = addDays(cursor, 1);
+      }
+    }
+    return { covered, poolCents: available };
+  }
+
+  const MIXED_DOLLARS = [3, 5, 5.67, 10, 12.34, 17, 20, 25, 30, 34, 50, 51, 85, 100];
+  const NAMES = ['Dana R.', 'Kim', 'Lee', 'Ana', null];
+  const two = (n) => String(n).padStart(2, '0');
+
+  function history(random, multiplesOnly) {
+    const pick = (list) => list[Math.floor(random() * list.length)];
+    const rows = [];
+    const count = 1 + Math.floor(random() * 12);
+    for (let i = 0; i < count; i += 1) {
+      const dollars = multiplesOnly ? 17 * (1 + Math.floor(random() * 4)) : pick(MIXED_DOLLARS);
+      // 12:00Z-21:59Z is the same Central date in November.
+      const paidAt = `2026-11-${two(1 + Math.floor(random() * 20))}T${two(12 + Math.floor(random() * 10))}:${two(Math.floor(random() * 60))}:00Z`;
+      const extra = { display_name: pick(NAMES), hidden: random() < 0.1 };
+      const roll = random();
+      if (roll < 0.1) Object.assign(extra, { refunded: true, amount_refunded_cents: Math.round(dollars * 100) });
+      else if (roll < 0.2 && !multiplesOnly) extra.amount_refunded_cents = Math.floor(random() * dollars * 100);
+      rows.push(pay(dollars, paidAt, extra));
+    }
+    return rows;
+  }
+
+  const random = seeded(20261212);
+  const histories = Array.from({ length: 48 }, (_, i) => ({ i, multiplesOnly: i % 3 === 0, rows: history(random, i % 3 === 0) }));
+
+  it('covers the same days, the same number of them and leaves the same pool as the amounts alone allow', () => {
+    for (const { i, rows } of histories) {
+      const a = allocateDays(rows);
+      const ref = referenceDays(rows);
+      const total = rows.reduce((sum, row) => sum + netCents(row), 0);
+      expect(keys(a), `history ${i}`).toEqual([...ref.covered.keys()].sort());
+      expect(a.covered.size, `history ${i}`).toBe(Math.floor(total / DAILY_COST_CENTS));
+      expect(a.poolCents, `history ${i}`).toBe(ref.poolCents);
+    }
+  });
+
+  it('gives every payment a day of its own for each full $17 it holds', () => {
+    for (const { i, rows } of histories) {
+      const days = [...allocateDays(rows).covered.values()];
+      for (const row of rows) {
+        const alone = days.filter((paidBy) => paidBy.length === 1 && paidBy[0] === row).length;
+        expect(alone, `history ${i}, payment ${row.id}`).toBe(Math.floor(netCents(row) / DAILY_COST_CENTS));
+      }
+    }
+  });
+
+  it('with only exact multiples of $17, every day is paid by the payment that covered it, as before', () => {
+    for (const { i, rows, multiplesOnly } of histories) {
+      if (!multiplesOnly) continue;
+      const a = allocateDays(rows);
+      for (const [day, row] of referenceDays(rows).covered) expect(a.covered.get(day), `history ${i}, ${day}`).toEqual([row]);
+    }
   });
 });
