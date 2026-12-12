@@ -14,7 +14,7 @@ const description =
     <header class="mt-6 border-b border-border pb-5">
       <h1 class="text-2xl font-bold tracking-tight text-foreground">Privacy Policy</h1>
       <p class="mt-1.5 font-mono text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-        Effective November 10, 2026
+        Effective November 10, 2026 · Last updated December 12, 2026
       </p>
     </header>
 
@@ -54,9 +54,8 @@ const description =
         </li>
       </ul>
       <p>
-        Your IP address is used transiently in server memory to rate-limit signups, for email and
-        for alerts; it is not stored with your email or your alert record. We don't run ads or ad
-        trackers.
+        Your IP address is held briefly in server memory to limit how often one visitor can call the
+        site's data endpoints; our code does not log or store it. We don't run ads or ad trackers.
       </p>
 
       <h2 class="pt-4 text-base font-bold text-foreground">Where it lives and who processes it</h2>
@@ -69,6 +68,12 @@ const description =
           <strong class="font-semibold text-foreground">Your browser's push service</strong> — delivers
           each flight alert to your browser: Google's for Chrome and most other Chromium browsers,
           Apple's for Safari, Mozilla's for Firefox, and Microsoft's for Edge.
+        </li>
+        <li>
+          <strong class="font-semibold text-foreground">CARTO and the Iowa Environmental Mesonet</strong> —
+          the dashboard loads its map tiles from CARTO and its weather radar tiles from the Iowa
+          Environmental Mesonet at Iowa State University directly from your browser, so those
+          services receive your IP address, as any site your browser loads something from does.
         </li>
         <li>
           <strong class="font-semibold text-foreground">Resend</strong> — delivers our emails and
@@ -107,6 +112,17 @@ const description =
         flight you watch. Nothing else.
       </p>
 
+      <h2 class="pt-4 text-base font-bold text-foreground">In your browser</h2>
+      <p>
+        The site also keeps some things in your own browser's storage, on your device: your watch
+        list, your home hub, how many flights you have opened this month, whether you have visited
+        before, which tips, prompts and news items you have seen, dismissed or answered, whether you
+        have signed up for email, flight data it has already loaded (aircraft seen on the live map
+        and on the boards you have opened), and copies of pages and data so the site can still open
+        when you're offline. Clearing this site's data in your browser removes all of it. That does
+        not reach a flight-alert record we keep (see below).
+      </p>
+
       <h2 class="pt-4 text-base font-bold text-foreground">No selling</h2>
       <p>We never sell, rent, or share your data with anyone for marketing.</p>
 
@@ -120,12 +136,12 @@ const description =
       </p>
       <p>
         Flight alerts: on the dashboard, in the browser you turned them on in, open Watched flights
-        and remove the flights (Remove beside each, or Clear all). Removing a flight takes it off the
-        record; removing the last one stops the alerts and deletes the record. Until then we keep
-        it, except that we also delete it when your browser's push service says the address no
-        longer works, or after several failed sends in a row. Remove your flights before you block
-        this site's notifications in your browser: once they are blocked, the watch list can no
-        longer reach the record.
+        and remove the flights (Remove beside each, or Clear all). Each removal sends the site your
+        shorter list; removing the last one, or Clear all, sends a request to delete the record.
+        Until it is deleted we keep it. It is also deleted when your browser's push service reports
+        that the address is no longer valid, or when alerts to it repeatedly cannot be delivered.
+        Remove your flights before you block this site's notifications in your browser: once they
+        are blocked, the watch list can no longer reach the record.
       </p>
     </div>
   </div>

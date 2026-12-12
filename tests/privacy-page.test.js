@@ -6,7 +6,7 @@
 // (api/_push-endpoint.ts). It named Vercel Speed Insights, which the site no longer loads, and left
 // out that a donor's display name is emailed to the owner (api/stripe-webhook.ts → _payment-alert.ts).
 // The guards at the bottom tie the page's words to the code, so a change there brings this page up.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { DESCRIPTION_MAX } from '../src/lib/page-seo.js';
@@ -20,6 +20,15 @@ const text = source
   .replace(/&(?:ldquo|rdquo);/g, '"')
   .replace(/&amp;/g, '&')
   .replace(/\s+/g, ' ');
+
+/** Every source file under `dir` (relative to the repo root), recursively. */
+function sourceFiles(dir) {
+  return readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true }).flatMap((entry) => {
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return sourceFiles(rel);
+    return /\.(ts|tsx|js|astro)$/.test(entry.name) ? [rel] : [];
+  });
+}
 
 describe('privacy page', () => {
   it('no longer says an email signup is the only personal data the site keeps', () => {
@@ -38,7 +47,46 @@ describe('privacy page', () => {
     expect(text).toContain('when you added each flight');
     expect(text).toContain('Watched flights');
     expect(text).toContain('Clear all');
-    expect(text).toContain('deletes the record');
+  });
+
+  // Dec 2026 review: the dashboard sends the request and swallows a failure (src/app/state/watch.tsx),
+  // so the page says what is true: removing the last flight sends a request to delete the record.
+  it('says removing flights sends the site a request, not that the record is gone', () => {
+    expect(text).toContain('sends a request to delete the record');
+    expect(text).not.toMatch(/removing the last one[^.]*deletes the record/);
+  });
+
+  // True today (any failed send counts) and after the planned change (only sends that can never
+  // work count; a busy push service never removes a record).
+  it('words removal on failed sends so it holds while that rule changes', () => {
+    expect(text).toContain('no longer valid');
+    expect(text).toContain('repeatedly cannot be delivered');
+    expect(text).not.toContain('several failed sends in a row');
+  });
+
+  it('says the IP address limits calls to the data endpoints, in memory, and is not kept', () => {
+    expect(text).toContain("to limit how often one visitor can call the site's data endpoints");
+    expect(text).toContain('our code does not log or store it');
+    expect(text).not.toContain('rate-limit signups');
+  });
+
+  it('names the services your browser loads map and radar tiles from directly', () => {
+    expect(text).toContain('CARTO');
+    expect(text).toContain('Iowa Environmental Mesonet at Iowa State University');
+    expect(text).toMatch(/directly from your browser[^.]*IP address/);
+  });
+
+  it('says what the site keeps in your browser, and that clearing site data removes it', () => {
+    for (const thing of ['your watch list', 'your home hub', 'flights you have opened', 'tips, prompts and news items',
+      'whether you have signed up for email', 'copies of pages and data']) {
+      expect(text, thing).toContain(thing);
+    }
+    expect(text).toContain("Clearing this site's data in your browser removes all of it");
+  });
+
+  it('says when it was last updated, beside when it took effect', () => {
+    expect(text).toContain('Effective November 10, 2026');
+    expect(text).toContain('Last updated December 12, 2026');
   });
 
   it('says a donor display name reaches the owner by email', () => {
@@ -66,7 +114,7 @@ describe('privacy page: the code it describes', () => {
     expect(columns).toEqual(['endpoint', 'p256dh', 'auth', 'watches', 'last_seen_at', 'failed_count']);
   });
 
-  it('alerts go only to the four browser makers\' push services the page names', () => {
+  it('alerts go only to the four push services the page names', () => {
     const hosts = read('api/_push-endpoint.ts');
     for (const host of ['fcm.googleapis.com', '.push.apple.com', '.push.services.mozilla.com', '.notify.windows.com']) {
       expect(hosts, host).toContain(`'${host}'`);
@@ -83,5 +131,60 @@ describe('privacy page: the code it describes', () => {
   it('the payment alert carries the display name and never the email address', () => {
     expect(read('src/lib/payment-alert.js')).toContain("['Name to show'");
     expect(read('api/stripe-webhook.ts')).toContain('NEVER stored, logged or emailed: the email');
+  });
+
+  it('the IP address is held in memory by the rate limits and never logged or stored', () => {
+    const apiFiles = sourceFiles('api');
+    const readers = apiFiles.filter((f) => /x-real-ip|x-forwarded-for/.test(read(f))).sort();
+    // The shared limiter and the two endpoints with their own: each keeps a Map in memory.
+    expect(readers).toEqual(['api/_rate-limit.ts', 'api/flight-times.ts', 'api/fr24-flight.ts']);
+    for (const f of readers) {
+      const src = read(f);
+      expect(src, f).toMatch(/new Map/);
+      expect(src, f).not.toMatch(/\.(insert|upsert)\(/);
+      expect(src, f).not.toMatch(/console\.\w+\([^)]*\bip\b/);
+    }
+    // Most of the data endpoints use the shared limiter.
+    expect(apiFiles.filter((f) => /createRateLimiter\(['"]/.test(read(f))).length).toBeGreaterThan(15);
+  });
+
+  it('the third parties the page names are every outside host the content security policy lets a page load', () => {
+    const vercel = JSON.parse(read('vercel.json'));
+    const csp = vercel.headers.flatMap((rule) => rule.headers).find((h) => h.key === 'Content-Security-Policy').value;
+    const outside = [...new Set(csp.match(/https:\/\/[^\s;]+/g))].filter((h) => h !== 'https://theblueboard.co').sort();
+    // If this list changes, the page's "directly from your browser" paragraph has to change with it.
+    expect(outside).toEqual(['https://*.basemaps.cartocdn.com', 'https://mesonet.agron.iastate.edu', 'https://va.vercel-scripts.com']);
+    // The map code is what loads the two tile services the page names.
+    expect(read('src/lib/basemap.js')).toContain('https://{s}.basemaps.cartocdn.com/');
+    expect(read('src/app/map/basemap.ts')).toContain('https://mesonet.agron.iastate.edu/');
+    // The analytics script is Vercel's (already named on the page), served from the site itself.
+    expect(read('src/components/VercelAnalytics.astro')).toContain('src="/_vercel/insights/script.js"');
+  });
+
+  it('the browser storage the page describes is every key the site writes', async () => {
+    const { STORAGE_KEYS } = await import('../src/app/state/storage.ts');
+    // If a key is added, the page's "In your browser" paragraph has to say what it holds.
+    expect(Object.values(STORAGE_KEYS).sort()).toEqual([
+      'bb-bmac-dismissed', 'bb-onboarded', 'bb-visited', 'bb_donate_prompt', 'bb_email_prompt',
+      'bb_home_airport', 'bb_onboarding_dismissed', 'bb_push_prompted', 'bb_reg_ledger_v1',
+      'bb_sched_preload_ts', 'bb_tips_dismissed', 'bb_waitlist_dismissed', 'bb_waitlist_submitted',
+      'bb_watched_flights', 'news_dismissed_slug', 'watchedFlights',
+    ]);
+    // Two kept outside that list: the month's count of flights opened, and each board's aircraft.
+    const { FLIGHT_COUNT_STORAGE_KEY } = await import('../src/lib/usage-count.js');
+    expect(FLIGHT_COUNT_STORAGE_KEY).toBe('bb_flights_opened');
+    const { swapStorageKey } = await import('../src/lib/schedule-load.js');
+    expect(swapStorageKey('ORD', 'departures', 1)).toBe('bb_sched_ORD_departures_1');
+    // The service worker's caches: copies of pages and data.
+    expect(read('public/sw.js')).toMatch(/const CACHE_PREFIX = 'blueboard-';/);
+    // Every file that writes browser storage, so a new writer brings this test (and the page) up.
+    const writers = sourceFiles('src').filter((f) => /\.setItem\(|\bwriteString\(|\bwriteJson\(/.test(read(f)));
+    expect(writers.sort()).toEqual([
+      'src/app/features/BmacToast.tsx', 'src/app/features/NewsBanner.tsx', 'src/app/features/Onboarding.tsx',
+      'src/app/features/SupportStrip.tsx', 'src/app/features/TipStrip.tsx', 'src/app/features/WaitlistDialog.tsx',
+      'src/app/features/WaitlistStrip.tsx', 'src/app/state/feed.tsx', 'src/app/state/schedule.tsx',
+      'src/app/state/storage.ts', 'src/app/state/watch.tsx', 'src/lib/engagement.js', 'src/lib/equipment-swaps.js',
+      'src/lib/home-airport.js', 'src/lib/usage-count.js', 'src/lib/watch-utils.js',
+    ]);
   });
 });
