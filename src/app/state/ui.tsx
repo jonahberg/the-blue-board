@@ -107,9 +107,12 @@ export type UiValue = {
 
   /**
    * The query string the page was opened on (after `initialTab` moved any parameters out of the
-   * hash), read once when the dashboard starts. The Live view reads its `?hub=` from this, not from
-   * the address bar: a tab the visitor picks before the Live view's file has loaded takes the link
-   * extras out of the address (`setTab`), and the hub they arrived with must still apply.
+   * hash), read once when the dashboard starts, and '' once the visitor's first change of tab (the
+   * tab bar, a followed link, Back) has used the link up, as it takes the link out of the address
+   * (`setTab`). The Live view reads its `?hub=` from this when it first mounts: a visitor who
+   * arrived and stayed gets the hub (filtered and centred, even if the Live view's file was slow);
+   * one who has moved on gets none, so a late Live view never filters, centres, or switches them
+   * back to Live.
    */
   arrivalSearch: string;
 
@@ -202,7 +205,9 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [fleetLink, setFleetLink] = useState<FleetLink | null>(null);
   // After `initialTab`, which first moves parameters trapped after the '#' into the query.
   const [coldFleetLink] = useState<FleetDeepLinks>(initialFleetLink);
-  const [arrivalSearch] = useState(() => (typeof window === 'undefined' ? '' : window.location.search));
+  const [arrivalSearch, setArrivalSearch] = useState(() =>
+    typeof window === 'undefined' ? '' : window.location.search,
+  );
   const [scheduleLink, setScheduleLink] = useState<ScheduleLink | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [aircraftReg, setAircraftReg] = useState<string | null>(null);
@@ -230,6 +235,9 @@ export function UiProvider({ children }: { children: ReactNode }) {
       const previousTab = latestTab.current;
       setTabState(id);
       latestTab.current = id;
+      // The visitor's first change of tab (the tab bar, a followed link, Back) uses the arrival
+      // link up (`arrivalSearch`); asking for the tab already showing does not.
+      if (landed.current && id !== previousTab) setArrivalSearch('');
       if (countingTabs.current) trackTabOpen(id);
       if (options?.scrollTo) setPendingScroll(options.scrollTo);
       // `replaceState`: the tab bar is navigation within one page and must not fill the visitor's

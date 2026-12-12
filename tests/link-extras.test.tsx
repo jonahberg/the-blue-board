@@ -141,15 +141,20 @@ describe('while the dashboard lands, the address stays as the link wrote it', ()
     expect(readLiveHubDeepLink(['ORD'])).toBe('ORD');
   });
 
-  it('/?hub=ORD: a tab picked before the Live view has read its hub leaves the hub for the Live view', () => {
+  it('/?hub=ORD: the arrival copy holds the hub while the visitor stays, and asking for Live again keeps it', () => {
+    mountAt('/?hub=ORD&utm_source=hubpage');
+    expect(ui!.arrivalSearch).toBe('?hub=ORD&utm_source=hubpage');
+    act(() => ui!.focusOn(41.97, -87.9));
+    expect(readLiveHubDeepLink(['ORD'], ui!.arrivalSearch)).toBe('ORD');
+  });
+
+  it('/?hub=ORD: the visitor’s first change of tab uses the link up, in the address and in the arrival copy', () => {
     mountAt('/?hub=ORD&utm_source=hubpage');
     act(() => ui!.setTab('schedule'));
-    // The address no longer carries the hub…
     expect(address()).toBe('/?utm_source=hubpage#schedule');
-    expect(readLiveHubDeepLink(['ORD'])).toBeNull();
-    // …but the copy taken when the dashboard landed does, and the Live view reads that.
-    expect(ui!.arrivalSearch).toBe('?hub=ORD&utm_source=hubpage');
-    expect(readLiveHubDeepLink(['ORD'], ui!.arrivalSearch)).toBe('ORD');
+    // A Live view that first mounts after this reads no hub.
+    expect(ui!.arrivalSearch).toBe('');
+    expect(readLiveHubDeepLink(['ORD'], ui!.arrivalSearch)).toBeNull();
   });
 });
 

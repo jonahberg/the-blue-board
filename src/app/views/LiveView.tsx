@@ -70,8 +70,8 @@ export default function LiveView() {
     setRegionRequest((prev) => ({ id: resolveRegionId(id) as string, key: (prev?.key ?? 0) + 1 }));
   }, []);
   // `?hub=den` (hub guides, the hub strip's share links) opens the map filtered to that hub. Read
-  // from the address the dashboard landed on: a tab picked before this file loaded has taken the
-  // hub out of the address bar (`arrivalSearch`, state/ui.tsx).
+  // from the arrival link (`arrivalSearch`, state/ui.tsx), which the visitor's first change of tab
+  // uses up: a visitor who has moved on gets no hub, so this never centres or switches them back.
   const [deepLinkHub] = useState(() => readLiveHubDeepLink(HUB_CODES, arrivalSearch));
   const [hubFilter, setHubFilter] = useState(deepLinkHub ?? '');
   const [phaseFilter, setPhaseFilter] = useState('');
