@@ -474,6 +474,41 @@ describe('FAA handler — the XML source when the JSON source is down', () => {
     }
   });
 
+  // Dec 12 2026 review: an attribute on a value element ("<Reason lang=\"en\">") parses to an object, which
+  // reached the answer as the reason "[object Object]" (and "<Avg unit=\"min\">" as no delay). A value
+  // element is read by its own text; one with no text is missing, as an absent element is.
+  /** Every string anywhere in an answer. */
+  const stringsIn = (v) => (Array.isArray(v) ? v.flatMap(stringsIn) : v && typeof v === 'object' ? Object.values(v).flatMap(stringsIn) : typeof v === 'string' ? [v] : []);
+  const withAttributes = (xml) => xml.replace(/<(ARPT|Reason|Avg|Max|Min|Trend|Start|Reopen|Update_Time|Dtd_File|Name|End_Time)>/g, '<$1 x="1">');
+
+  it('reads a value element that carries an attribute by its own text: no "[object" anywhere in the answer', async () => {
+    const real = withAttributes(airportStatusXml);
+    expect(real).toContain('<Reason x="1">other</Reason>');
+    const res = await serveXml(real);
+    expect(res.statusCode).toBe(200);
+    expect(meaning(res.body)).toEqual(JSON_PATH_SAME_MINUTE);
+    expect(stringsIn(res.body).filter((s) => s.includes('[object'))).toEqual([]);
+
+    __resetFaaHandlerForTests();
+    __resetRateLimitersForTests();
+    const stop = await serveXml(withAttributes(doc('<Delay_type><Name>Ground Stop Programs</Name><Ground_Stop_List><Program><ARPT>SFO</ARPT><Reason>low ceilings</Reason><End_Time>2026-12-12T23:00:00Z</End_Time></Program></Ground_Stop_List></Delay_type>'
+      + '<Delay_type><Name>General Arrival/Departure Delay Info</Name><Arrival_Departure_Delay_List><Delay><ARPT>BOS</ARPT><Reason>WX:Low Ceilings</Reason><Arrival_Departure Type="Arrival"><Min>31 minutes</Min><Max>45 minutes</Max><Trend>Decreasing</Trend></Arrival_Departure></Delay></Arrival_Departure_Delay_List></Delay_type>')));
+    expect(stop.statusCode).toBe(200);
+    expect(stop.body.map((a) => a.programs[0])).toEqual([
+      { type: 'ground_stop', reason: 'low ceilings', endTime: '2026-12-12T23:00:00Z' },
+      { type: 'arrival_delay', reason: 'WX:Low Ceilings', minDelay: 31, maxDelay: 45, trend: 'Decreasing' },
+    ]);
+    expect(stringsIn(stop.body).filter((s) => s.includes('[object'))).toEqual([]);
+  });
+
+  it('a value element with an attribute and no text is missing, as an absent one is', async () => {
+    const res = await serveXml(doc('<Delay_type><Name>Ground Delay Programs</Name><Ground_Delay_List><Ground_Delay><ARPT x="1">EWR</ARPT><Reason lang="en"/><Avg unit="min"/><Max>9 hours</Max></Ground_Delay></Ground_Delay_List></Delay_type>'));
+    expect(res.statusCode).toBe(200);
+    expect(res.body[0].programs).toEqual([{ type: 'ground_delay', reason: '', avgDelay: null, maxDelay: 540 }]);
+    expect(res.body[0].delays[0].reason).toBe('ground_delay');
+    expect(stringsIn(res.body).filter((s) => s.includes('[object'))).toEqual([]);
+  });
+
   // A document the reader cannot fully read is a failed fetch, never "no programs".
   const UNREADABLE = {
     'an empty body': '',
@@ -483,7 +518,8 @@ describe('FAA handler — the XML source when the JSON source is down', () => {
     'the layout the reader used to expect': doc('<Delay_type><Ground_Delay><Delay><ARPT>ORD</ARPT><Reason>WEATHER / THUNDERSTORMS</Reason><Avg>45 minutes</Avg><Max>1 hour</Max></Delay></Ground_Delay></Delay_type>'),
     'a known list whose entries name no airport': doc('<Delay_type><Name>Ground Delay Programs</Name><Ground_Delay_List><Ground_Delay><Airport>EWR</Airport><Reason>other</Reason><Avg>38 minutes</Avg></Ground_Delay></Ground_Delay_List></Delay_type>'),
     'an unknown list that names airports': doc('<Delay_type><Name>Ground Stop Programs</Name><Ground_Stop_Programs><Program><ARPT>SFO</ARPT><Reason>low ceilings</Reason></Program></Ground_Stop_Programs></Delay_type>'),
-    'an airport code that is not plain text': doc('<Delay_type><Name>Ground Delay Programs</Name><Ground_Delay_List><Ground_Delay><ARPT x="1">EWR</ARPT><Reason>other</Reason><Avg>38 minutes</Avg></Ground_Delay></Ground_Delay_List></Delay_type>'),
+    'an airport element with no text': doc('<Delay_type><Name>Ground Delay Programs</Name><Ground_Delay_List><Ground_Delay><ARPT x="1"/><Reason>other</Reason><Avg>38 minutes</Avg></Ground_Delay></Ground_Delay_List></Delay_type>'),
+    'a report time with no text': '<AIRPORT_STATUS_INFORMATION><Update_Time zone="GMT"/></AIRPORT_STATUS_INFORMATION>',
     'a delay that is neither arrival nor departure': doc('<Delay_type><Name>General Arrival/Departure Delay Info</Name><Arrival_Departure_Delay_List><Delay><ARPT>DAL</ARPT><Reason>STAFF:Staffing</Reason><Arrival_Departure><Min>16 minutes</Min><Max>30 minutes</Max></Arrival_Departure></Delay></Arrival_Departure_Delay_List></Delay_type>'),
   };
   for (const [what, xml] of Object.entries(UNREADABLE)) {

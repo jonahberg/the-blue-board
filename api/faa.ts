@@ -262,15 +262,22 @@ function closureNotice(notam: string): string {
   return after.replace(/\s+\d{10}-(?:\d{10}(?:EST)?|PERM)$/, '').trim() || notam;
 }
 
-/** The entries of one list, each naming an airport in plain text; [] for an empty list; null when any
- *  entry names none. An attribute on the list element (`@_…`) is not an entry. */
+/** A value element's own text. One carrying attributes parses to an object ({ '#text', '@_…' }), which
+ *  read as "[object Object]" (Dec 2026); with no text, or repeated, it is missing, as an absent one is. */
+function xmlText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value !== 'object') return str(value);
+  if (Array.isArray(value)) return '';
+  return str((value as any)['#text']);
+}
+
+/** The entries of one list, each naming an airport; [] for an empty list; null when any entry names
+ *  none. An attribute on the list element (`@_…`) is not an entry. */
 function xmlListEntries(list: unknown): any[] | null {
   if (list === '' || list === null || list === undefined) return [];
   if (typeof list !== 'object') return null;
   const entries = Object.entries(list).filter(([key]) => !key.startsWith('@_')).flatMap(([, v]) => toArray(v as any));
-  // An ARPT carrying attributes parses to an object, whose text would read "[object Object]".
-  const named = (e: any) => e && typeof e === 'object' && (typeof e.ARPT === 'string' || typeof e.ARPT === 'number') && str(e.ARPT);
-  return entries.every(named) ? entries : null;
+  return entries.every((e) => e && typeof e === 'object' && xmlText(e.ARPT)) ? entries : null;
 }
 
 /** How many airports (ARPT elements) a parsed document names, wherever they sit. */
@@ -303,7 +310,7 @@ function parseXmlFallback(body: string): FAAAirport[] | null {
     return null;
   }
   const root = parsed?.AIRPORT_STATUS_INFORMATION;
-  if (!root || typeof root !== 'object' || !str(root.Update_Time)) {
+  if (!root || typeof root !== 'object' || !xmlText(root.Update_Time)) {
     console.warn('FAA XML fallback returned a document that is not an airport status report');
     return null;
   }
@@ -328,14 +335,14 @@ function parseXmlFallback(body: string): FAAAirport[] | null {
       }
       for (const entry of entries) {
         read++;
-        const at = ensure(str(entry.ARPT));
-        const reason = str(entry.Reason);
+        const at = ensure(xmlText(entry.ARPT));
+        const reason = xmlText(entry.Reason);
         if (list === 'Ground_Delay_List') {
-          at.programs.push({ type: 'ground_delay', reason, avgDelay: parseDelayMinutes(entry.Avg), maxDelay: parseDelayMinutes(entry.Max) });
+          at.programs.push({ type: 'ground_delay', reason, avgDelay: parseDelayMinutes(xmlText(entry.Avg)), maxDelay: parseDelayMinutes(xmlText(entry.Max)) });
         } else if (list === 'Ground_Stop_List') {
           // Only an absolute time, as the JSON path's: a bare clock ("1500", "3:00 pm PST") has no date,
           // and one reader (delay-explain-facts.js toEpochSec) would take "1500" for a moment in 1970.
-          const end = str(entry.End_Time || entry.EndTime);
+          const end = xmlText(entry.End_Time) || xmlText(entry.EndTime);
           at.programs.push({ type: 'ground_stop', reason, endTime: programEndMs(end) !== null ? end : null });
         } else if (list === 'Arrival_Departure_Delay_List') {
           const legs = toArray(entry.Arrival_Departure);
@@ -343,15 +350,15 @@ function parseXmlFallback(body: string): FAAAirport[] | null {
           for (const leg of legs) {
             const kind = str((leg as any)?.['@_Type']).toLowerCase();
             if (kind !== 'arrival' && kind !== 'departure') {
-              console.warn(`FAA XML fallback: a delay at ${str(entry.ARPT)} is neither arrival nor departure`);
+              console.warn(`FAA XML fallback: a delay at ${xmlText(entry.ARPT)} is neither arrival nor departure`);
               return null;
             }
             at.programs.push({
               type: kind === 'departure' ? 'departure_delay' : 'arrival_delay',
               reason,
-              minDelay: parseDelayMinutes((leg as any).Min),
-              maxDelay: parseDelayMinutes((leg as any).Max),
-              trend: str((leg as any).Trend) || null,
+              minDelay: parseDelayMinutes(xmlText((leg as any).Min)),
+              maxDelay: parseDelayMinutes(xmlText((leg as any).Max)),
+              trend: xmlText((leg as any).Trend) || null,
             });
           }
         } else if (WHOLE_AIRPORT_CLOSED.test(reason) && isWholeAirportClosure(reason)) {
