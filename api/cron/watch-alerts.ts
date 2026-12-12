@@ -67,10 +67,11 @@ const MAX_SENDS_PER_RUN = 200;
 // So a passing failure can add at most 1 to the count, however often it happens. For a count this
 // version wrote, the fewest cannot-work failures that can remove a row is 2 (after a passing one)
 // and normally 3: one cannot-work answer alone never removes it. A row the earlier code left at a
-// count of 2 or more, from failures of any kind, is removed by its first cannot-work answer (the
-// earlier code would have removed it after that answer too, one run later). A successful send
-// resets the count to 0. Rows with failed_count above 0 are served after every other row, so they
-// only use what is left of the run's send limit.
+// count of 2 or more, from failures of any kind, is removed by its first cannot-work answer. The
+// earlier code would have removed a row at exactly 2 after that answer too, one run later, and a
+// row at 3 or more in that same run, whatever the answer. A successful send resets the count to 0.
+// Rows with failed_count above 0 are served after every other row, so they only use what is left
+// of the run's send limit.
 const MAX_CANNOT_WORK_FAILS = 3;
 const RESOLVE_ABORT_MS = 9000; // per-flight upstream timeout
 const FEED_ABORT_MS = 8000; // per attempt of the one live-feed read per run
@@ -303,6 +304,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // is left of the send limit and never hold back a healthy one. Each group keeps the load order.
   const failedBefore = (sub: SubscriptionRow) => Number(sub.failed_count) > 0;
   const sendOrder = [...subs.filter((sub) => !failedBefore(sub)), ...subs.filter(failedBefore)];
+
+  // Known limit, unchanged from the earlier code: the 10-second limit (api/_web-push.ts
+  // PUSH_SEND_TIMEOUT_MS) bounds each send, not the run. Sends are made one after another, so many
+  // slow answers in one run can still pass the function's time limit (maxDuration, vercel.json).
+  // If the platform ends the run part-way, the row in progress has not been written, so the alerts
+  // already sent for that row go out again on the next run; none is lost.
 
   for (const sub of sendOrder) {
     if (!Array.isArray(sub.watches) || sub.watches.length === 0) continue;
