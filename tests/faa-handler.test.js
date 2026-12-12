@@ -392,16 +392,57 @@ describe('FAA handler — the XML source when the JSON source is down', () => {
     }
   });
 
-  it('a closure of the whole airport is a closure; a closure to some traffic or at set hours is a notice', async () => {
-    const res = await serveXml(doc('<Delay_type><Name>Airport Closures</Name><Airport_Closure_List>'
-      + '<Airport><ARPT>BUF</ARPT><Reason>!BUF 12/045 BUF AD AP CLSD SNOW REMOVAL 2612121500-2612121700</Reason><Start>Dec 12 at 15:00 UTC.</Start><Reopen>Dec 12 at 17:00 UTC.</Reopen></Airport>'
-      + '<Airport><ARPT>ASE</ARPT><Reason>!ASE 12/003 ASE AD AP CLSD DLY 0700-1300 2612010700-2703011300</Reason><Start>Dec 01 at 07:00 UTC.</Start><Reopen>Mar 01 at 13:00 UTC.</Reopen></Airport>'
-      + '</Airport_Closure_List></Delay_type>'));
+  // Dec 12 2026 review: the reader called a closure "whole" from the absence of routine words, so
+  // "AD AP CLSD HEL …" (helicopters) and "AD AP CLSD FOR ACFT WITH WINGSPAN …" read as Newark and San
+  // Francisco closed. Only the plain form is a closure now: the closure words, then nothing but the
+  // NOTAM's own validity. Anything else after them, or no closure words at all, is a notice.
+  const closures = (...entries) => doc('<Delay_type><Name>Airport Closures</Name><Airport_Closure_List>'
+    + entries.map(([code, reason]) => `<Airport><ARPT>${code}</ARPT><Reason>${reason}</Reason><Start>Dec 12 at 15:00 UTC.</Start><Reopen>Dec 13 at 15:00 UTC.</Reopen></Airport>`).join('')
+    + '</Airport_Closure_List></Delay_type>');
+
+  it('a closure of the whole airport, with or without its validity window, is a closure', async () => {
+    const res = await serveXml(closures(
+      ['BUF', '!BUF 12/045 BUF AD AP CLSD 2612121500-2612121700'],
+      ['ROC', '!ROC 12/046 ROC AD AP CLSD'],
+      ['SYR', '!SYR 12/047 SYR AD AP CLSD 2612121500-PERM'],
+    ));
     expect(res.statusCode).toBe(200);
     const byCode = Object.fromEntries(res.body.map((a) => [a.airportCode, a]));
-    expect(byCode.BUF).toMatchObject({ closure: true, notam: null });
-    expect(byCode.BUF.programs).toEqual([{ type: 'closure', reason: '!BUF 12/045 BUF AD AP CLSD SNOW REMOVAL' }]);
-    expect(byCode.ASE).toMatchObject({ closure: false, programs: [], delays: [], notam: 'DLY 0700-1300' });
+    expect(byCode.BUF).toMatchObject({ closure: true, notam: null, programs: [{ type: 'closure', reason: '!BUF 12/045 BUF AD AP CLSD 2612121500-2612121700' }] });
+    expect(byCode.ROC).toMatchObject({ closure: true, notam: null, programs: [{ type: 'closure', reason: '!ROC 12/046 ROC AD AP CLSD' }] });
+    expect(byCode.SYR).toMatchObject({ closure: true, notam: null });
+  });
+
+  it('anything after the closure words makes it a notice: a class of aircraft, a purpose, set hours, an exception', async () => {
+    const res = await serveXml(closures(
+      ['SFO', '!SFO 12/071 SFO AD AP CLSD HEL 2612121500-2612131500'],
+      ['EWR', '!EWR 12/072 EWR AD AP CLSD FOR ACFT WITH WINGSPAN MORE THAN 214FT 2612121500-2612131500'],
+      ['BUF', '!BUF 12/045 BUF AD AP CLSD SNOW REMOVAL 2612121500-2612121700'],
+      ['ASE', '!ASE 12/003 ASE AD AP CLSD DLY 0700-1300 2612010700-2703011300'],
+      ['ORD', '!ORD 12/080 ORD AD AP CLSD EXC PPR 2612121500-2612131500'],
+    ));
+    expect(res.statusCode).toBe(200);
+    const byCode = Object.fromEntries(res.body.map((a) => [a.airportCode, a]));
+    expect(res.body.every((a) => a.closure === false && a.programs.length === 0 && a.delays.length === 0)).toBe(true);
+    expect(byCode.SFO.notam).toBe('HEL');
+    expect(byCode.EWR.notam).toBe('FOR ACFT WITH WINGSPAN MORE THAN 214FT');
+    expect(byCode.BUF.notam).toBe('SNOW REMOVAL');
+    expect(byCode.ASE.notam).toBe('DLY 0700-1300');
+    expect(byCode.ORD.notam).toBe('EXC PPR');
+  });
+
+  it('when the reader cannot tell, it is a notice: no closure words, a runway, an empty reason', async () => {
+    const res = await serveXml(closures(
+      ['DCA', 'Runway closed for snow and ice removal operations in progress now'],
+      ['IAD', '!IAD 12/090 IAD RWY 01L/19R CLSD 2612121500-2612131500'],
+      ['DEN', ''],
+    ));
+    expect(res.statusCode).toBe(200);
+    const byCode = Object.fromEntries(res.body.map((a) => [a.airportCode, a]));
+    expect(res.body.every((a) => a.closure === false && a.programs.length === 0)).toBe(true);
+    expect(byCode.DCA.notam).toBe('Runway closed for snow and ice removal operations in progress now');
+    expect(byCode.IAD.notam).not.toBeNull();
+    expect(byCode.DEN.notam).toBeNull();
   });
 
   it('a block that names no airport (an airspace flow program) is passed over', async () => {

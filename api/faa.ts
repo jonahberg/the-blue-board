@@ -246,9 +246,14 @@ const xmlParser = new XMLParser({
 
 const XML_LISTS = ['Ground_Delay_List', 'Ground_Stop_List', 'Arrival_Departure_Delay_List', 'Airport_Closure_List'] as const;
 
-/** A NOTAM closing the airport to some traffic only ("AD AP CLSD TO NON SKED TRANSIENT GA ACFT …",
- *  "… CLSD TO F-35 VTOL"). The JSON source lists these as a notice (`freeForm`), never as a closure. */
-const CLOSED_TO_SOME_TRAFFIC = /\bCLSD\s+TO\b/;
+/** A NOTAM closing the whole airport, in its plain form: the closure words, then nothing but the
+ *  NOTAM's own validity ("!BUF 12/045 BUF AD AP CLSD 2612121500-2612121700", "… AD AP CLSD", "…-PERM").
+ *  Anything else after them is a partial closure, a notice: a class of traffic ("CLSD TO NON SKED
+ *  TRANSIENT GA ACFT …", "CLSD HEL", "CLSD FOR ACFT WITH WINGSPAN …"), a purpose ("CLSD SNOW REMOVAL"),
+ *  set hours ("CLSD DLY 0700-1300"), an exception or a permission note. The JSON source lists the
+ *  general-aviation ones as a notice (`freeForm`), never as a closure (Dec 12 2026). A reason the reader
+ *  cannot place, a runway closure or an empty one is a notice too: a false "closed" paints a hub red. */
+const WHOLE_AIRPORT_CLOSED = /^(?:!\S+\s+\S+\s+\S+\s+)?(?:AD\s+AP|AD|AP)\s+CLSD(?:\s+\d{10}-(?:\d{10}(?:EST)?|PERM))?$/;
 
 /** The notice text as the JSON source gives it: what follows "CLSD", less the NOTAM's validity
  *  ("!EWR 12/069 EWR AD AP CLSD TO … 973-624-1660 2612091452-2612141100" → "TO … 973-624-1660"). */
@@ -343,12 +348,14 @@ function parseXmlFallback(xml: string): FAAAirport[] | null {
               trend: str((leg as any).Trend) || null,
             });
           }
-        } else if (isWholeAirportClosure(reason) && !CLOSED_TO_SOME_TRAFFIC.test(reason)) {
-          // Screened on the whole NOTAM (the general-aviation rule, isWholeAirportClosure), before it is cut.
+        } else if (WHOLE_AIRPORT_CLOSED.test(reason) && isWholeAirportClosure(reason)) {
+          // Judged on the whole NOTAM, before it is cut.
           at.programs.push({ type: 'closure', reason: reason.split(' ').slice(0, 8).join(' ') });
         } else {
-          // Closed to some traffic, or at set hours: a notice, as the JSON source gives it (the last one wins).
-          at.notam = closureNotice(reason);
+          // Anything but the plain form (WHOLE_AIRPORT_CLOSED): a notice, as the JSON source gives the
+          // general-aviation ones (the last one wins).
+          const notice = closureNotice(reason);
+          if (notice) at.notam = notice;
         }
       }
     }
