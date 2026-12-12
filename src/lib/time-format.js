@@ -198,6 +198,11 @@ export const AIRPORT_TZ = Object.freeze({
   XPL: 'America/Tegucigalpa', XWA: 'America/Chicago', YEG: 'America/Edmonton',
   YHZ: 'America/Halifax', YOW: 'America/Toronto', YQB: 'America/Toronto', YQR: 'America/Regina',
   YWG: 'America/Winnipeg', ZIH: 'America/Mexico_City',
+  // United airports that were missing, so a flight alert printed their times in unlabelled UTC
+  // (Dec 2026). Each zone checked with Intl in June and December: BNE +10 all year, NAN +12,
+  // BLR +5:30, AMM +3 all year, GYE -5, MAN +0/+1; Yap keeps Chuuk's clock (+10), as TKK does.
+  BNE: 'Australia/Brisbane', NAN: 'Pacific/Fiji', BLR: 'Asia/Kolkata', AMM: 'Asia/Amman',
+  GYE: 'America/Guayaquil', MAN: 'Europe/London', YAP: 'Pacific/Chuuk',
 });
 
 /** The airport's IANA zone, or '' when we do not know it. */
