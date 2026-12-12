@@ -34,6 +34,7 @@ import { getTypicalFleetStats } from '@/lib/equipment-swaps.js';
 import { faaFeedCurrent } from '@/lib/faa-freshness.js';
 import { getHubDayLabel, getStartOfHubDay } from '@/lib/hubTz.js';
 import {
+  boardAgeSec,
   boardAsOfMs,
   boardLoadMessage,
   describeBoardCondition,
@@ -222,6 +223,11 @@ export default function ScheduleView() {
     [board],
   );
 
+  // The board's true age at this render (boardAgeSec): `meta.dataAge` is its age when the server
+  // answered, which misses time spent in the network cache or the offline copy. Read here, not
+  // inside the memo, so a board left on screen is re-judged whenever the view renders.
+  const ageSec = board ? (boardAgeSec(board.meta, board.serverNowMs, Date.now()) as number | null) : null;
+
   const condition = useMemo<BoardCondition>(
     () =>
       board
@@ -232,10 +238,10 @@ export default function ScheduleView() {
               stale: board.stale,
               meta: board.meta ?? {},
             },
-            { asOf },
+            { asOf, ageSec },
           ) as BoardCondition)
         : { kind: 'none', message: '', suffix: '', tone: 'muted', icon: '' },
-    [board, asOf],
+    [board, asOf, ageSec],
   );
 
   // One-shot: anchor a freshly loaded TODAY board at NOW, never on a filter re-render and

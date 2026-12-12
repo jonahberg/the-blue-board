@@ -13,6 +13,7 @@
 // "all good" when it is the frozen-board failure mode.
 
 import { dataAgeSeverity, formatDataAge } from './data-age.js';
+import { boardAsOfMs as generatedAtMs } from './hub-health.js';
 
 /** Retries per load (the first attempt plus two more). Legacy `MAX_RETRIES`. */
 export const MAX_SCHEDULE_RETRIES = 3;
@@ -168,19 +169,39 @@ export function serverClockOffsetSec(dateHeaderMs, ageSec, nowMs = Date.now()) {
 /**
  * The absolute instant (ms) a board's statuses are valid "as of".
  *
- * `meta.generatedAt` when the API stamped one, else fetch time minus `meta.dataAge`, else
- * the fetch time itself. Every field is defensive: a board restored from an older cache
- * shape may carry none of them.
+ * `meta.generatedAt` when the API stamped one (Unix SECONDS as /api/schedule sends it; epoch ms
+ * or an ISO string are accepted too), else fetch time minus `meta.dataAge`, else the fetch time
+ * itself. Every field is defensive: a board restored from an older cache shape may carry none
+ * of them. The fallback is a last resort: `dataAge` is the age when the server answered, so it
+ * misses any time the answer then spent in the network cache or the offline copy.
  */
 export function boardAsOfMs(meta, fetchedAtMs, nowMs = Date.now()) {
-  if (meta && meta.generatedAt) {
-    const parsed = Date.parse(meta.generatedAt);
-    if (!Number.isNaN(parsed)) return parsed;
-  }
+  const built = generatedAtMs(meta?.generatedAt);
+  if (built !== null) return built;
   const base = Number(fetchedAtMs) || nowMs;
   const age = Number(meta?.dataAge);
   if (meta && meta.dataAge != null && Number.isFinite(age)) return base - age * 1000;
   return base;
+}
+
+/**
+ * How old the board is now, in whole seconds: the later of the server's clock for the answer
+ * (`serverNowMs`, the `Date` header plus `Age`) and the device clock, minus `meta.generatedAt`.
+ * `meta.dataAge` is the age when the server answered, so a board that then sat in the network
+ * cache or the offline copy is older than it says. The later clock errs towards calling the
+ * board older, the safe side for a label that warns about age.
+ *
+ * @param {{generatedAt?: unknown}|null|undefined} meta
+ * @param {number|null|undefined} serverNowMs
+ * @param {number} [nowMs]  the device clock.
+ * @returns {number|null}  null without a usable `generatedAt`: the caller keeps `meta.dataAge`.
+ */
+export function boardAgeSec(meta, serverNowMs, nowMs = Date.now()) {
+  const built = generatedAtMs(meta?.generatedAt);
+  if (built === null) return null;
+  const server = Number(serverNowMs);
+  const latest = Number.isFinite(server) && server > 0 ? Math.max(server, nowMs) : nowMs;
+  return Math.max(0, Math.floor((latest - built) / 1000));
 }
 
 /**
@@ -243,18 +264,20 @@ export function completenessSuffix({ partial, degraded, meta }) {
  * The staleness / degradation ladder (inventory §20).
  *
  * @param {{partial?:boolean, degraded?:boolean, stale?:boolean, meta?:object}} result
- * @param {{asOf: string}} ctx  the hub-local "as of" stamp, already formatted.
+ * @param {{asOf?: string, ageSec?: number|null}} ctx  `asOf`: the hub-local "as of" stamp,
+ *   already formatted. `ageSec`: the board's true age (boardAgeSec); when it is null or absent
+ *   the age is `meta.dataAge`, the age when the server answered.
  * @returns {{kind:'banner'|'age-chip'|'none', message:string, suffix:string,
  *            tone:'stale'|'aging'|'degraded'|'partial'|'muted', icon:string, asOf:string}}
  *   `tone` is a NAME, never a colour: the TSX maps it to token classes and always pairs it
  *   with `icon` + words, because status is never colour-alone (DESIGN.md).
  */
-export function describeBoardCondition(result, { asOf } = {}) {
+export function describeBoardCondition(result, { asOf, ageSec } = {}) {
   const meta = result?.meta || {};
   const partial = Boolean(result?.partial);
   const degraded = Boolean(result?.degraded);
   const stale = Boolean(result?.stale);
-  const dataAge = meta.dataAge;
+  const dataAge = ageSec != null && Number.isFinite(Number(ageSec)) ? Number(ageSec) : meta.dataAge;
   const hasAge = dataAge != null && Number.isFinite(Number(dataAge));
 
   if (!partial && !degraded && !stale) {

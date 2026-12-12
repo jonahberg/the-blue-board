@@ -10,6 +10,7 @@ import {
   aggCacheGet,
   aggCacheKey,
   aggCacheSet,
+  boardAgeSec,
   boardAsOfMs,
   boardLoadMessage,
   completenessSuffix,
@@ -149,7 +150,30 @@ describe('server clock offset', () => {
 });
 
 describe('board "as of" instant', () => {
-  it('prefers meta.generatedAt', () => {
+  // /api/schedule stamps meta.generatedAt as Unix SECONDS, a number: the shape every test here uses.
+  const BUILT_SEC = Date.parse('2026-12-11T20:03:00Z') / 1000; // 2:03 PM CST
+  const FETCHED_MS = Date.parse('2026-12-11T20:57:00Z'); // 2:57 PM CST
+
+  it('prefers meta.generatedAt, sent as Unix seconds', () => {
+    expect(boardAsOfMs({ generatedAt: BUILT_SEC, dataAge: 60 }, FETCHED_MS)).toBe(BUILT_SEC * 1000);
+  });
+
+  it('a board built at 2:03 that sat in a cache reads 2:03, not the time it arrived minus dataAge', () => {
+    // Seen live: a board built at 2:03 PM reached the browser at 2:57 PM with a small dataAge (the
+    // age when the server answered; the answer then sat in the network cache) and read "2:57 PM".
+    const meta = { generatedAt: BUILT_SEC, dataAge: 60 };
+    expect(formatBoardAsOf(boardAsOfMs(meta, FETCHED_MS), 'America/Chicago')).toMatch(/^2:03\s?PM CST$/);
+  });
+
+  it('the same board shown again later (fetchedAt re-stamped) still reads its build time', () => {
+    const meta = { generatedAt: BUILT_SEC, dataAge: 60 };
+    const later = Date.parse('2026-12-11T21:02:00Z');
+    expect(boardAsOfMs(meta, later)).toBe(boardAsOfMs(meta, FETCHED_MS));
+    expect(boardAsOfMs(meta, later)).toBe(BUILT_SEC * 1000);
+  });
+
+  it('accepts epoch milliseconds and an ISO string too', () => {
+    expect(boardAsOfMs({ generatedAt: BUILT_SEC * 1000 }, FETCHED_MS)).toBe(BUILT_SEC * 1000);
     const generatedAt = '2026-09-13T18:12:00.000Z';
     expect(boardAsOfMs({ generatedAt }, 1_700_000_000_000)).toBe(Date.parse(generatedAt));
   });
@@ -165,6 +189,37 @@ describe('board "as of" instant', () => {
   it('falls back to the fetch time when the meta carries nothing usable', () => {
     expect(boardAsOfMs(null, 1_700_000_000_000)).toBe(1_700_000_000_000);
     expect(boardAsOfMs({ generatedAt: 'not a date' }, 1_700_000_000_000)).toBe(1_700_000_000_000);
+  });
+});
+
+describe("board's true age (boardAgeSec)", () => {
+  const BUILT_SEC = Date.parse('2026-12-11T20:03:00Z') / 1000;
+  const SERVER_NOW_MS = Date.parse('2026-12-11T20:04:00Z'); // the server's clock for that answer
+  const DEVICE_NOW_MS = Date.parse('2026-12-11T20:57:00Z');
+
+  it('is the device clock minus generatedAt when the answer is older than the device clock', () => {
+    // dataAge said 60 s; the board is 54 minutes old.
+    expect(boardAgeSec({ generatedAt: BUILT_SEC, dataAge: 60 }, SERVER_NOW_MS, DEVICE_NOW_MS)).toBe(54 * 60);
+  });
+
+  it("uses the server's clock when the device clock runs behind it", () => {
+    const slowDevice = Date.parse('2026-12-11T19:30:00Z');
+    expect(boardAgeSec({ generatedAt: BUILT_SEC }, SERVER_NOW_MS, slowDevice)).toBe(60);
+  });
+
+  it("uses the device clock alone when the server's clock is unknown", () => {
+    expect(boardAgeSec({ generatedAt: BUILT_SEC }, null, DEVICE_NOW_MS)).toBe(54 * 60);
+    expect(boardAgeSec({ generatedAt: BUILT_SEC }, undefined, DEVICE_NOW_MS)).toBe(54 * 60);
+  });
+
+  it('is never negative', () => {
+    expect(boardAgeSec({ generatedAt: BUILT_SEC + 600 }, SERVER_NOW_MS, SERVER_NOW_MS)).toBe(0);
+  });
+
+  it('is null without a usable generatedAt, so the caller keeps the dataAge rule', () => {
+    expect(boardAgeSec({ dataAge: 60 }, SERVER_NOW_MS, DEVICE_NOW_MS)).toBeNull();
+    expect(boardAgeSec({ generatedAt: 'not a date' }, SERVER_NOW_MS, DEVICE_NOW_MS)).toBeNull();
+    expect(boardAgeSec(null, SERVER_NOW_MS, DEVICE_NOW_MS)).toBeNull();
   });
 });
 
@@ -241,6 +296,36 @@ describe('staleness / degradation ladder', () => {
     expect(out.kind).toBe('age-chip');
     expect(out.message).toBe('data as of 7:12 PM CDT');
     expect(out.tone).toBe('muted');
+  });
+
+  it("a clean board the server called fresh but that is old by now shows the chip (the board's true age)", () => {
+    // dataAge is the age when the server answered; the answer then sat in a cache for 54 minutes.
+    const out = describeBoardCondition({ meta: { dataAge: 60 } }, { asOf, ageSec: 54 * 60 });
+    expect(out.kind).toBe('age-chip');
+    expect(out.message).toBe('data as of 7:12 PM CDT');
+  });
+
+  it('a clean board with no dataAge at all still shows the chip once its true age passes 600 s', () => {
+    const out = describeBoardCondition({ meta: {} }, { asOf, ageSec: AGE_CHIP_THRESHOLD_SECONDS + 1 });
+    expect(out.kind).toBe('age-chip');
+  });
+
+  it('a clean board whose true age is under 600 s shows nothing', () => {
+    const out = describeBoardCondition({ meta: { dataAge: 60 } }, { asOf, ageSec: 120 });
+    expect(out.kind).toBe('none');
+  });
+
+  it('an unknown true age (null) keeps the dataAge rule', () => {
+    expect(describeBoardCondition({ meta: { dataAge: 60 } }, { asOf, ageSec: null }).kind).toBe('none');
+    expect(
+      describeBoardCondition({ meta: { dataAge: AGE_CHIP_THRESHOLD_SECONDS + 1 } }, { asOf, ageSec: null }).kind,
+    ).toBe('age-chip');
+  });
+
+  it("a degraded board's banner states its true age, not the age when the server answered", () => {
+    const out = describeBoardCondition({ degraded: true, meta: { dataAge: 60 } }, { asOf, ageSec: 7200 });
+    expect(out.message).toBe('Statuses as of 7:12 PM CDT (2h old) — showing the latest data we have.');
+    expect(out.tone).toBe('aging');
   });
 
   it('a board the server held back for budget says "not fetched yet", not "not responding"', () => {
