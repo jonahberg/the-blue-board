@@ -78,7 +78,8 @@ describe('privacy page', () => {
 
   it('says what the site keeps in your browser, and that clearing site data removes it', () => {
     for (const thing of ['your watch list', 'your home hub', 'flights you have opened', 'tips, prompts and news items',
-      'whether you have signed up for email', 'copies of pages and data']) {
+      'whether you have signed up for email', 'copies of pages and data',
+      'whether the page has already reloaded itself once in this tab after a file failed to load']) {
       expect(text, thing).toContain(thing);
     }
     expect(text).toContain("Clearing this site's data in your browser removes all of it");
@@ -203,6 +204,9 @@ describe('privacy page: the code it describes', () => {
     expect(FLIGHT_COUNT_STORAGE_KEY).toBe('bb_flights_opened');
     const { swapStorageKey } = await import('../src/lib/schedule-load.js');
     expect(swapStorageKey('ORD', 'departures', 1)).toBe('bb_sched_ORD_departures_1');
+    // A third, in session storage: whether this tab has already reloaded once after a file failed to load.
+    const { CHUNK_RELOAD_KEY } = await import('../src/lib/chunk-reload.js');
+    expect(CHUNK_RELOAD_KEY).toBe('bb_chunk_reload');
     // The service worker's caches: copies of pages and data.
     expect(read('public/sw.js')).toMatch(/const CACHE_PREFIX = 'blueboard-';/);
     // Every file that writes browser storage, so a new writer brings this test (and the page) up.
@@ -211,7 +215,8 @@ describe('privacy page: the code it describes', () => {
       'src/app/features/BmacToast.tsx', 'src/app/features/NewsBanner.tsx', 'src/app/features/Onboarding.tsx',
       'src/app/features/SupportStrip.tsx', 'src/app/features/TipStrip.tsx', 'src/app/features/WaitlistDialog.tsx',
       'src/app/features/WaitlistStrip.tsx', 'src/app/state/feed.tsx', 'src/app/state/schedule.tsx',
-      'src/app/state/storage.ts', 'src/app/state/watch.tsx', 'src/lib/engagement.js', 'src/lib/equipment-swaps.js',
+      'src/app/state/storage.ts', 'src/app/state/watch.tsx', 'src/lib/chunk-reload.js', 'src/lib/engagement.js',
+      'src/lib/equipment-swaps.js',
       'src/lib/home-airport.js', 'src/lib/usage-count.js', 'src/lib/watch-utils.js',
     ]);
   });
