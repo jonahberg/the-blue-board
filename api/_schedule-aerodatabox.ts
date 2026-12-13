@@ -8,6 +8,7 @@ import { isImplausibleLegSpan, isPlausibleDelta } from '../src/lib/schedule-plau
 import { clearFutureActuals } from '../src/lib/schedule-actuals.js';
 import { collapseSameTailDuplicates } from '../src/lib/board-dedupe.js';
 import { iataForAirportName } from '../src/lib/airport-codes.js';
+import { UNITED_EXPRESS_CARRIERS, UNITED_OPERATOR_CALLSIGNS } from '../src/lib/express-operators.js';
 
 const AERODATABOX_BASE_URL = 'https://prod.api.market/api/v1/aedbx/aerodatabox';
 // Each FIDS window request is billed at 2 units by the provider (1 board = 2 windows = 4 units).
@@ -333,8 +334,8 @@ function rawLeg(flight: any, hub: string, dir: string) {
 // the board totals, board OTP and IROPS totalFlights. A codeshare row is kept only when something
 // says United (or United Express) flies it; the number range is NOT evidence (some UA6xxx are real
 // Express). Callsigns seen on real Express rows: SkyWest, Republic, GoJet, Mesa, CommutAir, Air
-// Wisconsin (plus the ExpressJet / Trans States prefixes the carrier set still carries).
-const UNITED_OPERATOR_CALLSIGNS = new Set(['UAL', 'SKW', 'RPA', 'GJS', 'ASH', 'UCA', 'AWI', 'ASQ', 'LOF']);
+// Wisconsin (plus the ExpressJet / Trans States prefixes the carrier set still carries). The set is
+// UNITED_OPERATOR_CALLSIGNS in src/lib/express-operators.js.
 
 type OperatorTwin = { sched: number; carrier: string };
 
@@ -497,7 +498,7 @@ function normalizeFlight(flight: any, hub: string, dir: string) {
 //       ident and the United Express operator ident ("G7929 to LHR").
 //   (c) clearly FOREIGN rows (NK/DL/AA idents) leaking through the codeshare filter (Spirit
 //       NK3005 on the EWR board).
-const UNITED_EXPRESS_CARRIERS = new Set(['OO', 'YV', 'YX', 'ZW', 'G7', 'C5', 'AX', 'EV']);
+// The United Express carrier codes are UNITED_EXPRESS_CARRIERS in src/lib/express-operators.js.
 const OPERATOR_CLONE_TOLERANCE_S = 300; // "same time" window for SCHEDULED clone matching (±5 min)
 // Real (runway/actual) timestamps are precise: two rows that both physically moved more than
 // 2 min apart are two aircraft, not one flight under two idents — never collapse them.

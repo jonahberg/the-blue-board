@@ -192,6 +192,23 @@ describe('privacy page: the code it describes', () => {
     }
   });
 
+  // The per-address limit on paid flight-summary lookups (api/_cost-state.ts) would keep an address
+  // with its count until the UTC day changes, far longer than the windows above. It is off unless
+  // FR24_SUMMARY_PER_CLIENT_DAILY_CAP is set, so the address paragraph above stays true.
+  it('the per-address limit on flight-summary calls is off by default', async () => {
+    const saved = process.env.FR24_SUMMARY_PER_CLIENT_DAILY_CAP;
+    delete process.env.FR24_SUMMARY_PER_CLIENT_DAILY_CAP;
+    try {
+      const { getFr24SummaryPerClientDailyCap } = await import('../api/_cost-state.ts');
+      expect(
+        getFr24SummaryPerClientDailyCap(),
+        "A default above zero keeps visitors' addresses in server memory for a UTC day; the privacy page's address paragraph must say so first.",
+      ).toBe(0);
+    } finally {
+      if (saved !== undefined) process.env.FR24_SUMMARY_PER_CLIENT_DAILY_CAP = saved;
+    }
+  });
+
   it('the third parties the page names are every outside host the content security policy lets a page load', () => {
     const vercel = JSON.parse(read('vercel.json'));
     const csp = vercel.headers.flatMap((rule) => rule.headers).find((h) => h.key === 'Content-Security-Policy').value;

@@ -36,6 +36,7 @@ import {
   normalizeQuery,
   rankLiveFlights,
 } from '@/lib/global-search.js';
+import { boardIsForDay } from '@/lib/schedule-load.js';
 import { FR24_LOOKUP_AVAILABLE } from './Fr24LookupDialog';
 import { useFeed } from '../state/feed';
 import { useSchedule } from '../state/schedule';
@@ -85,8 +86,14 @@ export function SearchPalette() {
       return [] as { key: string; label: string; hub: string; day: number; flight: string }[];
     const seen = new Set<string>();
     const found: { key: string; label: string; hub: string; day: number; flight: string }[] = [];
+    const nowMs = Date.now();
     for (const board of Object.values(boards)) {
       if (board.dir !== 'departures') continue;
+      // The day this board was fetched for, as the dashboard names it now (boardIsForDay): past the
+      // hub's midnight a board still kept under Today is Yesterday's. A board for none of the three
+      // days the dashboard offers is not offered.
+      const day = [-1, 0, 1].find((offset) => boardIsForDay(board, board.hub, offset, nowMs));
+      if (day === undefined) continue;
       for (const match of matchScheduleFlights(board.rows, qNorm) as ScheduleMatch[]) {
         const ident = match.flight.identification?.number?.default || '';
         if (!ident || seen.has(ident)) continue;
@@ -97,7 +104,7 @@ export function SearchPalette() {
           hub: match.flight.airport?.origin?.code?.iata || board.hub,
           // The board the match was found ON, not the viewer's current day: before a hub's
           // local rollover their day is -1, where this row does not exist.
-          day: board.day,
+          day,
           flight: ident,
         });
         if (found.length >= MAX_RESULTS) return found;

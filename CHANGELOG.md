@@ -4,16 +4,26 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.38.3] - 2026-12-12
+## [1.38.2] - 2026-12-12
 
-**A request to delete your flight-alert record is sent again until it gets through.**
+**Four-digit GoJet and CommutAir flight numbers can be looked up, and the flight lookups are counted per day.**
 
 ### Fixed
-- **Removing your last watched flight now reliably deletes the alert record.** If the delete request did not get through, the browser sends it again each time you open the site or come back to its tab, for up to 30 days, and stops once the site confirms or you watch a flight again.
-- **A flight added while a resend is on its way keeps its alerts.** The browser posts the list again when a late delete settles.
+- **A four-digit GoJet (G7) or CommutAir (C5) flight number opens a flight card.** The lookup read G73375 as a code followed by five digits and refused it; a code that ends in a digit is now part of the airline code.
 
-### Changed
-- **The privacy page** says the browser keeps the record's address while a delete is owed, and that it drops it on your first visit after 30 days.
+### Added
+- **A daily count of flight lookups.** The three functions that ask the flight-data provider about one flight or aircraft share one counter per UTC day and log what they count. Every other answer is as before. Settings: see `.env.example`.
+
+## [1.38.1] - 2026-12-12
+
+**A Schedule tab left open past a hub's midnight no longer shows yesterday's flights under today's date, and "Yesterday" is never filled with this morning's aircraft.**
+
+### Fixed
+- **Each board remembers the day it was asked for.** After a hub's midnight the Schedule tab shows its loading state and loads the new day once, instead of drawing the old board under the new date. The hub's on-time chip, the disruption card and the equipment-swap badges read only a board for their own day. On a page that is not visible the load waits until the page is shown.
+- **Search names a result's day as the dashboard names it now**, so a result found on a board loaded before midnight no longer opens the wrong day.
+- **The live-feed stand-in is used only for the hub's calendar today.** Before 6 AM during an outage of the schedule source, "Yesterday" shows a stored copy or says it could not be loaded, where it used to list this morning's aircraft under yesterday's date.
+
+Known limits: a daily flight number found on a board held from before midnight opens Yesterday's instance; a screen reader may hear "Operations status changed" once at the day change while the disruption figures are unavailable.
 
 ## [1.38.0] - 2026-12-12
 
