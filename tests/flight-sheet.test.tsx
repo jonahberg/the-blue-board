@@ -32,7 +32,7 @@ const fleet = vi.hoisted(() => ({
   loading: false,
 }));
 vi.mock('../src/app/state/fleet', () => ({ useFleet: () => fleet }));
-const watch = vi.hoisted(() => ({ isWatched: () => false, toggle: () => true }));
+const watch = vi.hoisted(() => ({ isWatched: () => false, toggle: vi.fn((..._args: unknown[]) => true) }));
 vi.mock('../src/app/state/watch', () => ({ useWatch: () => watch }));
 // The sheet's names are dashboard links; where a click lands is tests/overlay-follow-focus.test.tsx.
 vi.mock('../src/app/state/follow-link', () => ({ useFollowDeepLink: () => () => {} }));
@@ -444,5 +444,16 @@ describe('FlightSheet address: ?q= leaves with ?flight= (Dec 2026)', () => {
       view!.rerender(<FlightSheet />);
     });
     expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe('/?utm_source=post#live');
+  });
+});
+// Dec 12 2026 guard: watches follow their flight number. Adding one passes exactly what the live
+// site passes (no leg, no departure pin, no extra field), so the request it makes is the live one.
+describe('FlightSheet: Watch adds the flight as the live site does (the search palette opens this sheet too)', () => {
+  it('passes the flight, the route it shows and its phase, and nothing else', async () => {
+    viewport(1280);
+    watch.toggle.mockClear();
+    await open(flight());
+    fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    expect(watch.toggle.mock.calls).toEqual([['UA2106', 'ORD→SFO', expect.any(String)]]);
   });
 });

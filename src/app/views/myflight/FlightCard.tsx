@@ -68,6 +68,11 @@ export type MyFlightCardModel = {
   risk: RiskModel | null;
   /** No inputs and no board score: say so rather than guessing (never a default LOW). */
   riskNA: boolean;
+  /**
+   * Set when the FAA status could not be read for the score (`myFlightRiskFaaMark`): a mark inside
+   * the badge's own control, so a score that could not see a ground stop never reads as a plain LOW.
+   */
+  riskFaaMark?: { text: string; srText: string; description: string } | null;
   explainContext: Record<string, unknown> | null;
 };
 
@@ -129,6 +134,7 @@ export function FlightCard({
     journeySegments,
     risk,
     riskNA,
+    riskFaaMark,
     explainContext,
   } = model;
 
@@ -199,11 +205,15 @@ export function FlightCard({
               // The chip stays 9 px, but the TARGET does not: the button itself carries
               // the 44 px floor below `md:` and the coloured chip sits in an inner span,
               // so a thumb gets a real target without the badge growing into a slab.
+              // When the FAA status could not be read for the score, its mark rides in the same
+              // control: under the badge inside the 44 px touch box (no wider than the badge, so the
+              // header is no taller), beside it with a mouse. Neutral colour, never the badge's own
+              // ("unknown" never reads green, DESIGN.md 2026-11-11); the explanation it opens says why.
               <button
                 type="button"
                 onClick={() => onExplain(explainContext)}
-                title="Click for AI analysis"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:md:min-h-0 pointer-fine:md:min-w-0"
+                title={riskFaaMark ? `${riskFaaMark.description} Click for AI analysis` : 'Click for AI analysis'}
+                className="inline-flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 pointer-fine:md:min-h-0 pointer-fine:md:min-w-0 pointer-fine:md:flex-row pointer-fine:md:gap-1"
               >
                 <span
                   className="rounded-md border px-1.5 py-0.5 text-[9px] font-semibold"
@@ -215,6 +225,19 @@ export function FlightCard({
                 >
                   {risk.label} RISK
                 </span>
+                {riskFaaMark ? (
+                  <>
+                    {/* Never wider than the badge above it (w-0 min-w-full), so the control, and the
+                        header, are no wider or taller for it on a touch screen; beside it with a mouse. */}
+                    <span
+                      aria-hidden="true"
+                      className="w-0 min-w-full text-center text-[9px] leading-none font-semibold whitespace-nowrap text-muted-foreground pointer-fine:md:w-auto pointer-fine:md:min-w-0"
+                    >
+                      {riskFaaMark.text}
+                    </span>
+                    <span className="sr-only">{riskFaaMark.srText}</span>
+                  </>
+                ) : null}
               </button>
             ) : null}
             {showRisk && riskNA ? (

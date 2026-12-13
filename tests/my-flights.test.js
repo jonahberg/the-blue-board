@@ -13,6 +13,7 @@ import {
   myFlightPendingChip,
   myFlightStatusChip,
   myFlightTimes,
+  myFlightRiskFaaMark,
   parseQuickAdd,
   resolveMyFlightRoute,
   seatConfigString,
@@ -189,6 +190,58 @@ describe('resolveMyFlightRoute', () => {
 
   it('does not ask for a backfill when only one end is known', () => {
     expect(resolveMyFlightRoute('', { origin: { iata: 'DEN' } }).needsBackfill).toBe(false);
+  });
+
+  // A "?" end (a live row with no airport: the aircraft dialog saves "DEN→?") is not filled from an
+  // answer: one flight number flies several legs a day (UA1872 MCO→IAH→MSP), and the answer may be
+  // another leg or a diversion. A card keeps its saved route, and writes back only that same route,
+  // exactly as the live site does.
+  describe('a saved route is kept as the live site keeps it', () => {
+    const denBos = { origin: { iata: 'DEN' }, destination: { iata: 'BOS' } };
+    const mcoIah = { origin: { iata: 'MCO' }, destination: { iata: 'IAH' } };
+    const iahMsp = { origin: { iata: 'IAH' }, destination: { iata: 'MSP' } };
+    const diverted = { origin: { iata: 'DEN' }, destination: { iata: 'MKE' }, diverted: true };
+
+    it('a "DEN→?" card stays "DEN→?", whatever the answer', () => {
+      for (const td of [denBos, mcoIah, diverted]) {
+        expect(resolveMyFlightRoute('DEN→?', td)).toEqual({ origCode: 'DEN', destCode: '?', route: 'DEN→?', needsBackfill: true });
+      }
+    });
+
+    it('"?→?" stays "?→?", from an answer that is diverted or not', () => {
+      for (const td of [denBos, diverted]) {
+        expect(resolveMyFlightRoute('?→?', td)).toEqual({ origCode: '?', destCode: '?', route: '?→?', needsBackfill: true });
+      }
+    });
+
+    it('"IAH→?" stays "IAH→?" whichever leg answers, so the explanation can tell another leg\'s times apart', () => {
+      for (const td of [mcoIah, iahMsp, { destination: { iata: 'IAH' } }]) {
+        expect(resolveMyFlightRoute('IAH→?', td)).toEqual({ origCode: 'IAH', destCode: '?', route: 'IAH→?', needsBackfill: true });
+      }
+    });
+
+    it('a watch saved by number stores its first answer\'s route, a diverted one too', () => {
+      expect(resolveMyFlightRoute('', mcoIah)).toEqual({ origCode: 'MCO', destCode: 'IAH', route: 'MCO→IAH', needsBackfill: true });
+      expect(resolveMyFlightRoute('', diverted)).toEqual({ origCode: 'DEN', destCode: 'MKE', route: 'DEN→MKE', needsBackfill: true });
+    });
+  });
+});
+
+// Dec 12 2026: with the FAA status stale, or its first fetch failed, the risk model gets no FAA
+// programs at all, so an ORD→EWR flight under an EWR ground stop scored 4/100 and the card said a
+// plain LOW.
+describe('myFlightRiskFaaMark (the risk badge when the FAA status could not be read)', () => {
+  it('no mark while the FAA status is known, or while its first answer is still on its way', () => {
+    expect(myFlightRiskFaaMark(null)).toBeNull();
+    expect(myFlightRiskFaaMark(undefined)).toBeNull();
+  });
+
+  it('once it failed to load or went stale: NO FAA DATA, said plainly to a screen reader, explained in the AI explanation\'s words', () => {
+    const mark = myFlightRiskFaaMark(Date.parse('2026-12-12T14:05:00Z'));
+    expect(mark.text).toBe('NO FAA DATA');
+    expect(mark.srText).toMatch(/^No FAA data: the site could not read the FAA status/);
+    expect(mark.description).toMatch(/could not read the FAA status feed just now/);
+    expect(mark.description).toMatch(/ground stops or delay programs/);
   });
 });
 

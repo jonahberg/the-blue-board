@@ -385,3 +385,17 @@ describe('resolveDeepLink (the brief chips follow the same resolver a cold load 
     expect(resolveDeepLink('https://theblueboard.co/?tab=fleet')).toEqual({ ...none, tab: 'fleet' });
   });
 });
+// Dec 12 2026 guard: watches follow their flight number. Adding one passes exactly what the live
+// site passes (no leg, no departure pin, no extra field), so the request it makes is the live one.
+describe('?watch= adds the flight as the live site does', () => {
+  it('the flight page\'s link with a route and a departure: those, and nothing else', () => {
+    const dep = Math.floor(Date.now() / 1000) + 6 * 3600;
+    const { deps } = mountAt(`/?watch=UA929&route=ORD-LHR&dep=${dep}`);
+    expect(deps.addWatch.mock.calls).toEqual([['UA929', 'ORD→LHR', '', dep]]);
+  });
+
+  it('a link with the flight alone', () => {
+    const { deps } = mountAt('/?watch=UA1');
+    expect(deps.addWatch.mock.calls).toEqual([['UA1', '', '', 0]]);
+  });
+});

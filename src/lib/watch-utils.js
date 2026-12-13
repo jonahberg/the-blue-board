@@ -349,7 +349,8 @@ function cacheJitter(flightNumber) {
  *
  * Tightens as departure approaches and relaxes once the flight has resolved:
  * failure 30 s · cancelled/diverted/landed 300 s · departing within 90 min 45 s ·
- * within 6 h 60 s · otherwise 120 s — each plus the per-flight jitter.
+ * within 6 h 60 s · otherwise 120 s — each plus the per-flight jitter. A lookup that
+ * failed caches nothing; a "not found" waits by `flightTimesNotFoundWaitMs`.
  *
  * @param {Object|null} timeData  the /api/flight-times payload.
  * @param {string|null|undefined} flightNumber
@@ -370,6 +371,28 @@ export function flightTimesCacheTtl(timeData, flightNumber, now = Date.now()) {
   if (departureMs && departureMs - now < 90 * 60000) return 45000 + jitter;
   if (departureMs && departureMs - now < 6 * 60 * 60 * 1000) return 60000 + jitter;
   return 120000 + jitter;
+}
+
+/** The waits after the second, third, fourth and later "not found" in a row, in minutes. */
+const NOT_FOUND_WAIT_MIN = [1, 2, 4, 5];
+
+/**
+ * How long to wait before asking again about a flight the server answered "not found" for (a 404:
+ * no board lists it and nothing tracks it), counted in consecutive "not found" answers. A failure
+ * writes no cache entry, so before Dec 2026 such a number went back to the server on every 15 s
+ * refresh for as long as a tab was open. The first is asked again on the next refresh, as before,
+ * so the card says "status unavailable" just as soon; from the second, a minute, doubling to five
+ * minutes, plus the per-flight jitter. Only a definite "not found" waits: a failed load (an error,
+ * a 503, no answer) is asked again on the next refresh. The caller resets the count on any answer.
+ *
+ * @param {number|null|undefined} notFound  consecutive "not found" answers for this flight.
+ * @param {string|null|undefined} flightNumber
+ * @returns {number} milliseconds; 0 = the next refresh.
+ */
+export function flightTimesNotFoundWaitMs(notFound, flightNumber) {
+  const n = Math.floor(Number(notFound) || 0);
+  if (n < 2) return 0;
+  return NOT_FOUND_WAIT_MIN[Math.min(n - 1, NOT_FOUND_WAIT_MIN.length) - 1] * 60000 + cacheJitter(flightNumber);
 }
 
 /**
