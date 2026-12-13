@@ -14,6 +14,12 @@ export const STORAGE_KEYS = {
   regLedger: 'bb_reg_ledger_v1',
   watchedFlights: 'bb_watched_flights',
   pushPrompted: 'bb_push_prompted',
+  /**
+   * After the last watched flight is removed: the alert record's address and when the request to
+   * delete it was first sent, until the server settles it, a flight is watched again, or 30 days
+   * pass (Dec 2026, new — not a legacy key; src/lib/push-delete.js).
+   */
+  pushDeleteOwed: 'bb_push_delete_owed',
   tipsDismissed: 'bb_tips_dismissed',
   visited: 'bb-visited',
   onboarded: 'bb-onboarded',
