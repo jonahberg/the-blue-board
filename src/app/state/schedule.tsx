@@ -239,6 +239,11 @@ export function ScheduleProvider({
   const activeLoad = useRef<Promise<void> | null>(null);
   const pendingLoad = useRef<ScheduleCurrent | null>(null);
   const preloadRunning = useRef(false);
+  // True once the provider has unmounted: the dashboard's outer error boundary tripped (its "Try
+  // again" mounts a fresh provider), or a test ended. A load still running then, a retry waiting out
+  // its backoff or a slow board, stops where it is: no further request, no state, no swap snapshot,
+  // no watch alert, no follow-up. Set in the unmount cleanup below.
+  const unmounted = useRef(false);
 
   const nowSec = useCallback(() => Math.floor(Date.now() / 1000) - clockOffsetSec.current, []);
 
@@ -297,6 +302,7 @@ export function ScheduleProvider({
         if (attempt > 0) {
           await new Promise((resolve) => setTimeout(resolve, retryDelayMs(attempt) as number));
         }
+        if (unmounted.current) break;
         try {
           result = await fetchBoard(hub, dir, timestamp);
           lastError = null;
@@ -417,8 +423,10 @@ export function ScheduleProvider({
   // One pending stale follow-up per board (F16); see staleFollowUpDelayMs.
   const followUps = useRef(new Map<BoardKey, ReturnType<typeof setTimeout>>());
   useEffect(() => {
+    unmounted.current = false;
     const timers = followUps.current;
     return () => {
+      unmounted.current = true;
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
     };
@@ -426,6 +434,7 @@ export function ScheduleProvider({
 
   const runLoad = useCallback(
     async (hub: string, dir: BoardDirection, day: number, followUp = false) => {
+      if (unmounted.current) return;
       const key = boardKey(hub, dir, day);
       setLoading((prev) => ({ ...prev, [key]: true }));
       try {
@@ -433,6 +442,7 @@ export function ScheduleProvider({
         const cacheKey = aggCacheKey(hub, dir, timestamp);
         const wasCached = aggCache.current.has(cacheKey);
         const result = await fetchWithRetries(hub, dir, timestamp);
+        if (unmounted.current) return;
         // Both halves of the shipped `result.cached || result.fromLocalCache` test: the
         // API's own cache hit, and this session's in-memory aggregation cache.
         commitBoard(hub, dir, day, result, {
@@ -463,14 +473,17 @@ export function ScheduleProvider({
           );
         }
       } catch (error) {
+        if (unmounted.current) return;
         const message = error instanceof Error ? error.message : 'Schedule load failed';
         setErrors((prev) => ({ ...prev, [key]: message }));
       } finally {
-        setLoading((prev) => {
-          const next = { ...prev };
-          delete next[key];
-          return next;
-        });
+        if (!unmounted.current) {
+          setLoading((prev) => {
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
+        }
       }
     },
     [commitBoard, diffWatched, fetchWithRetries],
@@ -534,6 +547,7 @@ export function ScheduleProvider({
     void (async () => {
       let loaded = 0;
       for (const hub of PRELOAD_HUBS as string[]) {
+        if (unmounted.current) break;
         const key = boardKey(hub, 'departures', 0);
         if (boardsRef.current[key]) continue;
         try {
@@ -542,6 +556,7 @@ export function ScheduleProvider({
           // yesterday's Denver board round the clock and burning units on the wrong day.
           const timestamp = getStartOfHubDay(hub, 0) as number;
           const result = await fetchBoard(hub, 'departures', timestamp);
+          if (unmounted.current) break;
           if ((result.flights || []).length) {
             commitBoard(hub, 'departures', 0, result, {
               detectSwaps: false,
