@@ -25,12 +25,12 @@ export const MAX_CONNECTION_MINUTES = 480;
  * Ordered, not combinatorial: A→B followed by B→C is a connection, C→B→A is a
  * different one, and both are worth showing when someone watches a round trip.
  *
- * Whether two legs connect is decided by their SCHEDULED gate times (a gap above zero and
- * under the cap); the estimates only score it. Pairing on the estimates dropped a connection
- * the moment the inbound's estimate slipped past the outbound's departure, so the card
- * vanished instead of saying MISSED (Dec 12 2026). Without both scheduled times the
- * estimate-or-schedule gap decides, as before. `minutes` is that latest-times gap, and is
- * zero or negative for a connection that is going to be missed.
+ * Two legs whose SCHEDULED gap is above zero and under the cap are a connection, kept when delays
+ * take the latest-times gap (estimate, else schedule) to zero or below so it can read MISSED; a
+ * scheduled gap at or above the cap is paired only while the latest-times gap is above zero and
+ * under the cap, as the live site pairs it, and a scheduled gap of zero or less never. Without both
+ * scheduled times the latest-times gap decides, as before. `minutes` is that latest-times gap, and
+ * is zero or negative for a connection that is going to be missed.
  *
  * @param {Array<{flight: string, route?: string}>} flights  watch entries.
  * @param {Array<Object|null>} timeDataArray  their /api/flight-times payloads, index-aligned.
@@ -57,7 +57,9 @@ export function findWatchedConnections(flights, timeDataArray, hubCodes) {
       const schedDep = td2.departure?.gate?.scheduled;
       const scheduledMinutes =
         schedArr && schedDep ? (new Date(schedDep).getTime() - new Date(schedArr).getTime()) / 60000 : minutes;
-      if (!(scheduledMinutes > 0 && scheduledMinutes < MAX_CONNECTION_MINUTES)) continue;
+      const bySchedule = scheduledMinutes > 0 && scheduledMinutes < MAX_CONNECTION_MINUTES;
+      const byLatest = minutes > 0 && minutes < MAX_CONNECTION_MINUTES;
+      if (!(bySchedule || (scheduledMinutes >= MAX_CONNECTION_MINUTES && byLatest))) continue;
       connections.push({
         inbound: { w: flights[i], td: td1 },
         outbound: { w: flights[j], td: td2 },

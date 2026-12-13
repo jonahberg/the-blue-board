@@ -182,6 +182,52 @@ describe('findWatchedConnections', () => {
       expect(findWatchedConnections(pair, noSchedule('2026-12-12T23:55:00Z', '2026-12-12T23:45:00Z'), HUBS)).toHaveLength(0);
     });
   });
+
+  // A layover scheduled at or above the cap is not a connection by schedule, but the live site
+  // pairs it once a late inbound brings the latest gap above zero and under the cap, and its
+  // warning tightens to HIGH near the end. Pairing by the schedule alone lost that warning.
+  describe('a layover scheduled at or above the cap is paired exactly when the live site pairs it', () => {
+    const SCHED_ARR = Date.parse('2026-12-12T22:30:00Z');
+    const at = (min) => new Date(SCHED_ARR + min * 60000).toISOString();
+    const legs = (schedGap, late) => [
+      td({
+        origin: { iata: 'BOS' },
+        destination: { iata: 'ORD', terminal: '1' },
+        arrival: { gate: { scheduled: at(0), estimated: at(late) } },
+      }),
+      td({
+        origin: { iata: 'ORD', terminal: '1' },
+        destination: { iata: 'DEN' },
+        departure: { gate: { scheduled: at(schedGap), estimated: at(schedGap) } },
+      }),
+    ];
+    const pair = [{ flight: 'UA1234', route: 'BOS→ORD' }, { flight: 'UA567', route: 'ORD→DEN' }];
+    const verdict = (schedGap, late) => {
+      const found = findWatchedConnections(pair, legs(schedGap, late), HUBS);
+      return found.length ? `${computeConnectionRisk(found[0]).risk} ${found[0].minutes}` : 'not paired';
+    };
+
+    // Each verdict is the live code's for the same two legs.
+    it.each([
+      [0, 'not paired'],
+      [30, 'SAFE 470'],
+      [120, 'SAFE 380'],
+      [300, 'SAFE 200'],
+      [470, 'HIGH 30'],
+      [495, 'HIGH 5'],
+      [510, 'not paired'],
+    ])('500 minutes scheduled, the inbound %i minutes late: %s', (late, expected) => {
+      expect(verdict(500, late)).toBe(expected);
+    });
+
+    it('a scheduled gap of -30 stays unpaired, even when the latest gap is positive', () => {
+      expect(verdict(-30, -60)).toBe('not paired');
+    });
+
+    it('a 60-minute scheduled connection whose latest gap is -10 still reads MISSED', () => {
+      expect(verdict(60, 70)).toBe('MISSED -10');
+    });
+  });
 });
 
 describe('computeConnectionRisk', () => {
