@@ -44,7 +44,7 @@ import {
 import {
   HUB_IMPAIRED_OTP_BELOW, HUB_IMPAIRING_CANCEL_RATE, faaItemImpairsHub, networkStatus, isWholeAirportClosure, withoutRoutineClosures,
 } from './ops-health.js';
-import { IROPS_MINOR_AT, IROPS_SIGNIFICANT_AT, iropsBandHeld } from './irops-score.js';
+import { IROPS_MINOR_AT, IROPS_SIGNIFICANT_AT } from './irops-score.js';
 import { buildFaaIndex } from './faa-context.js';
 import { computeFlightCategory, computeOpsImpact, parseCeiling, visibilityMiles } from './metar-category.js';
 import { airportTz } from './time-format.js';
@@ -597,25 +597,12 @@ function hubsReporting(n, day) {
  */
 
 /**
- * The index band a stored brief acted on: its `net.index` fact's material ("index:minor"), or null.
- * @param {Array<{id?: string, material?: string|null}>|null|undefined} facts  a stored brief's facts
- * @returns {'normal'|'minor'|'significant'|null}
- */
-export function briefIndexBand(facts) {
-  const material = Array.isArray(facts) ? facts.find((f) => f && f.id === 'net.index')?.material : null;
-  const m = /^index:(normal|minor|significant)$/.exec(String(material ?? ''));
-  return m ? /** @type {'normal'|'minor'|'significant'} */ (m[1]) : null;
-}
-
-/**
  * Build the brief's facts.
  * @param {BriefSources} sources
- * @param {{nowMs: number, indexBandBefore?: string|null}} options  `indexBandBefore`: the index band the
- *   latest stored brief acted on (briefIndexBand), so the index's change key moves down a band only
- *   once the index is IROPS_BAND_DOWN_MARGIN under the line (iropsBandHeld).
+ * @param {{nowMs: number}} options
  * @returns {{facts: BriefFact[], collection: {sources: Record<string, string>, skipped: string[], hubReadings: number, airSchedule?: Record<string, unknown>}}}
  */
-export function buildBriefFacts(sources, { nowMs, indexBandBefore = null }) {
+export function buildBriefFacts(sources, { nowMs }) {
   /** @type {BriefFact[]} */
   const facts = [];
   const skipped = [];
@@ -948,19 +935,17 @@ export function buildBriefFacts(sources, { nowMs, indexBandBefore = null }) {
         id: 'net.index',
         kind: 'network',
         // "Network disruption index" is the measure's name on the page (the IROPS section).
-        // Dec 2026: among the departures due so far, and naming any hub the index leaves out.
-        statement: `The network disruption index, which weighs cancellations, long delays and diversions among the departures due so far at United's hubs${leftOutHubs.length ? ` other than ${joinNames(leftOutHubs.map(airportDisplayName))} (still on yesterday's boards)` : ''}, is ${score}, ${bandText}.`,
-        values: uniq([String(score), String(IROPS_MINOR_AT), String(IROPS_SIGNIFICANT_AT), ...leftOutHubs.flatMap((h) => airportForms(h))]),
+        // Dec 2026: among the departures due so far; while hubs are left out, the rule, never their
+        // names (a stored brief is reused for up to an hour, and which hubs are left out changes).
+        statement: `The network disruption index, which weighs cancellations, long delays and diversions among the departures due so far at United's hubs${leftOutHubs.length ? ", not counting hubs still on the previous day's boards" : ''}, is ${score}, ${bandText}.`,
+        values: uniq([String(score), String(IROPS_MINOR_AT), String(IROPS_SIGNIFICANT_AT)]),
         at: iso(asOf.irops ?? nowMs),
         link: { tab: 'weather', section: 'irops' },
         severity: band === 'significant' ? 60 : band === 'minor' ? 30 : 4,
         // Significant (40+) disrupts on its own. The minor band alone is an ordinary evening (Nov 22
         // 2026): it counts only beside one impaired hub, at 30 or more, through net.status.
         toneFloor: band === 'significant' ? 'disrupted' : 'calm',
-        // The change key is the band acted on (Dec 2026): up as soon as the index reaches a line, down
-        // only 4 points under it, from the band the latest stored brief acted on. The statement, the
-        // severity and the tone floor stay the current reading's.
-        material: `index:${iropsBandHeld(indexBandBefore, score) ?? band}`,
+        material: `index:${band}`,
         score,
       });
     }

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Dec 2026: the index divides by the flights due so far, so on a day whose rate sits near a band line
- * it can cross the line many times. The two things that act on a band change and remember the band
- * they last acted on, the screen-reader announcer and the brief job, go through iropsBandHeld: up a
- * band as soon as the index reaches the line, down only once it is IROPS_BAND_DOWN_MARGIN below it.
- * The number, the card and the header chip still show the current reading. Invented readings.
+ * it can cross the line many times. The screen-reader announcer, the one speaker of band changes,
+ * remembers the band it last spoke and goes through iropsBandHeld: up a band as soon as the index
+ * reaches the line, down only once it is IROPS_BAND_DOWN_MARGIN below it. The number, the card, the
+ * header chip and the brief job act on the current reading, as on the live site. Invented readings.
  */
 import { readFileSync } from 'node:fs';
 import { cleanup, render } from '@testing-library/react';
@@ -25,10 +25,10 @@ const { __resetBriefStoreForTests } = await import('../api/_brief-store.js');
 const { __resetFeatureSpendForTests } = await import('../api/_feature-spend.js');
 const { fakeSupabase } = await import('./fixtures/fake-supabase.js');
 
-// A day hovering either side of 20, never 4 points under it once it has reached it.
-const NEAR_20 = [17.2, 18.4, 19.1, 20.2, 19.4, 20.7, 18.9, 19.8, 20.3, 17.6, 19.2, 21.0, 18.1, 19.9, 20.4, 18.6];
+// Made-up readings: a day hovering either side of 20, never 4 points under it once it has reached it.
+const NEAR_20 = [17, 18, 19, 21, 19, 21, 18, 19, 22, 17, 19, 21, 18, 19, 21, 18];
 // The same either side of 40.
-const NEAR_40 = [37.5, 39.2, 40.4, 38.7, 41.0, 39.5, 37.9, 40.2, 38.1, 39.8];
+const NEAR_40 = [37, 39, 41, 38, 42, 39, 37, 41, 38, 39];
 
 const rawLabelChanges = (xs: number[]) => xs.slice(1).filter((x, i) => iropsScoreLabel(x) !== iropsScoreLabel(xs[i])).length;
 
@@ -64,12 +64,12 @@ describe('IropsAnnouncer speaks a band change once, not at every crossing', () =
   });
 });
 
-// ── The brief job: the band it acts on is the one its stored brief's facts carry ──
+// ── The brief job acts on the current band, as on the live site ──
 const fixture = (name: string) => JSON.parse(readFileSync(`${process.cwd()}/tests/fixtures/brief/${name}.json`, 'utf8'));
 const CALM = fixture('calm-afternoon');
 const NOW = Date.parse(CALM.nowIso);
 
-describe('the brief job re-writes the brief on a band change once, not at every crossing', () => {
+describe('the brief job acts on the current band, as on the live site (no hold)', () => {
   let db: ReturnType<typeof fakeSupabase>;
   beforeEach(() => {
     __resetBriefStoreForTests();
@@ -85,7 +85,7 @@ describe('the brief job re-writes the brief on a band change once, not at every 
     delete process.env.BRIEF_GENERATION;
   });
 
-  /** One cron run a minute, each reading the index given; how many briefs were written. */
+  /** One cron run a minute, each reading the index given. */
   async function runDay(series: number[]) {
     const outcomes: string[] = [];
     for (const [i, score] of series.entries()) {
@@ -93,54 +93,19 @@ describe('the brief job re-writes the brief on a band change once, not at every 
       const summary = await runBriefCron({ nowMs: NOW + i * 60_000, collect: async () => ({ ...sources, errors: {} }) });
       outcomes.push(String(summary.status));
     }
-    return { outcomes, rows: ((db.state as any).ops_briefs || []) as any[] };
+    return outcomes;
   }
 
-  const indexMaterial = (row: any) => row.facts.find((f: any) => f.id === 'net.index')?.material;
-
-  it('near 20: the first brief, then one re-write when the index first reaches 20', async () => {
-    const { outcomes, rows } = await runDay(NEAR_20);
-    expect(outcomes.filter((o) => o === 'published')).toHaveLength(2);
-    expect(rows.map(indexMaterial)).toEqual(['index:normal', 'index:minor']);
-    // The second brief's words are the reading it was written at.
-    expect(rows[1].facts.find((f: any) => f.id === 'net.index').statement).toContain('is 20.2, in the minor-disruption range');
-  });
-
-  it('near 40 the brief still re-writes at every crossing: its tone follows the network status, the header chip\'s own rule, which is not held', async () => {
-    const { outcomes, rows } = await runDay(NEAR_40);
-    expect(outcomes.filter((o) => o === 'published')).toHaveLength(7);
-    expect(rows.map((r: any) => r.tone)).toEqual(['calm', 'disrupted', 'calm', 'disrupted', 'calm', 'disrupted', 'calm']);
-    // The index's own change key is held at significant once reached.
-    expect(rows.slice(1).map(indexMaterial)).toEqual(Array(6).fill('index:significant'));
-  });
-
-  it('a steady index writes one brief in the same minutes (the control)', async () => {
-    const { outcomes } = await runDay(NEAR_20.map(() => 18.4));
-    expect(outcomes.filter((o) => o === 'published')).toHaveLength(1);
-  });
-
-  it('reads the band from a brief the live code stored (no new fields), and its words stay the reading', async () => {
-    // A brief written before this change: its net.index material is the raw band, as always.
-    const sources = { ...CALM.sources, irops: { ...CALM.sources.irops, score: 21.4 } };
-    await runBriefCron({ nowMs: NOW, collect: async () => ({ ...sources, errors: {} }) });
-    const [stored] = (db.state as any).ops_briefs as any[];
-    expect(indexMaterial(stored)).toBe('index:minor');
-    // 18.0 is under 20 but not 4 under: the band acted on stays minor, so the brief is not re-written.
-    const later = { ...CALM.sources, irops: { ...CALM.sources.irops, score: 18.0 } };
-    const summary = await runBriefCron({ nowMs: NOW + 60_000, collect: async () => ({ ...later, errors: {} }) });
-    expect(summary.status).toBe('unchanged');
-    // 15.5 is: one re-write, whose own words say 15.5 and normal.
-    const fallen = { ...CALM.sources, irops: { ...CALM.sources.irops, score: 15.5 } };
-    expect((await runBriefCron({ nowMs: NOW + 120_000, collect: async () => ({ ...fallen, errors: {} }) })).status).toBe('published');
+  it('near 20: the first brief, then one re-write at each band change', async () => {
+    const outcomes = await runDay(NEAR_20);
+    expect(outcomes.filter((o) => o === 'published')).toHaveLength(1 + rawLabelChanges(NEAR_20));
     const rows = (db.state as any).ops_briefs as any[];
-    expect(indexMaterial(rows[1])).toBe('index:normal');
-    expect(rows[1].facts.find((f: any) => f.id === 'net.index').statement).toContain('is 15.5, in the normal range');
+    expect(rows.map((r) => r.facts.find((f: any) => f.id === 'net.index').material).slice(0, 3)).toEqual(['index:normal', 'index:minor', 'index:normal']);
   });
 
-  it('a stored brief with no facts, or no index fact, acts on the reading as before', async () => {
-    (db.state as any).ops_briefs = [{ id: 1, generated_at: new Date(NOW - 60_000).toISOString(), checked_at: new Date(NOW - 60_000).toISOString(), facts_hash: 'x', source: 'template', template_reason: 'generation_disabled', tone: 'calm', facts: null }];
-    const sources = { ...CALM.sources, irops: { ...CALM.sources.irops, score: 18.0 } };
-    expect((await runBriefCron({ nowMs: NOW, collect: async () => ({ ...sources, errors: {} }) })).status).toBe('published');
-    expect(indexMaterial(((db.state as any).ops_briefs as any[])[1])).toBe('index:normal');
+  it('reads the latest brief with the columns it always read (no stored facts)', async () => {
+    await runDay([18, 18]);
+    const selects = db.calls.filter((c: any) => c.table === 'ops_briefs' && c.op === 'select').map((c: any) => c.columns);
+    expect(selects).toEqual(['id, generated_at, checked_at, facts_hash, source, template_reason, tone', 'id, generated_at, checked_at, facts_hash, source, template_reason, tone']);
   });
 });

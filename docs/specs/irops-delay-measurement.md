@@ -154,7 +154,6 @@ board-clock rule for held flights, the seen-flying override). Two guards answer 
   never push a US hub out. `/api/irops` lists the hubs the index counts (`indexHubs`) and the IROPS
   card names the ones left out.
 
-A running rate can cross a band line several times on a day that sits near it. What acts on a band
-change and remembers it (the screen-reader announcer, the brief's change key) moves up a band at
-once and down only 4 points under the line (`iropsBandHeld`); the number, the card and the header
-chip show the current reading.
+A running rate can cross a band line several times on a day that sits near it. The screen-reader
+announcer, the one speaker of band changes, moves up a band at once and down only 4 points under the
+line (`iropsBandHeld`); the number, the card, the header chip and the brief show the current reading.

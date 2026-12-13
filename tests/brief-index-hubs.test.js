@@ -22,10 +22,13 @@ describe('the brief\'s index fact says which hubs the index counts', () => {
     expect(indexFact({ ...CALM.sources.irops, indexHubs: HUBS }).statement).toBe(statement);
   });
 
-  it('hubs left out: named, as on yesterday\'s boards, and their names are the fact\'s values', () => {
+  it('hubs left out: the rule, never their names (a stored brief can outlive the hours a hub is left out)', () => {
     const f = indexFact({ ...CALM.sources.irops, indexHubs: HUBS.filter((h) => !['DEN', 'SFO', 'LAX'].includes(h)) });
-    expect(f.statement).toBe("The network disruption index, which weighs cancellations, long delays and diversions among the departures due so far at United's hubs other than Denver, San Francisco and Los Angeles (still on yesterday's boards), is 7.3, in the normal range (under 20).");
-    expect(f.values).toEqual(expect.arrayContaining(['7.3', 'Denver', 'San Francisco', 'Los Angeles', 'DEN', 'SFO', 'LAX']));
+    expect(f.statement).toBe("The network disruption index, which weighs cancellations, long delays and diversions among the departures due so far at United's hubs, not counting hubs still on the previous day's boards, is 7.3, in the normal range (under 20).");
+    expect(f.values).toEqual(['7.3', '20', '40']);
+    expect(f.statement).not.toMatch(/Denver|San Francisco|Los Angeles/);
+    // The change key is the band, as on the live site.
+    expect(f.material).toBe('index:normal');
     // The public shape is unchanged.
     expect(Object.keys(publicFact(f)).sort()).toEqual(['at', 'id', 'kind', 'link', 'statement', 'values']);
   });
