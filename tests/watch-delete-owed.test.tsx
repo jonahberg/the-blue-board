@@ -59,6 +59,8 @@ let db: ReturnType<typeof fakeTable>;
 let current: { endpoint: string; toJSON: () => unknown; unsubscribe: () => Promise<boolean> } | null;
 let unsubscribed: string[];
 let made: number;
+/** Whether a new subscription gets the same address back, as a push service may hand it. */
+let sameAddress: boolean;
 /** The n-th subscription's address: the first is the harness's, later ones are new. */
 const addressOf = (n: number) => (n === 1 ? ENDPOINT : `${ENDPOINT}-${n}`);
 
@@ -120,12 +122,13 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://test.supabase.co';
   current = null;
   made = 0;
+  sameAddress = false;
   const registration = {
     pushManager: {
       getSubscription: async () => current,
       subscribe: async () => {
         made += 1;
-        const endpoint = addressOf(made);
+        const endpoint = sameAddress ? ENDPOINT : addressOf(made);
         const sub = {
           endpoint,
           toJSON: () => ({ endpoint, keys: BROWSER_SUB.keys }),
@@ -234,6 +237,27 @@ describe('a flight watched while a retry is on its way', () => {
     expect(record()).toBeUndefined();
     expect(db.rows.get(addressOf(2))?.watches).toEqual([expect.objectContaining({ flight: 'UA2' })]);
   });
+
+  it('keeps its new record when the push service hands back the same address: the list is posted again', async () => {
+    sameAddress = true;
+    const tab = await watching();
+    wire.answers = ['offline'];
+    await step(() => tab.current!.toggle('UA1'));
+    let release: () => void = () => {};
+    wire.post = async (body: unknown) => {
+      if (isDelete(body)) await new Promise<void>((resolve) => { release = resolve; });
+      return realWire(body);
+    };
+    const next = await visit();
+    await step(() => next.current!.toggle('UA2', 'EWR→SFO', 'Scheduled'));
+    expect(record()?.watches).toEqual([expect.objectContaining({ flight: 'UA2' })]);
+    // The late delete lands after the new watch's post, on the same address…
+    await act(async () => { release(); });
+    await act(async () => {});
+    // …and the browser posts its list again, so the record the visitor wants is back.
+    expect(record()?.watches).toEqual([expect.objectContaining({ flight: 'UA2' })]);
+    expect(wire.sent.filter((b) => !isDelete(b)).at(-1)).toMatchObject({ watches: [{ flight: 'UA2' }] });
+  });
 });
 
 describe('the retries end', () => {
@@ -292,6 +316,15 @@ describe('the retries end', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: start + 30 * DAY });
     await visit();
     expect(deletesSent()).toHaveLength(2);
+    expect(localStorage.getItem(OWED)).toBeNull();
+  });
+
+  it('a first request stamped while the device clock was far ahead is dropped on the next visit, not kept for good', async () => {
+    await owing();
+    const owed = JSON.parse(localStorage.getItem(OWED)!);
+    localStorage.setItem(OWED, JSON.stringify({ ...owed, since: Date.now() + 365 * DAY }));
+    await visit();
+    expect(deletesSent()).toHaveLength(1);
     expect(localStorage.getItem(OWED)).toBeNull();
   });
 

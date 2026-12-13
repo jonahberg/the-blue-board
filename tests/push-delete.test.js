@@ -26,6 +26,13 @@ describe('the owed delete', () => {
     expect(owedDeleteOver(owed, NOW + 30 * DAY)).toBe(true);
   });
 
+  it('a first request stamped more than a day ahead of the clock (the clock was wrong) counts as over', () => {
+    expect(owedDeleteOver({ endpoint: ENDPOINT, since: NOW + 365 * DAY }, NOW)).toBe(true);
+    expect(owedDeleteOver({ endpoint: ENDPOINT, since: NOW + DAY + 1 }, NOW)).toBe(true);
+    // A clock that steps back a little does not cancel the delete.
+    expect(owedDeleteOver({ endpoint: ENDPOINT, since: NOW + 60e3 }, NOW)).toBe(false);
+  });
+
   it('the server settles it by confirming the delete, or by saying alerts are not configured', () => {
     expect(deleteSettled({ configured: true, success: true })).toBe(true);
     expect(deleteSettled({ configured: false })).toBe(true);

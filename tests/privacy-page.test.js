@@ -92,8 +92,9 @@ describe('privacy page', () => {
     const { OWED_DELETE_MAX_MS } = await import('../src/lib/push-delete.js');
     expect(OWED_DELETE_MAX_MS).toBe(30 * 24 * 3600e3);
     expect(text).toContain(
-      'After you remove your last watched flight, it also keeps the address of your flight-alert record until the site confirms it has deleted the record or you watch a flight again, for 30 days at most.',
+      'After you remove your last watched flight, it also keeps the address of your flight-alert record until the site confirms it has deleted the record or you watch a flight again; otherwise your browser drops it on your first visit after 30 days.',
     );
+    expect(text).not.toMatch(/flight-alert record[^.]*days at most/);
     expect(text).toContain(
       'sends a request to delete the record; if that request does not get through, your browser sends it again each time you open the site or come back to its tab, for up to 30 days.',
     );

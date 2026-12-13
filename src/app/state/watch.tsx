@@ -256,6 +256,9 @@ export function WatchProvider({ children }: { children: ReactNode }) {
     },
     [bootstrapped, configured, vapidKey, settleOwedDelete],
   );
+  /** The latest `syncSubscription`, so the retry below keeps one identity and runs once per visit. */
+  const syncRef = useRef(syncSubscription);
+  syncRef.current = syncSubscription;
 
   /**
    * A delete the server has not settled is sent again each time the site is opened and whenever
@@ -274,6 +277,7 @@ export function WatchProvider({ children }: { children: ReactNode }) {
       return;
     }
     retrying.current = true;
+    let sent = false;
     try {
       // The browser still holds a subscription on that address (its own unsubscribe failed, or it
       // was handed the same address again): a late delete could remove a record that address is
@@ -284,12 +288,20 @@ export function WatchProvider({ children }: { children: ReactNode }) {
         removeKey(STORAGE_KEYS.pushDeleteOwed);
         return;
       }
+      sent = true;
       const answer = await postPushSubscribe({ action: 'unsubscribe', subscription: { endpoint: owed.endpoint } });
       if (deleteSettled(answer)) settleOwedDelete(owed.endpoint);
     } catch {
       /* still owed: the next visit tries again */
     } finally {
       retrying.current = false;
+    }
+    // A flight was watched while the delete was on its way. The push service may have handed the
+    // new subscription the same address, and the delete may have reached the server after that
+    // flight's post, so the list is posted again: the record the visitor wants is stored back.
+    if (sent) {
+      const list = readLatest(safeLocalStorage());
+      if (list.length > 0) await syncRef.current(list);
     }
   }, [readLatest, settleOwedDelete]);
 
