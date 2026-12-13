@@ -9,7 +9,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 **My Flights: a missed connection says MISSED, a risk badge says when it had no FAA status, and a number the site cannot find is asked about less often.**
 
 ### Fixed
-- **A missed connection stays on the card and reads MISSED.** When the inbound's estimate slipped past the outbound's departure the connection line vanished. A pair that was a connection by its scheduled times now stays paired and says which flight gets in after the other leaves. Pairs that were never a connection by schedule are no longer listed.
+- **A missed connection stays on the card and reads MISSED.** When the inbound's estimate slipped past the outbound's departure the connection line vanished. A pair that was a connection by its scheduled times now stays paired and says which flight gets in after the other leaves. Two watched flights whose onward leg was scheduled to leave before the inbound gets in are no longer shown as a connection.
 - **A risk badge carries "NO FAA DATA" when the FAA status could not be read or has gone stale**, so a low score is not shown as if the FAA picture were clear. The score itself and the number logged for grading it are unchanged.
 - **A flight number the site cannot find is asked about again after a minute, then two, four and five minutes**, where it used to be asked every 15 seconds for as long as the tab stayed open. The card still says "status unavailable" just as soon.
 
