@@ -6,9 +6,14 @@
 // Graph / Twitter tags substituted in (src/lib/flight-page-seo.js), so a link texted to someone
 // previews as that flight, with its own card image (/flight/:ident/card.png → api/flight-card.ts).
 //
-// It reads no database and calls no provider: the head is built from the ident alone, and the live
-// content is filled in the browser from /api/flight. So a page always renders, and the CDN can keep
-// it for an hour.
+// It calls no provider: the head is built from the ident alone, and the live content is filled in
+// the browser from /api/flight. So a page always renders, and the CDN can keep it for an hour.
+//
+// One read, of our own database: whether the archive has any row of the number in the page's window
+// (src/lib/flight-known.js). With none, the page can only say "we don't have this flight", so it is
+// sent as the same page with `noindex, follow` and kept briefly. Any doubt (no client, an error, a
+// slow answer) serves the page as before. A page for one leg (?from=…&to=…&date=…) is served as
+// before without the read: /api/flight also looks for a named leg on the boards.
 //
 // The shell is found in three tiers:
 //   1. dist/flight.html from this function's own bundle (vercel.json `includeFiles`; the static
@@ -28,8 +33,11 @@ import { join } from 'node:path';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { createRateLimiter } from './_rate-limit.js';
+import { boundedQuery } from './_bounded.js';
+import { getSupabaseAdmin } from './_schedule-snapshots.js';
 import { flightPagePath, parseFlightIdent } from '../src/lib/flight-page.js';
 import { legQuery, parseLegPin } from '../src/lib/flight-leg.js';
+import { FLIGHT_KNOWN_TIMEOUT_MS, archiveWindowStart, createFlightKnownCheck } from '../src/lib/flight-known.js';
 import { renderFlightShell, renderMissingFlightShell } from '../src/lib/flight-page-seo.js';
 import { SITE_URL } from '../src/lib/site.js';
 
@@ -37,16 +45,44 @@ const isRateLimited = createRateLimiter('flight-page', 60);
 
 export const PAGE_CACHE_CONTROL = 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400';
 export const MISSING_CACHE_CONTROL = 'public, max-age=0, s-maxage=600';
+/**
+ * A number the archive has no row of: ten minutes at the CDN and no stale window, so a number that
+ * starts flying is indexable again within this plus UNKNOWN_MEMO_MS (src/lib/flight-known.js).
+ */
+export const UNKNOWN_FLIGHT_CACHE_CONTROL = 'public, max-age=0, s-maxage=600';
 /** The tier-2 fetch gives up after this long. */
 export const SHELL_FETCH_TIMEOUT_MS = 3000;
 
 let shellCache: string | null = null;
 let shellFetchFailedAt = 0;
 
+/**
+ * The page's own first read (api/flight.ts readHistory), narrowed to one row of one column: our
+ * own table, never a provider. Null without settings.
+ */
+async function readArchiveRow(ident: string, nowMs: number) {
+  const supabase = await getSupabaseAdmin();
+  if (!supabase) return null;
+  const answer = await boundedQuery<any>(
+    supabase
+      .from('flight_history')
+      .select('service_date')
+      .eq('flight_no', ident)
+      .gte('service_date', archiveWindowStart(nowMs))
+      .limit(1),
+    FLIGHT_KNOWN_TIMEOUT_MS,
+  );
+  if (answer?.error) console.error(`flight-page: archive check failed for ${ident} (${answer.error.message}); served indexable`);
+  return answer;
+}
+
+const flightKnown = createFlightKnownCheck({ read: readArchiveRow });
+
 /** Test seams. */
 export function __resetFlightPageForTests(): void {
   shellCache = null;
   shellFetchFailedAt = 0;
+  flightKnown.reset();
 }
 
 function readShellFromBundle(): string | null {
@@ -148,6 +184,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.error(`flight-page: shell substitution failed (${rendered.missing.join(', ')})`);
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300');
     return res.status(200).send(shell);
+  }
+  // A number the page has nothing for: the same page, kept out of search, briefly. Only a clean
+  // "no row" answer does this; a page for one leg never asks.
+  if (!leg && (await flightKnown.check(parsed.ident)) === 'unknown') {
+    const noindex = renderMissingFlightShell(rendered.html);
+    if (noindex !== rendered.html) {
+      res.setHeader('Cache-Control', UNKNOWN_FLIGHT_CACHE_CONTROL);
+      return res.status(200).send(req.method === 'HEAD' ? '' : noindex);
+    }
   }
   res.setHeader('Cache-Control', PAGE_CACHE_CONTROL);
   return res.status(200).send(req.method === 'HEAD' ? '' : rendered.html);
