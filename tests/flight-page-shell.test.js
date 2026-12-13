@@ -324,7 +324,10 @@ describe('what the llms files say about addresses under /flight/', () => {
       for (const ident of ['UA929', 'UA9999']) {
         // Not a 404 for a Markdown client either: the middleware hands it to the page.
         expect(resolveAgentResponse({ pathname: `/flight/${ident}`, accept: 'text/markdown' })).toEqual({ kind: 'html' });
-        const res = await call({ ident }); // the handler reads no data: a number we have no record of is the same page
+        // A number we have no record of is the same page, 200. The handler asks the archive only to
+        // choose the robots value (tests/flight-page-noindex.test.js); here there are no database
+        // settings, so it does not ask.
+        const res = await call({ ident });
         expect(res.statusCode, ident).toBe(200);
         expect(tag(res.body, /data-flight-ident="([^"]*)"/)).toBe(ident);
       }

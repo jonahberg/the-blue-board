@@ -4,6 +4,14 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.5] - 2026-12-12
+
+**A flight page for a number the site has no record of asks search engines not to index it.**
+
+### Changed
+- **Flight pages for unknown numbers carry `noindex`.** A plain flight address whose number has no row in the site's flight archive for the page's own 32-day window is now served with `noindex`. The page itself reads the same. A flight the archive knows keeps exactly the page, headers and caching it had.
+- **When in doubt, nothing changes.** The page is marked only when the archive answers cleanly and is shown to be current and to cover the whole window. A slow, failing or partly refilled archive serves the page as before.
+
 ## [1.38.4] - 2026-12-12
 
 **The ops brief records what a stricter second check would flag. No published brief changes.**
