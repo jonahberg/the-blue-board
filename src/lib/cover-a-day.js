@@ -421,10 +421,17 @@ export const OTHER_AMOUNT_LABEL = 'Other amount';
 /** From the amounts to this month's calendar in About; shown once the status is known. */
 export const SUPPORT_SHEET_ABOUT_LABEL = "See this month's days in About";
 
-/** What the site costs, after the sentence in About and on /about. */
-const COST_FACT = `It costs about $${MONTHLY_COST_USD} a month to run, about ${COST} a day.`;
-/** About's opening line, and /about's "How it is paid for": the sentence, then what it costs. */
+/**
+ * What the site costs, one piece for every line that says it, so the figures cannot drift: About
+ * says it short (COST_FACT); /about and /thanks add what the money pays for (COST_BREAKDOWN).
+ */
+const COST_RUNNING = `It costs about $${MONTHLY_COST_USD} a month to run, about ${COST} a day`;
+const COST_FACT = `${COST_RUNNING}.`;
+const COST_BREAKDOWN = `${COST_RUNNING}: the live flight and schedule data, the servers, and the AI delay explanations.`;
+/** About's opening line: the sentence, then what the site costs. */
 export const ABOUT_INTRO_LINE = `${ASK_LINE} ${COST_FACT}`;
+/** /about's "How it is paid for": the sentence, then what the site costs and what that pays for. */
+export const ABOUT_PAGE_LINE = `${ASK_LINE} ${COST_BREAKDOWN}`;
 /** The landed toast: its greeting, then the sentence. */
 export const LANDED_TOAST_LINE = `Glad you landed ✈️ ${ASK_LINE}`;
 
@@ -450,7 +457,7 @@ export const NAME_LINE = 'You can add a name at checkout to show on the day you 
 export const WALL_CAPTION_LINE = 'These readers backed The Blue Board before days were counted.';
 
 /** /thanks, where Stripe sends a supporter after paying. */
-export const THANKS_COST_LINE = `You just helped keep The Blue Board free, with no ads. It costs about $${MONTHLY_COST_USD} a month to run, about ${COST} a day: the live flight and schedule data, the servers, and the AI delay explanations. I'm one person, and this is how it gets paid for.`;
+export const THANKS_COST_LINE = `You just helped keep The Blue Board free, with no ads. ${COST_BREAKDOWN} I'm one person, and this is how it gets paid for.`;
 export const THANKS_COUNT_LINE = `I count what comes in as days: every ${COST} covers one day, the day it is given or, if that day is already covered, the next open day after it. Smaller amounts add up with other people's until they make a day.`;
 /** Checked against the dashboard (Nov 11 2026): ⓘ sits in the attribution strip from `md`, More is the bottom bar below `lg`. */
 export const THANKS_WHERE_LINE = "The dashboard's About section (ⓘ → About on a computer, More → About on a phone) shows this month's days.";

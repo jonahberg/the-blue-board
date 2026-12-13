@@ -65,6 +65,14 @@ describe('the words', () => {
     expect(ASK_LINE).toHaveLength(43);
     expect(words.LANDED_TOAST_LINE).toBe(`Glad you landed ✈️ ${ASK_LINE}`);
     expect(words.ABOUT_INTRO_LINE).toBe(`${ASK_LINE} It costs about $500 a month to run, about $17 a day.`);
+    // /about keeps what the money pays for: the sentence, then the full cost sentence, as /thanks
+    // says it (a fact about costs, the same in every state; not a second ask).
+    expect(words.ABOUT_PAGE_LINE).toBe(
+      `${ASK_LINE} It costs about $500 a month to run, about $17 a day: the live flight and schedule data, the servers, and the AI delay explanations.`,
+    );
+    expect(words.THANKS_COST_LINE).toBe(
+      "You just helped keep The Blue Board free, with no ads. It costs about $500 a month to run, about $17 a day: the live flight and schedule data, the servers, and the AI delay explanations. I'm one person, and this is how it gets paid for.",
+    );
   });
 });
 
@@ -80,6 +88,7 @@ const ASK_CONSTANTS = [
   'OTHER_AMOUNT_LABEL',
   'SUPPORT_SHEET_ABOUT_LABEL',
   'ABOUT_INTRO_LINE',
+  'ABOUT_PAGE_LINE',
   'LANDED_TOAST_LINE',
 ];
 const RECORD_CONSTANTS = [
@@ -391,10 +400,10 @@ describe.skipIf(!hasDist)('the built pages', () => {
     expect(line.querySelector('a').getAttribute('href')).toBe(supportAmountUrl(DAILY_COST_USD, 'flight-page'));
   });
 
-  it('/about: the sentence, then what the site costs; the footer\'s "Donate" serves the page', () => {
+  it('/about: the sentence, then what the site costs and what that pays for; the footer\'s "Donate" serves the page', () => {
     const doc = page('about.html');
     const heading = [...doc.querySelectorAll('h2')].find((h) => squash(h.textContent) === 'How it is paid for');
-    expect(squash(heading.nextElementSibling.textContent)).toBe(words.ABOUT_INTRO_LINE);
+    expect(squash(heading.nextElementSibling.textContent)).toBe(words.ABOUT_PAGE_LINE);
   });
 
   it('/thanks is the record: it speaks as Jonah, in days', () => {
