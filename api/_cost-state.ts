@@ -14,8 +14,11 @@
 // a test that mocks away the client) degrades to in-memory-only — behaviour is never worse than the
 // prior per-instance guard.
 
+import { waitUntil } from '@vercel/functions';
 import { getSupabaseAdmin } from './_schedule-snapshots.js';
 import { boundedQuery } from './_bounded.js';
+import { FEATURE_SPEND_RPC, FEATURE_SPEND_TABLE, isMissingSpendSchema } from './_feature-spend.js';
+import { parseDailyCallCap, parseLimitMode } from '../src/lib/flight-lookup-checks.js';
 
 const COST_KEY = 'official_quota_block';
 const HYDRATE_TTL_MS = 10_000;
@@ -379,6 +382,344 @@ export function isOfficialFr24DailyCapReached(): boolean {
 export function recordOfficialFr24Call(): void {
   rollOfficialFr24Day();
   officialFr24Calls += 1;
+}
+
+// ── FR24 flight-summary limits: one shared daily ceiling, and a per-address limit ──
+//
+// /api/flight-times, /api/fr24-flight and /api/aircraft-history each call the paid FR24 Official
+// API's flight-summary endpoint for a visitor. Two limits apply to those calls:
+//  - the daily ceiling (per UTC day) is SHARED: the three functions write every call to one counter
+//    in feature_spend_daily (sql/022), under its own feature key, and every instance of every one
+//    of them reads that total back;
+//  - the per-address limit (per UTC day) is LOCAL: it lives in this module's memory, and on Vercel
+//    each file under api/ is its own function, so flight-times, fr24-flight and aircraft-history
+//    each keep their own per-address count, on each of their instances. It works like the
+//    functions' other per-address limits. It is off unless FR24_SUMMARY_PER_CLIENT_DAILY_CAP is
+//    set: with it off, no address is put in its map.
+// FR24_SUMMARY_LIMIT_MODE decides whether they refuse anything. The default, "count", refuses
+// nothing: every call is made exactly as without these limits, the shared counter is still written
+// (so the day's total can be read from feature_spend_daily), and each instance logs one "would have
+// limited" line per UTC day for each limit the first time a call passes it. Only "enforce" makes
+// the limits refuse calls, as described below. The same setting decides whether flight-times
+// remembers "not found" answers and whether fr24-flight and aircraft-history apply their input
+// checks; in count mode each of those is only counted (see those files).
+// A caller reserves a call before making it (reserveFr24SummaryCall). The check and the count are
+// one synchronous step, so simultaneous requests cannot all pass on the last place. The caller then
+// settles the booking with FR24's status: a call FR24 answered (2xx or 4xx) is committed and written
+// to the shared counter; a call it did not answer (5xx, network error, timeout), or one never made,
+// is released. So only answered calls are counted, in both modes.
+//
+// The shared count follows the AeroDataBox pattern above: count in memory at once, write through
+// with the atomic increment, and never adopt a total from a day that has rolled over. One read of
+// the shared total is in flight at a time per instance; with the limits enforced, every caller that
+// arrives meanwhile waits for it (in count mode none waits). A read that worked is not repeated for
+// a minute; one that failed is tried again after FR24_SUMMARY_READ_RETRY_MS.
+// increment_feature_spend returns the day's USD total, which is always 0 for this key, not the
+// calls total, so the shared total is learned only from those reads.
+//
+// When the shared total cannot be read or written, this instance carries on with its own count and
+// lookups continue: a database hiccup must not stop lookups for every visitor.
+
+export const FR24_SUMMARY_FEATURE = 'fr24-summary';
+const FR24_SUMMARY_DEFAULT_DAILY_CAP = 1500;
+// Off unless FR24_SUMMARY_PER_CLIENT_DAILY_CAP is set: while on, it keeps each visitor's address in
+// memory with its count until the UTC day changes, which the privacy page does not describe
+// (tests/privacy-page.test.js pins this default at 0).
+const FR24_SUMMARY_DEFAULT_PER_CLIENT_CAP = 0;
+const FR24_SUMMARY_HYDRATE_TTL_MS = 60_000;
+/** After a failed read of the shared total, the next read waits this long (not the full minute). */
+export const FR24_SUMMARY_READ_RETRY_MS = 5_000;
+/** A bound on the memory the per-address limit may use on one instance: at most this many addresses are tracked. */
+export const FR24_SUMMARY_MAX_TRACKED_ADDRESSES = 5_000;
+
+let fr24SummaryDay = '';
+let fr24SummaryCalls = 0;
+let lastFr24SummaryHydratedAt = 0;
+let fr24SummaryRetryReadAt = 0;
+let fr24SummaryReadInFlight: Promise<void> | null = null;
+// Calls per address today on this instance of this function, at most
+// FR24_SUMMARY_MAX_TRACKED_ADDRESSES entries.
+const fr24SummaryByClient = new Map<string, number>();
+let fr24SummaryCeilingLoggedDay = '';
+let fr24SummaryClientLimitLoggedDay = '';
+let fr24SummaryCeilingWouldLogDay = '';
+let fr24SummaryClientWouldLogDay = '';
+let warnedFr24SummarySchemaMissing = false;
+
+function rollFr24SummaryDay(): void {
+  const today = utcToday();
+  if (fr24SummaryDay !== today) {
+    fr24SummaryDay = today;
+    fr24SummaryCalls = 0;
+    fr24SummaryByClient.clear();
+  }
+}
+
+/** FR24_SUMMARY_LIMIT_MODE: "enforce" turns the limits on; anything else (the default) only counts. */
+export function getFr24SummaryLimitMode(): 'count' | 'enforce' {
+  return parseLimitMode(process.env.FR24_SUMMARY_LIMIT_MODE);
+}
+
+/** Calls per UTC day: FR24_SUMMARY_DAILY_CALL_CAP, default 1500; an explicit 0 switches them off when enforced. */
+export function getFr24SummaryDailyCap(): number {
+  return parseDailyCallCap(process.env.FR24_SUMMARY_DAILY_CALL_CAP, FR24_SUMMARY_DEFAULT_DAILY_CAP);
+}
+
+/** Calls per address per UTC day: FR24_SUMMARY_PER_CLIENT_DAILY_CAP. Off (0) unless set to a positive number; blank or garbage means off. */
+export function getFr24SummaryPerClientDailyCap(): number {
+  return parseDailyCallCap(process.env.FR24_SUMMARY_PER_CLIENT_DAILY_CAP, FR24_SUMMARY_DEFAULT_PER_CLIENT_CAP);
+}
+
+/** Today's flight-summary calls as best known by this instance. Sync. */
+export function getFr24SummaryCallsToday(): number {
+  rollFr24SummaryDay();
+  return fr24SummaryCalls;
+}
+
+/** Today's flight-summary calls from one address on this instance. Sync. */
+export function getFr24SummaryCallsTodayFor(clientKey: string): number {
+  rollFr24SummaryDay();
+  return fr24SummaryByClient.get(clientKey) ?? 0;
+}
+
+/** How many addresses the per-address limit is tracking on this instance. */
+export function getFr24SummaryTrackedAddresses(): number {
+  rollFr24SummaryDay();
+  return fr24SummaryByClient.size;
+}
+
+function countFr24SummaryClientCall(clientKey: string, delta: number): void {
+  const next = (fr24SummaryByClient.get(clientKey) ?? 0) + delta;
+  fr24SummaryByClient.delete(clientKey);
+  if (next <= 0) return;
+  fr24SummaryByClient.set(clientKey, next);
+  while (fr24SummaryByClient.size > FR24_SUMMARY_MAX_TRACKED_ADDRESSES) {
+    const oldest = fr24SummaryByClient.keys().next().value;
+    if (oldest === undefined) break;
+    fr24SummaryByClient.delete(oldest);
+  }
+}
+
+function logFr24SummaryStoreError(op: string, error: any): void {
+  if (isMissingSpendSchema(error)) {
+    if (!warnedFr24SummarySchemaMissing) {
+      warnedFr24SummarySchemaMissing = true;
+      console.error('fr24-summary ceiling: feature_spend_daily (sql/022) is missing, so the daily ceiling counts per instance only.');
+    }
+    return;
+  }
+  console.error(`fr24-summary ceiling ${op} failed:`, error?.message || error);
+}
+
+/** The day's shared `calls` total (0 when no call is booked yet), or null when it could not be read. Never throws. */
+async function readFr24SummaryCalls(day: string): Promise<number | null> {
+  try {
+    const supabase = typeof getSupabaseAdmin === 'function' ? await getSupabaseAdmin() : null;
+    if (!supabase || typeof supabase.from !== 'function') return null;
+    const { data, error } = await boundedQuery<any>(
+      supabase
+        .from(FEATURE_SPEND_TABLE)
+        .select('calls')
+        .eq('feature', FR24_SUMMARY_FEATURE)
+        .eq('day', day)
+        .limit(1),
+      COST_STATE_READ_TIMEOUT_MS,
+    );
+    if (error) {
+      logFr24SummaryStoreError('read', error);
+      return null;
+    }
+    const row = (data as Array<{ calls: number | string }> | null)?.[0];
+    if (!row) return 0;
+    const calls = Number(row.calls);
+    return Number.isFinite(calls) ? calls : null;
+  } catch (error: any) {
+    console.error('fr24-summary ceiling read threw:', error?.message || error);
+    return null;
+  }
+}
+
+/**
+ * Bring the day's shared total into this instance when it is due: one read at a time, and every
+ * caller that arrives during a read waits for that read. Never throws.
+ */
+export async function hydrateFr24SummaryCalls(): Promise<number> {
+  rollFr24SummaryDay();
+  if (!fr24SummaryReadInFlight) {
+    const now = Date.now();
+    if (now - lastFr24SummaryHydratedAt < FR24_SUMMARY_HYDRATE_TTL_MS || now < fr24SummaryRetryReadAt) {
+      return fr24SummaryCalls;
+    }
+    const day = fr24SummaryDay;
+    fr24SummaryReadInFlight = (async () => {
+      const total = await readFr24SummaryCalls(day);
+      if (total === null) {
+        fr24SummaryRetryReadAt = Date.now() + FR24_SUMMARY_READ_RETRY_MS;
+        return;
+      }
+      rollFr24SummaryDay();
+      // A total for a day that has rolled over is never taken, and the new day is read next time.
+      if (fr24SummaryDay !== day) return;
+      fr24SummaryCalls = Math.max(fr24SummaryCalls, total);
+      lastFr24SummaryHydratedAt = Date.now();
+    })().finally(() => {
+      fr24SummaryReadInFlight = null;
+    });
+  }
+  await fr24SummaryReadInFlight;
+  return getFr24SummaryCallsToday();
+}
+
+/** Write one call through the shared table, handed to waitUntil so a frozen instance does not drop it. Never throws. */
+function writeFr24SummaryCall(day: string): Promise<void> {
+  const write = (async () => {
+    try {
+      const supabase = typeof getSupabaseAdmin === 'function' ? await getSupabaseAdmin() : null;
+      if (!supabase || typeof supabase.rpc !== 'function') return;
+      const { error } = await boundedQuery<any>(
+        supabase.rpc(FEATURE_SPEND_RPC, {
+          p_feature: FR24_SUMMARY_FEATURE,
+          p_day: day,
+          p_usd: 0,
+          p_calls: 1,
+          p_input_tokens: 0,
+          p_output_tokens: 0,
+        }),
+        COST_STATE_WRITE_TIMEOUT_MS,
+      );
+      // The RPC answers with the day's USD total, not the calls total, so nothing is adopted here.
+      if (error) logFr24SummaryStoreError('increment', error);
+    } catch (error: any) {
+      console.error('fr24-summary ceiling increment threw:', error?.message || error);
+    }
+  })();
+  try {
+    waitUntil(write);
+  } catch {
+    // Outside a Vercel request (tests, local scripts) the write still runs in-process.
+  }
+  return write;
+}
+
+/**
+ * A place for one flight-summary call, held from the check until FR24 has answered or the call is
+ * dropped. A call FR24 answered (a 2xx or 4xx status) counts; a call it did not answer (a 5xx, a
+ * network error, a timeout) gives its place back and is not written to the shared counter, so an
+ * outage at FR24 does not use up the day's allowance.
+ */
+export interface Fr24SummaryBooking {
+  /** FR24 answered: write the call through the shared table. Returns the write (tests). */
+  commit(): Promise<void>;
+  /** The call was not made, or FR24 did not answer: give the place back. */
+  release(): void;
+  /** FR24 answered with `status`: commit for a 2xx or 4xx, release for a 5xx. */
+  settle(status: number): void;
+}
+
+/**
+ * Reserve one flight-summary call for `clientKey` (the address the caller's per-address limits
+ * use). With the limits enforced, null when the daily ceiling or this address's per-address limit
+ * is reached; the caller then skips its call and answers as it does at the ceiling.
+ * `outcome.refusedBy` says which, for a caller that must not share an answer cut short for one
+ * address. In count mode (the default) it never returns null. Never throws.
+ */
+export async function reserveFr24SummaryCall(
+  clientKey: string,
+  outcome: { refusedBy?: 'ceiling' | 'address' } = {},
+): Promise<Fr24SummaryBooking | null> {
+  const key = String(clientKey || 'unknown');
+  const cap = getFr24SummaryDailyCap();
+  const perClient = getFr24SummaryPerClientDailyCap();
+  const clientFull = () => perClient > 0 && getFr24SummaryCallsTodayFor(key) >= perClient;
+  const enforce = getFr24SummaryLimitMode() === 'enforce';
+  if (!enforce) {
+    // Count mode: the shared total is refreshed in the background (for the log line only), so a
+    // lookup never waits for the database. The read is handed to waitUntil so a frozen instance does
+    // not cut it short and log a read timeout that did not happen.
+    if (cap > 0) {
+      const read = hydrateFr24SummaryCalls();
+      try {
+        waitUntil(read);
+      } catch {
+        // Outside a Vercel request (tests, local scripts) the read still runs in-process.
+      }
+    }
+  } else if (cap > 0 && !clientFull()) {
+    await hydrateFr24SummaryCalls();
+  }
+
+  // Nothing below awaits, so the check and the count happen in one step on this instance.
+  rollFr24SummaryDay();
+  if (!enforce) {
+    if (fr24SummaryCalls >= cap && fr24SummaryCeilingWouldLogDay !== fr24SummaryDay) {
+      fr24SummaryCeilingWouldLogDay = fr24SummaryDay;
+      console.warn(`FR24 flight-summary daily ceiling would have limited calls (count mode): ${fr24SummaryCalls + 1} calls today, ceiling ${cap}, UTC ${fr24SummaryDay}`);
+    }
+    // The per-address count is local (see the header): this line fires only when one instance of
+    // one function has itself seen the whole limit from one address.
+    if (clientFull() && fr24SummaryClientWouldLogDay !== fr24SummaryDay) {
+      fr24SummaryClientWouldLogDay = fr24SummaryDay;
+      console.warn(`FR24 flight-summary per-address limit would have limited an address (count mode): ${getFr24SummaryCallsTodayFor(key) + 1} calls from one address today on this instance, limit ${perClient}, UTC ${fr24SummaryDay}`);
+    }
+  } else if (fr24SummaryCalls >= cap) {
+    if (fr24SummaryCeilingLoggedDay !== fr24SummaryDay) {
+      fr24SummaryCeilingLoggedDay = fr24SummaryDay;
+      console.warn(
+        `FR24 flight-summary daily ceiling reached (${fr24SummaryCalls}/${cap} calls, UTC ${fr24SummaryDay}): flight-times answers from the boards alone and fr24-flight / aircraft-history answer "temporarily unavailable" until the next UTC day`
+      );
+    }
+    outcome.refusedBy = 'ceiling';
+    return null;
+  }
+  if (enforce && clientFull()) {
+    if (fr24SummaryClientLimitLoggedDay !== fr24SummaryDay) {
+      fr24SummaryClientLimitLoggedDay = fr24SummaryDay;
+      console.warn(`FR24 flight-summary per-address limit reached by an address (UTC ${fr24SummaryDay}); this function on this instance answers that address as at the daily ceiling until the next UTC day`);
+    }
+    outcome.refusedBy = 'address';
+    return null;
+  }
+  fr24SummaryCalls += 1;
+  if (perClient > 0) countFr24SummaryClientCall(key, 1);
+
+  const day = fr24SummaryDay;
+  let state: 'held' | 'committed' | 'released' = 'held';
+  const commit = (): Promise<void> => {
+    if (state !== 'held') return Promise.resolve();
+    state = 'committed';
+    return writeFr24SummaryCall(day);
+  };
+  const release = (): void => {
+    if (state !== 'held') return;
+    state = 'released';
+    rollFr24SummaryDay();
+    if (fr24SummaryDay !== day) return;
+    fr24SummaryCalls = Math.max(0, fr24SummaryCalls - 1);
+    if (fr24SummaryByClient.has(key)) countFr24SummaryClientCall(key, -1);
+  };
+  return {
+    commit,
+    release,
+    settle(status: number) {
+      if (Number(status) >= 500) release();
+      else void commit();
+    },
+  };
+}
+
+/** Test helper: clear the flight-summary limits. Production never calls it. */
+export function __resetFr24SummaryCeilingForTests(): void {
+  fr24SummaryDay = '';
+  fr24SummaryCalls = 0;
+  lastFr24SummaryHydratedAt = 0;
+  fr24SummaryRetryReadAt = 0;
+  fr24SummaryReadInFlight = null;
+  fr24SummaryByClient.clear();
+  fr24SummaryCeilingLoggedDay = '';
+  fr24SummaryClientLimitLoggedDay = '';
+  fr24SummaryCeilingWouldLogDay = '';
+  fr24SummaryClientWouldLogDay = '';
+  warnedFr24SummarySchemaMissing = false;
 }
 
 /** Test helper: clear ADB spend + official-FR24 counters so they do not leak across tests. Production never calls it. */
