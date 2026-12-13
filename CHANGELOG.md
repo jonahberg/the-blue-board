@@ -4,6 +4,18 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.22] - 2026-12-12
+
+**A dashboard file that fails to load reloads the page once instead of leaving a dead tab, link extras leave the address bar once they are used, and a stalled live-feed request no longer freezes the map.**
+
+### Fixed
+- **A script file that fails to load reloads the page once.** Tabs and overlays load their code when first needed. When a file was gone (a new version went out while the tab was open, or a network blip), the tab showed an error that "Try again" could never clear, and one failed overlay file replaced the whole dashboard. The page now reloads once (`src/lib/chunk-reload.js`), recording the attempt first so it cannot loop, and each overlay has its own boundary, so a failed overlay shows nothing instead of taking the dashboard down. The privacy page says a tab remembers that one reload.
+- **Link extras leave the address bar once they are used.** After arriving on `/?tab=schedule&hub=ewr` and moving to another tab, a reload or a copied link opens the tab the visitor is on. `?waitlist=`, `?aircraft=`, `?q=` and a flight lookup's `?flight=` leave when their dialog closes, each only its own. Tracking parameters and an open flight's link stay, and arriving on a link and staying keeps it exactly as it was.
+- **The arrival link's hub is used once.** After the visitor's first change of tab, a Live view that loads late no longer filters the map or pulls the visitor back to it. Known limit: a saved address that carries a hub and another tab's hash (`/?hub=ORD#schedule`) no longer filters the Live map when Live is opened later; the site's own links never produce that form.
+- **A live-feed request gives up after 35 seconds** (`FEED_TIMEOUT_MS`) and falls into the existing retry ladder, so a connection that never answers cannot block every later poll, the Refresh button and the return-to-tab refresh.
+- **A failed save of the home hub is silent**, like every other preference, instead of crashing the dashboard when browser storage is full.
+- **Only a middle-click counts as a secondary click on the support links.** A right-click no longer does; left clicks are unchanged.
+
 ## [1.37.21] - 2026-12-12
 
 **The backup reader for FAA airport status reads the FAA's real XML, fog reported in metres is read, and yesterday's bad day no longer reads as "Disrupted" now.**
