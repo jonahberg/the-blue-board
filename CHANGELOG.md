@@ -4,6 +4,16 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.2] - 2026-12-12
+
+**Four-digit GoJet and CommutAir flight numbers can be looked up, and the flight lookups are counted per day.**
+
+### Fixed
+- **A four-digit GoJet (G7) or CommutAir (C5) flight number opens a flight card.** The lookup read G73375 as a code followed by five digits and refused it; a code that ends in a digit is now part of the airline code.
+
+### Added
+- **A daily count of flight lookups.** The three functions that ask the flight-data provider about one flight or aircraft share one counter per UTC day and log what they count. Every other answer is as before. Settings: see `.env.example`.
+
 ## [1.38.1] - 2026-12-12
 
 **A Schedule tab left open past a hub's midnight no longer shows yesterday's flights under today's date, and "Yesterday" is never filled with this morning's aircraft.**
