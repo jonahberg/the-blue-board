@@ -293,7 +293,6 @@ function page(rel) {
   return new JSDOM(html).window.document;
 }
 const squash = (s) => (s || '').replace(/\s+/g, ' ').trim();
-const firstHtml = (dir) => readdirSync(join(DIST, dir)).find((f) => f.endsWith('.html'));
 function builtPages(dir = DIST) {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -317,36 +316,73 @@ describe.skipIf(!hasDist)('the built pages', () => {
     expect(links).toBeGreaterThan(100);
   });
 
-  it('the footer button says "Donate", on the any-amount link', () => {
-    const footer = page('fleet.html').querySelector('a[data-support="footer"]');
-    expect(squash(footer.textContent)).toBe(DONATE_LABEL);
-    expect(footer.getAttribute('href')).toBe(supportUrl('footer'));
+  /** Every link that asks opens the payment page in a new tab. */
+  const expectNewTab = (a, where) => {
+    expect(a.getAttribute('target'), where).toBe('_blank');
+    expect(a.getAttribute('rel'), where).toBe('noopener noreferrer');
+  };
+
+  it('every footer: "Donate", on the any-amount link', () => {
+    let n = 0;
+    for (const rel of builtPages()) {
+      for (const a of page(rel).querySelectorAll('a[data-support="footer"]')) {
+        n += 1;
+        expect(squash(a.textContent), rel).toBe(DONATE_LABEL);
+        expect(a.getAttribute('href'), rel).toBe(supportUrl('footer'));
+        expectNewTab(a, rel);
+      }
+    }
+    expect(n).toBeGreaterThan(20);
   });
 
-  it('the content pages: the sentence and "Donate" under the header; the card after the content', () => {
-    const doc = page('fleet.html');
-    expect(squash(doc.querySelector('[data-support-note="inline"]').textContent)).toBe(`${ASK_LINE} ${DONATE_LABEL}`);
-    const card = doc.querySelector('[data-support-note="card"]');
-    expect(squash(card.querySelector('h2').textContent)).toBe('Did this page help?');
-    expect([...card.querySelectorAll('p')].map((p) => squash(p.textContent))).toEqual([
+  it('every content page: the sentence and "Donate" under the header, and the card after the content', () => {
+    let notes = 0;
+    let cards = 0;
+    for (const rel of builtPages()) {
+      const doc = page(rel);
+      for (const note of doc.querySelectorAll('[data-support-note="inline"]')) {
+        notes += 1;
+        const a = note.querySelector('a[data-support]');
+        expect(squash(note.textContent), rel).toBe(`${ASK_LINE} ${DONATE_LABEL}`);
+        expect(a.getAttribute('href'), rel).toBe(supportUrl(a.getAttribute('data-support')));
+        expectNewTab(a, rel);
+      }
+      for (const card of doc.querySelectorAll('[data-support-note="card"]')) {
+        cards += 1;
+        expect(squash(card.querySelector('h2').textContent), rel).toBe('Did this page help?');
+        const paragraphs = [...card.querySelectorAll('p')].map((p) => squash(p.textContent));
+        expect(paragraphs, rel).toHaveLength(1);
+        expect(paragraphs[0].endsWith(ASK_LINE), rel).toBe(true);
+        const links = [...card.querySelectorAll('[data-support-ladder] a')];
+        const label = links.at(-1).getAttribute('data-support');
+        expect(links.map((a) => [squash(a.textContent), a.getAttribute('data-support'), a.getAttribute('href')]), rel).toEqual([
+          ...SUPPORT_AMOUNTS.map((amount) => [words.amountLabel(amount), `${label}-${amount}`, supportAmountUrl(amount, `${label}-${amount}`)]),
+          [OTHER_AMOUNT_LABEL, label, supportUrl(label)],
+        ]);
+        for (const a of links) expectNewTab(a, rel);
+        // The ladder is the card's only row of buttons, so the day amount is the filled one.
+        expect(links.map((a) => a.className.includes('bg-primary-fill')), rel).toEqual([false, false, true, false, false]);
+      }
+    }
+    expect(notes).toBeGreaterThan(20);
+    expect(cards).toBeGreaterThan(20);
+    // The fleet index's card keeps its page's own line on how its facts are checked.
+    expect(squash(page('fleet.html').querySelector('[data-support-note="card"] p').textContent)).toBe(
       `Fleet data is cross-checked against the FAA registry and United's own announcements. ${ASK_LINE}`,
-    ]);
-    const ladder = [...card.querySelectorAll('[data-support-ladder] a')];
-    expect(ladder.map((a) => [squash(a.textContent), a.getAttribute('data-support')])).toEqual([
-      ['$5', 'fleet-index-end-5'],
-      ['$10', 'fleet-index-end-10'],
-      ['$17', 'fleet-index-end-17'],
-      ['$100', 'fleet-index-end-100'],
-      [OTHER_AMOUNT_LABEL, 'fleet-index-end'],
-    ]);
-    expect(ladder[4].getAttribute('href')).toBe(supportUrl('fleet-index-end'));
-    // The ladder is the card's only row of buttons, so the day amount is the filled one.
-    expect(ladder.map((a) => a.className.includes('bg-primary-fill'))).toEqual([false, false, true, false, false]);
+    );
   });
 
-  it('the news box: the sentence, then "Donate"', () => {
-    const link = page(`news/${firstHtml('news')}`).querySelector('a[data-support="news-article"]');
-    expect(squash(link.parentElement.textContent)).toBe(`${ASK_LINE} ${DONATE_LABEL}`);
+  it('every news article: the sentence, then "Donate"', () => {
+    let n = 0;
+    for (const rel of builtPages()) {
+      for (const a of page(rel).querySelectorAll('a[data-support="news-article"]')) {
+        n += 1;
+        expect(squash(a.parentElement.textContent), rel).toBe(`${ASK_LINE} ${DONATE_LABEL}`);
+        expect(a.getAttribute('href'), rel).toBe(supportUrl('news-article'));
+        expectNewTab(a, rel);
+      }
+    }
+    expect(n).toBeGreaterThan(5);
   });
 
   it('the flight page ships the whole line: the sentence and "Donate $17" on the fixed $17 link', () => {
