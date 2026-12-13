@@ -14,6 +14,7 @@
 
 import { dataAgeSeverity, formatDataAge } from './data-age.js';
 import { boardAsOfMs as generatedAtMs } from './hub-health.js';
+import { getStartOfHubDay } from './hubTz.js';
 
 /** Retries per load (the first attempt plus two more). Legacy `MAX_RETRIES`. */
 export const MAX_SCHEDULE_RETRIES = 3;
@@ -86,6 +87,27 @@ export function aggCacheSet(cache, key, value, max = AGG_CACHE_MAX_BOARDS) {
     if (oldest === undefined) break;
     cache.delete(oldest);
   }
+}
+
+/**
+ * Is this board, held in memory, for the hub-local day that `day` means at `nowMs`?
+ *
+ * Boards are kept under a RELATIVE day (`<hub>-<dir>-<offset>`, 0 = "Today"), and at the hub's
+ * midnight the same offset names the next day while the board under it still holds the day it was
+ * fetched for. A board records that day's start (`dayStartSec`, the `timestamp` it was asked for),
+ * and is shown, or counted as Today's, only while it is still the day its offset means. The day is
+ * the hub's (getStartOfHubDay), never the device's.
+ *
+ * @param {{dayStartSec?: unknown}|null|undefined} board
+ * @param {string} hub
+ * @param {number} day  offset from the hub's today: -1, 0 or 1.
+ * @param {number} [nowMs]
+ * @returns {boolean}  false for a board that does not say which day it is for.
+ */
+export function boardIsForDay(board, hub, day, nowMs = Date.now()) {
+  const start = Number(board?.dayStartSec);
+  if (!hub || !Number.isFinite(start) || start <= 0) return false;
+  return start === getStartOfHubDay(hub, day, new Date(nowMs));
 }
 
 /**

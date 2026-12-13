@@ -144,10 +144,10 @@ describe('aircraft-history API', () => {
     });
 
     const res = createRes();
-    await handler(makeReq({ query: { reg: 'n-abcde' } }), res);
+    await handler(makeReq({ query: { reg: 'n-488ua' } }), res);
 
     expect(res.statusCode).toBe(200);
-    expect(res.body.reg).toBe('NABCDE');
+    expect(res.body.reg).toBe('N488UA');
   });
 
   it('strips EVERY hyphen from a multi-hyphen registration', async () => {
@@ -157,10 +157,10 @@ describe('aircraft-history API', () => {
     });
 
     const res = createRes();
-    await handler(makeReq({ query: { reg: 'G-A-BCD' } }), res);
+    await handler(makeReq({ query: { reg: 'N-14-512' } }), res);
 
     expect(res.statusCode).toBe(200);
-    expect(res.body.reg).toBe('GABCD');
+    expect(res.body.reg).toBe('N14512');
   });
 
   // --- Error paths ---
@@ -272,11 +272,11 @@ describe('aircraft-history API', () => {
     });
 
     const res1 = createRes();
-    await handler(makeReq({ query: { reg: 'NCACHE1' } }), res1);
+    await handler(makeReq({ query: { reg: 'N90001' } }), res1);
     expect(res1.statusCode).toBe(200);
 
     const res2 = createRes();
-    await handler(makeReq({ query: { reg: 'NCACHE1' } }), res2);
+    await handler(makeReq({ query: { reg: 'N90001' } }), res2);
     expect(res2.statusCode).toBe(200);
     expect(res2.body.cached).toBe(true);
     // fetch should only be called once — second request hits cache

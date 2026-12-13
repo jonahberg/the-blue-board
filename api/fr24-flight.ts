@@ -9,6 +9,9 @@ import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { isOfficialFr24Enabled, isOfficialApiQuotaBlocked, recordOfficialApi402, fr24Datetime, pickFr24SummaryLeg } from './_official-fr24.js';
 import { icaoToIata } from '../src/lib/airport-metadata.js';
+import { getFr24SummaryLimitMode, reserveFr24SummaryCall } from './_cost-state.js';
+import { isBroadFlightNumberShape, isLookupFlightNumber } from '../src/lib/flight-lookup-checks.js';
+import { createCountTally } from '../src/lib/count-tally.js';
 
 const FR24_BASE = 'https://fr24api.flightradar24.com';
 const LIVE_PATH = '/api/live/flight-positions/full';
@@ -43,7 +46,12 @@ export function __resetFr24FlightForTests(): void {
   cache.clear();
   rateLimitByIp.clear();
   globalLog.length = 0;
+  countTally = createCountTally('fr24-flight');
 }
+
+// Count mode (FR24_SUMMARY_LIMIT_MODE unset): what enforce mode would have done differently, counted
+// and logged at most once a minute (src/lib/count-tally.js).
+let countTally = createCountTally('fr24-flight');
 const MAX_PER_IP = 10;
 const MAX_GLOBAL = 60;
 let lastCleanup = Date.now();
@@ -263,6 +271,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(503).json({ success: false, error: 'Flight lookup temporarily unavailable' });
   }
 
+  // The input check: United and the United Express partner codes the site's own pages send
+  // (src/lib/flight-lookup-checks.js). With the limits enforced (FR24_SUMMARY_LIMIT_MODE=enforce)
+  // it runs here, before any outside call (the quota read below included) and before the rate limit.
+  // In count mode (the default) the value is not read until after the quota read, as before, and the
+  // function answers by the check it applied before, counting only the numbers enforce mode would refuse.
+  if (getFr24SummaryLimitMode() === 'enforce') {
+    const rawFlight = getQuery(req).flight as string;
+    if (!rawFlight) return res.status(400).json({ success: false, error: 'Missing flight parameter' });
+    if (!isLookupFlightNumber(normalizeFlightNumber(rawFlight))) {
+      return res.status(400).json({ success: false, error: 'Invalid flight number format' });
+    }
+  }
+
   // F038: honour the shared cross-instance 402 quota block — this endpoint used to gate solely on
   // the kill switch and kept hitting the paid official API even after another lambda (or
   // schedule.ts) recorded a credit-exhaustion 402. This is the endpoint's only official-API tier,
@@ -272,13 +293,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(503).json({ success: false, error: 'Flight lookup temporarily unavailable' });
   }
 
+  // The earlier check, which decides in count mode (in enforce mode the value has already passed the
+  // partner check above). It also lets through the two partner shapes it used to refuse, G7 and C5
+  // with four digits, which the partner check accepts.
   const rawFlight = getQuery(req).flight as string;
   if (!rawFlight) return res.status(400).json({ success: false, error: 'Missing flight parameter' });
-
   const flight = normalizeFlightNumber(rawFlight);
-  if (!/^[A-Z]{1,3}\d{1,4}[A-Z]?$/i.test(flight)) {
+  const partnerCheck = isLookupFlightNumber(flight);
+  if (!partnerCheck && !isBroadFlightNumberShape(flight)) {
     return res.status(400).json({ success: false, error: 'Invalid flight number format' });
   }
+  if (!partnerCheck) countTally.add('refused a flight number');
 
   // Check cache
   const cacheKey = `fr24:${flight}`;
@@ -291,6 +316,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Rate limit
   if (isRateLimited(req)) {
     return res.status(429).json({ success: false, error: 'Rate limited — max 10 requests/minute' });
+  }
+
+  // The limits on flight-summary calls (api/_cost-state.ts): the shared daily ceiling and the
+  // per-address limit. With them enforced (FR24_SUMMARY_LIMIT_MODE=enforce), when either is reached
+  // the whole lookup (live call included) answers like the kill switch, which the lookup dialog
+  // already shows as a failed lookup. In count mode (the default) the call is only counted. The place is held
+  // until the summary call is made, and given back if it is not.
+  const booking = await reserveFr24SummaryCall(getClientIp(req));
+  if (!booking) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(503).json({ success: false, error: 'Flight lookup temporarily unavailable' });
   }
 
   try {
@@ -330,6 +366,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         },
         handlerDeadline
       );
+      booking.settle(summaryResp.status); // counted once FR24 answers; a 5xx gives the place back
       if (summaryResp.ok) {
         const summaryData = await summaryResp.json();
         console.log(`FR24 summary response for ${flight}: status=${summaryResp.status}, entries=${summaryData?.data?.length || 0}`);
@@ -353,6 +390,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (summaryResp.status === 402) recordOfficialApi402(body || 'fr24-flight summary 402');
       }
     }
+
+    booking.release(); // no effect once counted: only a summary call not made is given back
 
     if (!flightData) {
       return res.status(404).json({ success: false, error: `No data found for ${flight}` });
@@ -388,6 +427,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=120');
     return res.status(200).json(result);
   } catch (e: any) {
+    booking.release();
     console.error('FR24 flight lookup error:', e);
     if (e.name === 'AbortError') return res.status(504).json({ success: false, error: 'FR24 API timeout' });
     return res.status(502).json({ success: false, error: 'FR24 API unavailable' });

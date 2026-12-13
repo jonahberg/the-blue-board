@@ -123,8 +123,10 @@ const description =
         have signed up for email, flight data it has already loaded (aircraft seen on the live map
         and on the boards you have opened), copies of pages and data so the site can still open
         when you're offline, and whether the page has already reloaded itself once in this tab after
-        a file failed to load. Clearing this site's data in your browser removes all of it. That does
-        not reach a flight-alert record we keep (see below).
+        a file failed to load. After you remove your last watched flight, it also keeps the address
+        of your flight-alert record until the site confirms it has deleted the record or you watch a
+        flight again; otherwise your browser drops it on your first visit after 30 days. Clearing
+        this site's data in your browser removes all of it. That does not reach a flight-alert record we keep (see below).
       </p>
 
       <h2 class="pt-4 text-base font-bold text-foreground">No selling</h2>
@@ -141,11 +143,13 @@ const description =
       <p>
         Flight alerts: on the dashboard, in the browser you turned them on in, open Watched flights
         and remove the flights (Remove beside each, or Clear all). Each removal sends the site your
-        shorter list; removing the last one, or Clear all, sends a request to delete the record.
-        Until it is deleted we keep it. It is also deleted when your browser's push service reports
-        that the address is no longer valid, or when alerts to it repeatedly cannot be delivered.
-        Remove your flights before you block this site's notifications in your browser: once they
-        are blocked, the watch list can no longer reach the record.
+        shorter list; removing the last one, or Clear all, sends a request to delete the record; if
+        that request does not get through, your browser sends it again each time you open the site
+        or come back to its tab, for up to 30 days. Until it is deleted we keep it. It is also
+        deleted when your browser's push service reports that the address is no longer valid, or
+        when alerts to it repeatedly cannot be delivered. Remove your flights before you block this
+        site's notifications in your browser: once they are blocked, the watch list can no longer
+        reach the record.
       </p>
     </div>
   </div>
