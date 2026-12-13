@@ -18,13 +18,21 @@
 //      (feature_spend_daily, BRIEF_DAILY_USD_CAP, default $0.50) says it may.
 //   5. Verifies the model's brief against the facts (src/lib/brief-verify.js). Invalid JSON, a failed
 //      call, the cap, the switch, or no surviving item → the template brief (src/lib/brief-template.js).
+//   5a. Runs the stricter second check (src/lib/brief-strict.js: each figure with its own airport, a
+//      program's kind and state, yesterday's figure as yesterday's) on the brief about to be published,
+//      and records what it flags in the verifier report (`verifier.strict`). It only records: the
+//      brief is published exactly as it would be without it (BRIEF_STRICT_CHECK below).
 //   6. Stores the brief with its facts, hash, tone, source, model, tokens, cost and the verifier's
 //      report (ops_briefs), and once an hour deletes briefs older than 90 days in bounded batches.
 //
 // SWITCHES (off-words: 0 / off / false / no):
 //   BRIEF_CRON=off        the whole cron no-ops (200).
 //   BRIEF_GENERATION=off  no model calls; template briefs continue.
-//   BRIEF_DAILY_USD_CAP   the brief's own daily ceiling in USD (default 0.50; an explicit 0 = no model calls).
+//   BRIEF_DAILY_USD_CAP   the brief's own daily ceiling in USD (default 0.50; an explicit 0 = no model calls),
+//                         never more than AI_DAILY_USD_CAP (the site's ceiling, default 5).
+//   BRIEF_STRICT_CHECK=off  the stricter second check does not run and nothing is recorded. Any other
+//                         value, or none, records what it flags in `verifier.strict`; no published
+//                         brief changes either way.
 //   ENHANCED_RADAR_ENABLED=1  adds air traffic control radio facts for hubs under a ground stop or
 //                         ground delay program (api/_radio-status.ts; paid, capped, OFF by default).
 
@@ -33,19 +41,29 @@ import type { VercelRequest, VercelResponse } from '../_types.js';
 import { isAuthorizedCronRequest } from '../_cron-auth.js';
 import { getSupabaseAdmin } from '../_schedule-snapshots.js';
 import { collectBriefSources, type CollectedSources } from '../_brief-collect.js';
+import { claudeApiKey } from '../_claude-client.js';
 import { cleanupOldBriefs, insertBrief, loadLatestBrief, touchBriefChecked, type BriefRow, type LatestBriefMeta } from '../_brief-store.js';
-import { getFeatureSpendForDay, readUsdCap, recordFeatureSpend, utcDay } from '../_feature-spend.js';
+import {
+  BRIEF_DEFAULT_DAILY_CAP_USD,
+  BRIEF_FEATURE,
+  briefDailyCapUsd,
+  getFeatureSpendForDay,
+  recordFeatureSpend,
+  utcDay,
+} from '../_feature-spend.js';
 import { generateBriefWithModel, type BriefModelResult } from '../_brief-model.js';
 import { BRIEF_MIN_HUB_READINGS, buildBriefFacts, computeTone, hubReadingCount, materialKey } from '../../src/lib/brief-facts.js';
 import { buildTemplateBrief } from '../../src/lib/brief-template.js';
 import { verifyBrief } from '../../src/lib/brief-verify.js';
+import { strictCheckBrief } from '../../src/lib/brief-strict.js';
 import { briefWorstCaseCostUsd, buildBriefRequest } from '../../src/lib/brief-prompt.js';
 
-export const BRIEF_FEATURE = 'brief';
+// The brief's feature key, default and ceiling live with the site's ceiling (api/_feature-spend.ts);
+// re-exported so existing imports from this module keep working.
+export { BRIEF_DEFAULT_DAILY_CAP_USD, BRIEF_FEATURE, briefDailyCapUsd };
 export const BRIEF_CRON_INTERVAL_MS = 10 * 60 * 1000;
 /** A brief whose material facts are unchanged is reused for up to this long. */
 export const BRIEF_REUSE_MAX_AGE_MS = 60 * 60 * 1000;
-export const BRIEF_DEFAULT_DAILY_CAP_USD = 0.5;
 /** Template reasons worth retrying on the next run even when the facts have not changed. */
 const TRANSIENT_FAILURES = new Set(['model_error', 'model_timeout', 'model_rate_limited']);
 
@@ -56,7 +74,6 @@ function switchOff(name: string): boolean {
 
 export function briefCronEnabled(): boolean { return !switchOff('BRIEF_CRON'); }
 export function briefGenerationEnabled(): boolean { return !switchOff('BRIEF_GENERATION'); }
-export function briefDailyCapUsd(): number { return readUsdCap('BRIEF_DAILY_USD_CAP', BRIEF_DEFAULT_DAILY_CAP_USD); }
 
 export function factsHash(facts: any[]): string {
   return createHash('sha256').update(materialKey(facts)).digest('hex');
@@ -85,12 +102,36 @@ async function radioExtraFacts(collected: CollectedSources, _facts: any[], nowMs
   return collectRadioFacts(collected.faa, nowMs);
 }
 
+export type BriefStrictMode = 'shadow' | 'off';
+
+/** BRIEF_STRICT_CHECK, read once per run: `off`, or `shadow` (record) for any other value or none. */
+export function briefStrictMode(): BriefStrictMode {
+  return String(process.env.BRIEF_STRICT_CHECK ?? '').trim().toLowerCase() === 'off' ? 'off' : 'shadow';
+}
+
+/**
+ * What the stricter second check (src/lib/brief-strict.js) flags in the brief about to be published,
+ * as it is stored (`verifier.strict`: how many sentences it flags, and where and why, never the
+ * text). It only records; the brief is published exactly as it would be without it. A throw inside it
+ * is logged once and recorded as `{ mode, error: true }`.
+ */
+function strictRecord(brief: ReturnType<typeof buildTemplateBrief>, facts: any[]): Record<string, unknown> {
+  const mode: BriefStrictMode = 'shadow';
+  try {
+    const result = strictCheckBrief(brief, facts);
+    return { mode, wouldDrop: result.wouldDrop, reasons: result.reasons };
+  } catch (e: any) {
+    console.warn('brief strict check failed:', String(e?.message || e).slice(0, 200));
+    return { mode, error: true };
+  }
+}
+
 export type BriefCronSummary = Record<string, unknown> & { status: string };
 
 /** Why the model may not be asked this run, or null when it may. */
 async function generationBlock(request: ReturnType<typeof buildBriefRequest>, nowMs: number): Promise<string | null> {
   if (!briefGenerationEnabled()) return 'generation_disabled';
-  if (!process.env.AI_GATEWAY_API_KEY) return 'no_api_key';
+  if (!claudeApiKey()) return 'no_api_key';
   const cap = briefDailyCapUsd();
   if (cap <= 0) return 'spend_cap';
   const spent = await getFeatureSpendForDay(BRIEF_FEATURE, utcDay(nowMs));
@@ -134,7 +175,7 @@ export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronS
   if (prev && prev.facts_hash === hash) {
     const ageMs = nowMs - Date.parse(prev.generated_at);
     const retryTransient = prev.source === 'template' && TRANSIENT_FAILURES.has(String(prev.template_reason))
-      && briefGenerationEnabled() && Boolean(process.env.AI_GATEWAY_API_KEY);
+      && briefGenerationEnabled() && Boolean(claudeApiKey());
     // The tone is a function of the material facts, so it differs on the same hash only after the
     // tone rule changed in a deploy: then the stored brief is not reused (step 3 above).
     const toneStale = typeof prev.tone === 'string' && prev.tone !== computeTone(facts);
@@ -178,6 +219,8 @@ export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronS
   if (modelResult) {
     verifierReport.model = { stopReason: modelResult.stopReason, elapsedMs: modelResult.elapsedMs, failure: modelResult.failure, detail: modelResult.detail };
   }
+  // The stricter second check (step 5a above): recorded with the report, the brief unchanged.
+  if (briefStrictMode() !== 'off') verifierReport.strict = strictRecord(brief, facts);
 
   const nowIso = new Date(nowMs).toISOString();
   const row: BriefRow = {

@@ -4,10 +4,10 @@
 // is src/lib/delay-explain-prompt.js; the legacy prompt (for browsers still on an older build)
 // stays in api/delay-explain.ts.
 
-import { BRIEF_DEFAULT_MODEL_ID } from './brief-prompt.js';
+import { BRIEF_DEFAULT_MODEL_ID, briefCostUsd } from './brief-prompt.js';
 
 /**
- * Claude Haiku 5.5 by its AI Gateway catalog id: the one constant the brief also sends, so the
+ * Claude Haiku 5.5 by its Claude API id: the one constant the brief also sends, so the
  * two features move to a new model together. The settings below are tuned to
  * this model; when the id moves, re-check them.
  */
@@ -33,6 +33,32 @@ export const DELAY_EXPLAIN_THINKING = Object.freeze({ type: 'disabled' });
 
 /** Low: no other setting measured on Dec 2 2026 did better (see DELAY_EXPLAIN_THINKING). */
 export const DELAY_EXPLAIN_MODEL_EFFORT = 'low';
+
+/**
+ * USD cost of one response's usage, to six decimals. The brief and the delay explanation ask the
+ * same model, so they share one price table (BRIEF_PRICE_PER_MTOK in brief-prompt.js).
+ * @param {{input_tokens?: number, output_tokens?: number, cache_read_input_tokens?: number|null,
+ *   cache_creation_input_tokens?: number|null}|null|undefined} usage
+ * @returns {number}
+ */
+export function delayExplainCostUsd(usage) {
+  return briefCostUsd(usage);
+}
+
+/**
+ * What to book against the daily ceiling when a call may have been billed without reporting usage
+ * (a timeout, a dropped connection, a response with no usage), and the headroom checked before a
+ * call: the input, estimated at two and a half characters a token, plus every output token the
+ * request allows (DELAY_EXPLAIN_MAX_TOKENS). Deliberately high, so the ceiling stays conservative: a
+ * real request in Dec 2026 measured three characters a token (7,281 characters, 2,406 input tokens).
+ * @param {string} system      the system prompt sent
+ * @param {string} userPrompt  the user message sent
+ * @returns {number}
+ */
+export function delayExplainWorstCaseCostUsd(system, userPrompt) {
+  const chars = String(system ?? '').length + String(userPrompt ?? '').length;
+  return briefCostUsd({ input_tokens: Math.ceil(chars / 2.5) + 50, output_tokens: DELAY_EXPLAIN_MAX_TOKENS });
+}
 
 /**
  * The text up to and including its last complete sentence, or '' when there is none. A full stop

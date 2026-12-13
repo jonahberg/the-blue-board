@@ -4,6 +4,82 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.5] - 2026-12-12
+
+**A flight page for a number the site has no record of asks search engines not to index it.**
+
+### Changed
+- **Flight pages for unknown numbers carry `noindex`.** A plain flight address whose number has no row in the site's flight archive for the page's own 32-day window is now served with `noindex`. The page itself reads the same. A flight the archive knows keeps exactly the page, headers and caching it had.
+- **When in doubt, nothing changes.** The page is marked only when the archive answers cleanly and is shown to be current and to cover the whole window. A slow, failing or partly refilled archive serves the page as before.
+
+## [1.38.4] - 2026-12-12
+
+**The ops brief records what a stricter second check would flag. No published brief changes.**
+
+### Added
+- **A stricter read of each brief, recorded only.** Airport by airport, it notes a figure beside the wrong airport, a ground stop called a delay program (or the reverse), a program in effect described as lifted, and yesterday's on-time figure said as now. What it flags is stored with the brief's internal check report (`verifier.strict`, codes only); `/api/brief` does not return it. `BRIEF_STRICT_CHECK=off` stops it.
+
+## [1.38.3] - 2026-12-12
+
+**A request to delete your flight-alert record is sent again until it gets through.**
+
+### Fixed
+- **Removing your last watched flight now reliably deletes the alert record.** If the delete request did not get through, the browser sends it again each time you open the site or come back to its tab, for up to 30 days, and stops once the site confirms or you watch a flight again.
+- **A flight added while a resend is on its way keeps its alerts.** The browser posts the list again when a late delete settles.
+
+### Changed
+- **The privacy page** says the browser keeps the record's address while a delete is owed, and that it drops it on your first visit after 30 days.
+
+## [1.38.2] - 2026-12-12
+
+**Four-digit GoJet and CommutAir flight numbers can be looked up, and the flight lookups are counted per day.**
+
+### Fixed
+- **A four-digit GoJet (G7) or CommutAir (C5) flight number opens a flight card.** The lookup read G73375 as a code followed by five digits and refused it; a code that ends in a digit is now part of the airline code.
+
+### Added
+- **A daily count of flight lookups.** The three functions that ask the flight-data provider about one flight or aircraft share one counter per UTC day and log what they count. Every other answer is as before. Settings: see `.env.example`.
+
+## [1.38.1] - 2026-12-12
+
+**A Schedule tab left open past a hub's midnight no longer shows yesterday's flights under today's date, and "Yesterday" is never filled with this morning's aircraft.**
+
+### Fixed
+- **Each board remembers the day it was asked for.** After a hub's midnight the Schedule tab shows its loading state and loads the new day once, instead of drawing the old board under the new date. The hub's on-time chip, the disruption card and the equipment-swap badges read only a board for their own day. On a page that is not visible the load waits until the page is shown.
+- **Search names a result's day as the dashboard names it now**, so a result found on a board loaded before midnight no longer opens the wrong day.
+- **The live-feed stand-in is used only for the hub's calendar today.** Before 6 AM during an outage of the schedule source, "Yesterday" shows a stored copy or says it could not be loaded, where it used to list this morning's aircraft under yesterday's date.
+
+Known limits: a daily flight number found on a board held from before midnight opens Yesterday's instance; a screen reader may hear "Operations status changed" once at the day change while the disruption figures are unavailable.
+
+## [1.38.0] - 2026-12-12
+
+**The ops brief and the delay explanation call the Claude API directly, and the site now has its own daily ceiling on model spend, which the delay explanation counts against too.**
+
+### Changed
+- **The brief and the delay explanation call the Claude API directly** with `ANTHROPIC_API_KEY`, instead of going through the Vercel AI Gateway. The model is the same, Claude Haiku 5.5, now named by its Claude API id `claude-haiku-5-5`, and the requests are otherwise unchanged. `BRIEF_MODEL_ID`, when set, must be a Claude API model id.
+- **`AI_GATEWAY_API_KEY` and `AI_GATEWAY_BASE_URL` are no longer read.** Without `ANTHROPIC_API_KEY` the delay explanation answers 503 and the brief publishes its template, as they did without the gateway key. A key that is blank or only whitespace counts as no key.
+- **The key is only ever sent to `api.anthropic.com`.** The host is fixed in code (`api/_claude-client.ts`, the one place both features build their client), so `ANTHROPIC_BASE_URL` in the environment is ignored.
+- **The delay explanation answers by its deadline even while the SDK waits to retry.** The model call is raced against a deadline 12.5 seconds from the start of the request, as well as aborted, because the SDK's wait between retries does not watch the abort signal.
+- **The brief's fallback reasons are renamed.** A billing problem or a reached Claude API spend limit is now `provider_billing` (it was `gateway_budget`), and a refused key or a missing permission is `provider_forbidden` (it was `gateway_forbidden`). Briefs stored before this release keep the old names.
+- **The delay explanation pauses for five minutes on an account-wide refusal from the Claude API:** a 402 billing error, the monthly spend limit (a 429 that is not a rate limit), a spend limit the account owner set (a 400), and, as before, a credit or billing 400 and an account-level 403. Visitors get the calm "temporarily unavailable" message meanwhile.
+- **`BRIEF_DAILY_USD_CAP` is never more than `AI_DAILY_USD_CAP`.**
+
+### Added
+- **A site-wide daily ceiling on model spend:** `AI_DAILY_USD_CAP`, default $5 a UTC day for the brief and the delay explanation together. The brief's share (`BRIEF_DAILY_USD_CAP`, default $0.50) is set aside first and the delay explanation gets the rest, so it can never use up the brief's share. `0` stops every model call. The gateway's daily budget does not apply to direct calls, so the site keeps its own.
+- **The delay explanation counts its spend.** Each call's cost is booked under `delay-explain` in `feature_spend_daily` (from the response's usage, or the most the call could have cost when the response did not say), and before each call the explanation checks that the day's spend plus the call's worst case stays under its share. Over it, visitors get the calm "temporarily unavailable" message and no model call is made. When the shared count cannot be read, explanations keep working against a count kept per server instance, with a smaller allowance of $0.50 an instance a day.
+
+Known limits: the ceiling is counted per UTC day. When the database cannot be read, the delay explanation's ceiling holds per server instance ($0.50 each), not across instances. Requests that arrive together can each pass the check, so the ceiling can be passed by one call's worst case (a fraction of a cent) per such request. A call the SDK retried is booked once. The Claude API is a single provider: if it is down, the brief publishes templates and the delay explanation cannot answer until it recovers.
+
+## [1.37.25] - 2026-12-12
+
+**The test suite stops failing at random: a Schedule load that outlives the dashboard now stops instead of running on, and three timing-sensitive tests wait for the thing they test.**
+
+### Fixed
+- **A Schedule load still running when the dashboard is torn down stops where it is.** After the dashboard's "Try again" (or at the end of a test), a load, a retry waiting out its backoff or the background preload left over from the old dashboard no longer goes on to request boards or set state. A dashboard that stays up behaves as before.
+- **Tests wait for the event, not the clock.** The followed-link tab tests wait for the browser's own history event instead of a fixed 20 ms, the every-fire rollover test has a 30-second limit, and a new test loads a board with React's StrictMode on.
+
+Known limit: right after "Try again", the fresh dashboard can ask for one board once more than it used to.
+
 ## [1.37.24] - 2026-12-12
 
 **The Live map, Fleet and Starlink tabs stop saying "live" for data that is not: a stale feed is labelled stale, older counts carry their date, and the selected flight keeps its marker.**

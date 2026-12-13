@@ -24,7 +24,7 @@ Written from 21 live facts and checked against them.
 | facts | `src/lib/brief-facts.js` | Payloads in, facts out. Pure; `nowMs` is passed in. |
 | gate | cron | Nothing is published unless **both** `/api/irops` and `/api/faa` answered **and** at least 3 hubs have an on-time figure (`BRIEF_MIN_HUB_READINGS`, counted from `collection.hubReadings`, not from the facts: on a healthy day most hubs' own facts are not sent). A calm brief written without the FAA picture, or without on-time evidence, would be a lie. |
 | skip | cron | sha256 of the jitter-rounded material facts. Same hash as the latest brief **and** that brief is under 60 min old **and** its stored tone is still the computed one → no new brief; the run stamps `checked_at` and stops. |
-| generate | `api/_brief-model.ts` + `src/lib/brief-prompt.js` | Claude Haiku 5.5 through the Vercel AI Gateway, after the brief's own daily spend cap says yes. |
+| generate | `api/_brief-model.ts` + `src/lib/brief-prompt.js` | Claude Haiku 5.5 through the Claude API, after the brief's own daily spend cap says yes. |
 | verify | `src/lib/brief-verify.js` | Every claim checked against the cited facts. Failing items dropped. |
 | fallback | `src/lib/brief-template.js` | Invalid JSON, a failed call, the cap, a switch, or no surviving item → the template brief, `source: 'template'`. |
 | store | `api/_brief-store.ts` → `ops_briefs` | Brief, all facts, hash, tone, source, model, tokens, cost, verifier report, collection report. |
@@ -296,6 +296,31 @@ so "what a fact allows" and "what a sentence claims" are measured with one ruler
 If no item survives → template (`no_items_survived`). The report (items in, items dropped with
 reasons, headline kept/replaced, traveler note, tone, warnings) is stored with every brief.
 
+**The stricter second check (Dec 2026, recorded only).** The checks above pool what a
+sentence's facts allow, so a sentence citing two airports' facts could give one airport's figures
+under the other's name, call a ground stop a delay program, or say a stop in effect was lifted.
+`strictCheckBrief` (`src/lib/brief-strict.js`) reads the brief about to be published airport by
+airport (a sentence is cut at the clause break before each new airport's name; airports in a plain
+list share what follows) and reports, per sentence: `figure_wrong_airport` (a number, time or
+percentage beside an airport that a cited fact about another airport allows and no fact of this
+airport's own does; a count across the hubs never makes a figure fail), `program_kind` ("ground stop"
+or "(ground) delay program" with no cited fact of that kind for that airport, read from the facts'
+own statements; a kind said not to be there is not a claim, and "ground stops or delay programs"
+needs either), `program_state` ("lifted", "ended", "no longer", "cleared", "resumed", "moving again"
+beside an airport whose cited stop or delay program is in effect, unless said for later or on a
+condition; every such fact says "in effect", so the opposite direction has nothing to check), and
+`yesterday_as_now` (a hub's on-time figure, or the hub called behind, trailing or lowest, said as now
+while every on-time fact of that hub's own it cites is from yesterday's board; the other hubs' figure
+follows the fact's `othersDay`). Not read: a sentence that names no airport, and the words inside a
+radio quote. The cron stores what it flags in the verifier report, `verifier.strict = { mode,
+wouldDrop, reasons: [{ where, code }] }` (no sentence text), with every brief, and nothing else: the
+brief is published exactly as it would be without it (`BRIEF_STRICT_CHECK=off` stops the record;
+Switches). Known wrong flags on true sentences are pinned in `tests/brief-strict.test.js`. Over the
+56 saved samples and the 34 fixture templates it flags nothing, and with the record or without it
+every stored row, `/api/brief` body, cron summary, database call and log line matches what v1.37.21
+gives, apart from the record; so do model briefs it flags in each place, with each code
+(`tests/brief-strict-cron.test.js`).
+
 Text it rejects, from `tests/brief-verify.test.js`:
 
 | item | cites | result |
@@ -405,23 +430,25 @@ endpoints, 405 for non-GET. It never 5xxes. `nextUpdateAt` is the next 10-minute
 ## Spend guard
 
 `feature_spend_daily (feature, day, usd, calls, input_tokens, output_tokens)`, incremented atomically
-by `increment_feature_spend()` (the `sql/009` shape), one row per feature per UTC day, so a later
-metered feature can carry its own cap. Before every call the cron reads today's `brief` row
-and refuses when `spent + this call's worst case > BRIEF_DAILY_USD_CAP` (default $0.50). After the
+by `increment_feature_spend()` (the `sql/009` shape), one row per feature per UTC day, so each
+metered feature carries its own cap (the delay explanation books under `delay-explain`). Before every
+call the cron reads today's `brief` row and refuses when `spent + this call's worst case >
+BRIEF_DAILY_USD_CAP` (default $0.50, never more than `AI_DAILY_USD_CAP`, the site's ceiling for both
+model features, default $5). After the
 call it books the actual cost from `usage`, or the worst case when a call timed out or the connection
 dropped after it may have been billed; 4xx refusals book nothing. An unreadable counter fails closed
 (template, `spend_unreadable`). SDK retries are off (`maxRetries: 0`): the next cron run is the retry.
 
 ## Costs
 
-Claude Haiku 5.5 on the gateway: $0.10 / $0.50 per million input / output tokens (prompts ≤ 100K).
+Claude Haiku 5.5 at Anthropic's list price: $0.10 / $0.50 per million input / output tokens (prompts ≤ 100K).
 A request is ~1.9–3.4K input tokens at four characters a token (the fixtures: 17–33 facts, v1.25.1); `max_tokens` is 6,000 at `effort:
 low` (2,000 until v1.31.1: thinking counts against the limit, and on Nov 12–13 2026 about half the calls were cut off there and
 replaced by the template; production requests had grown to ~4.4–6.8K input tokens by then). Worst case per call ≈ $0.0037; a
 typical call (~5.5K in, ~1.2K out with thinking) ≈ $0.0012.
 At most 144 runs a day, so the hard worst case is ≈ $0.53/day, which the $0.50 cap stops (the template is published, reason
 `spend_cap`); at the ~70–80 briefs a busy day writes it is ≈ $0.29, and it stays well under the
-project's $3/day gateway ceiling; realistic volume (a new brief when a band moves, at least hourly) is
+site's $5/day model ceiling (`AI_DAILY_USD_CAP`); realistic volume (a new brief when a band moves, at least hourly) is
 close to the 24-a-day hourly floor plus one per real change since v1.25.1 (above), about $0.01–0.04/day. Collection costs nothing upstream (above). Supabase: one insert
 per new brief (~20–40 KB of facts JSONB), one tiny update per unchanged run, 7 small reads, and 8
 count-only `flight_history` reads on the rare run when far fewer flights are flying than usual.
@@ -432,27 +459,22 @@ count-only `flight_history` reads on the rare run when far fewer flights are fly
 |---|---|---|
 | `BRIEF_CRON` | on | `0`/`off`/`false`/`no` → the cron no-ops (200) before collecting anything |
 | `BRIEF_GENERATION` | on | off → no model calls; template briefs continue |
-| `BRIEF_DAILY_USD_CAP` | `0.50` | the brief's own daily ceiling in USD; `0` = no model calls |
-| `BRIEF_MODEL_ID` | `anthropic/claude-haiku-5.5` | override the model id without a deploy |
-| `AI_GATEWAY_API_KEY` | — | shared with delay-explain; unset → templates only |
-| `AI_GATEWAY_BASE_URL` | `https://ai-gateway.vercel.sh` | shared with delay-explain |
+| `BRIEF_DAILY_USD_CAP` | `0.50` | the brief's own daily ceiling in USD, never more than `AI_DAILY_USD_CAP`; `0` = no model calls |
+| `AI_DAILY_USD_CAP` | `5` | USD per UTC day for both model features together (the brief and delay-explain); the brief's share is set aside first, delay-explain gets the rest; `0` = no model calls |
+| `BRIEF_MODEL_ID` | `claude-haiku-5-5` | override the model id without a deploy; a Claude API model id |
+| `ANTHROPIC_API_KEY` | — | shared with delay-explain; unset → templates only |
+| `BRIEF_STRICT_CHECK` | records | the stricter second check (above, "Verification"): records what it flags in `verifier.strict`; `off` stops it and the record. No published brief changes either way |
 | `ENHANCED_RADAR_ENABLED` | off | exactly `1` turns radio facts on |
 | `ENHANCED_RADAR_API_KEY` | — | the Enhanced Radar key (`sk_…`); unset → no calls |
 | `ENHANCED_RADAR_DAILY_USD_CAP` | `12` | radio spend per UTC day; `0` = no calls |
 | `ENHANCED_RADAR_MONTHLY_USD_CAP` | `100` | radio spend per UTC calendar month; `0` = no calls |
 
-**Model id.** The gateway's docs and model catalog use `provider/model`
-(`anthropic/claude-haiku-5.5`, verified in `GET https://ai-gateway.vercel.sh/v1/models` on Nov 10
-2026), and the constant is the catalog form. The delay explanation (`api/delay-explain.ts`,
-`src/lib/delay-explain-reply.js`) has sent the same constant since Dec 2026; before that it sent the
-bare Anthropic id `claude-haiku-4-5` through the same endpoint. When this spec was written three
-parts of the request had not been sent live: the catalog form of the id, the nullable
-`traveler_note` (`anyOf: [object, null]`; the gateway's structured-output page lists only
-string/number/boolean/array/object/enum) and `output_config.effort`. The gateway accepts all three:
-on Dec 2 2026 `ops_briefs` held 110 model-written briefs from the previous 48 hours, each stamped
-`anthropic/claude-haiku-5.5`. `BRIEF_MODEL_ID=claude-haiku-5-5` remains the fallback if the catalog
-form is ever rejected. A rejection of any of the three surfaces in the eval as `model_rejected` with
-the gateway's message on the detail line, and in production as that template reason.
+**Model id.** The constant is the Claude API id, `claude-haiku-5-5`. The delay explanation
+(`api/delay-explain.ts`, `src/lib/delay-explain-reply.js`) sends the same constant, so changing it
+moves both features. Before v1.38.0 the brief went through the Vercel AI Gateway with the id
+`anthropic/claude-haiku-5.5`. A rejected request (the id, the nullable `traveler_note`
+(`anyOf: [object, null]`) or `output_config.effort`) surfaces in the eval as `model_rejected` with the
+API's message on the detail line, and in production as that template reason.
 
 ## Failure modes
 
@@ -463,7 +485,7 @@ the gateway's message on the detail line, and in production as that template rea
 | `/api/nas`, `/api/metar`, the feed, the roster or the history | a brief without those facts (named in `collection.errors`) | — |
 | Supabase unconfigured / `sql/022` not applied | "no brief yet" | run `unconfigured`; one loud log line |
 | `BRIEF_GENERATION=off`, no key, cap reached, counter unreadable | template | `generation_disabled`, `no_api_key`, `spend_cap`, `spend_unreadable` |
-| gateway 402 / 401·403 / 429 / other 4xx / 5xx / timeout | template | `gateway_budget`, `gateway_forbidden`, `model_rate_limited`, `model_rejected`, `model_error`, `model_timeout` |
+| billing (402, or a 400 naming the credit balance) or a reached spend limit (the monthly limit's 429 `enforced_spend_limit_reached`, or a 400 for a limit the owner set) / 401·403 or a key the SDK could not use / other 429 / other 4xx / 5xx / timeout | template | `provider_billing`, `provider_forbidden`, `model_rate_limited`, `model_rejected`, `model_error`, `model_timeout` (rows written before v1.38.0 carry `gateway_budget` / `gateway_forbidden`) |
 | refusal, truncated output, empty text, unparseable JSON, wrong shape | template | `model_refusal`, `model_truncated`, `model_empty`, `invalid_json`, `invalid_shape` |
 | every item fails verification | template | `no_items_survived` |
 | the template itself fails verification (a bug) | the template, published anyway | `verifier.templateCheck`, error logged |
@@ -620,7 +642,7 @@ JSON itself, and runs it through production's path (`briefFromSavedResponse` in
 `src/lib/brief-verify.js`: `readBriefResponse`, `verifyBrief`, else the template with the cron's
 reason), printing the verifier report and the brief that would be published (`--json` for one object).
 
-With `AI_GATEWAY_API_KEY` in the environment the default mode makes one call per fixture (nine today, ≈ $0.005 in
+With `ANTHROPIC_API_KEY` in the environment the default mode makes one call per fixture (nine today, ≈ $0.005 in
 all), sending the production request (`buildBriefRequest`, `generateBriefWithModel`) and running the
 production verifier; it prints the model brief, every dropped item with its reasons, the headline and
 tone decisions, warnings, tokens and cost, then the template. Without a key it prints the templates.
