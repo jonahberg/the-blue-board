@@ -25,7 +25,7 @@ vi.mock(process.cwd() + '/api/_schedule-snapshots.ts', async (importOriginal) =>
 }));
 vi.mock('@vercel/functions', () => ({ waitUntil: (promise) => background.tasks.push(promise) }));
 
-import scheduleHandler, { __resetScheduleCachesForTests } from '../api/schedule.js';
+import scheduleHandler, { __resetScheduleCachesForTests, resetFallbackBreaker } from '../api/schedule.js';
 import iropsHandler, { __resetIropsForTests, getHubBoardDay } from '../api/irops.js';
 import { __resetRateLimitersForTests } from '../api/_rate-limit.js';
 import { __resetAdbSpendForTests, getAdbPacedAllowance, isAdbBudgetExhausted, isAdbOrganicRefreshGated, recordAdbUnits } from '../api/_cost-state.js';
@@ -165,6 +165,9 @@ beforeEach(() => {
   process.env.AERODATABOX_INTER_WINDOW_DELAY_MS = '0';
   process.env.AERODATABOX_RETRY_BASE_MS = '0';
   __resetScheduleCachesForTests();
+  // Every case starts cold: the breaker reset also drops the module's live-feed copy (15 s) and any
+  // quota block, which would otherwise carry one case's live-feed answer into the next.
+  resetFallbackBreaker();
   __resetRateLimitersForTests();
   __resetAdbSpendForTests();
   __resetIropsForTests();
