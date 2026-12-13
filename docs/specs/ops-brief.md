@@ -66,7 +66,7 @@ zone (`"9:00 PM ET"`), airport codes and every name that stands for them (`"ORD"
 | `otp.min` | otp | same, only when the lowest hub is under 80% (`BRIEF_HEALTHY_HUB_OTP`): which healthy hub is lowest is not news | Of the seven United hubs reporting so far today, Los Angeles (LAX) is lowest at 75% on time. | calm |
 | `otp.floor` | otp | same, when no hub is under 70%; names the lowest hub only when it is under 80% (its `link` is that hub's board either way). "Reporting so far today" / "reporting yesterday" when every board agrees, plain "reporting" when they do not: true when Tokyo Narita and Guam have too few departures yet | All seven United hubs reporting so far today are at 85% on time or better. / … at 75% on time or better; Los Angeles is the lowest. | calm |
 | `otp.soft` | otp | same, when some are | Two of the seven United hubs reporting so far today are under 70% on time: Houston (62%) and Newark (55%). | watch when two or more are soft on today's boards, else calm |
-| `net.index` | network | `/api/irops` `score`, `IROPS_MINOR_AT`/`IROPS_SIGNIFICANT_AT`; left out when boards more than 3 h behind hold over a quarter of the index's departures (`BRIEF_INDEX_MAX_STALE_SHARE`) | The network disruption index, which weighs cancellations, long delays and diversions across United's hub departures, is 17.3, in the normal range (under 20). ("Network disruption index" is the measure's name on the page.) | significant → disrupted; minor → calm on its own (Nov 22 2026: an ordinary evening; it counts beside one impaired hub at 30 or more, through `net.status`) |
+| `net.index` | network | `/api/irops` `score`, `indexHubs`, `IROPS_MINOR_AT`/`IROPS_SIGNIFICANT_AT`; left out when boards in the index more than 3 h behind hold over a quarter of its departures (`BRIEF_INDEX_MAX_STALE_SHARE`) | The network disruption index, which weighs cancellations, long delays and diversions among the departures due so far at United's hubs, is 17.3, in the normal range (under 20). With hubs left out of the index (Dec 2026): "…at United's hubs, not counting hubs still on the previous day's boards, is 4.1, …" (the rule, never the hubs' names: a brief is reused for up to an hour, and which hubs are left out changes). ("Network disruption index" is the measure's name on the page.) | significant → disrupted; minor → calm on its own (Nov 22 2026: an ordinary evening; it counts beside one impaired hub at 30 or more, through `net.status`) |
 | `net.status` | network | `networkStatus()` (`src/lib/ops-health.js`, the strip's chip) over `networkInputs()` (`src/lib/hub-health.js`): the same gated readings, board days, FAA index, index and cancellation rates the strip passes | The network status, which combines … , is "Smooth Ops". | minor → watch, significant → disrupted (since Nov 22 2026 minor is the breadth rule, Tone below) |
 | `cxl.confirmed` | cancellations | `cancellations` (confirmed only); **not built under 5** (`BRIEF_MIN_CONFIRMED_CANCELLATIONS`; `collection.skipped`: "1 confirmed (under 5), not news"). "today"/"yesterday" when boards holding 95% of the departures agree | 12 United departures from its hubs are confirmed canceled today. | calm |
 | `cxl.<HUB>` | cancellations | per hub, when ≥ 3 confirmed and the board is no more than 3 h behind (see Floors and freshness) | Houston (IAH) has 12 confirmed cancellations among its 447 departures today. | ≥10% today impairs the hub (calm alone) |
@@ -317,9 +317,10 @@ wouldDrop, reasons: [{ where, code }] }` (no sentence text), with every brief, a
 brief is published exactly as it would be without it (`BRIEF_STRICT_CHECK=off` stops the record;
 Switches). Known wrong flags on true sentences are pinned in `tests/brief-strict.test.js`. Over the
 56 saved samples and the 34 fixture templates it flags nothing, and with the record or without it
-every stored row, `/api/brief` body, cron summary, database call and log line matches what v1.37.21
-gives, apart from the record; so do model briefs it flags in each place, with each code
-(`tests/brief-strict-cron.test.js`).
+every stored row, `/api/brief` body, cron summary, database call and log line matches what the same
+code without the check gives, apart from the record; so do model briefs it flags in each place, with
+each code (`tests/brief-strict-cron.test.js`). That reference is a pinned baseline: a change to what the
+brief cron stores, serves or logs regenerates it (`bun scripts/brief-stored-baseline.mjs <commit>`).
 
 Text it rejects, from `tests/brief-verify.test.js`:
 

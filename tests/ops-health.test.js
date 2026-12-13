@@ -108,7 +108,7 @@ describe('deriveOpsHealth', () => {
     // The live contradiction: ticker green while IROPS showed 56.7 red.
     const h = deriveOpsHealth({ hubOtps: { ORD: 75 }, faaIndex: {}, hubCodes: HUBS, iropsScore: 56.7 });
     expect(h.level).toBe('advisory');
-    expect(h.text).toBe('Elevated irregular ops — IROPS 56.7/100');
+    expect(h.text).toBe('Elevated irregular ops — IROPS index 56.7');
   });
 
   it('prefers the ground-stop fact over the OTP fact when both apply', () => {
@@ -126,7 +126,7 @@ describe('deriveOpsHealth', () => {
     // The index sits at 20–40 most ordinary evenings; the IROPS card still labels it MINOR on its own scale.
     expect(deriveOpsHealth({ hubOtps: { ORD: 88 }, faaIndex: {}, hubCodes: HUBS, iropsScore: 28.4 })).toEqual({ level: 'normal', text: '' });
     const h = deriveOpsHealth({ hubOtps: { ORD: 88, IAH: 64 }, faaIndex: {}, hubCodes: HUBS, iropsScore: 31.2 });
-    expect(h).toEqual({ level: 'advisory', text: 'Some delays: IAH on-time 64% — IROPS 31.2/100' });
+    expect(h).toEqual({ level: 'advisory', text: 'Some delays: IAH on-time 64% — IROPS index 31.2' });
   });
 
   it('a calm night (IROPS 18, every hub green, no programs) reads normal (v1.12.0)', () => {

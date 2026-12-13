@@ -504,10 +504,26 @@ export const ABOUT_PAGE_ASK_LINE = `Any amount counts toward a day, through “$
  */
 export function coverButtonLabel(status) {
   const target = coverTarget(status);
-  if (!target) return HELP_COVER_LABEL;
+  return target ? dayButtonWords(target) : HELP_COVER_LABEL;
+}
+
+/** The day button's words for a target from `coverTarget`. */
+function dayButtonWords(target) {
   if (target.kind === 'today') return `Cover today · ${COST}`;
   if (target.kind === 'tomorrow') return `Cover tomorrow · ${COST}`;
   return `Cover ${shortDateKey(target.date)} · ${COST}`;
+}
+
+/**
+ * Every label the "Cover a day" amounts' $17 can carry, for holding its width from the first frame
+ * (Dec 12 2026): "$17 · one day" (no day to name, or the status not in yet), "Cover today · $17" and
+ * "Cover tomorrow · $17". The status arriving relabels the $17, and a wider label pushed the amounts
+ * after it aside or onto another row. A date ("Cover May 20 · $17") is always narrower than
+ * "tomorrow": two characters shorter, and in the site's font (Geist, 14 px, medium) the widest of the
+ * 372 measured 122.9 px against tomorrow's 137.0 px. So these three hold the width of every label.
+ */
+export function sheetDayLabels() {
+  return [amountLabel(DAILY_COST_USD), dayButtonWords({ kind: 'today' }), dayButtonWords({ kind: 'tomorrow' })];
 }
 
 /**
@@ -560,7 +576,7 @@ export function amountLabel(amount) {
  * @param {string} placement the surface's `data-support` label, e.g. "fleet-end" or "about"
  * @param {{other?: string, without?: number[], links?: Record<number, string|null>}} [opts] `other`
  *   is the "Other amount" link's label (default `<placement>-other`); `links` is a test seam
- * @returns {{amounts: Array<{amount: number, text: string, placement: string, href: string, primary: boolean}>,
+ * @returns {{amounts: Array<{amount: number, text: string, placement: string, href: string, primary: boolean, reserve?: string[]}>,
  *   other: {text: string, placement: string, href: string}}|null}
  */
 export function supportLadder(placement, { other = `${placement}-other`, without = [], links } = {}) {
@@ -599,7 +615,9 @@ export function aboutLadder(status, { links } = {}) {
  *     (`<placement>-other`). Its $17 is the day's button: when it can say which day $17 covers right
  *     now it says so with About's and the strip's label ("Cover today · $17"), on the same fixed $17
  *     link; otherwise "$17 · one day". So the sheet never has two $17 links, and no link carries the
- *     bare placement (opening the sheet is `support_open`; a link tap is its amount's label);
+ *     bare placement (opening the sheet is `support_open`; a link tap is its amount's label). The $17
+ *     step also carries `reserve`, every label it can carry (`sheetDayLabels`), in every state, so
+ *     the surface can hold its widest width before the status is known;
  *   - `help`: when no amount has a link, one "Help cover a day" on the any-amount link instead;
  *   - `about`: the way to this month's calendar in About, only when the status is known (About shows
  *     no calendar otherwise).
@@ -611,9 +629,11 @@ export function aboutLadder(status, { links } = {}) {
  */
 export function supportSheetCopy(status, placement, { links } = {}) {
   const ladder = supportLadder(placement, { links });
-  if (ladder && coverTarget(status)) {
-    const day = coverButtonLabel(status);
-    ladder.amounts = ladder.amounts.map((step) => (step.amount === DAILY_COST_USD ? { ...step, text: day } : step));
+  if (ladder) {
+    const day = coverTarget(status) ? coverButtonLabel(status) : null;
+    // The $17 holds the width of every label it can carry, in every state (`sheetDayLabels`).
+    const reserve = sheetDayLabels();
+    ladder.amounts = ladder.amounts.map((step) => (step.amount === DAILY_COST_USD ? { ...step, text: day ?? step.text, reserve } : step));
   }
   const other = `${placement}-other`;
   return {

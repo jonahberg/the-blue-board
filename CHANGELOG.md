@@ -4,16 +4,25 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.38.6] - 2026-12-12
+## [1.38.7] - 2026-12-12
 
-**My Flights: a missed connection says MISSED, a risk badge says when it had no FAA status, and a number the site cannot find is asked about less often.**
+**The "Cover a day" amounts no longer move after they appear, so a tap lands on the amount it was aimed at.**
 
 ### Fixed
-- **A missed connection stays on the card and reads MISSED.** When the inbound's estimate slipped past the outbound's departure the connection line vanished. A pair that was a connection by its scheduled times now stays paired and says which flight gets in after the other leaves. Two watched flights whose onward leg was scheduled to leave before the inbound gets in are no longer shown as a connection.
-- **A risk badge carries "NO FAA DATA" when the FAA status could not be read or has gone stale**, so a low score is not shown as if the FAA picture were clear. The score itself and the number logged for grading it are unchanged.
-- **A flight number the site cannot find is asked about again after a minute, then two, four and five minutes**, where it used to be asked every 15 seconds for as long as the tab stayed open. The card still says "status unavailable" just as soon.
+- **The amounts in the phone's "Cover a day" sheet and the desktop panel hold their place.** A moment after the sheet opened, the line about today arrived and pushed every amount up by a row; a tap in that moment could land on a different amount. The sheet now reserves that row from the first frame, and the $17 button holds the width of its longest label, so nothing shifts when the status arrives. Measured at phone widths upright and sideways, at 150% text size and on the desktop panel: no movement in any state.
 
-Known limits: a flight that appears after a "not found" spell can show up to about five minutes later than before.
+Known limits: on the desktop panel a supporter's name of about 29 characters or more still wraps the line about today and moves the amounts down one line, as before. The $17 button is a little wider than it was while the status loads.
+
+## [1.38.6] - 2026-12-12
+
+**The disruption index counts the flights that were due to leave, not the whole day.**
+
+### Changed
+- **The network disruption index counts a flight once its scheduled departure time has come.** It used to divide by every flight on the day's boards, so it started near zero each morning and crept up all day whatever was happening; a bad morning could read "Normal operations" until the afternoon. A cancellation announced early shows in the Canceled figure at once and enters the index when that flight was due to leave. The weights and the two thresholds (20 and 40) are unchanged, and the end-of-day figure equals the old formula's.
+- **A floor under the divisor.** While fewer than 200 flights are due, the index is per 200 (or per every flight on the counted boards if they hold fewer), so a handful of early departures cannot swing the label.
+- **A hub still showing its previous day's board is left out of the index** once another hub's day began more than 12 hours later. The card says which hubs are left out.
+- **A band change is announced once.** A move up is spoken at once; a move down only when the index is 4 points under the line. The card's label and the left-out line are no longer re-read by screen readers on every refresh.
+- **The ops brief's sentence about the index says what it counts**: "among the departures due so far at United's hubs".
 
 ## [1.38.5] - 2026-12-12
 

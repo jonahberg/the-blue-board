@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  iropsScore, iropsScoreCls, iropsScoreLabel, iropsRateFloor, iropsHubRates,
-  IROPS_MINOR_AT, IROPS_SIGNIFICANT_AT, IROPS_BANDS_TEXT,
+  iropsScore, iropsScoreCls, iropsScoreLabel, iropsRateFloor, iropsHubRates, iropsDivisor,
+  IROPS_MINOR_AT, IROPS_SIGNIFICANT_AT, IROPS_BANDS_TEXT, IROPS_DIVISOR_FLOOR,
+  IROPS_BAND_DOWN_MARGIN, IROPS_BAND_LABEL, iropsBand, iropsBandHeld,
 } from '../src/lib/irops-score.js';
 
 describe('iropsScore (F017 weighting)', () => {
@@ -76,6 +77,60 @@ describe('iropsScoreLabel / iropsScoreCls thresholds', () => {
 
   it('states the bands in words for the tooltips, from the same constants', () => {
     expect(IROPS_BANDS_TEXT).toBe('Normal under 20 · Minor 20–40 · Significant 40+');
+  });
+});
+
+describe('iropsDivisor (Dec 2026: the flights due so far, with a floor)', () => {
+  it('divides by the flights due once there are enough of them', () => {
+    expect(iropsDivisor(640, 1800)).toBe(640);
+    expect(iropsDivisor(1800, 1800)).toBe(1800);
+  });
+
+  it('never divides by fewer than IROPS_DIVISOR_FLOOR flights, or every row when the boards hold fewer', () => {
+    expect(IROPS_DIVISOR_FLOOR).toBe(200);
+    expect(iropsDivisor(5, 1000)).toBe(200);
+    expect(iropsDivisor(5, 150)).toBe(150);
+    expect(iropsDivisor(0, 0)).toBe(0);
+  });
+});
+
+describe('iropsBandHeld (Dec 2026: what the announcer and the brief act on)', () => {
+  it('names the band of a reading, and none for a reading that is not a number', () => {
+    expect(iropsBand(19.9)).toBe('normal');
+    expect(iropsBand('20.0')).toBe('minor');
+    expect(iropsBand(39.9)).toBe('minor');
+    expect(iropsBand(40)).toBe('significant');
+    expect(iropsBand(null)).toBeNull();
+    expect(iropsBand('x')).toBeNull();
+    expect(IROPS_BAND_LABEL).toEqual({ normal: 'NORMAL OPERATIONS', minor: 'MINOR DISRUPTION', significant: 'SIGNIFICANT DISRUPTION' });
+  });
+
+  it('moves up as soon as the index reaches a line, one band or two', () => {
+    expect(iropsBandHeld('normal', 19.9)).toBe('normal');
+    expect(iropsBandHeld('normal', 20)).toBe('minor');
+    expect(iropsBandHeld('normal', 40)).toBe('significant');
+    expect(iropsBandHeld('minor', 39.9)).toBe('minor');
+    expect(iropsBandHeld('minor', 40)).toBe('significant');
+  });
+
+  it('moves down only once the index is the margin below the line (20 → 16, 40 → 36)', () => {
+    expect(IROPS_BAND_DOWN_MARGIN).toBe(4);
+    expect(iropsBandHeld('minor', 19.9)).toBe('minor');
+    expect(iropsBandHeld('minor', 16.1)).toBe('minor');
+    expect(iropsBandHeld('minor', 16)).toBe('normal');
+    expect(iropsBandHeld('significant', 39.9)).toBe('significant');
+    expect(iropsBandHeld('significant', 36.1)).toBe('significant');
+    expect(iropsBandHeld('significant', 36)).toBe('minor');
+    expect(iropsBandHeld('significant', 17)).toBe('minor');
+    expect(iropsBandHeld('significant', 16)).toBe('normal');
+  });
+
+  it('with no band acted on yet, or none it knows, takes the reading; with no reading, keeps the band', () => {
+    expect(iropsBandHeld(null, 18)).toBe('normal');
+    expect(iropsBandHeld(undefined, 25)).toBe('minor');
+    expect(iropsBandHeld('watch', 45)).toBe('significant');
+    expect(iropsBandHeld('minor', NaN)).toBe('minor');
+    expect(iropsBandHeld(null, null)).toBeNull();
   });
 });
 

@@ -19,6 +19,7 @@ import {
   boardLacksActualTimes,
   hubOtpUnavailableReason,
   iropsCoverageLine,
+  iropsLeftOutNote,
   hubChipNoFigure,
   hubChipDestination,
   hubReadingDayOffset,
@@ -520,6 +521,29 @@ describe('hubBoardCoverage / iropsCoverageNote', () => {
     // A payload from before the disclosure fields: dataAgeSec is the gap.
     expect(iropsCoverageNote({ LAX: { total: 10, dataAgeSec: 5 * 3600 } })).toBe('0 of 1 hub boards current · LAX board 5 h old');
     expect(iropsCoverageNote({ LAX: { total: 10 } })).toBe('0 of 1 hub boards current · LAX board age unknown');
+  });
+
+  // Dec 2026: a hub on yesterday's board is left out of the index once another hub's day has begun
+  // (/api/irops indexHubs). The coverage line reads as it always did; the hubs left out are a line of
+  // their own (iropsLeftOutNote), outside the card's live region.
+  it('the coverage line is unchanged by hubs left out of the index', () => {
+    const yesterday = { total: 600, generatedAt: now - 3600, coverageGapSec: 0, boardDayOffset: -1, boardDayEndSec: now - 3600 };
+    const metrics = { ORD: yesterday, DEN: yesterday, EWR: today(600), IAD: today(600), LAX: yesterday };
+    expect(iropsCoverageNote(metrics, now)).toBeNull();
+    expect(iropsCoverageNote({ ...metrics, IAD: today(4 * 3600) }, now)).toBe('4 of 5 hub boards current · IAD board 4 h old');
+    expect(iropsCoverageLine({ ...metrics, IAD: today(4 * 3600) }, now)).toBe('4 of 5 hub boards current · IAD board 4 h old');
+  });
+
+  it('iropsLeftOutNote names the hubs with rows the index does not count', () => {
+    const yesterday = { total: 600, generatedAt: now - 3600, coverageGapSec: 0, boardDayOffset: -1, boardDayEndSec: now - 3600 };
+    const metrics = { ORD: yesterday, DEN: yesterday, EWR: today(600), IAD: today(600), LAX: yesterday, GUM: { total: 0, generatedAt: null } };
+    expect(iropsLeftOutNote(metrics, ['EWR', 'IAD'])).toBe("ORD, DEN and LAX on yesterday's board, left out of the index");
+    expect(iropsLeftOutNote({ LAX: yesterday, EWR: today(600) }, ['EWR'])).toBe("LAX on yesterday's board, left out of the index");
+    expect(iropsLeftOutNote({ LAX: yesterday, SFO: yesterday, EWR: today(600) }, ['EWR'])).toBe("LAX and SFO on yesterday's board, left out of the index");
+    // Every hub with rows counted, or an answer from before Dec 2026 (no list): nothing to say.
+    expect(iropsLeftOutNote(metrics, ['ORD', 'DEN', 'EWR', 'IAD', 'LAX'])).toBeNull();
+    expect(iropsLeftOutNote(metrics, undefined)).toBeNull();
+    expect(iropsLeftOutNote(null, ['EWR'])).toBeNull();
   });
 
   it('rounds to whole hours', () => {
