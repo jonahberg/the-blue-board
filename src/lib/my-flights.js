@@ -368,27 +368,45 @@ function reconcileImpl(td, liveFlight, nowMs) {
  * stored route should be rewritten now that both ends are known — the caller persists
  * it, because writing storage during a render is how you get an infinite loop.
  *
- * A '?' end (a live row with no airport: the aircraft dialog saves "DEN→?") and an empty end are
- * UNKNOWN, not codes, and are filled like a missing route. Only from a payload that agrees with
- * the end that is known, though: one flight number flies several legs a day (UA1872 MCO→IAH→MSP),
- * and "IAH→?" must not become IAH→IAH from the first leg. A diverted payload's destination is
- * where the aircraft went, not the route, so it fills no "?" destination; a watch saved with no
- * route at all still takes both ends from its first answer, diverted or not, as it always has.
+ * A '?' end (a live row with no airport: the aircraft dialog saves "DEN→?") is UNKNOWN, not a
+ * code, and is now filled from the flight's own data. Only from a payload that agrees with the end
+ * that is known, though: one flight number flies several legs a day (UA1872 MCO→IAH→MSP), and
+ * "IAH→?" must not become IAH→IAH from the first leg. A diverted payload's destination is where the
+ * aircraft went, not the route, so it fills no "?" destination. Until it is filled, a "?" end comes
+ * back as "?", exactly as it always did. An empty end, and a watch saved with no route at all, are
+ * filled from the answer as before.
  *
  * @param {string|null|undefined} watchedRoute  e.g. 'ORD→DEN'.
  * @param {Object|null|undefined} td
  * @returns {{origCode: string, destCode: string, route: string, needsBackfill: boolean}}
  */
 export function resolveMyFlightRoute(watchedRoute, td) {
+  const parts = String(watchedRoute || '').split(/[→\-]/);
+  const rawOrigin = (parts[0] || '').trim();
+  const rawDest = (parts[1] || '').trim();
   const saved = savedRouteEnds(watchedRoute);
   const agrees = payloadAgreesWithEnds(saved, td);
-  const origCode = saved.origin || (agrees ? td?.origin?.iata || '' : '');
-  // A watch saved by number (no route at all) takes both ends from its first answer, a diverted one
-  // too, as it always has; only a "?" beside a known origin waits for an answer that is not diverted.
-  const savedNothing = !saved.origin && !saved.destination;
-  const destCode = saved.destination || (agrees && (savedNothing || !td?.diverted) ? td?.destination?.iata || '' : '');
-  const route = origCode && destCode ? `${origCode}→${destCode}` : String(watchedRoute || '');
-  const needsBackfill = Boolean(origCode && destCode && (!saved.origin || !saved.destination));
+  const diverted = Boolean(td?.diverted);
+  const tdOrigin = td?.origin?.iata || '';
+  const tdDest = td?.destination?.iata || '';
+  // An empty end is filled from the answer, as it always has been. A "?" end is filled only from an
+  // answer that agrees with the known end, and never with a diverted answer's destination. An end
+  // that is not filled comes back exactly as before: "?" stays "?", so everything that reads the
+  // route (the explanation's other-leg check, the risk airports, the inbound search) sees what it
+  // always saw.
+  const origCode = rawOrigin === '?' ? (agrees && tdOrigin) || '?' : rawOrigin || tdOrigin;
+  const destCode = rawDest === '?' ? (agrees && !diverted && tdDest) || '?' : rawDest || tdDest;
+  const known = (code) => Boolean(code) && code !== '?';
+  const route = known(origCode) && known(destCode) ? `${origCode}→${destCode}` : String(watchedRoute || '');
+  // Written back to the watch only when both ends are known and came from an answer about this route:
+  // a watch saved by number takes its first answer's route, diverted or not, as it always has; a route
+  // with a known end is completed only by an answer that agrees with it, and a destination never from
+  // a diverted answer.
+  const savedNothing = !rawOrigin && !rawDest;
+  const needsBackfill = Boolean(
+    known(origCode) && known(destCode) && (!saved.origin || !saved.destination) &&
+      (savedNothing || (agrees && (!diverted || Boolean(saved.destination)))),
+  );
   return { origCode, destCode, route, needsBackfill };
 }
 

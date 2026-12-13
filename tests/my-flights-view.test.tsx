@@ -158,6 +158,26 @@ describe('My Flights: a card keeps its saved route, as on the live site', () => 
     expect(context.facts).toMatchObject({ origin: 'IAH', destination: 'MSP', otherLeg: { origin: 'MCO', destination: 'IAH' } });
   });
 
+  it('saved "IAH→?" while the number is answered with MCO→IAH, 70 minutes late: the explanation gets no times, marked as another leg, as on the live site', async () => {
+    const late = leg('MCO', 'IAH', {
+      departure: { gate: { scheduled: iso(30), estimated: iso(100), actual: '' }, takeoff: {} },
+      arrival: { gate: { scheduled: iso(190), estimated: iso(260), actual: '' }, landing: {} },
+      status: 'delayed',
+    } as Partial<FlightTimes>);
+    await view([{ flight: 'UA1872', route: 'IAH→?', status: '', ts: 1 }], late);
+    await act(async () => {
+      screen.getByRole('button', { name: 'Explain Delay Risk' }).click();
+    });
+    const context = ui.openDelayExplain.mock.calls[0][0] as { route: string; facts: Record<string, unknown> };
+    expect(context.route).toBe('IAH→?');
+    expect(context.facts).toMatchObject({
+      origin: 'IAH',
+      destination: '?',
+      otherLeg: { origin: 'MCO', destination: 'IAH' },
+      times: { schedDep: null, schedArr: null, estDep: null, estArr: null },
+    });
+  });
+
   it('a watch saved by number whose first answer is diverted stores and shows that answer\'s route, as the live site does', async () => {
     const diverted = leg('DEN', 'MKE', { diverted: true, status: 'diverted' } as Partial<FlightTimes>);
     await view([{ flight: 'UA1872', route: '', status: '', ts: 1 }], diverted);

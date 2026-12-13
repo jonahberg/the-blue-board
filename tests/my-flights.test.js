@@ -218,21 +218,22 @@ describe('resolveMyFlightRoute', () => {
       expect(resolveMyFlightRoute('DEN→', denBos)).toMatchObject({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
     });
 
-    it('before the payload arrives, an unknown end is empty rather than "?" (the header prints the "?" itself)', () => {
-      expect(resolveMyFlightRoute('DEN→?', null)).toMatchObject({ origCode: 'DEN', destCode: '', needsBackfill: false });
-      expect(resolveMyFlightRoute('?→?', null)).toMatchObject({ origCode: '', destCode: '', needsBackfill: false });
+    it('an end not filled comes back exactly as before: "?" for a saved "?", empty for nothing saved', () => {
+      expect(resolveMyFlightRoute('DEN→?', null)).toEqual({ origCode: 'DEN', destCode: '?', route: 'DEN→?', needsBackfill: false });
+      expect(resolveMyFlightRoute('?→?', null)).toEqual({ origCode: '?', destCode: '?', route: '?→?', needsBackfill: false });
+      expect(resolveMyFlightRoute('', null)).toEqual({ origCode: '', destCode: '', route: '', needsBackfill: false });
     });
 
     it('is never completed from another leg of the number: the payload must agree on the known end', () => {
       // UA1872 flies MCO→IAH→MSP. A saved "IAH→?" must not become IAH→IAH from the first leg.
       const mcoIah = { origin: { iata: 'MCO' }, destination: { iata: 'IAH' } };
-      expect(resolveMyFlightRoute('IAH→?', mcoIah)).toMatchObject({ origCode: 'IAH', destCode: '', needsBackfill: false });
-      expect(resolveMyFlightRoute('?→MSP', mcoIah)).toMatchObject({ origCode: '', destCode: 'MSP', needsBackfill: false });
+      expect(resolveMyFlightRoute('IAH→?', mcoIah)).toEqual({ origCode: 'IAH', destCode: '?', route: 'IAH→?', needsBackfill: false });
+      expect(resolveMyFlightRoute('?→MSP', mcoIah)).toEqual({ origCode: '?', destCode: 'MSP', route: '?→MSP', needsBackfill: false });
     });
 
     it('a diverted payload fills the origin but never the destination (it names where the aircraft went)', () => {
       const diverted = { origin: { iata: 'DEN' }, destination: { iata: 'COS' }, diverted: true };
-      expect(resolveMyFlightRoute('DEN→?', diverted)).toMatchObject({ origCode: 'DEN', destCode: '', needsBackfill: false });
+      expect(resolveMyFlightRoute('DEN→?', diverted)).toEqual({ origCode: 'DEN', destCode: '?', route: 'DEN→?', needsBackfill: false });
       expect(resolveMyFlightRoute('?→BOS', diverted)).toMatchObject({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
     });
 
