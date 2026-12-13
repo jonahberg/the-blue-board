@@ -10,8 +10,8 @@
  * stop working. Since Dec 12 2026 it shows the bars alone: no line about today (an ask says nothing
  * that depends on the support status) and no sentence of its own (the menu says the one sentence
  * itself). While the menu is open it still starts the shared status read (`useStartSupportStatus`),
- * as it always has, so About opened from the menu has its calendar in its first frame; it never
- * receives the answer. The shaping rules live in `src/lib/support-meter.js` with tests.
+ * as it always has, so About opened from the menu, once that read has answered, has its calendar in
+ * its first frame; it never receives the answer. The shaping rules live in `src/lib/support-meter.js` with tests.
  */
 
 import { useEffect, useState } from 'react';

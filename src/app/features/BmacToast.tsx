@@ -13,7 +13,8 @@
  * It says what every ask says (src/lib/cover-a-day.js, Dec 12 2026): "Glad you landed ✈️", then the
  * one sentence, and "Donate $17" to the fixed $17 link. Neither depends on the support status. While
  * the toast is up it starts the shared status read (`useStartSupportStatus`), as it always has, so
- * About opened next has its calendar in its first frame; it never receives the answer.
+ * About opened next, once that read has answered, has its calendar in its first frame; it never
+ * receives the answer.
  *
  * Positioned bottom-LEFT. The legacy toast sat at `bottom:16px; right:16px`, directly on
  * top of Leaflet's zoom-out button — the same corner that swallowed the About popover and

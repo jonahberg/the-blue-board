@@ -9,9 +9,10 @@
  * link). The calendar, the lines under it, the rule and the line that a name can be added at
  * checkout are the record: they come from /api/support-status (`state/support-status.ts`), and are
  * true or absent. The read is shared and kept five minutes: the ⓘ menu, the strip and the landed
- * toast start it when they show, so About opened after any of them has the calendar in its first
- * frame and its buttons never move; opened with nothing shown first, About starts it itself when
- * the dialog opens. Until it answers, or if it answers
+ * toast start it when they show, so About opened after any of them, once that read has answered,
+ * has the calendar in its first frame and its buttons do not move; opened with nothing shown first
+ * (it starts the read itself when the dialog opens) or while the read is on its way, it fills in when
+ * the answer arrives. Until it answers, or if it answers
  * `{configured:false}` (no webhook yet, no table, a failed read, a stale date), there is no
  * calendar and no claim. A payment covers the day it is given, or the next open day after it
  * (src/lib/cover-a-day.js), and the note under the calendar states the rule. In a month with no day

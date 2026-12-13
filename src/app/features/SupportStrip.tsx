@@ -30,8 +30,8 @@
  * (Dec 12 2026): the one sentence and "Donate $17" to the fixed $17 link. Nothing it shows depends
  * on the support status, and it is never held back because days are covered (until then it stayed
  * down while today and the next 14 days were covered). Once it is asking it starts the shared status
- * read (`useStartSupportStatus`), as it always has, so About opened next has its calendar in its
- * first frame; it never receives the answer. It may lead
+ * read (`useStartSupportStatus`), as it always has, so About opened next, once that read has
+ * answered, has its calendar in its first frame; it never receives the answer. It may lead
  * with the visitor's own count of flights looked up this month (src/lib/usage-count.js), only from five up, never sent
  * anywhere, and never in an analytics property; on a phone that sentence then stands alone beside
  * the button, so the strip stays two lines. The dismiss control is a plain "Dismiss".
