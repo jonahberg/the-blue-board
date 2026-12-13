@@ -172,3 +172,17 @@ describe('nextFeedRetryDelay — fast retry with backoff', () => {
     expect(nextFeedRetryDelay(undefined)).toBe(FEED_RETRY_DELAYS_MS[0]);
   });
 });
+
+describe('FEED_TIMEOUT_MS: the browser waits longer than the server can take', () => {
+  // The feed function retries a hung upstream and then answers with fresh or last-known-good data
+  // (api/fr24-feed.ts: 15 s per upstream attempt, all of it inside the function's own limit in
+  // vercel.json). A browser limit at or under that limit throws away exactly those answers.
+  it('is above the feed function’s maxDuration in vercel.json', async () => {
+    const { readFileSync } = await import('node:fs');
+    const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+    const maxDurationS = config.functions['api/fr24-feed.ts'].maxDuration;
+    expect(typeof maxDurationS).toBe('number');
+    const { FEED_TIMEOUT_MS } = await import('../src/lib/feed-health.js');
+    expect(FEED_TIMEOUT_MS).toBeGreaterThan(maxDurationS * 1000);
+  });
+});

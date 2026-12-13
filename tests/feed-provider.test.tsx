@@ -158,6 +158,66 @@ describe('FeedProvider poll loop', () => {
     expect(fetchMock).toHaveBeenCalledTimes(calls + 1);
   });
 
+  it('uses an answer that arrives at 15.5 s: the server answers then when its upstream hangs', async () => {
+    // api/fr24-feed.ts gives each upstream attempt 15 s, then answers with fresh or last-known-good
+    // data. A browser limit at 15 s threw every one of those answers away (the review's case).
+    fetchMock.mockImplementation(
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => resolve(jsonResponse(FULL)), 15500);
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        }),
+    );
+    const feed = await mount();
+    expect(feed.current!.flights).toEqual([]);
+    await advance(15500);
+    expect(feed.current!.flights).toHaveLength(2);
+    expect(feed.current!.retrying).toBe(false);
+    expect(feed.current!.error).toBeNull();
+  });
+
+  it('gives up on a request that never answers after 35 s, retries on the ladder, and Refresh works again', async () => {
+    // A stalled connection: no answer until the request is aborted, when it rejects as a real
+    // fetch does. Before the time limit, the "in flight" flag stayed set for good and every later
+    // poll, Refresh and return-to-tab refresh did nothing.
+    const stalled = (_url: unknown, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
+      });
+    fetchMock.mockImplementationOnce(stalled);
+    fetchMock.mockImplementationOnce(stalled);
+    fetchMock.mockImplementation(async () => jsonResponse(FULL));
+    const feed = await mount();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(feed.current!.refreshing).toBe(true);
+
+    await advance(35000 - 1);
+    expect(feed.current!.refreshing).toBe(true);
+    await advance(1);
+    expect(feed.current!.refreshing).toBe(false);
+    expect(feed.current!.retrying).toBe(true);
+    expect(feed.current!.error).toMatch(/timed out/i);
+
+    // The first rung of the retry ladder, which stalls too and is given up on in turn.
+    await advance(5000 - 1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await advance(35000);
+    expect(feed.current!.refreshing).toBe(false);
+    expect(feed.current!.retrying).toBe(true);
+
+    // Refresh is not blocked by a request that will never answer.
+    await act(async () => feed.current!.refresh());
+    await advance(0);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(feed.current!.flights).toHaveLength(2);
+    expect(feed.current!.retrying).toBe(false);
+  });
+
   it('backdates last-good by X-BB-Feed-Stale so a stale serve reads as stale', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(FULL, 200, { 'X-BB-Feed-Stale': '600' }));
     const feed = await mount();

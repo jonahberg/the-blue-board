@@ -13,7 +13,7 @@
  * asked again, however they arrive.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -22,6 +22,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { track } from '@/lib/track.js';
 import { postWaitlist } from '../data/api';
+import { removeFromAddress } from '../state/address';
 import {
   initEngagement,
   markWaitlistShown,
@@ -44,6 +45,9 @@ export default function WaitlistDialog() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  // One sign-up at a time. A ref, not `submitting`: a double Enter delivers both keydowns before
+  // React re-renders, so both would still read `submitting` as false.
+  const inFlight = useRef(false);
 
   useEffect(() => {
     initEngagement();
@@ -61,22 +65,26 @@ export default function WaitlistDialog() {
    * that opened the dialog stays for this visit, and focus goes back to its button (the wrapper in
    * `components/ui/dialog.tsx`); after a sign-up the strip is gone and focus falls back to the
    * header's "Find a flight". `?waitlist=1` deliberately ignores the dismissal, because arriving
-   * on that link is the request.
+   * on that link is the request. Closed, it also leaves the address, so a reload or a copied link
+   * does not reopen the dialog (`removeFromAddress`); until then it stays, so a reload still opens it.
    */
   const close = useCallback(() => {
     setWaitlistOpen(false);
     markWaitlistShown();
     writeString(STORAGE_KEYS.waitlistDismissed, String(Date.now()));
     setWaitlistSource('popup');
+    removeFromAddress(['waitlist']);
   }, [setWaitlistOpen]);
 
   const submit = useCallback(async () => {
+    if (inFlight.current) return;
     const value = email.trim();
     if (!value || !EMAIL_RE.test(value)) {
       setError('Please enter a valid email address.');
       return;
     }
     setError('');
+    inFlight.current = true;
     setSubmitting(true);
     try {
       const data = await postWaitlist({
@@ -98,6 +106,7 @@ export default function WaitlistDialog() {
     } catch {
       setError('Network error. Please try again.');
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }, [email, feature, engagement.waitlistSource]);

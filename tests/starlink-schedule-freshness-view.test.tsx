@@ -50,9 +50,17 @@ vi.mock('../src/app/state/fleet', async (importOriginal) => ({
     }) as unknown as FleetValue,
 }));
 
+// A live feed with one flight that is not on the roster: "airborne live" is said only while the
+// header's chip reads LIVE, and a feed with no flights (LOADING / NO DATA) drops that clause
+// (tests/feed-stale-labels.test.tsx).
 vi.mock('../src/app/state/feed', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/app/state/feed')>()),
-  useFeed: () => ({ flights: [] }) as unknown as FeedValue,
+  useFeed: () =>
+    ({
+      flights: [{ fr24id: 'x', reg: 'N99999', lat: 40, lon: -100, alt: 10000, spd: 230, vr: 0, onGround: false }],
+      lastGoodTs: Date.now(),
+      freshness: 'live',
+    }) as unknown as FeedValue,
 }));
 
 vi.mock('../src/app/state/prefs', async (importOriginal) => ({

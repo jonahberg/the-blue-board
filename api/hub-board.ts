@@ -5,8 +5,11 @@
 //         partial, completeness, totals, flights:[…up to 12 trimmed rows], nextDay }
 //   `flights` are the next departures from now, chosen the way the dashboard places its NOW divider
 //   (src/lib/hub-board.js), topped up from tomorrow's board late in the hub's evening. `totals` is
-//   the day's board truth: departed (a recorded departure time), on-time share and
-//   provider-confirmed cancellations. The page words the rows itself (src/lib/hub-board-view.js).
+//   the day's board truth: departed (a recorded departure time), untimed (departed with no time
+//   reported yet: the live feed saw it leave, or the provider said so; the Schedule tab's
+//   "Departed · not timed", which the page adds to departed), on-time share (of the recorded
+//   departures) and provider-confirmed cancellations. The page words the rows itself
+//   (src/lib/hub-board-view.js).
 //   With no snapshot for today (or a read failure) the body is `status:'empty'` with `flights: []`
 //   and `totals: null`, cached for 60 s — never a 5xx, never an invented board.
 //
