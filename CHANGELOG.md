@@ -4,6 +4,19 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.23] - 2026-12-12
+
+**The email sign-up says plainly when it cannot take an address instead of "please try again" forever, signing up twice keeps the first sign-up, and the landed toast remembers a tap.**
+
+### Fixed
+- **An address the email list cannot store gets a clear answer.** The sign-up accepted addresses with an apostrophe, an accent, an ampersand, a trailing dot or an underscore in the domain; the list refused them, and the visitor was told to try again every time. The sign-up now checks with the list's own rule (`src/lib/waitlist-email.js`) and says the limit is on the site's side, not a mistake in the address. An address that looks like a typing slip keeps the ordinary "Invalid or missing email address". The list's rule itself is unchanged.
+- **Signing up again keeps the first sign-up.** A second sign-up with the same address wiped the first one's feature request and source. The first source now stays, and the feature request is replaced only when the new sign-up carries one.
+- **One welcome email per sign-up.** Two quick submissions (a double Enter) could both send it. Only the request that creates the list entry sends the email, and the dialog ignores a second submit while the first is in flight. The daily cap on welcome emails is unchanged.
+- **The landed toast remembers a tap on its link** for 90 days, as the support strip does, instead of asking again. A middle-click counts as a tap. The privacy page's "In your browser" section says so.
+- **The cover-a-day calendar says its days are counted in US Central time**, once, under the calendar.
+
+Known limit, unchanged: after a payment, the "today" line can take about five minutes to show the cover.
+
 ## [1.37.22] - 2026-12-12
 
 **A dashboard file that fails to load reloads the page once instead of leaving a dead tab, link extras leave the address bar once they are used, and a stalled live-feed request no longer freezes the map.**
