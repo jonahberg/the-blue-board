@@ -11,9 +11,10 @@
 //   program_kind          "ground stop" next to an airport whose cited facts hold no ground stop, or
 //                         "(ground) delay program" next to one whose facts hold no ground delay
 //                         program: the two are not interchangeable. A kind said not to be there ("no
-//                         ground stop", "neither … nor") is not a claim of one. The kind a fact holds
-//                         is in its statement's own words: a possible program "a ground stop or ground
-//                         delay program" holds both.
+//                         ground stop", "neither … nor") is not a claim of one, and "ground stops or
+//                         delay programs" needs either. The kind a fact holds is in its statement's own
+//                         words: a possible program "a ground stop or ground delay program" holds both;
+//                         a count across airports holds, for each, what it says beside that name.
 //   program_state         words that say a program is over (OVER_WORDS: "lifted", "ended", "no
 //                         longer", "cleared", "resumed", "moving again") next to an airport whose
 //                         cited ground stop or ground delay program is in effect. Every such fact
@@ -33,13 +34,17 @@
 //
 // How a sentence is read (airportSegments): it is cut into stretches, one per airport named, at the
 // last clause break (",", ";", ":", ".", " and ", " but ", " while ") before the next airport's
-// name, or at the name itself when there is none; anything before the first airport goes with it. An
-// airport listed with no figure of its own ("New York JFK and LaGuardia … average 74 and 92 minutes")
-// shares the figures that follow. A fact is ABOUT an airport when that airport is its own (its `hub`,
-// or the code in its id: otp.EWR, cxl.EWR, wx.EWR, faa.active.EWR.gs, faa.planned.EWR) or its values
-// name it; a fact with no airport of its own (a count across the hubs, the flights in the air) is
-// about none, and its figures may sit beside any airport. A sentence that names no airport is left
-// to today's check.
+// name, or at the name itself when there is none; anything before the first airport goes with it.
+// Airports in a list (nothing but ", ", " and ", " or ", " (also " between their names) share what
+// follows: the figures ("New York JFK and LaGuardia … average 74 and 92 minutes") and the program
+// words ("Ground delay programs hold flights into San Francisco and Denver" says one at each). A fact
+// is ABOUT an airport when that airport is its own (its `hub`, or the code in its id: otp.EWR,
+// cxl.EWR, wx.EWR, faa.active.EWR.gs, faa.planned.EWR) or its values name it. A figure fails when a
+// cited fact about another airport allows it and no cited fact of this airport's own does; a fact
+// with no airport of its own (a count across the hubs, the flights in the air) never makes a figure
+// fail, so its own counts ("one of the seven hubs") may sit beside any airport, but it does not make
+// another airport's figure this one's either. A sentence that names no airport is left to today's
+// check.
 //
 // Pure, small and fast: it runs inside the brief cron's time limit, on a handful of sentences. It
 // changes nothing by itself: api/cron/brief.ts records what it says in the verifier report.
@@ -49,6 +54,8 @@ import { ON_TIME_GRACE_MIN } from './hub-health.js';
 
 /** Where a stretch about one airport may end: the last of these before the next airport's name. */
 const CLAUSE_BREAK_RE = /[,;:.!?](?=\s|$)|\s(?:and|but|while|whereas)\s/g;
+/** Nothing but a list joiner between two airports' names: ", ", " and ", ", and ", " or ", " (also ". */
+const LIST_JOINER_RE = /^\s*(?:,\s*)?(?:(?:and|or|&)\s+)?(?:\(\s*(?:also\s+)?)?$/i;
 /** The claims this pass ties to an airport: numbers, percentages and clock times. */
 const FIGURE_TYPES = new Set(['number', 'percent', 'time']);
 /** Words naming the kind of an FAA program. "Delay program" alone is a ground delay program. */
@@ -56,6 +63,8 @@ const PROGRAM_KIND_WORDS = Object.freeze({
   ground_stop: /\bground[-\s]+stops?\b/gi,
   ground_delay_program: /\b(?:ground\s+)?delay\s+programs?\b/gi,
 });
+/** "Ground stops or delay programs": either kind, said together, is satisfied by either. */
+const EITHER_KIND_RE = /\bground[-\s]+stops?\s+or\s+(?:ground\s+)?delay\s+programs?\b|\b(?:ground\s+)?delay\s+programs?\s+or\s+ground[-\s]+stops?\b/gi;
 /** Words that say a program is over. */
 const OVER_WORDS_RE = /\b(?:lifted|ended|no\s+longer|cleared|resumed|moving\s+again)\b/gi;
 /** A ground stop or ground delay program in effect at the airport in its id (every such fact is in effect). */
@@ -80,7 +89,8 @@ const OWN_AIRPORT_ID_RE = /^(?:faa\.(?:active|planned)|otp|cxl|wx)\.([A-Z]{3})(?
 /**
  * @typedef {import('./brief-claims.js').Claim & {index: number}} PlacedClaim
  * @typedef {{codes: string[], names: PlacedClaim[]}} Place  an airport as a sentence names it
- * @typedef {Place & {start: number, end: number, text: string, figures: PlacedClaim[], group: Place}} Segment
+ * @typedef {Place & {start: number, text: string, members: Place[]}} Group  airports listed together, this one last
+ * @typedef {Place & {start: number, end: number, text: string, figures: PlacedClaim[], group: Group}} Segment
  */
 
 /**
@@ -111,7 +121,7 @@ function isAbout(fact, place) {
 export function airportSegments(text) {
   const t = normalizeText(text);
   const claims = scanClaims(t).sort((a, b) => a.index - b.index);
-  /** @type {Array<Omit<Segment, 'text'|'figures'|'group'> & {nameEnd: number}>} */
+  /** @type {Array<Omit<Segment, 'text'|'figures'|'group'> & {nameEnd: number, joined: boolean}>} */
   const open = [];
   for (const claim of claims) {
     if (claim.type !== 'airport') continue;
@@ -129,15 +139,20 @@ export function airportSegments(text) {
       for (const m of t.slice(cur.nameEnd, claim.index).matchAll(CLAUSE_BREAK_RE)) start = cur.nameEnd + (m.index ?? 0);
       cur.end = start;
     }
-    open.push({ codes: [...claim.codes], names: [claim], start, end: t.length, nameEnd: claim.index + claim.raw.length });
+    // Listed with the airport before it: nothing but a list joiner between the two names.
+    const joined = Boolean(cur) && LIST_JOINER_RE.test(t.slice(cur?.nameEnd ?? 0, claim.index));
+    open.push({ codes: [...claim.codes], names: [claim], start, end: t.length, nameEnd: claim.index + claim.raw.length, joined });
   }
   /** @type {Segment[]} */
   const segments = [];
-  /** @type {Segment[]} airports listed just before, with no figure of their own */
+  /** @type {Segment[]} airports listed just before this one, with no figure of their own */
   let listed = [];
-  for (const { nameEnd, ...s } of open) {
+  for (const { nameEnd, joined, ...s } of open) {
+    if (!joined) listed = [];
     const figures = claims.filter((c) => FIGURE_TYPES.has(c.type) && c.index >= s.start && c.index < s.end);
-    const group = { codes: [...listed.flatMap((l) => l.codes), ...s.codes], names: [...listed.flatMap((l) => l.names), ...s.names] };
+    const members = [...listed, s].map((m) => ({ codes: m.codes, names: m.names }));
+    const start = listed.length ? listed[0].start : s.start;
+    const group = { start, text: t.slice(start, s.end), codes: members.flatMap((m) => m.codes), names: members.flatMap((m) => m.names), members };
     const segment = { ...s, text: t.slice(s.start, s.end), figures, group };
     segments.push(segment);
     listed = figures.length ? [] : [...listed, segment];
@@ -164,9 +179,8 @@ export function strictSentenceReasons(text, factIds, factIndex) {
   const cited = [...new Set(Array.isArray(factIds) ? factIds : [])].map((id) => factIndex.get(id)).filter(Boolean);
   const codes = new Set();
   for (const segment of airportSegments(text)) {
-    const about = cited.filter((f) => isAbout(f, segment));
     if (figureWrongAirport(segment, cited)) codes.add('figure_wrong_airport');
-    if (programKindUnsupported(segment, about)) codes.add('program_kind');
+    if (programKindUnsupported(segment, cited)) codes.add('program_kind');
     if (programSaidOver(segment, cited)) codes.add('program_state');
     if (yesterdayAsNow(segment, cited)) codes.add('yesterday_as_now');
   }
@@ -181,10 +195,20 @@ function clauseBefore(text, index) {
   return before.slice(from);
 }
 
-/** The program kinds a fact holds, in its statement's words (FAA facts only). */
-function programKindsOf(fact) {
+/**
+ * The program kinds a fact holds for this airport, in its statement's words (FAA facts only). A fact
+ * with no airport of its own ("2 FAA programs affect United hubs: a ground delay program for flights
+ * into San Francisco and a ground stop for flights into Newark.") holds for each airport only what its
+ * statement says beside that airport's name.
+ * @param {any} fact
+ * @param {Place} place
+ */
+function programKindsOf(fact, place) {
   if (fact.kind !== 'faa' && fact.kind !== 'faa_planned') return [];
-  const statement = normalizeText(fact.statement || '');
+  let statement = normalizeText(fact.statement || '');
+  if (ownAirport(fact) === null) {
+    statement = airportSegments(statement).filter((s) => s.codes.some((c) => place.codes.includes(c))).map((s) => s.group.text).join(' ');
+  }
   return Object.entries(PROGRAM_KIND_WORDS).filter(([, re]) => new RegExp(re.source, 'i').test(statement)).map(([kind]) => kind);
 }
 
@@ -210,22 +234,35 @@ function yesterdayAsNow(segment, cited) {
   return onTime.some((f) => f.othersDay === 'yesterday') && (NOW_WORDS_RE.test(others) || OTHERS_PRESENT_RE.test(others));
 }
 
-/** A program kind said (not denied) in this stretch that no cited fact about its airport holds. */
-function programKindUnsupported(segment, about) {
-  const held = new Set(about.flatMap(programKindsOf));
-  return Object.entries(PROGRAM_KIND_WORDS).some(([kind, re]) => !held.has(kind)
-    && [...segment.text.matchAll(re)].some((m) => !NEGATION_RE.test(clauseBefore(segment.text, m.index ?? 0))));
+/**
+ * A program kind said (not denied) in this stretch that no cited fact about its airport holds; for
+ * airports in a list, a kind said over the list that one of them does not hold.
+ */
+function programKindUnsupported(segment, cited) {
+  const said = (text, re) => [...text.matchAll(re)].some((m) => !NEGATION_RE.test(clauseBefore(text, m.index ?? 0)));
+  const unsupported = (text, place) => {
+    const held = new Set(cited.filter((f) => isAbout(f, place)).flatMap((f) => programKindsOf(f, place)));
+    // "Ground stops or delay programs" (the plan's own "a ground stop or ground delay program") needs
+    // either kind; the words in it are not read again on their own.
+    if (said(text, EITHER_KIND_RE) && held.size === 0) return true;
+    const rest = text.replace(EITHER_KIND_RE, (m) => ' '.repeat(m.length));
+    return Object.entries(PROGRAM_KIND_WORDS).some(([kind, re]) => !held.has(kind) && said(rest, re));
+  };
+  if (unsupported(segment.text, segment)) return true;
+  return segment.group.members.length > 1 && segment.group.members.some((member) => unsupported(segment.group.text, member));
 }
 
-/** A figure in this stretch that only facts about other airports allow. */
+/** A figure in this stretch that a fact about another airport allows and no fact of this airport's own does. */
 function figureWrongAirport(segment, cited) {
   if (segment.figures.length === 0) return false;
   // Facts about another airport, and not about this one (nor one listed with it): their figures are not this airport's.
   const elsewhere = cited.filter((f) => ownAirport(f) !== null && !isAbout(f, segment.group));
   if (elsewhere.length === 0) return false;
-  const allowed = emptyAllowance();
-  for (const f of cited) if (!elsewhere.includes(f)) factAllowance(f, allowed);
-  return segment.figures.some((claim) => claimFailure(claim, allowed) !== null);
+  const here = emptyAllowance();
+  for (const f of cited) if (ownAirport(f) !== null && !elsewhere.includes(f)) factAllowance(f, here);
+  const there = emptyAllowance();
+  for (const f of elsewhere) factAllowance(f, there);
+  return segment.figures.some((claim) => claimFailure(claim, here) !== null && claimFailure(claim, there) === null);
 }
 
 /**

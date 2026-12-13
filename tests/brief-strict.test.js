@@ -66,6 +66,14 @@ describe('airportSegments: a sentence read airport by airport', () => {
     const [jfk, lga] = airportSegments('Ground delay programs for flights into New York JFK and New York LaGuardia average 74 minutes and 92 minutes.');
     expect(jfk.figures).toEqual([]);
     expect(lga.group.codes).toEqual(['JFK', 'LGA']);
+    expect(airportSegments('Boston, LaGuardia and San Diego (tomorrow 9:00 AM PT)')[2].group.codes).toEqual(['BOS', 'LGA', 'SAN']);
+    expect(airportSegments('New York LaGuardia (also JFK) tomorrow after 10:00 AM ET')[1].group.codes).toEqual(['LGA', 'JFK']);
+  });
+
+  it('only a list: an airport with no figure, then a clause of its own, lends nothing to the next', () => {
+    const [ewr, den] = airportSegments('Newark is under a ground stop, and Denver is at 58% on time so far today.');
+    expect(ewr.figures).toEqual([]);
+    expect(den.group.codes).toEqual(['DEN']);
   });
 
   it('a sentence that names no airport has none', () => {
@@ -116,6 +124,19 @@ describe('figure_wrong_airport: each figure belongs to the airport it sits next 
     expect(reasons('Newark has a ground stop, and 781 United flights are in the air.', ['faa.active.EWR.gs', 'air.total'])).toEqual([]);
   });
 
+  it('case 4 with a clause before it: an airport with no figure does not lend Denver Newark’s', () => {
+    expect(reasons('Newark is under a ground stop, and Denver is at 58% on time so far today.', ['faa.active.EWR.gs', 'otp.EWR', 'otp.DEN'])).toEqual(['figure_wrong_airport']);
+  });
+
+  it('a summary fact that also holds another airport’s figure does not make it this airport’s', () => {
+    // otp.soft ("…under 70% on time: Newark (58%)") holds Newark's 58% too.
+    expect(reasons('Denver is at 58% on time so far today.', ['otp.DEN', 'otp.EWR', 'otp.soft'])).toEqual(['figure_wrong_airport']);
+    // Its own counts ("seven", "70%") still stand beside any airport.
+    expect(reasons('Denver is at 91% on time; one of the seven hubs reporting is under 70%.', ['otp.DEN', 'otp.EWR', 'otp.soft'])).toEqual([]);
+    // Known limit: with no fact about another airport cited, a summary's figure is not tied to its airport.
+    expect(reasons('Denver is at 58% on time so far today.', ['otp.DEN', 'otp.soft'])).toEqual([]);
+  });
+
   it('a value in a sentence that names no airport is left to today’s check', () => {
     expect(reasons('11 United departures from the hubs are confirmed canceled today.', ['cxl.EWR', 'cxl.confirmed'])).toEqual([]);
   });
@@ -154,6 +175,27 @@ describe('program_kind: a ground stop and a ground delay program are not interch
     expect(reasons('A ground stop is possible for flights into Newark until 9:00 PM ET; it is not in effect.', ['faa.planned.EWR'], PLANNED_INDEX)).toEqual([]);
     expect(reasons('A ground delay program is possible for flights into San Francisco after 4:00 PM PT.', ['faa.planned.SFO'], PLANNED_INDEX)).toEqual([]);
     expect(reasons('A ground stop is possible for flights into San Francisco after 4:00 PM PT.', ['faa.planned.SFO'], PLANNED_INDEX)).toEqual(['program_kind']);
+  });
+
+  it('a count of programs at several airports lends each airport only its own kind', () => {
+    const facts = factsOf(scenario({ faa: {
+      EWR: [{ type: 'ground_stop', reason: 'WX:Thunderstorms', endTime: '2026-11-11T04:59:00Z' }],
+      SFO: [{ type: 'ground_delay', reason: 'WX:Low Ceilings', avgDelay: 40, maxDelay: 90, endTime: '2026-11-11T04:59:00Z' }],
+    } }));
+    const index = indexOf(facts);
+    expect(index.get('faa.active.count').statement).toBe('2 FAA programs affect United hubs: a ground delay program for flights into San Francisco and a ground stop for flights into Newark.');
+    expect(reasons('A ground delay program holds flights into Newark.', ['faa.active.EWR.gs', 'faa.active.count'], index)).toEqual(['program_kind']);
+    expect(reasons('A ground stop holds flights into Newark, and a ground delay program holds flights into San Francisco.', ['faa.active.count'], index)).toEqual([]);
+    expect(reasons('Ground delay programs hold flights into San Francisco and Denver.', ['faa.active.count'], index)).toEqual(['program_kind']);
+  });
+
+  it('over a list, each airport must hold the kind; "ground stops or delay programs" needs either', () => {
+    const index = indexOf(factsOf(fixtureOf('ord-79-variant')));
+    const ids = ['faa.planned.BOS', 'faa.planned.MIA', 'faa.planned.SAN'];
+    // Miami's possible program is a ground stop only.
+    expect(index.get('faa.planned.MIA').statement).toMatch(/a ground stop is possible for flights into Miami/);
+    expect(reasons('Possible ground stops or delay programs at Boston, Miami and San Diego are not in effect.', ids, index)).toEqual([]);
+    expect(reasons('Possible ground delay programs at Boston, Miami and San Diego are not in effect.', ids, index)).toEqual(['program_kind']);
   });
 
   it('a kind said not to be in effect is not a claim of one (kind)', () => {
