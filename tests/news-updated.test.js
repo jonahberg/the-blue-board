@@ -43,8 +43,9 @@ describe('news `updated`', () => {
     }
   });
 
-  it('is set on exactly the five articles updated on November 11, 2026', () => {
+  it('is set on exactly the radio story (December 12, 2026) and the five articles updated on November 11, 2026', () => {
     expect(articles.filter((a) => a.updated).map((a) => [a.slug, a.updated])).toEqual([
+      ['ground-stop-radio-live-air-traffic-control', '2026-12-12'],
       ['united-q2-2026-earnings-guidance-raise', '2026-11-11'],
       ['united-first-transatlantic-starlink-777', '2026-11-11'],
       ['united-first-a321xlr-757-replacement', '2026-11-11'],

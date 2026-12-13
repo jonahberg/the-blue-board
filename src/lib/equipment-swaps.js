@@ -75,7 +75,7 @@ export function getTypicalFleetStats(icaoCode, fleetDb, starlinkTails) {
  * not written, exactly as before.
  *
  * @param {Array<Object>} flights  schedule rows.
- * @param {string} key  storage key, `bb_sched_<hub>_<dir>_<day>`.
+ * @param {string} key  storage key, `bb_sched_<hub>_<dir>_<dayStartSec>` (swapStorageKey).
  * @param {{getItem: Function, setItem: Function}} storage
  * @returns {{swaps: Array<{flight: string, oldAc: string, newAc: string, reg: string}>, snapshot: Record<string, string>}}
  */

@@ -267,6 +267,14 @@ describe('parseQuickAdd', () => {
     expect(parseQuickAdd('N37502')).not.toMatchObject({ kind: 'flight' });
   });
 
+  it('reads a leading zero as the same flight, and a number of zeros as no flight (as the alerts sign-up does)', () => {
+    expect(parseQuickAdd('0929')).toEqual({ kind: 'flight', flight: 'UA929' });
+    expect(parseQuickAdd('UA0929')).toEqual({ kind: 'flight', flight: 'UA929' });
+    expect(parseQuickAdd('ual 0012')).toEqual({ kind: 'flight', flight: 'UA12' });
+    expect(parseQuickAdd('0000')).toBeNull();
+    expect(parseQuickAdd('UA0')).toBeNull();
+  });
+
   it('is null for nothing typed', () => {
     expect(parseQuickAdd('')).toBeNull();
     expect(parseQuickAdd('   ')).toBeNull();

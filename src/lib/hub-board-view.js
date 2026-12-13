@@ -10,6 +10,7 @@
 // `<template>` with what it returns.
 
 import { firstFutureIndex } from './board-now.js';
+import { statStripCopy } from './board-stats.js';
 import { dataAgeSeverity, formatDataAge } from './data-age.js';
 import { delayColorVar } from './delay-format.js';
 import { hubLink } from './hub-link.js';
@@ -38,6 +39,17 @@ export const HUB_BOARD_STATUS_PILL = {
   diverted: 'border-bb-warn/40 bg-bb-warn/15 text-bb-warn',
   unknown: 'border-border text-muted-foreground',
 };
+
+/**
+ * The words beside the board truth's canceled count. The count is the schedule provider's
+ * confirmed cancellations only, as on the dashboard; a flight it has no word on is not in it (its
+ * row says "No update"), so "0 canceled" says so where it is printed (Dec 2026). `title` is the
+ * Schedule tab's own Canceled tooltip (board-stats.js statStripCopy), so the two cannot drift.
+ */
+export const HUB_BOARD_CANCELED_NOTE = Object.freeze({
+  text: 'confirmed only',
+  title: statStripCopy(HUB_BOARD_DIR).canceled.title,
+});
 
 /** `delayColorVar()` → text token: the dashboard's `delayToneClass()` (tone.ts), pinned by a test. */
 export function delayToneClass(minutes) {
@@ -84,10 +96,16 @@ export function hubBoardStamp(payload, nowSec) {
  * `canceled` is confirmed cancellations only. Before the first departure there is no on-time
  * share, and it is not printed as 0%.
  *
- * `departed` is the dashboard's "operated": a RECORDED departure time. A snapshot is often hours
- * old, so many flights that have left since carry no time yet; the classifier calls those
+ * `departed` starts from the dashboard's "operated": a RECORDED departure time. A snapshot is often
+ * hours old, so many flights that have left since carry no time yet; the classifier calls those
  * "presumed departed" (the scheduled time passed an hour ago without a live update), and the
  * dashboard prints them as their own count. So does this: `presumed` rides beside `departed`.
+ *
+ * A flight the live feed saw leave has no recorded time either, but its row says "Departed" (LIVE),
+ * and on /hubs/gum one sat under "0 departed" (Dec 2026). So the server's whole-board count of
+ * those (`totals.untimed`, the Schedule tab's "Departed · not timed") is added: one figure from one
+ * source, which only grows as the day goes on. The on-time share stays the recorded departures'.
+ * An answer without `untimed` (a copy cached before it existed) reads as it always did.
  *
  * @param {any} payload  the /api/hub-board body.
  * @returns {{scheduled:number, departed:number, presumed:number, otp:number|null, canceled:number,
@@ -96,14 +114,15 @@ export function hubBoardStamp(payload, nowSec) {
 export function hubBoardTruth(payload) {
   const t = payload?.totals;
   if (!t || !Number.isFinite(Number(t.scheduled)) || Number(t.scheduled) <= 0) return null;
-  const departed = Number(t.departed) || 0;
-  const otp = departed > 0 && Number.isFinite(Number(t.otp)) && t.otp !== null ? Number(t.otp) : null;
+  const recorded = Number(t.departed) || 0;
+  const otp = recorded > 0 && Number.isFinite(Number(t.otp)) && t.otp !== null ? Number(t.otp) : null;
+  const untimed = Number(t.untimed) > 0 ? Number(t.untimed) : 0;
   const completeness = Number(payload?.completeness);
   const partialPct =
     payload?.partial && Number.isFinite(completeness) && completeness < 1 ? Math.round(completeness * 100) : null;
   return {
     scheduled: Number(t.scheduled),
-    departed,
+    departed: recorded + untimed,
     presumed: Number(t.presumed) || 0,
     otp,
     canceled: Number(t.canceled) || 0,

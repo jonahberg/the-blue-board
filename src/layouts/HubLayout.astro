@@ -24,7 +24,7 @@ import HubBoard from '../components/site/HubBoard.astro';
 import JumpNav from '../components/site/JumpNav.astro';
 import PillNav from '../components/site/PillNav.astro';
 import SupportNote from '../components/site/SupportNote.astro';
-import { demoteHubCtaRow, linkKeyRoutesHubs, splitCompactLiveBar } from '../lib/hub-content.js';
+import { demoteHubCtaRow, hubFaqEntries, linkKeyRoutesHubs, splitCompactLiveBar } from '../lib/hub-content.js';
 
 const { data } = Astro.props;
 const iata: string = data.iata;
@@ -62,10 +62,12 @@ airportSchemaObj.geo = {
 };
 airportSchemaObj.url = airport.url;
 
+// The FAQ search data is read from the FAQ this page shows (src/lib/hub-content.js), never kept as
+// a second copy, so the two cannot differ.
 const faqSchemaObj = {
   '@context': 'https://schema.org',
   '@type': 'FAQPage',
-  mainEntity: data.faqSchema.map((faq: { question: string; answer: string }) => ({
+  mainEntity: hubFaqEntries(contentHtml).map((faq) => ({
     '@type': 'Question',
     name: faq.question,
     acceptedAnswer: { '@type': 'Answer', text: faq.answer },

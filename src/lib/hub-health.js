@@ -1,8 +1,8 @@
 // ═══ HUB HEALTH: ON-TIME PERFORMANCE PER HUB ═══
 // The header bar's per-hub on-time percentage. Two sources feed it — the server's
-// /api/irops hubMetrics (authoritative) and a client-side aggregation over whatever
-// schedule boards happen to be loaded — and this module holds the arbitration rules
-// that keep them from fighting.
+// /api/irops hubMetrics (authoritative) and a client-side aggregation over each hub's
+// loaded TODAY departures board (todayDepartureBoards) — and this module holds the
+// arbitration rules that keep them from fighting.
 //
 // Extracted verbatim from src/dashboard/main.js (:5739-5802 the client aggregation,
 // :6077-6094 the server derivation, :5685-5734 the severity/label bands). The bar's
@@ -255,7 +255,7 @@ export function hubReadingAge(asOf, nowMs) {
  * @param {Record<string, number>} input.serverOtp  serverOtpFromMetrics() per hub.
  * @param {Record<string, number>} input.clientOtp  computeBoardOtp() output.
  * @param {Record<string, unknown>} [input.serverAsOf]  hubMetrics[hub].generatedAt.
- * @param {Record<string, unknown>} [input.clientAsOf]  newest loaded board's meta.generatedAt per hub.
+ * @param {Record<string, unknown>} [input.clientAsOf]  build time of each hub's today departures board (todayDepartureBoards).
  * @returns {Record<string, {otp: number, source: 'server'|'client', asOfMs: number|null}>}
  */
 export function arbitrateHubHealth({ serverOtp = {}, clientOtp = {}, serverAsOf = {}, clientAsOf = {} }) {
@@ -277,7 +277,38 @@ export function arbitrateHubHealth({ serverOtp = {}, clientOtp = {}, serverAsOf 
 const MIN_OPERATED = 25;
 
 /**
- * Client-side on-time percentage per hub, aggregated across every loaded board.
+ * The loaded boards behind the hub chip's in-browser reading: each hub's TODAY departures board
+ * alone, keyed `<hub>-departures-0` (the boards irops-client.js `collectTodayDepartureRows`
+ * reads), and when that board was built. Pooling every loaded board of a hub put yesterday's
+ * flights and arrivals into "operated departures": yesterday's 500 at 40% on time plus today's
+ * 120 at 95% read 51%. A hub with no today departures board loaded gets no in-browser reading,
+ * so the server's stands.
+ *
+ * @param {Record<string, {rows?: Array<Object>|null, meta?: {generatedAt?: unknown}|null}>|null|undefined} boards
+ *   keyed `<hub>-<dir>-<day offset>`, as the Schedule store keeps them.
+ * @returns {{rowsByKey: Record<string, Array<Object>>, asOfByHub: Record<string, number>}}
+ *   computeBoardOtp()'s input, and arbitrateHubHealth()'s `clientAsOf` (epoch ms; a board
+ *   without a build time is left undated).
+ */
+export function todayDepartureBoards(boards) {
+  /** @type {Record<string, Array<Object>>} */
+  const rowsByKey = {};
+  /** @type {Record<string, number>} */
+  const asOfByHub = {};
+  for (const [key, board] of Object.entries(boards || {})) {
+    const hub = key.split('-')[0];
+    // An exact match: `ORD-departures--1` (yesterday) splits to an empty day, never '0'.
+    if (key !== `${hub}-departures-0`) continue;
+    rowsByKey[key] = board?.rows || [];
+    const at = boardAsOfMs(board?.meta?.generatedAt);
+    if (at !== null) asOfByHub[hub] = at;
+  }
+  return { rowsByKey, asOfByHub };
+}
+
+/**
+ * Client-side on-time percentage per hub, aggregated across the boards it is given. The hub chip
+ * gives it each hub's today departures board alone (todayDepartureBoards).
  *
  * Multiple keys can exist per hub (arrivals/departures × day), so this aggregates
  * instead of letting whichever key is iterated last overwrite the hub value, and it

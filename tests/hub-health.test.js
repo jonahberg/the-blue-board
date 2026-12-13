@@ -28,6 +28,7 @@ import {
   hubConfirmedCancellations,
   hubCancelRates,
   networkInputs,
+  todayDepartureBoards,
 } from '../src/lib/hub-health.js';
 import { getStartOfHubDay } from '../src/lib/hubTz.js';
 
@@ -129,6 +130,44 @@ describe('computeBoardOtp', () => {
     expect(computeBoardOtp({}, { classify })).toEqual({});
     expect(computeBoardOtp({ 'ORD-departures-0': [] }, { classify })).toEqual({});
     expect(computeBoardOtp({ 'ORD-departures-0': null }, { classify })).toEqual({});
+  });
+});
+
+describe("todayDepartureBoards: the hub chip's in-browser reading reads today's departures board alone", () => {
+  const built = (sec) => ({ generatedAt: sec });
+
+  it("yesterday's 500 at 40% and today's 120 at 95% read 95, not the pooled 51", () => {
+    const boards = {
+      'ORD-departures--1': { rows: board(500, 300), meta: built(SCHED - 86400) },
+      'ORD-departures-0': { rows: board(120, 6), meta: built(SCHED) },
+    };
+    const { rowsByKey } = todayDepartureBoards(boards);
+    expect(Object.keys(rowsByKey)).toEqual(['ORD-departures-0']);
+    expect(computeBoardOtp(rowsByKey, { classify })).toEqual({ ORD: 95 });
+  });
+
+  it("leaves out arrivals and other days, and dates each hub by its today departures board", () => {
+    const boards = {
+      'ORD-departures-0': { rows: board(30), meta: built(SCHED) },
+      'ORD-arrivals-0': { rows: board(30), meta: built(SCHED + 1800) },
+      'ORD-departures-1': { rows: board(30), meta: built(SCHED + 3600) },
+      'DEN-departures-0': { rows: board(30), meta: built(SCHED + 60) },
+      'DEN-arrivals--1': { rows: board(30), meta: built(SCHED + 7200) },
+    };
+    const { rowsByKey, asOfByHub } = todayDepartureBoards(boards);
+    expect(Object.keys(rowsByKey).sort()).toEqual(['DEN-departures-0', 'ORD-departures-0']);
+    expect(asOfByHub).toEqual({ ORD: SCHED * 1000, DEN: (SCHED + 60) * 1000 });
+  });
+
+  it('gives nothing for a hub with no today departures board, and no date for a board without one', () => {
+    const { rowsByKey, asOfByHub } = todayDepartureBoards({
+      'IAH-departures--1': { rows: board(30), meta: built(SCHED) },
+      'IAH-arrivals-0': { rows: board(30), meta: built(SCHED) },
+      'EWR-departures-0': { rows: board(30), meta: null },
+    });
+    expect(Object.keys(rowsByKey)).toEqual(['EWR-departures-0']);
+    expect(asOfByHub).toEqual({});
+    expect(todayDepartureBoards(null)).toEqual({ rowsByKey: {}, asOfByHub: {} });
   });
 });
 

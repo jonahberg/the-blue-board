@@ -24,6 +24,15 @@ describe('airport time zones', () => {
     });
   });
 
+  it('Brisbane, Nadi, Bengaluru, Amman, Guayaquil, Manchester and Yap have their zones', () => {
+    // Checked with Intl in June and December 2026: BNE +10 both (no daylight time), NAN +12, BLR +5:30,
+    // AMM +3 (all year since 2022), GYE -5, MAN +0/+1, YAP +10 (Yap keeps Chuuk's clock).
+    expect(Object.fromEntries(['BNE', 'NAN', 'BLR', 'AMM', 'GYE', 'MAN', 'YAP'].map((c) => [c, airportTz(c)]))).toEqual({
+      BNE: 'Australia/Brisbane', NAN: 'Pacific/Fiji', BLR: 'Asia/Kolkata', AMM: 'Asia/Amman',
+      GYE: 'America/Guayaquil', MAN: 'Europe/London', YAP: 'Pacific/Chuuk',
+    });
+  });
+
   it('every zone in the table is a real IANA zone', () => {
     for (const [code, tz] of Object.entries(AIRPORT_TZ)) expect(isZone(tz), `${code} ${tz}`).toBe(true);
   });
