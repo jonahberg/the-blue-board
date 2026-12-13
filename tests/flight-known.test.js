@@ -3,7 +3,8 @@
 // is alive (a recent row for one of a fixed list of long-running daily flights); every other answer
 // (an error, a throw, a timeout, no client, a wrong shape) is "doubt" and is never remembered;
 // "known" and "unknown" are remembered per number for a bounded while, in a bounded memo, concurrent
-// asks share one read, and the two reads share one time limit.
+// asks share one read, and the reads share one time limit. "Alive" also needs a row near the start
+// of the page's window, and while the database fails each read logs at most a line a minute.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {

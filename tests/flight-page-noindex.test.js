@@ -13,8 +13,12 @@
 //   - the redirect, the malformed-address 404, the 405 and the rate limit are unchanged;
 //   - noindex also needs the archive to be alive (a recent row for one of a fixed list of
 //     long-running daily flights): not alive, or any doubt about it, serves the live page; a known
-//     number never waits on that answer; both reads share one time limit;
-//   - the only things read are two one-row reads of our own flight_history table; nothing is fetched.
+//     number never waits on that answer; all reads share one time limit; "alive" also needs a row
+//     for one of them near the start of the page's 32-day window;
+//   - none of the reads is retried, and while the database fails each read logs at most a line a
+//     minute, naming no visitor;
+//   - the only things read are three one-row reads of our own flight_history table; nothing is
+//     fetched.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

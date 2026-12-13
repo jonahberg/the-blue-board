@@ -38,7 +38,7 @@
 import { HISTORY_WINDOW_DAYS, addDays } from './flight-page.js';
 
 /**
- * The longest the check may take, both reads together. A one-row primary-key read normally
+ * The longest the check may take, all its reads together. A one-row primary-key read normally
  * answers in tens of milliseconds; this leaves room for a cold instance's first connection and caps
  * what a slow database can add to a page the CDN does not have.
  */
@@ -52,10 +52,12 @@ export const FLIGHT_KNOWN_MEMO_MAX = 1000;
 
 /**
  * Long-running daily flight numbers, used only to tell whether the flight archive is still being
- * written: if none of them has a recent row, the archive is treated as stale and no flight page is
- * marked `noindex`. The guard needs only ONE of them to have a recent row. If every one of them
- * were retired, the guard would read "not alive" for good: flight pages would all stay indexable
- * (as they were before this check existed), and the log would say the archive looks stale.
+ * written and still covers the page's 32-day window: if none of them has a recent row, or none has
+ * a row near the start of that window, the archive is treated as stale or incomplete and no flight
+ * page is marked `noindex`. The guard needs only ONE of them to have each row. If every one of
+ * them were retired, the guard would read "not alive" for good: flight pages would all stay
+ * indexable (as they were before this check existed), and the log would say the archive looks
+ * stale.
  */
 export const ARCHIVE_WITNESS_FLIGHTS = Object.freeze([
   'UA1', 'UA2', 'UA3', 'UA4', 'UA5', 'UA6', 'UA7', 'UA12', 'UA15', 'UA16',
