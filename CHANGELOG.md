@@ -4,6 +4,13 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.4] - 2026-12-12
+
+**The ops brief records what a stricter second check would flag. No published brief changes.**
+
+### Added
+- **A stricter read of each brief, recorded only.** Airport by airport, it notes a figure beside the wrong airport, a ground stop called a delay program (or the reverse), a program in effect described as lifted, and yesterday's on-time figure said as now. What it flags is stored with the brief's internal check report (`verifier.strict`, codes only); `/api/brief` does not return it. `BRIEF_STRICT_CHECK=off` stops it.
+
 ## [1.38.0] - 2026-12-12
 
 **The ops brief and the delay explanation call the Claude API directly, and the site now has its own daily ceiling on model spend, which the delay explanation counts against too.**
