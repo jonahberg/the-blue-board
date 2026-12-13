@@ -75,6 +75,32 @@ describe('fr24-feed API', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it('input checks: accepts only the airline code the site sends (UAL, any case); any other code is a 400 before any upstream call', async () => {
+    // Every caller in the site asks for exactly `airline=UAL` (the dashboard, the hub, fleet,
+    // Newark and flight pages, and the ops-brief collector), so that is the one value served.
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...EMPTY_BODY, aa00bb: AC }),
+    });
+
+    for (const code of ['DAL', 'AAL', 'SKW', 'SWA', 'UA', 'UAL1', 'UALX', 'U4L']) {
+      const res = createRes();
+      await handler(feedReq(code), res);
+      expect(res.statusCode, `airline=${code}`).toBe(400);
+      expect(res.body).toEqual({ error: 'Invalid airline code' });
+      expect(res.headers['Cache-Control'], `airline=${code}`).toBe('no-store');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    for (const code of ['UAL', 'ual', 'Ual']) {
+      __resetFeedStateForTests();
+      const res = createRes();
+      await handler(feedReq(code), res);
+      expect(res.statusCode, `airline=${code}`).toBe(200);
+    }
+    expect(fetchMock.mock.calls.every(([url]) => String(url).includes('airline=UAL&'))).toBe(true);
+  });
+
   it('normalizes a non-string airline param instead of throwing (validation now lives outside the try)', async () => {
     // ?airline=UAL&airline=DAL arrives as an array; a bare/odd param can arrive as ''/true. Since
     // validation moved ABOVE the try (the catch needs the cacheKey), .test()/.toUpperCase() on a
@@ -85,9 +111,16 @@ describe('fr24-feed API', () => {
     });
 
     const arrayRes = createRes();
-    await handler(feedReq(['DAL', 'JBU']), arrayRes);
+    await handler(feedReq(['UAL', 'DAL']), arrayRes);
     expect(arrayRes.statusCode).toBe(200);
-    expect(String(fetchMock.mock.calls[0][0])).toContain('airline=DAL');
+    expect(String(fetchMock.mock.calls[0][0])).toContain('airline=UAL');
+
+    // A repeated param is checked by its first value.
+    __resetFeedStateForTests();
+    const otherFirst = createRes();
+    await handler(feedReq(['DAL', 'UAL']), otherFirst);
+    expect(otherFirst.statusCode).toBe(400);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
     for (const junk of ['', true, 42, { a: 1 }, [], [null]]) {
       __resetFeedStateForTests();
@@ -137,36 +170,6 @@ describe('fr24-feed API', () => {
     expect(res.headers['Cache-Control']).toContain('s-maxage=15');
   });
 
-
-  it('serves a non-UAL code as a plain pass-through — no fresh cache read or write', async () => {
-    // The fresh cache holds exactly ONE entry and the airline param is caller-controlled, so letting
-    // arbitrary codes occupy it turns alternating requests into permanent thrash for the one airline
-    // the product actually serves. Non-UAL codes still answer correctly; they just never cache.
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      const airline = new URL(url).searchParams.get('airline');
-      return {
-        ok: true,
-        json: async () => ({ airline, full_count: airline === 'DAL' ? 500 : 120, aabbcc: AC }),
-      };
-    });
-
-    const resDAL = createRes();
-    await handler(feedReq('DAL'), resDAL);
-
-    const resAAL = createRes();
-    await handler(feedReq('AAL'), resAAL);
-
-    // Same code, immediately again: a cached entry would answer without upstream traffic.
-    const resAALAgain = createRes();
-    await handler(feedReq('AAL'), resAALAgain);
-
-    expect(resDAL.statusCode).toBe(200);
-    expect(resDAL.body.airline).toBe('DAL');
-    expect(resAAL.statusCode).toBe(200);
-    expect(resAAL.body.airline).toBe('AAL');
-    expect(resAALAgain.body.airline).toBe('AAL');
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-  });
 
   it('returns cached data on subsequent requests', async () => {
     const mockData = { full_count: 500, version: 4, '2d5c8a': AC };
@@ -227,22 +230,6 @@ describe('fr24-feed empty-payload rejection', () => {
     expect(second.statusCode).toBe(200);
     expect(second.body.ddeeff).toEqual(AC);
     expect(fetchMock).toHaveBeenCalledTimes(3);
-  });
-
-  it('does NOT retry for a non-United airline — "empty is never truth" is a UA-only claim', async () => {
-    // United always has hundreds airborne, so an empty UA feed is an upstream glitch. Any other
-    // caller-supplied code may legitimately have nothing flying, and re-asking would just double the
-    // upstream amplification an attacker gets for free from the open `airline` param.
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: async () => EMPTY_BODY,
-    });
-
-    const res = createRes();
-    await handler(feedReq('SWA'), res);
-
-    expect(res.statusCode).toBe(503);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -493,27 +480,6 @@ describe('fr24-feed empty-streak recovery (retry + bounded stale-serve)', () => 
     expect(ual.headers['X-BB-Feed-Stale']).toBe('30');
   });
 
-  it('never remembers a non-UAL payload: a later failure for that code is a plain 5xx', async () => {
-    // A successful AAL request must leave no last-known-good behind — otherwise the slot is
-    // reachable (and therefore poisonable/evictable) from the open airline param after all.
-    vi.useFakeTimers({ now: at(0), toFake: ['Date'] });
-    let broken = false;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      (broken ? { ok: false, status: 500, text: async () => 'boom' } : { ok: true, json: async () => ({ ...EMPTY_BODY, acAAL: AC }) }));
-
-    const seed = createRes();
-    await handler(feedReq('AAL'), seed);
-    expect(seed.statusCode).toBe(200);
-
-    vi.setSystemTime(at(20_000));
-    broken = true;
-
-    const res = createRes();
-    await handler(feedReq('AAL'), res);
-    expect(res.statusCode).toBe(502);
-    expect(res.headers['X-BB-Feed-Stale']).toBeUndefined();
-  });
-
   it('honours FR24_FEED_STALE_SERVE_MAX_MS=0 as an explicit stale-serve kill switch', async () => {
     vi.useFakeTimers({ now: at(0), toFake: ['Date'] });
     let empty = false;
@@ -720,12 +686,11 @@ describe('fr24-feed: the Express-operator second request', () => {
     expect(res.statusCode).toBe(503);
   });
 
-  it('other airline codes stay a single request', async () => {
+  it('another airline code makes no upstream request at all (input checks)', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => ok({ d1: AC }));
     const res = createRes();
     await handler(feedReq('DAL'), res);
-    expect(res.statusCode).toBe(200);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toContain('airline=DAL&');
+    expect(res.statusCode).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

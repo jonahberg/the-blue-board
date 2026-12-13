@@ -4,6 +4,15 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.10] - 2026-12-12
+
+**Schedule boards are loaded for the five days around today, and the weather and live-map functions check a request before passing it on.**
+
+### Changed
+- **Schedule boards are loaded for today and the two days either side of it.** Yesterday, Today and Tomorrow, the days the site shows, load as before, and so do the days a phone or computer with the wrong date asks for. A request for a day further away is answered from a stored copy if there is one, and otherwise as a board that is not loaded yet.
+- **The weather function takes four-character station ids, asks for a repeated id once, and takes at most 40 stations in one request.** Every request the site makes is inside that.
+- **The live-map function answers for United**, the one airline the site asks it about.
+
 ## [1.38.9] - 2026-12-12
 
 **One ask, the same everywhere: "No ads, no paywall, just me. Please donate."**

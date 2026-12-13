@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { createRateLimiter } from './_rate-limit.js';
-import { normalizeMetarPayload } from '../src/lib/metar.js';
+import { normalizeMetarPayload, parseMetarStationIds } from '../src/lib/metar.js';
 
 const isRateLimited = createRateLimiter('metar', 60);
 
@@ -82,13 +82,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).json({ error: 'Rate limited — try again shortly' });
   }
 
-  const ids = (getQuery(req).ids as string) || 'KORD';
-  // Validate: comma-separated ICAO codes, max 200 chars
-  if (!/^[A-Z0-9,]{1,200}$/i.test(ids)) {
+  // Input checks (src/lib/metar.js parseMetarStationIds): four-character ids only, repeated ids
+  // asked for once, at most METAR_MAX_STATIONS_PER_REQUEST of them. A repeated `ids` param uses its
+  // first value. Refused before any upstream request; no-store: a refusal is never a cacheable
+  // answer.
+  const rawIds = getQuery(req).ids;
+  const stations = parseMetarStationIds((Array.isArray(rawIds) ? rawIds[0] : rawIds) || 'KORD');
+  if (!stations) {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(400).json({ error: 'Invalid airport IDs' });
   }
-
-  const stations = ids.toUpperCase().split(',').map((s) => s.trim()).filter(Boolean);
 
   // Fan out: one independent, concurrently-timed fetch per station. A single slow/failed station
   // can no longer stall or 504 the whole batch — the rest still return, and the laggard falls back
