@@ -24,8 +24,8 @@
  * labels it is not showing laid invisibly in the same place and hidden from assistive technology.
  *
  * What can still move when the status arrives: the line about today, if its words wrap onto a
- * second line, takes a line more than it held. A supporter's name long enough does it ("Today is
- * covered by Christopher Alexander Johnson." in the 1280 px panel moved the amounts down 20 px; in
+ * second line, takes a line more than it held. A supporter's name long enough does it (a name of 29
+ * characters after "Today is covered by" in the 1280 px panel moved the amounts down 20 px; in
  * the phone's sheet the title and core line move up instead and the amounts stay), and so could very
  * large text on a narrow screen. Measured on Dec 12 2026, the amounts did not move at all at 320,
  * 360, 390, 568, 640, 667, 740 and 1280 px wide, or with text at 150% at 390, in any other state.
