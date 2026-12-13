@@ -190,6 +190,23 @@ describe('/api/irops across a US morning', () => {
   });
   afterEach(() => { vi.useRealTimers(); });
 
+  it('the answer still carries every field it carried before, with the same types, plus dueFlights and indexHubs', async () => {
+    const a = await answerAt('2026-12-15T12:30:00Z', byRate(() => 5)); // 07:30 ET: DEN, SFO and LAX left out
+    const before = {
+      score: 'number', totalFlights: 'number', cancellations: 'number', delayed30: 'number', delayed60: 'number',
+      diversions: 'number', worstDelays: 'object', hubMetrics: 'object', oldestHubAgeSec: 'number',
+      hubsCurrent: 'number', hubsTotal: 'number', generatedAt: 'string', cached: 'boolean',
+    };
+    for (const [key, type] of Object.entries(before)) expect(typeof a[key], key).toBe(type);
+    // Every hub keeps its own figures, left out of the index or not.
+    expect(Object.keys(a.hubMetrics)).toEqual(['ORD', 'DEN', 'IAH', 'EWR', 'SFO', 'IAD', 'LAX', 'NRT', 'GUM']);
+    expect(a.hubMetrics.LAX).toMatchObject({ total: 350, boardDayOffset: -1 });
+    expect(a.hubsTotal).toBe(9);
+    expect(a.totalFlights).toBe(Object.values(HUBS).reduce((s, n) => s + n, 0));
+    expect(a.indexHubs).toEqual(['ORD', 'IAH', 'EWR', 'IAD', 'NRT', 'GUM']);
+    expect(typeof a.dueFlights).toBe('number');
+  });
+
   it('the western hubs had a bad previous day, every hub is calm today: the index stays normal from 05:00 to 10:00 ET', async () => {
     const rate = (hub, previousDay) => (previousDay && WEST.has(hub) ? 35 : 5);
     const readings = [];

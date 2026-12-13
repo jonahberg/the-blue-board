@@ -9,7 +9,7 @@
  *  - CLIENT FALLBACK: today's DEPARTURES boards this session happens to have loaded,
  *    labelled `est · loaded boards` so it can never masquerade as the network-wide figure.
  *
- * The headline is a severity WORD, not the 0–100 index: the number was not helpful to
+ * The headline is a severity WORD, not the index (points per 100 flights due so far): the number was not helpful to
  * anyone but the model that produces it. The index still exists — the ticker gates on it —
  * and the `?` tooltip states the exact weights, so the word is auditable rather than opaque.
  *
@@ -41,10 +41,13 @@ const SCORE_TONE: Record<string, string> = {
 // The bands come from irops-score.js (IROPS_BANDS_TEXT), never retyped here — v1.12.0 moved them.
 // The cancellation sentence comes from cancellation-display.js: the Canceled figure and the score
 // both count confirmed cancellations only. Since Dec 2026 the server divides by the flights due so
-// far, never fewer than IROPS_DIVISOR_FLOOR; the client fallback still divides by every loaded row.
-const SERVER_TOOLTIP = `Network-wide severity across all United hubs, weighting cancellations (×3), diversions (×2), 60min+ delays (×2) and 30–60min delays (×1) — including flights held past schedule — per 100 flights due so far (at least ${IROPS_DIVISOR_FLOOR}): ${IROPS_BANDS_TEXT}. ${IROPS_CANCELLATION_TOOLTIP}`;
+// far, never fewer than IROPS_DIVISOR_FLOOR, and leaves out a hub still on its previous day's board
+// once another hub's day began more than 12 h after it (the coverage line names it). The client
+// fallback still divides by every row on the today departure boards it has loaded, due or not
+// (irops-client.js), and its words say so.
+const SERVER_TOOLTIP = `Network-wide severity across United's hubs, weighting cancellations (×3), diversions (×2), 60min+ delays (×2) and 30–60min delays (×1) — including flights held past schedule — per 100 flights due so far (at least ${IROPS_DIVISOR_FLOOR}): ${IROPS_BANDS_TEXT}. A hub still on its previous day's board is left out once another hub's day began more than 12 hours after it; the line below names it. ${IROPS_CANCELLATION_TOOLTIP}`;
 
-const CLIENT_TOOLTIP = `Estimated from the schedule boards loaded in your session (server IROPS feed unavailable). Severity weights cancellations (×3), diversions (×2), 60min+ delays (×2) and 30–60min delays (×1) per 100 scheduled flights: ${IROPS_BANDS_TEXT}. ${IROPS_CANCELLATION_TOOLTIP}`;
+const CLIENT_TOOLTIP = `Estimated from today's departure boards loaded in your session (server IROPS feed unavailable). Severity weights cancellations (×3), diversions (×2), 60min+ delays (×2) and 30–60min delays (×1) per 100 flights scheduled today on those boards, due or not: ${IROPS_BANDS_TEXT}. ${IROPS_CANCELLATION_TOOLTIP}`;
 
 type Counts = {
   cancellations: number | null;
@@ -143,13 +146,16 @@ export function IropsSection() {
   // board 3 h old"). Server path only, and only from a payload that carries the coverage fields
   // (src/lib/hub-health.js). The clock is the fetch time, so this line in a polite region changes
   // when the data does, not on a minute tick.
+  // Dec 2026: and which hubs the index leaves out (`indexHubs`; absent from older answers, which
+  // counted every hub).
   const hubMetrics = server?.hubMetrics;
+  const indexHubs = server?.indexHubs;
   const coverage = useMemo(
     () =>
       hubMetrics
-        ? (iropsCoverageLine(hubMetrics, fetchedAt ? Math.floor(fetchedAt / 1000) : undefined) as string | null)
+        ? (iropsCoverageLine(hubMetrics, fetchedAt ? Math.floor(fetchedAt / 1000) : undefined, indexHubs) as string | null)
         : null,
-    [hubMetrics, fetchedAt],
+    [hubMetrics, fetchedAt, indexHubs],
   );
 
   return (

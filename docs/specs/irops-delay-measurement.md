@@ -125,9 +125,33 @@ before touching the weight.
 `_source.liveFeedFallback` and `_source.scheduleTimeDerivedFromActual`; the same exclusion belongs
 here once a week of data shows how much it moves the numbers.
 
-## Refuted along the way
+## The divisor: flights due so far (Dec 2026, reversing an earlier refusal)
 
-The "ratcheting denominator" hypothesis — that the score climbs because it divides by the whole
-day's schedule. A due-flights denominator reads 100.0 at n=3 flights and goes SIGNIFICANT the
-previous evening; a 3-hour rolling window reads 65 mid-evening. Neither fixes the label, because the
-numerator was inflated. Recorded so nobody re-derives it.
+Until December 2026 the index divided by every departure on the day's hub boards, due or not. The
+top of the fraction can only hold flights that were already due, so each morning the index started
+near zero and climbed all day whatever was happening: a bad morning read NORMAL OPERATIONS for hours.
+It now divides by the departures due so far on each board's own clock (plus any flight already
+scored, such as one canceled hours ahead). At the end of a day the two are the same, so the bands,
+set on whole-day scores, still apply.
+
+This had been tried and refused in July 2026 ("the ratcheting denominator"), for two reasons. A
+due-flights divisor read 100.0 when only three flights were due, and it read SIGNIFICANT on a
+previous evening, at a time when the numerator was still inflated (held flights inferred without
+limit, unconfirmed cancellations weighted ×3). The inflation has since been fixed (F073b, the
+board-clock rule for held flights, the seen-flying override). Two guards answer the rest:
+
+- **The floor.** The divisor is never fewer than 200 flights (`IROPS_DIVISOR_FLOOR`), or than every
+  row on the boards in the index when they hold fewer, so a handful of early flights cannot swing the
+  label.
+- **Previous-day boards are left out.** From local midnight until its 6 AM rollover a hub's board is
+  its previous day's, every flight on it due. Once another hub's board began more than 12 hours after
+  it (`iropsHubsLeftOut`), such a board is left out of the index, so a finished evening at one hub
+  cannot outweigh the first flights of a new day at another. A hub on its current day's board is never
+  left out; Tokyo and Guam begin their day at most 11 hours after a US hub begins its own, so they
+  never push a US hub out. `/api/irops` lists the hubs the index counts (`indexHubs`) and the IROPS
+  card names the ones left out.
+
+A running rate can cross a band line several times on a day that sits near it. What acts on a band
+change and remembers it (the screen-reader announcer, the brief's change key) moves up a band at
+once and down only 4 points under the line (`iropsBandHeld`); the number, the card and the header
+chip show the current reading.

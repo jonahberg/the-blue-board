@@ -522,6 +522,30 @@ describe('hubBoardCoverage / iropsCoverageNote', () => {
     expect(iropsCoverageNote({ LAX: { total: 10 } })).toBe('0 of 1 hub boards current · LAX board age unknown');
   });
 
+  // Dec 2026: a hub on yesterday's board is left out of the index once another hub's day has begun
+  // (/api/irops indexHubs); the line names it, in the same line as the boards behind.
+  it('names the hubs left out of the index, ahead of any board that is behind', () => {
+    const yesterday = { total: 600, generatedAt: now - 3600, coverageGapSec: 0, boardDayOffset: -1, boardDayEndSec: now - 3600 };
+    const metrics = { ORD: yesterday, DEN: yesterday, EWR: today(600), IAD: today(600), LAX: yesterday };
+    expect(iropsCoverageNote(metrics, now, ['EWR', 'IAD'])).toBe('5 of 5 hub boards current · ORD, DEN and LAX on yesterday\'s board, left out of the index');
+    expect(iropsCoverageNote({ ...metrics, IAD: today(4 * 3600) }, now, ['EWR', 'IAD'])).toBe('4 of 5 hub boards current · ORD, DEN and LAX on yesterday\'s board, left out of the index · IAD board 4 h old');
+    expect(iropsCoverageNote({ LAX: yesterday, EWR: today(600) }, now, ['EWR'])).toBe('2 of 2 hub boards current · LAX on yesterday\'s board, left out of the index');
+  });
+
+  it('names a left-out hub once, even when its board is also behind; a hub with no rows is "missing", not left out', () => {
+    const behind = { total: 600, generatedAt: now - 9 * 3600, boardDayOffset: -1, boardDayEndSec: now - 3600 };
+    const metrics = { ORD: behind, EWR: today(600), GUM: { total: 0, generatedAt: null } };
+    expect(iropsCoverageNote(metrics, now, ['EWR'])).toBe('1 of 3 hub boards current · ORD on yesterday\'s board, left out of the index · GUM board missing');
+  });
+
+  it('with no included list (answers before Dec 2026) or every hub included, it reads as before', () => {
+    const metrics = { ORD: today(600), LAX: today(3 * 3600 + 600) };
+    expect(iropsCoverageNote(metrics, now)).toBe('1 of 2 hub boards current · LAX board 3 h old');
+    expect(iropsCoverageNote(metrics, now, ['ORD', 'LAX'])).toBe('1 of 2 hub boards current · LAX board 3 h old');
+    expect(iropsCoverageNote({ ORD: today(600) }, now, ['ORD'])).toBeNull();
+    expect(iropsCoverageLine({ ORD: today(600), DEN: { ...today(600), boardDayOffset: -1 } }, now, ['ORD'])).toBe('2 of 2 hub boards current · DEN on yesterday\'s board, left out of the index');
+  });
+
   it('rounds to whole hours', () => {
     expect(iropsCoverageNote({ LAX: { total: 10, coverageGapSec: 3 * 3600 + 1 } })).toBe('0 of 1 hub boards current · LAX board 3 h old');
     expect(iropsCoverageNote({ LAX: { total: 10, coverageGapSec: 3.6 * 3600 } })).toBe('0 of 1 hub boards current · LAX board 4 h old');

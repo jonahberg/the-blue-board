@@ -279,7 +279,7 @@ describe('the fallback ticker follows the same level', () => {
 
   it('two hubs’ long FAA delays, or one hub beside the index at 30, say which hubs', () => {
     expect(strip(scenario(CASES.find((c) => c.id === '11b').input)).ops.text).toBe('Some delays at ORD and EWR');
-    expect(strip(scenario({ score: 31, otp: { EWR: 67 } })).ops.text).toBe('Some delays: EWR on-time 67% — IROPS 31/100');
+    expect(strip(scenario({ score: 31, otp: { EWR: 67 } })).ops.text).toBe('Some delays: EWR on-time 67% — IROPS index 31');
   });
 });
 

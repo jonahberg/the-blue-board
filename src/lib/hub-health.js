@@ -166,19 +166,38 @@ function notCurrentText({ hub, gapSec, dayOffset, missing }) {
   return `${hub} board ${spanText(gapSec)} old`;
 }
 
+/** "A", "A and B", "A, B and C". */
+function joinCodes(codes) {
+  return codes.length <= 2 ? codes.join(' and ') : `${codes.slice(0, -1).join(', ')} and ${codes[codes.length - 1]}`;
+}
+
 /**
  * The IROPS card's coverage line: "8 of 9 hub boards current · LAX board 3 h old", or null when
- * every board is current. Names the two worst boards, then "and N more".
+ * every board is current and every hub is in the index. Names the hubs the index leaves out first
+ * (Dec 2026: "DEN and LAX on yesterday's board, left out of the index"), then the two worst boards
+ * still in it, then "and N more".
  * @param {Record<string, any>|null|undefined} hubMetrics  /api/irops `hubMetrics`.
  * @param {number} [nowSec]  render time; omit to use the payload's own figures.
+ * @param {string[]|null} [indexHubs]  /api/irops `indexHubs`, the hubs the index counts; absent from
+ *   answers before Dec 2026, which counted every hub.
  * @returns {string|null}
  */
-export function iropsCoverageNote(hubMetrics, nowSec) {
+export function iropsCoverageNote(hubMetrics, nowSec, indexHubs = null) {
   const { total, current, notCurrent } = hubBoardCoverage(hubMetrics, nowSec);
-  if (total === 0 || notCurrent.length === 0) return null;
-  const named = notCurrent.slice(0, 2).map(notCurrentText).join(', ');
-  const more = notCurrent.length > 2 ? ` and ${notCurrent.length - 2} more` : '';
-  return `${current.length} of ${total} hub boards current · ${named}${more}`;
+  // A hub with rows that the index does not count (/api/irops iropsHubsLeftOut: only ever a board on
+  // its previous day). A hub with no rows is "board missing", below.
+  const leftOut = Array.isArray(indexHubs)
+    ? Object.entries(hubMetrics || {}).filter(([hub, m]) => Number(m?.total) > 0 && !indexHubs.includes(hub)).map(([hub]) => hub)
+    : [];
+  const behind = notCurrent.filter((b) => !leftOut.includes(b.hub));
+  if (total === 0 || (behind.length === 0 && leftOut.length === 0)) return null;
+  const parts = [];
+  if (leftOut.length) parts.push(`${joinCodes(leftOut)} on yesterday's board, left out of the index`);
+  if (behind.length) {
+    const more = behind.length > 2 ? ` and ${behind.length - 2} more` : '';
+    parts.push(`${behind.slice(0, 2).map(notCurrentText).join(', ')}${more}`);
+  }
+  return `${current.length} of ${total} hub boards current · ${parts.join(' · ')}`;
 }
 
 /**
@@ -196,10 +215,11 @@ export function hubMetricsDiscloseCoverage(hubMetrics) {
  * call a final yesterday board "N h old" — the misreading the coverage fields exist to prevent.
  * @param {Record<string, any>|null|undefined} hubMetrics
  * @param {number} [nowSec]  when the payload was fetched; omit to use its own figures.
+ * @param {string[]|null} [indexHubs]  /api/irops `indexHubs` (Dec 2026), when the payload has it.
  * @returns {string|null}
  */
-export function iropsCoverageLine(hubMetrics, nowSec) {
-  return hubMetricsDiscloseCoverage(hubMetrics) ? iropsCoverageNote(hubMetrics, nowSec) : null;
+export function iropsCoverageLine(hubMetrics, nowSec, indexHubs = null) {
+  return hubMetricsDiscloseCoverage(hubMetrics) ? iropsCoverageNote(hubMetrics, nowSec, indexHubs) : null;
 }
 
 /**

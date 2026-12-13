@@ -132,10 +132,38 @@ describe('IROPS block: the "?" says what the index is per 100 of', () => {
     const text = await tooltipText();
     expect(text).toContain('per 100 flights due so far (at least 200)');
     expect(text).not.toContain('scheduled flights');
+    // Dec 2026: not "all United hubs": a hub still on its previous day's board can be left out.
+    expect(text).not.toContain('all United hubs');
+    expect(text).toContain("A hub still on its previous day's board is left out once another hub's day began more than 12 hours after it; the line below names it.");
   });
 
-  it('the client fallback: per 100 scheduled flights on the loaded boards, as before', async () => {
+  it('the client fallback: per 100 flights scheduled today on the loaded boards, due or not (what it computes)', async () => {
     renderCard();
-    expect(await tooltipText()).toContain('per 100 scheduled flights');
+    const text = await tooltipText();
+    expect(text).toContain("Estimated from today's departure boards loaded in your session");
+    expect(text).toContain('per 100 flights scheduled today on those boards, due or not');
+  });
+
+  it("names the hubs the server's index leaves out, in the coverage line", () => {
+    const hub = (dayOffset: number) => ({
+      total: 300, operated: 150, onTime: 130, cancellations: 1, delayed30: 10, delayed60: 4, diversions: 0,
+      generatedAt: NOW_SEC - 600, dataAgeSec: 600, ageSec: 600, coverageGapSec: 0, boardDayOffset: dayOffset,
+      boardDayEndSec: dayOffset === -1 ? NOW_SEC - 3600 : NOW_SEC + 12 * H,
+      departureTimesSeen: 200, departedWithoutTime: 0, pastDueUntimed: 0, holdsInferred: true,
+    });
+    st.data = {
+      score: 6.2, cancellations: 3, delayed30: 30, delayed60: 12, diversions: 0, totalFlights: 900, dueFlights: 240,
+      indexHubs: ['EWR'], hubMetrics: { EWR: hub(0), LAX: hub(-1), SFO: hub(-1) },
+    };
+    st.fetchedAt = NOW_SEC * 1000;
+    renderCard();
+    expect(screen.getByText("3 of 3 hub boards current · LAX and SFO on yesterday's board, left out of the index")).toBeTruthy();
+  });
+
+  it('reads an answer cached before Dec 2026 (no dueFlights, no indexHubs) as before', () => {
+    st.data = { score: 8.4, cancellations: 3, delayed30: 30, delayed60: 12, diversions: 0, totalFlights: 900, hubMetrics: {} };
+    renderCard();
+    expect(screen.getByText('NORMAL OPERATIONS')).toBeTruthy();
+    expect(screen.getByText('900')).toBeTruthy();
   });
 });
