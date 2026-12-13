@@ -1997,18 +1997,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       isHotCacheRecoveryDay(hub, ts);
     const cachedIsPartial = cached?.data?.partial === true;
     const shouldBypassEmptyPartialCache = cachedIsPartial && Number(cached?.data?.total || 0) === 0 && hasImmediateScheduleRecovery;
-    // A cached partial, EMPTY OR NOT (e.g. the ~35% live-feed fallback, or the empty board a failed
-    // background refresh leaves), must not outrank a complete board. When the hot cache holds a
-    // partial but a complete last-known board is available in memory, fall through so the cascade
-    // below serves that complete board (honestly flagged via buildDegradedResponse) instead of the
-    // partial. This stops the busy-hub flap between the full board and a 74-flight partial, and
-    // prefers the complete AeroDataBox snapshot over the live-feed fallback while the FR24 official
-    // rescue is credit-dead. It also covers a request that nothing can recover right now: /api/irops
-    // asks for the previous day's board before 06:00 hub-local with every fallback off, and an empty
-    // partial must not answer it while the complete copy is held. We only bypass when a complete
-    // board actually exists, so a usable partial is never discarded for a fresh (metered) fetch with
+    // A NONEMPTY cached partial (e.g. the ~35% live-feed fallback) must not outrank a complete board.
+    // When the hot cache holds a partial but a complete last-known board is available in memory, fall
+    // through so the cascade below serves that complete board (honestly flagged via
+    // buildDegradedResponse) instead of the partial. This stops the busy-hub flap between the full
+    // board and a 74-flight partial, and prefers the complete AeroDataBox snapshot over the live-feed
+    // fallback while the FR24 official rescue is credit-dead. We only bypass when a complete board
+    // actually exists, so a usable partial is never discarded for a fresh (metered) fetch with
     // nothing better to serve. (Audit: partial-outranks-complete flap; fix #5.)
-    const shouldBypassPartialForComplete = !!cached && cachedIsPartial &&
+    const shouldBypassPartialForComplete = !!cached && cachedIsPartial && Number(cached?.data?.total || 0) > 0 &&
       !!(getLastComplete(currentAggKey) || getLastCompleteByHubDir(hub, dir, ts));
     if (cached && !shouldBypassEmptyPartialCache && !shouldBypassPartialForComplete) {
       // F037/F026: the hot-cache serve path used to return cached.data verbatim with zero staleness
