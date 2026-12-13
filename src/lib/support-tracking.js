@@ -75,7 +75,14 @@ export function installSupportClickTracking(doc, send = track) {
     if (from) send(SUPPORT_CLICK_EVENT, { from });
   };
   // Capture phase: a component that stops propagation still can't hide the click. Middle-click
-  // (auxclick) opens the same page in a new tab, so it counts too.
+  // (auxclick, button 1) opens the same page in a new tab, so it counts too. A right-click is also
+  // an auxclick, but it opens a menu, not the page, so it does not count.
   doc.addEventListener('click', onClick, true);
-  doc.addEventListener('auxclick', onClick, true);
+  doc.addEventListener(
+    'auxclick',
+    (event) => {
+      if (event.button === 1) onClick(event);
+    },
+    true,
+  );
 }

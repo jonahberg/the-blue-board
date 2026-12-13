@@ -414,3 +414,35 @@ describe('FlightSheet links the names it prints (links part 2)', () => {
     expect(title.querySelector('a')).toBeNull();
   });
 });
+
+describe('FlightSheet address: ?q= leaves with ?flight= (Dec 2026)', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('closing the sheet takes ?q= out of the address along with ?flight=, keeping the rest', async () => {
+    viewport(1280);
+    // Arrived on a `?q=` link (`useDeepLinks` reads `?flight=` or `?q=`); the sheet writes `?flight=`.
+    window.history.replaceState(null, '', '/?q=UA2106&utm_source=post#live');
+    const f = flight();
+    Object.assign(ui, {
+      selection: { kind: 'flight', flight: f },
+      select: () => {},
+      focusOn: h.focusOn,
+      openAircraft: () => {},
+      announce: () => {},
+    });
+    feed.flights = [f];
+    let view: ReturnType<typeof render> | null = null;
+    await act(async () => {
+      view = render(<FlightSheet />);
+    });
+    expect(new URL(window.location.href).searchParams.get('flight')).toBe('UA2106');
+
+    Object.assign(ui, { selection: null });
+    await act(async () => {
+      view!.rerender(<FlightSheet />);
+    });
+    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe('/?utm_source=post#live');
+  });
+});

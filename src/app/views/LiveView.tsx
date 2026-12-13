@@ -56,7 +56,7 @@ export default function LiveView() {
   const feed = useFeed();
   const { fleetDb, fleetByReg, starlink } = useFleet();
   const { homeAirport } = usePrefs();
-  const { selection, select, focus, focusOn, starlinkFilter, setStarlinkFilter } = useUi();
+  const { selection, select, focus, focusOn, starlinkFilter, setStarlinkFilter, arrivalSearch } = useUi();
   const watch = useWatch();
 
   // Every layer except Starlink is local. Starlink's toggle is shared state because the
@@ -69,8 +69,10 @@ export default function LiveView() {
     // A fresh key per pick: re-picking the same region after panning away still recentres.
     setRegionRequest((prev) => ({ id: resolveRegionId(id) as string, key: (prev?.key ?? 0) + 1 }));
   }, []);
-  // `?hub=den` (hub guides, the hub strip's share links) opens the map filtered to that hub.
-  const [deepLinkHub] = useState(() => readLiveHubDeepLink(HUB_CODES));
+  // `?hub=den` (hub guides, the hub strip's share links) opens the map filtered to that hub. Read
+  // from the arrival link (`arrivalSearch`, state/ui.tsx), which the visitor's first change of tab
+  // uses up: a visitor who has moved on gets no hub, so this never centres or switches them back.
+  const [deepLinkHub] = useState(() => readLiveHubDeepLink(HUB_CODES, arrivalSearch));
   const [hubFilter, setHubFilter] = useState(deepLinkHub ?? '');
   const [phaseFilter, setPhaseFilter] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);

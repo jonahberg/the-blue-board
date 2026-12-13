@@ -22,6 +22,7 @@ import type { ReactNode } from 'react';
 
 import {
   FEED_RETRY_DELAYS_MS,
+  FEED_TIMEOUT_MS,
   feedFreshness,
   nextFeedRetryDelay,
 } from '@/lib/feed-health.js';
@@ -108,8 +109,12 @@ export function FeedProvider({ children }: { children: ReactNode }) {
       if (stoppedRef.current || inFlightRef.current) return;
       inFlightRef.current = true;
       setRefreshing(true);
+      // A request that never answers is given up after FEED_TIMEOUT_MS and lands in the retry
+      // ladder below, as the schedule loader does: otherwise it holds `inFlightRef` for good.
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), FEED_TIMEOUT_MS);
       try {
-        const { flights: parsed, staleMs } = await fetchFr24Feed();
+        const { flights: parsed, staleMs } = await fetchFr24Feed(controller.signal);
         const ts = Date.now() - staleMs;
         attemptRef.current = 0;
         setFlights(parsed);
@@ -128,9 +133,13 @@ export function FeedProvider({ children }: { children: ReactNode }) {
         const delay = nextFeedRetryDelay(attemptRef.current);
         attemptRef.current += 1;
         setRetrying(true);
-        setError(err instanceof Error ? err.message : String(err));
+        // An abort surfaces as a DOMException in browsers and a plain Error elsewhere; the NAME
+        // is the portable part.
+        const timedOut = (err as { name?: string } | null)?.name === 'AbortError';
+        setError(timedOut ? 'Feed request timed out' : err instanceof Error ? err.message : String(err));
         schedule(delay);
       } finally {
+        clearTimeout(timeout);
         inFlightRef.current = false;
         setRefreshing(false);
       }
