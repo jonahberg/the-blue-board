@@ -454,6 +454,39 @@ describe("a Schedule tab open across the hub's day change", () => {
     expect(api.asked.at(-1)).toEqual({ hub: 'ORD', dir: 'departures', timestamp: newStart });
   });
 
+  it('a hidden page asks nothing at the change, shows no old day, and asks once when it is shown again', async () => {
+    deviceIn('America/Chicago');
+    const oldStart = getStartOfHubDay('ORD', 0, new Date(ORD_CHANGE - 1)) as number;
+    const newStart = getStartOfHubDay('ORD', 0, new Date(ORD_CHANGE)) as number;
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    const setHidden = async (value: boolean) => {
+      hidden = value;
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await flush();
+      await flush();
+    };
+    try {
+      const ui = () => scheduleTab('ORD');
+      const mounted = await mountAt(ui, ORD_CHANGE - 2 * MIN);
+      await setHidden(true);
+
+      // The live feed's one-second tick keeps re-rendering a hidden page.
+      const away = await run(mounted, ui, ORD_CHANGE - MIN, ORD_CHANGE + 3 * MIN);
+      expect(away.every((step) => step.asked === 1)).toBe(true);
+      expect(away.filter((step) => drawsAny(step, rowsOf('ORD', oldStart))).every((step) => step.at < ORD_CHANGE)).toBe(true);
+
+      await setHidden(false);
+      expect(api.asked.map((ask) => ask.timestamp)).toEqual([oldStart, newStart]);
+      const back = await run(mounted, ui, ORD_CHANGE + 3 * MIN + SEC, ORD_CHANGE + 4 * MIN);
+      expect(back.every((step) => step.asked === 2 && step.rows.join() === rowsOf('ORD', newStart).join())).toBe(true);
+    } finally {
+      delete (document as unknown as { hidden?: boolean }).hidden;
+    }
+  });
+
   it("the new day's rows are dated against the new day: a flight from the evening before carries its date", async () => {
     deviceIn('America/Chicago');
     // Each board also lists a flight scheduled at 23:30 the evening before its day (UA1200 on

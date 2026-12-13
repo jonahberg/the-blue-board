@@ -46,7 +46,7 @@ import { analyzeSwapImpact } from '@/lib/swap-impact.js';
 import { trackHubView } from '@/lib/view-tracking.js';
 import { useFeed } from '../state/feed';
 import { useFleet } from '../state/fleet';
-import { useMediaQuery } from '../state/hooks';
+import { useMediaQuery, usePageVisible } from '../state/hooks';
 import { useIrops } from '../state/irops';
 import { boardKey, useHubHealth, useSchedule } from '../state/schedule';
 import type { BoardDirection, EquipmentSwap } from '../state/schedule';
@@ -90,6 +90,7 @@ export default function ScheduleView() {
   const ui = useUi();
   const hubHealth = useHubHealth();
   const desktop = useMediaQuery('(min-width: 768px)');
+  const pageVisible = usePageVisible();
 
   const [filters, setFilters] = useState<BoardFilters>(EMPTY_FILTERS);
   const [debouncedFilters, setDebouncedFilters] = useState<BoardFilters>(EMPTY_FILTERS);
@@ -108,14 +109,15 @@ export default function ScheduleView() {
   // A board held in memory is shown only for the hub day it was fetched for (boardIsForDay): at the
   // hub's midnight the same key names the next day. Such a board is replaced once, by the load a
   // reload would make, when the tab renders while it is being looked at; a view kept mounted behind
-  // another tab renders too, and asks nothing until it is shown. Meanwhile the tab shows its loading
-  // state, or its error state if that load fails, and never the old day. There is no timer.
+  // another tab, or on a hidden page, renders too, and asks nothing until it is shown. Meanwhile
+  // the tab shows its loading state, or its error state if that load fails, and never the old day.
+  // There is no timer.
   const nowMs = Date.now();
   const key = boardKey(hub, dir, day);
   const stored = boards[key];
   const board = boardIsForDay(stored, hub, day, nowMs) ? stored : undefined;
   const otherDay = Boolean(stored) && !board;
-  const replaceOtherDay = otherDay && ui.tab === 'schedule';
+  const replaceOtherDay = otherDay && ui.tab === 'schedule' && pageVisible;
   const isLoading = Boolean(loading[key]);
   const error = errors[key];
   useEffect(() => {
