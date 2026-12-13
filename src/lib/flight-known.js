@@ -6,16 +6,21 @@
 // board right now." A crawler never sees that answer (robots.txt disallows /api/), so
 // api/flight-page.ts asks the same question itself and sends that page `noindex`.
 //
-// Two reads of our own archive, started together, under one time limit:
+// Three one-row reads of our own archive, started together, under one time limit:
 //   1. the number's own: the page's first read narrowed to one row — does flight_history hold a
 //      row for this number from UTC today minus HISTORY_WINDOW_DAYS + 2 days on (api/flight.ts
 //      readHistory)?
-//   2. the archive's pulse: does it hold a row since UTC today minus ARCHIVE_ALIVE_DAYS for any of
-//      ARCHIVE_WITNESS_FLIGHTS? If the archive stopped being written, every number would slowly
-//      look unknown; this keeps that from ever reaching search.
+//   2. the archive is being written: a row since UTC today minus ARCHIVE_ALIVE_DAYS for any of
+//      ARCHIVE_WITNESS_FLIGHTS;
+//   3. the archive covers the page's window: a row for any of them near the start of the window
+//      (1) reads, UTC today minus 32 to minus 28 days.
+// (2) and (3) together say the archive is alive. Without (2), a writer that stopped would slowly
+// make every number look unknown; without (3), a table emptied and refilled, or a writer back after
+// more than 32 days, would make real numbers that are not archived again yet look unknown.
 // The answer is one of
-//   'known'   the number has a row: the page is served exactly as before, without waiting on (2);
-//   'unknown' (1) answered cleanly with no row AND (2) answered cleanly with a row: `noindex`;
+//   'known'   the number has a row: the page is served exactly as before, without waiting on (2, 3);
+//   'unknown' (1) answered cleanly with no row AND (2) and (3) each answered cleanly with a row:
+//             `noindex`;
 //   'doubt'   anything else (no client, an error, a throw, a timeout, an answer of the wrong shape,
 //             or an archive that is not alive): the page is served exactly as before.
 // Only clean answers count. An error never makes a page `noindex`.
@@ -23,9 +28,10 @@
 // Remembered per instance. (1) per number, in one bounded memo, so the same number under different
 // query strings reads once: 'known' for an hour (it can only go stale toward indexable, which is
 // how every flight page is served today), 'unknown' for five minutes (a number that starts flying
-// must become indexable soon); doubt never. (2) once for all numbers: 'alive' for ten minutes;
-// 'not alive' for one minute, which caps the reads a stale archive costs at one a minute while
-// noticing a recovery within a minute; doubt never, as for (1). Concurrent asks share one read.
+// must become indexable soon); doubt never. (2, 3) once for all numbers, as one answer: 'alive' for
+// ten minutes; 'not alive' for one minute, which caps the reads a stale archive costs at one pair a
+// minute while noticing a recovery within a minute; doubt never, as for (1). Concurrent asks share
+// one read.
 //
 // No I/O here: the reads, the clock, the logger and the limits are passed in (api/flight-page.ts).
 
@@ -59,6 +65,12 @@ export const ARCHIVE_WITNESS_FLIGHTS = Object.freeze([
 ]);
 /** "Recent" for the archive-alive read: on or after UTC today minus this many days. */
 export const ARCHIVE_ALIVE_DAYS = 2;
+/**
+ * "Near the start of the page's window" for the coverage read: UTC today minus this many days
+ * through UTC today minus ARCHIVE_COVERED_TO_DAYS (the window itself starts at the first).
+ */
+export const ARCHIVE_COVERED_FROM_DAYS = HISTORY_WINDOW_DAYS + 2;
+export const ARCHIVE_COVERED_TO_DAYS = 28;
 /** How long an 'alive' answer is remembered. */
 export const ALIVE_MEMO_MS = 10 * 60_000;
 /** How long a 'not alive' answer is remembered (never more than a minute). */
@@ -66,7 +78,7 @@ export const NOT_ALIVE_MEMO_MS = 60_000;
 /** The stale-archive line is logged at most this often per instance. */
 export const STALE_LOG_EVERY_MS = 10 * 60_000;
 export const STALE_ARCHIVE_MESSAGE =
-  'flight-page: the flight archive looks stale (no recent row for any of its long-running daily flights); flight pages are being served indexable';
+  'flight-page: the flight archive looks stale or incomplete (no recent row, or no row near the start of the 32-day window, for any of its long-running daily flights); flight pages are being served indexable';
 /** While the database fails, each read's error line is written at most this often per instance. */
 export const ERROR_LOG_EVERY_MS = 60_000;
 
@@ -88,6 +100,17 @@ export function archiveWindowStart(nowMs) {
  */
 export function archiveAliveSince(nowMs) {
   return addDays(new Date(nowMs).toISOString().slice(0, 10), -ARCHIVE_ALIVE_DAYS);
+}
+
+/**
+ * The service days the coverage read looks in: the start of the page's own window.
+ *
+ * @param {number} nowMs
+ * @returns {{ from: string, to: string }} 'YYYY-MM-DD', both inclusive
+ */
+export function archiveCoveredRange(nowMs) {
+  const utcToday = new Date(nowMs).toISOString().slice(0, 10);
+  return { from: addDays(utcToday, -ARCHIVE_COVERED_FROM_DAYS), to: addDays(utcToday, -ARCHIVE_COVERED_TO_DAYS) };
 }
 
 /**
@@ -148,15 +171,29 @@ export function classifyAliveAnswer(answer) {
  * @typedef {'alive' | 'not-alive' | 'doubt'} ArchiveAlive
  * @typedef {(ident: string, nowMs: number) => unknown} ArchiveRead  resolves to `{ data, error }`
  *   (or null when there is no client); may throw or reject.
- * @typedef {(nowMs: number) => unknown} ArchiveAliveRead  the same, for the archive-alive read.
+ * @typedef {(nowMs: number) => unknown} ArchiveAliveRead  the same, for the archive-alive reads.
  */
+
+/**
+ * The archive is alive only when both of its reads say so; one clean "no row" says it is not;
+ * anything else is doubt.
+ *
+ * @param {ArchiveAlive} recent
+ * @param {ArchiveAlive} covered
+ * @returns {ArchiveAlive}
+ */
+export function combineAlive(recent, covered) {
+  if (recent === 'not-alive' || covered === 'not-alive') return 'not-alive';
+  return recent === 'alive' && covered === 'alive' ? 'alive' : 'doubt';
+}
 
 const LATE = Symbol('late');
 
 /**
  * The check, with its memos.
  *
- * @param {{ read: ArchiveRead, readAlive?: ArchiveAliveRead, now?: () => number, timeoutMs?: number,
+ * @param {{ read: ArchiveRead, readAlive?: ArchiveAliveRead, readCovered?: ArchiveAliveRead,
+ *   now?: () => number, timeoutMs?: number,
  *   knownMs?: number, unknownMs?: number, max?: number, aliveMs?: number, notAliveMs?: number,
  *   staleLogEveryMs?: number, warn?: (message: string) => void }} options
  * @returns {{ check: (ident: string) => Promise<FlightKnown>, size: () => number, reset: () => void }}
@@ -164,6 +201,7 @@ const LATE = Symbol('late');
 export function createFlightKnownCheck({
   read,
   readAlive,
+  readCovered,
   now = () => Date.now(),
   timeoutMs = FLIGHT_KNOWN_TIMEOUT_MS,
   knownMs = KNOWN_MEMO_MS,
@@ -233,9 +271,13 @@ export function createFlightKnownCheck({
   function askAlive() {
     if (alive && now() < alive.until) return Promise.resolve(alive.verdict);
     if (aliveInFlight) return aliveInFlight;
-    if (typeof readAlive !== 'function') return Promise.resolve('doubt');
-    const asked = bounded(() => readAlive(now()), classifyAliveAnswer)
-      .then((verdict) => {
+    if (typeof readAlive !== 'function' || typeof readCovered !== 'function') return Promise.resolve('doubt');
+    const asked = Promise.all([
+      bounded(() => readAlive(now()), classifyAliveAnswer),
+      bounded(() => readCovered(now()), classifyAliveAnswer),
+    ])
+      .then(([recent, covered]) => {
+        const verdict = combineAlive(recent, covered);
         if (verdict === 'alive') alive = { verdict, until: now() + aliveMs };
         else if (verdict === 'not-alive') {
           alive = { verdict, until: now() + notAliveMs };
@@ -259,11 +301,11 @@ export function createFlightKnownCheck({
       const hit = memo.get(key);
       const remembered = hit && now() < hit.until ? hit.verdict : null;
       if (remembered === 'known') return 'known';
-      // Both reads start now, each bounded from its start, so together they take no longer than
-      // one time limit; a read already under way (another request's) finishes sooner.
+      // All three reads start now, each bounded from its start, so together they take no longer
+      // than one time limit; a read already under way (another request's) finishes sooner.
       const archiveAlive = askAlive();
       const own = remembered || (await askNumber(key));
-      if (own !== 'unknown') return own; // known, or doubt: never waits on the archive-alive read
+      if (own !== 'unknown') return own; // known, or doubt: never waits on the archive-alive reads
       return (await archiveAlive) === 'alive' ? 'unknown' : 'doubt';
     },
     size: () => memo.size,

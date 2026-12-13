@@ -12,6 +12,7 @@ import {
   ARCHIVE_WITNESS_FLIGHTS,
   ERROR_LOG_EVERY_MS,
   FLIGHT_KNOWN_MEMO_MAX,
+  archiveCoveredRange,
   createLogLimiter,
   FLIGHT_KNOWN_TIMEOUT_MS,
   KNOWN_MEMO_MS,
@@ -118,17 +119,17 @@ describe('createFlightKnownCheck', () => {
   it('asks the reader with the number and the time, and says what it found', async () => {
     const read = vi.fn(empty);
     const readAlive = vi.fn(alive);
-    const check = createFlightKnownCheck({ read, readAlive, now });
+    const check = createFlightKnownCheck({ read, readAlive, readCovered: alive, now });
     expect(await check.check('UA9999')).toBe('unknown');
     expect(read).toHaveBeenCalledWith('UA9999', NOW);
     expect(readAlive).toHaveBeenCalledWith(NOW);
-    const known = createFlightKnownCheck({ read: oneRow, readAlive: alive, now });
+    const known = createFlightKnownCheck({ read: oneRow, readAlive: alive, readCovered: alive, now });
     expect(await known.check('UA929')).toBe('known');
   });
 
   it('remembers "unknown" for UNKNOWN_MEMO_MS, then asks again', async () => {
     const read = vi.fn(empty);
-    const check = createFlightKnownCheck({ read, readAlive: alive, now });
+    const check = createFlightKnownCheck({ read, readAlive: alive, readCovered: alive, now });
     expect(await check.check('UA9999')).toBe('unknown');
     clock += UNKNOWN_MEMO_MS - 1;
     expect(await check.check('UA9999')).toBe('unknown');
@@ -141,7 +142,7 @@ describe('createFlightKnownCheck', () => {
 
   it('remembers "known" for KNOWN_MEMO_MS, then asks again', async () => {
     const read = vi.fn(oneRow);
-    const check = createFlightKnownCheck({ read, readAlive: alive, now });
+    const check = createFlightKnownCheck({ read, readAlive: alive, readCovered: alive, now });
     expect(await check.check('UA929')).toBe('known');
     clock += KNOWN_MEMO_MS - 1;
     expect(await check.check('UA929')).toBe('known');
@@ -171,7 +172,7 @@ describe('createFlightKnownCheck', () => {
     ];
     for (const answer of answers) {
       const read = vi.fn(answer);
-      const check = createFlightKnownCheck({ read, readAlive: alive, now });
+      const check = createFlightKnownCheck({ read, readAlive: alive, readCovered: alive, now });
       expect(await check.check('UA9999')).toBe('doubt');
       expect(await check.check('UA9999')).toBe('doubt');
       expect(read).toHaveBeenCalledTimes(2);
@@ -186,7 +187,7 @@ describe('createFlightKnownCheck', () => {
     vi.useFakeTimers();
     const slow = deferred();
     const read = vi.fn(() => slow.promise);
-    const check = createFlightKnownCheck({ read, readAlive: alive, now, timeoutMs: FLIGHT_KNOWN_TIMEOUT_MS });
+    const check = createFlightKnownCheck({ read, readAlive: alive, readCovered: alive, now, timeoutMs: FLIGHT_KNOWN_TIMEOUT_MS });
     const pending = check.check('UA9999');
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
     let settled = false;
@@ -204,7 +205,7 @@ describe('createFlightKnownCheck', () => {
 
   it('a read inside the time limit leaves no timer behind', async () => {
     vi.useFakeTimers();
-    const check = createFlightKnownCheck({ read: empty, readAlive: alive, now });
+    const check = createFlightKnownCheck({ read: empty, readAlive: alive, readCovered: alive, now });
     expect(await check.check('UA9999')).toBe('unknown');
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -212,7 +213,7 @@ describe('createFlightKnownCheck', () => {
   it('concurrent asks for one number share one read', async () => {
     const answer = deferred();
     const read = vi.fn(() => answer.promise);
-    const check = createFlightKnownCheck({ read, readAlive: alive, now });
+    const check = createFlightKnownCheck({ read, readAlive: alive, readCovered: alive, now });
     const asks = [check.check('UA9999'), check.check('UA9999'), check.check('UA9999')];
     answer.resolve({ data: [], error: null });
     expect(await Promise.all(asks)).toEqual(['unknown', 'unknown', 'unknown']);
@@ -221,7 +222,7 @@ describe('createFlightKnownCheck', () => {
 
   it('is bounded: past `max` numbers the oldest is forgotten and read again', async () => {
     const read = vi.fn(empty);
-    const check = createFlightKnownCheck({ read, readAlive: alive, now, max: 3 });
+    const check = createFlightKnownCheck({ read, readAlive: alive, readCovered: alive, now, max: 3 });
     for (const ident of ['UA1', 'UA2', 'UA3']) await check.check(ident);
     expect(check.size()).toBe(3);
     await check.check('UA4');
@@ -237,7 +238,7 @@ describe('createFlightKnownCheck', () => {
   it('reset() forgets everything', async () => {
     const read = vi.fn(empty);
     const readAlive = vi.fn(alive);
-    const check = createFlightKnownCheck({ read, readAlive, now });
+    const check = createFlightKnownCheck({ read, readAlive, readCovered: alive, now });
     await check.check('UA9999');
     check.reset();
     expect(check.size()).toBe(0);
@@ -248,8 +249,8 @@ describe('createFlightKnownCheck', () => {
 
   describe('the archive must be alive for "unknown"', () => {
     it('an empty number with the archive alive is unknown; with it not alive, doubt', async () => {
-      expect(await createFlightKnownCheck({ read: empty, readAlive: alive, now }).check('UA9999')).toBe('unknown');
-      expect(await createFlightKnownCheck({ read: empty, readAlive: empty, now }).check('UA9999')).toBe('doubt');
+      expect(await createFlightKnownCheck({ read: empty, readAlive: alive, readCovered: alive, now }).check('UA9999')).toBe('unknown');
+      expect(await createFlightKnownCheck({ read: empty, readAlive: empty, readCovered: alive, now }).check('UA9999')).toBe('doubt');
     });
 
     it('a guard that errors, throws, rejects, has no client, answers the wrong shape or is missing is doubt', async () => {
@@ -262,14 +263,14 @@ describe('createFlightKnownCheck', () => {
         undefined,
       ];
       for (const readAlive of guards) {
-        expect(await createFlightKnownCheck({ read: empty, readAlive, now }).check('UA9999'), String(readAlive)).toBe('doubt');
+        expect(await createFlightKnownCheck({ read: empty, readAlive, readCovered: alive, now }).check('UA9999'), String(readAlive)).toBe('doubt');
       }
     });
 
     it('a known number never waits on the guard, which is still asked at the same time', async () => {
       vi.useFakeTimers();
       const readAlive = vi.fn(() => new Promise(() => {})); // never answers
-      const check = createFlightKnownCheck({ read: oneRow, readAlive, now });
+      const check = createFlightKnownCheck({ read: oneRow, readAlive, readCovered: alive, now });
       // No timer advanced: the answer comes from the number's own read alone.
       expect(await check.check('UA929')).toBe('known');
       expect(readAlive).toHaveBeenCalledTimes(1);
@@ -282,7 +283,7 @@ describe('createFlightKnownCheck', () => {
       vi.useFakeTimers();
       const readAlive = vi.fn(() => new Promise(() => {})); // never answers
       const read = vi.fn(() => new Promise((resolve) => setTimeout(() => resolve({ data: [], error: null }), 700)));
-      const check = createFlightKnownCheck({ read, readAlive, now });
+      const check = createFlightKnownCheck({ read, readAlive, readCovered: alive, now });
       let verdict = null;
       check.check('UA9999').then((v) => { verdict = v; });
       await vi.advanceTimersByTimeAsync(0);
@@ -296,7 +297,7 @@ describe('createFlightKnownCheck', () => {
 
     it('"alive" is remembered for ALIVE_MEMO_MS across numbers, then asked again', async () => {
       const readAlive = vi.fn(alive);
-      const check = createFlightKnownCheck({ read: empty, readAlive, now });
+      const check = createFlightKnownCheck({ read: empty, readAlive, readCovered: alive, now });
       expect(await check.check('UA9001')).toBe('unknown');
       clock += ALIVE_MEMO_MS - 1;
       expect(await check.check('UA9002')).toBe('unknown');
@@ -308,7 +309,7 @@ describe('createFlightKnownCheck', () => {
 
     it('"not alive" is remembered for NOT_ALIVE_MEMO_MS only; doubt not at all', async () => {
       const readAlive = vi.fn(empty);
-      const check = createFlightKnownCheck({ read: empty, readAlive, now });
+      const check = createFlightKnownCheck({ read: empty, readAlive, readCovered: alive, now });
       expect(await check.check('UA9001')).toBe('doubt');
       clock += NOT_ALIVE_MEMO_MS - 1;
       expect(await check.check('UA9002')).toBe('doubt');
@@ -319,7 +320,7 @@ describe('createFlightKnownCheck', () => {
       expect(readAlive).toHaveBeenCalledTimes(2);
 
       const failing = vi.fn(() => Promise.resolve({ data: null, error: { message: 'boom' } }));
-      const other = createFlightKnownCheck({ read: empty, readAlive: failing, now });
+      const other = createFlightKnownCheck({ read: empty, readAlive: failing, readCovered: alive, now });
       expect(await other.check('UA9001')).toBe('doubt');
       expect(await other.check('UA9002')).toBe('doubt');
       expect(failing).toHaveBeenCalledTimes(2);
@@ -327,7 +328,7 @@ describe('createFlightKnownCheck', () => {
 
     it('says the archive looks stale at most once per STALE_LOG_EVERY_MS, naming no flight', async () => {
       const warn = vi.fn();
-      const check = createFlightKnownCheck({ read: empty, readAlive: empty, now, warn });
+      const check = createFlightKnownCheck({ read: empty, readAlive: empty, readCovered: alive, now, warn });
       for (let i = 0; i < 5; i++) {
         await check.check(`UA${9000 + i}`);
         clock += NOT_ALIVE_MEMO_MS; // each check asks the guard again
@@ -342,9 +343,82 @@ describe('createFlightKnownCheck', () => {
       expect(warn).toHaveBeenCalledTimes(2);
       // An error is not "stale": it says nothing here (the reader logs its own failure).
       const quiet = vi.fn();
-      const erroring = createFlightKnownCheck({ read: empty, readAlive: () => Promise.resolve({ data: null, error: { message: 'x' } }), now, warn: quiet });
+      const erroring = createFlightKnownCheck({ read: empty, readAlive: () => Promise.resolve({ data: null, error: { message: "x" } }), readCovered: alive, now, warn: quiet });
       await erroring.check('UA9001');
       expect(quiet).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the archive must also cover the start of the page\'s window', () => {
+    it('the range is UTC today minus 32 to minus 28 days, the start of the number\'s own window', () => {
+      expect(archiveCoveredRange(NOW)).toEqual({ from: '2026-10-10', to: '2026-10-14' });
+      expect(archiveCoveredRange(NOW).from).toBe(archiveWindowStart(NOW));
+    });
+
+    it('a recent row without a row near the window\'s start (a refilled table, a writer back after a long gap) is not alive', async () => {
+      const readCovered = vi.fn(empty);
+      const warn = vi.fn();
+      const check = createFlightKnownCheck({ read: empty, readAlive: alive, readCovered, now, warn });
+      expect(await check.check('UA929')).toBe('doubt');
+      expect(readCovered).toHaveBeenCalledWith(NOW);
+      expect(warn).toHaveBeenCalledWith(STALE_ARCHIVE_MESSAGE);
+      // …and with both, alive.
+      expect(await createFlightKnownCheck({ read: empty, readAlive: alive, readCovered: alive, now }).check('UA929')).toBe('unknown');
+    });
+
+    it('a coverage read that errors, throws, has no client, answers the wrong shape or is missing is doubt', async () => {
+      const covers = [
+        () => Promise.resolve({ data: null, error: { message: 'boom' } }),
+        () => { throw new Error('client threw'); },
+        () => Promise.resolve(null),
+        () => Promise.resolve({ data: { rows: [] }, error: null }),
+        undefined,
+      ];
+      for (const readCovered of covers) {
+        expect(await createFlightKnownCheck({ read: empty, readAlive: alive, readCovered, now }).check('UA9999'), String(readCovered)).toBe('doubt');
+      }
+    });
+
+    it('all three reads start together and share one time limit; a known number waits on neither guard read', async () => {
+      vi.useFakeTimers();
+      const never = () => new Promise(() => {});
+      const readAlive = vi.fn(alive);
+      const readCovered = vi.fn(never);
+      const read = vi.fn(() => new Promise((resolve) => setTimeout(() => resolve({ data: [], error: null }), 700)));
+      const check = createFlightKnownCheck({ read, readAlive, readCovered, now });
+      let verdict = null;
+      check.check('UA9999').then((v) => { verdict = v; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect([read.mock.calls.length, readAlive.mock.calls.length, readCovered.mock.calls.length]).toEqual([1, 1, 1]);
+      await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
+      expect(verdict).toBe(null);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(verdict).toBe('doubt');
+      const known = createFlightKnownCheck({ read: oneRow, readAlive: never, readCovered: never, now });
+      expect(await known.check('UA929')).toBe('known'); // no timer advanced
+    });
+
+    it('is remembered exactly as the recent read: alive (both) 10 minutes, not alive 1 minute, doubt never', async () => {
+      const readAlive = vi.fn(alive);
+      const readCovered = vi.fn(alive);
+      const check = createFlightKnownCheck({ read: empty, readAlive, readCovered, now });
+      await check.check('UA9001');
+      clock += ALIVE_MEMO_MS - 1;
+      await check.check('UA9002');
+      expect([readAlive.mock.calls.length, readCovered.mock.calls.length]).toEqual([1, 1]);
+      clock += 1;
+      readCovered.mockImplementation(empty); // the table is emptied and refilled
+      expect(await check.check('UA9003')).toBe('doubt');
+      clock += NOT_ALIVE_MEMO_MS - 1;
+      expect(await check.check('UA9004')).toBe('doubt');
+      expect([readAlive.mock.calls.length, readCovered.mock.calls.length]).toEqual([2, 2]);
+      clock += 1;
+      readCovered.mockImplementation(() => Promise.resolve({ data: null, error: { message: 'boom' } }));
+      expect(await check.check('UA9005')).toBe('doubt');
+      expect(await check.check('UA9006')).toBe('doubt');
+      expect([readAlive.mock.calls.length, readCovered.mock.calls.length]).toEqual([4, 4]);
+      readCovered.mockImplementation(alive);
+      expect(await check.check('UA9007')).toBe('unknown');
     });
   });
 });

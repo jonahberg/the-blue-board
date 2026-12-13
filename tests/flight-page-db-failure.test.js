@@ -97,10 +97,11 @@ const FAKE_SHELL = `<!doctype html><html><head><title>Look up a United flight | 
 <h1 class="font-mono" data-fp-title>Find a United flight</h1></div></body></html>`;
 
 const NOW_MS = Date.parse('2026-11-11T23:45:00Z');
-/** A real flight (UA929 today), and a listed long-running flight today. */
+/** A real flight (UA929 today), and a listed long-running flight today and near the window's start. */
 const HEALTHY_ROWS = [
   { flight_no: 'UA929', service_date: '2026-11-11' },
   { flight_no: 'UA1', service_date: '2026-11-11' },
+  { flight_no: 'UA1', service_date: '2026-10-12' },
 ];
 
 let ip = 0;
@@ -172,11 +173,12 @@ describe('a healthy database, through the real client', () => {
     const madeUp = await visit('UA9999');
     expect(robots(madeUp.body)).toBe('noindex, follow');
     const kinds = net.requests.map((r) => r.kind).sort();
-    expect(kinds).toEqual(['number', 'number', 'recent']);
-    const recent = net.requests.find((r) => r.kind === 'recent').url;
-    expect(recent).toContain('flight_no=in.(UA1,UA2,');
-    expect(recent).toContain('service_date=gte.2026-11-09');
-    expect(recent).toContain('limit=1');
+    expect(kinds).toEqual(['covered', 'number', 'number', 'recent']);
+    const covered = net.requests.find((r) => r.kind === 'covered').url;
+    expect(covered).toContain('flight_no=in.(UA1,UA2,');
+    expect(covered).toContain('service_date=gte.2026-10-10');
+    expect(covered).toContain('service_date=lte.2026-10-14');
+    expect(covered).toContain('limit=1');
   });
 });
 
@@ -199,7 +201,7 @@ describe('a failing database, through the real client', () => {
       }
       const counts = {};
       for (const r of net.requests) counts[r.kind] = (counts[r.kind] || 0) + 1;
-      expect(counts).toEqual({ number: 2, recent: 2 });
+      expect(counts).toEqual({ number: 2, recent: 2, covered: 2 });
       const lines = errors.mock.calls.map((args) => args.join(' '));
       expect(lines.length).toBeGreaterThan(0);
       for (const line of lines) {

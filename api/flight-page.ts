@@ -9,13 +9,13 @@
 // It calls no provider: the head is built from the ident alone, and the live content is filled in
 // the browser from /api/flight. So a page always renders, and the CDN can keep it for an hour.
 //
-// Two one-row reads of our own database, together (src/lib/flight-known.js): whether the archive has
-// any row of the number in the page's window, and whether the archive is still being written. With
-// no row and a live archive, the page can only say "we don't have this flight", so it is sent as
-// the same page with `noindex, follow` and kept briefly. Any doubt (no client, an error, a slow
-// answer, an archive that looks stale) serves the page as before. A page for one leg
-// (?from=…&to=…&date=…) is served as before without either read: /api/flight also looks for a named
-// leg on the boards.
+// Three one-row reads of our own database, together (src/lib/flight-known.js): whether the archive
+// has any row of the number in the page's window, whether the archive is still being written, and
+// whether it covers the start of that window. With no row and a live, covering archive, the page
+// can only say "we don't have this flight", so it is sent as the same page with `noindex, follow`
+// and kept briefly. Any doubt (no client, an error, a slow answer, an archive that looks stale or
+// incomplete) serves the page as before. A page for one leg (?from=…&to=…&date=…) is served as
+// before without any of the reads: /api/flight also looks for a named leg on the boards.
 //
 // The shell is found in three tiers:
 //   1. dist/flight.html from this function's own bundle (vercel.json `includeFiles`; the static
@@ -43,6 +43,7 @@ import {
   ARCHIVE_WITNESS_FLIGHTS,
   FLIGHT_KNOWN_TIMEOUT_MS,
   archiveAliveSince,
+  archiveCoveredRange,
   archiveWindowStart,
   createFlightKnownCheck,
   createLogLimiter,
@@ -72,6 +73,7 @@ let shellFetchFailedAt = 0;
 const errorLog = {
   number: createLogLimiter({ log: (line) => console.error(line) }),
   recent: createLogLimiter({ log: (line) => console.error(line) }),
+  covered: createLogLimiter({ log: (line) => console.error(line) }),
 };
 
 /**
@@ -96,30 +98,37 @@ async function readArchiveRow(ident: string, nowMs: number) {
 }
 
 /**
- * Whether the archive is still being written: one recent row for any of a fixed list of
- * long-running daily flights (src/lib/flight-known.js). The primary key serves it: one short range
- * per listed number, stopping at the first row. Null without settings.
+ * One row for any of a fixed list of long-running daily flights (src/lib/flight-known.js) dated
+ * `from` through `to`. The primary key serves it: one short range per listed number, stopping at
+ * the first row. Null without settings.
  */
-async function readArchiveAlive(nowMs: number) {
+async function readListedRow(from: string, to: string | null) {
   const supabase = await getSupabaseAdmin();
   if (!supabase) return null;
-  const answer = await boundedQuery<any>(
-    supabase
-      .from('flight_history')
-      .select('service_date')
-      .in('flight_no', ARCHIVE_WITNESS_FLIGHTS)
-      .gte('service_date', archiveAliveSince(nowMs))
-      .limit(1)
-      .retry(false),
-    FLIGHT_KNOWN_TIMEOUT_MS,
-  );
+  let query = supabase.from('flight_history').select('service_date').in('flight_no', ARCHIVE_WITNESS_FLIGHTS).gte('service_date', from);
+  if (to) query = query.lte('service_date', to);
+  return boundedQuery<any>(query.limit(1).retry(false), FLIGHT_KNOWN_TIMEOUT_MS);
+}
+
+/** Whether the archive is still being written: a listed row since UTC today minus two days. */
+async function readArchiveAlive(nowMs: number) {
+  const answer = await readListedRow(archiveAliveSince(nowMs), null);
   if (answer?.error) errorLog.recent.write(`flight-page: archive-alive check failed (${answer.error.message}); served indexable`);
+  return answer;
+}
+
+/** Whether the archive covers the page's window: a listed row near its start. */
+async function readArchiveCovered(nowMs: number) {
+  const { from, to } = archiveCoveredRange(nowMs);
+  const answer = await readListedRow(from, to);
+  if (answer?.error) errorLog.covered.write(`flight-page: archive-coverage check failed (${answer.error.message}); served indexable`);
   return answer;
 }
 
 const flightKnown = createFlightKnownCheck({
   read: readArchiveRow,
   readAlive: readArchiveAlive,
+  readCovered: readArchiveCovered,
   warn: (message) => console.warn(message),
 });
 

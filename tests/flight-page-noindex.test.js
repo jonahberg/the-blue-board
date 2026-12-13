@@ -46,10 +46,10 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 // Supabase, faked at its one seam: every table and method is recorded; writes throw.
-// `witness` rows stand for the long-running daily flights the archive-alive read asks about; `guard`
-// breaks only that read ('error' | 'hang' | 'null' | 'object'); `numberDelayMs` slows only a
-// number's own read.
-const db = vi.hoisted(() => ({ history: [], witness: [], snapshots: new Map(), calls: [], errors: {}, data: undefined, hang: false, throwOnFrom: false, guard: undefined, numberDelayMs: 0 }));
+// `witness` rows stand for the long-running daily flights the archive-alive reads ask about; `guard`
+// breaks only the recent-row read and `covered` only the window-start read ('error' | 'hang' |
+// 'null' | 'object'); `numberDelayMs` slows only a number's own read.
+const db = vi.hoisted(() => ({ history: [], witness: [], snapshots: new Map(), calls: [], errors: {}, data: undefined, hang: false, throwOnFrom: false, guard: undefined, covered: undefined, numberDelayMs: 0 }));
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     from(table) {
@@ -57,11 +57,13 @@ vi.mock('@supabase/supabase-js', () => ({
       const call = { table, methods: [], filters: {} };
       db.calls.push(call);
       const answer = () => {
-        const isGuard = Array.isArray(call.filters['in:flight_no']);
-        if (isGuard && db.guard === 'hang') return new Promise(() => {});
-        if (isGuard && db.guard === 'error') return Promise.resolve({ data: null, error: { code: 'XX000', message: 'guard failed' } });
-        if (isGuard && db.guard === 'null') return Promise.resolve({ data: null, error: null });
-        if (isGuard && db.guard === 'object') return Promise.resolve({ data: { rows: [] }, error: null });
+        const isListed = Array.isArray(call.filters['in:flight_no']);
+        const isGuard = isListed && call.filters['<=service_date'] === undefined;
+        const mode = isGuard ? db.guard : isListed ? db.covered : undefined;
+        if (mode === 'hang') return new Promise(() => {});
+        if (mode === 'error') return Promise.resolve({ data: null, error: { code: 'XX000', message: isGuard ? 'guard failed' : 'coverage failed' } });
+        if (mode === 'null') return Promise.resolve({ data: null, error: null });
+        if (mode === 'object') return Promise.resolve({ data: { rows: [] }, error: null });
         if (db.hang && table === 'flight_history') return new Promise(() => {});
         if (db.errors[table]) return Promise.resolve({ data: null, error: db.errors[table] });
         if (db.data !== undefined && table === 'flight_history') return Promise.resolve({ data: db.data, error: null });
@@ -71,9 +73,10 @@ vi.mock('@supabase/supabase-js', () => ({
             (f.flight_no === undefined || r.flight_no === f.flight_no)
             && (f['in:flight_no'] === undefined || f['in:flight_no'].includes(r.flight_no))
             && (f.registration === undefined || r.registration === f.registration)
-            && (f['>=service_date'] === undefined || r.service_date >= f['>=service_date']));
+            && (f['>=service_date'] === undefined || r.service_date >= f['>=service_date'])
+            && (f['<=service_date'] === undefined || r.service_date <= f['<=service_date']));
           const result = { data: rows.slice(0, call.limit ?? rows.length), error: null };
-          if (!isGuard && db.numberDelayMs) return new Promise((resolve) => setTimeout(() => resolve(result), db.numberDelayMs));
+          if (!isListed && db.numberDelayMs) return new Promise((resolve) => setTimeout(() => resolve(result), db.numberDelayMs));
           return Promise.resolve(result);
         }
         if (table === 'schedule_snapshots') {
@@ -87,6 +90,7 @@ vi.mock('@supabase/supabase-js', () => ({
         eq(col, val) { call.methods.push('eq'); call.filters[col] = val; return builder; },
         gt(col, val) { call.methods.push('gt'); call.filters[`>${col}`] = val; return builder; },
         gte(col, val) { call.methods.push('gte'); call.filters[`>=${col}`] = val; return builder; },
+        lte(col, val) { call.methods.push('lte'); call.filters[`<=${col}`] = val; return builder; },
         retry(enabled) { call.methods.push('retry'); call.retry = enabled; return builder; },
         in(col, vals) { call.methods.push('in'); call.filters[`in:${col}`] = [...vals]; return builder; },
         order() { call.methods.push('order'); return builder; },
@@ -160,12 +164,16 @@ const call = async (query, overrides = {}) => {
   return { statusCode: res.statusCode, headers: res.headers, body: res.body };
 };
 const robots = (html) => (String(html).match(/<meta name="robots" content="([^"]*)"/) || [])[1];
-/** This function's reads of one number's archive rows (not the archive-alive read). */
+/** This function's reads of one number's archive rows (not the archive-alive reads). */
 const archiveReads = () => db.calls.filter((c) => c.table === 'flight_history' && !c.filters['in:flight_no']);
-/** The archive-alive reads. */
-const guardReads = () => db.calls.filter((c) => c.table === 'flight_history' && c.filters['in:flight_no']);
+/** The archive-alive recent-row reads. */
+const guardReads = () => db.calls.filter((c) => c.table === 'flight_history' && c.filters['in:flight_no'] && c.filters['<=service_date'] === undefined);
+/** The archive-alive window-start reads. */
+const coveredReads = () => db.calls.filter((c) => c.table === 'flight_history' && c.filters['in:flight_no'] && c.filters['<=service_date'] !== undefined);
 /** A row for one of the long-running daily flights, dated `date`. */
 const witnessRow = (date) => ({ flight_no: ARCHIVE_WITNESS_FLIGHTS?.[0], service_date: date, origin: 'SFO', dest: 'SIN' });
+/** A healthy archive: a listed flight has a row today and one near the start of the 32-day window. */
+const aliveRows = () => [witnessRow('2026-11-11'), witnessRow('2026-10-12')];
 
 /** What the live handler (dfacb592) sends for a well-formed number: the shell with its head, an hour of CDN. */
 function livePage(ident, leg = null, method = 'GET') {
@@ -199,8 +207,9 @@ beforeEach(() => {
   shellState.fake = true;
   shellState.html = FAKE_SHELL;
   db.history = [];
-  // The archive is alive unless a test says otherwise: one listed flight has a row today (UTC).
-  db.witness = [witnessRow('2026-11-11')];
+  // The archive is alive unless a test says otherwise: one listed flight has a row today (UTC) and
+  // one near the start of the page's 32-day window.
+  db.witness = aliveRows();
   db.snapshots.clear();
   db.calls.length = 0;
   db.errors = {};
@@ -208,6 +217,7 @@ beforeEach(() => {
   db.hang = false;
   db.throwOnFrom = false;
   db.guard = undefined;
+  db.covered = undefined;
   db.numberDelayMs = 0;
   sightings.map = new Map();
   __resetFlightPageForTests();
@@ -218,7 +228,7 @@ afterEach(() => {
   // Nothing is ever fetched, and only reads of our own table are made.
   expect(net.calls).toEqual([]);
   for (const c of db.calls) {
-    expect(c.methods.every((m) => ['select', 'eq', 'gt', 'gte', 'in', 'order', 'limit', 'retry', 'abortSignal'].includes(m)), `${c.table}: ${c.methods}`).toBe(true);
+    expect(c.methods.every((m) => ['select', 'eq', 'gt', 'gte', 'lte', 'in', 'order', 'limit', 'retry', 'abortSignal'].includes(m)), `${c.table}: ${c.methods}`).toBe(true);
   }
   vi.useRealTimers();
   vi.unstubAllEnvs();
@@ -244,9 +254,9 @@ describe('a made-up flight number', () => {
     expect(PAGE_CACHE_CONTROL).toBe('public, max-age=0, s-maxage=3600, stale-while-revalidate=86400');
   });
 
-  it('reads one row of the archive for that number, from the page\'s own first day, plus the one archive-alive row, and nothing else; neither read is retried', async () => {
+  it('reads one row of the archive for that number, from the page\'s own first day, plus the two archive-alive rows, and nothing else; none of the reads is retried', async () => {
     await call({ ident: 'UA9999' });
-    expect(db.calls).toHaveLength(2);
+    expect(db.calls).toHaveLength(3);
     const [read] = archiveReads();
     expect(read.table).toBe('flight_history');
     expect(read.cols).toBe('service_date');
@@ -259,6 +269,12 @@ describe('a made-up flight number', () => {
     expect(guard.filters).toEqual({ 'in:flight_no': [...ARCHIVE_WITNESS_FLIGHTS], '>=service_date': '2026-11-09' });
     expect(guard.limit).toBe(1);
     expect(guard.methods).toEqual(['select', 'in', 'gte', 'limit', 'retry', 'abortSignal']);
+    const [covered] = coveredReads();
+    expect(covered.table).toBe('flight_history');
+    expect(covered.cols).toBe('service_date');
+    expect(covered.filters).toEqual({ 'in:flight_no': [...ARCHIVE_WITNESS_FLIGHTS], '>=service_date': '2026-10-10', '<=service_date': '2026-10-14' });
+    expect(covered.limit).toBe(1);
+    expect(covered.methods).toEqual(['select', 'in', 'gte', 'lte', 'limit', 'retry', 'abortSignal']);
     for (const c of db.calls) expect(c.retry, c.table).toBe(false);
   });
 
@@ -415,7 +431,7 @@ describe('noindex also needs the archive to be alive', () => {
     expect(guardReads()).toHaveLength(1);
     // A row exactly two days back still counts.
     __resetFlightPageForTests();
-    db.witness = [witnessRow('2026-11-09')];
+    db.witness = [witnessRow('2026-11-09'), witnessRow('2026-10-12')];
     expect(robots((await call({ ident: 'UA9998' })).body)).toBe('noindex, follow');
   });
 
@@ -493,7 +509,7 @@ describe('noindex also needs the archive to be alive', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(await call({ ident: 'UA9003' })).toEqual(livePage('UA9003'));
     expect(guardReads()).toHaveLength(2);
-    db.witness = [witnessRow('2026-11-11')]; // …and starts again
+    db.witness = aliveRows(); // …and starts again
     vi.setSystemTime(NOW_MS + ALIVE_MEMO_MS + NOT_ALIVE_MEMO_MS - 1);
     expect(await call({ ident: 'UA9004' })).toEqual(livePage('UA9004'));
     expect(guardReads()).toHaveLength(2);
@@ -519,6 +535,54 @@ describe('noindex also needs the archive to be alive', () => {
   });
 });
 
+describe('noindex also needs the archive to cover the start of the page\'s window', () => {
+  it('E6: a writer back after a long gap (one fresh listed row, a real number\'s last row 40 days old): indexable, though the page itself says it has nothing', async () => {
+    db.witness = [witnessRow('2026-11-11')];
+    db.history = historyRows(['2026-10-02']); // UA929, 40 days back
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect((await pageSays('UA929')).says).toBe('unknown');
+    expect(await call({ ident: 'UA929' })).toEqual(livePage('UA929'));
+    expect(coveredReads()).toHaveLength(1);
+  });
+
+  it('a table emptied and refilled an hour ago (listed rows only from today on): every number is the live page', async () => {
+    db.witness = [witnessRow('2026-11-11'), witnessRow('2026-11-12')];
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const ident of ['UA9999', 'UA929']) expect(await call({ ident })).toEqual(livePage(ident));
+  });
+
+  it('a healthy archive (listed rows today and near the window\'s start): a made-up number is noindex', async () => {
+    expect(robots((await call({ ident: 'UA9999' })).body)).toBe('noindex, follow');
+    expect([guardReads().length, coveredReads().length]).toEqual([1, 1]);
+  });
+
+  for (const mode of ['error', 'null', 'object']) {
+    it(`a coverage read that ${mode === 'error' ? 'errors' : `answers ${mode} instead of rows`}: the live page, asked again next time`, async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      db.covered = mode;
+      expect(await call({ ident: 'UA9999' })).toEqual(livePage('UA9999'));
+      expect(await call({ ident: 'UA9999', utm_source: 'x' })).toEqual(livePage('UA9999'));
+      expect(coveredReads()).toHaveLength(2);
+      db.covered = undefined;
+      expect(robots((await call({ ident: 'UA9999' })).body)).toBe('noindex, follow');
+    });
+  }
+
+  it('a coverage read that hangs: the live page at the 800 ms limit; a known number never waits on it', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW_MS });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.covered = 'hang';
+    let res = null;
+    call({ ident: 'UA9999' }).then((r) => { res = r; });
+    await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
+    expect(res).toBe(null);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(res).toEqual(livePage('UA9999'));
+    db.history = historyRows(['2026-11-11']);
+    expect(await call({ ident: 'UA929' })).toEqual(livePage('UA929')); // no timer advanced
+  });
+});
+
 describe('error lines while the database fails', () => {
   it('the first line per read, then at most one per read per minute with a count of the dropped ones; none names the visitor', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -530,12 +594,13 @@ describe('error lines while the database fails', () => {
     };
     for (let i = 0; i < 5; i++) expect((await visit(`UA${9001 + i}`, NOW_MS + i * 10_000)).statusCode).toBe(200);
     const lines = () => errors.mock.calls.map((args) => args.join(' '));
-    expect(lines()).toHaveLength(2); // one per read: the number's and the archive-alive one
+    expect(lines()).toHaveLength(3); // one per read: the number's, the recent row's, the window start's
     expect(lines().filter((l) => /archive check failed for UA9001 /.test(l))).toHaveLength(1);
     expect(lines().filter((l) => /archive-alive check failed/.test(l))).toHaveLength(1);
+    expect(lines().filter((l) => /archive-coverage check failed/.test(l))).toHaveLength(1);
     await visit('UA9100', NOW_MS + 60_000);
-    expect(lines()).toHaveLength(4);
-    expect(lines().slice(2).every((l) => /\(4 more like it not logged\)$/.test(l))).toBe(true);
+    expect(lines()).toHaveLength(6);
+    expect(lines().slice(3).every((l) => /\(4 more like it not logged\)$/.test(l))).toBe(true);
     for (const line of lines()) {
       expect(line).toMatch(/internal error/);
       expect(line).not.toMatch(/203\.0\.113\.77|visitor-tracking-tag|utm_source/);
