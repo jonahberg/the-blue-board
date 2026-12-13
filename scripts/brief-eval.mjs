@@ -19,8 +19,8 @@
 // end_turn response, so both go through readBriefResponse() exactly as the cron's model call does.
 // --requests and --check never call the network, whatever the environment holds.
 //
-// With AI_GATEWAY_API_KEY set (AI_GATEWAY_BASE_URL and BRIEF_MODEL_ID are honoured as in production),
-// each fixture makes ONE model call: the exact request the cron sends (api/_brief-model.ts and
+// With ANTHROPIC_API_KEY set (BRIEF_MODEL_ID is honoured as in production), each fixture makes ONE
+// call to the Claude API: the exact request the cron sends (api/_brief-model.ts and
 // src/lib/brief-prompt.js), then the production verifier. Without a key it prints the template
 // briefs. Run it with Bun: it imports the TypeScript model module directly.
 //
@@ -57,7 +57,7 @@ const asJson = flags.has('--json');
 const showFacts = flags.has('--facts');
 const requestsOnly = flags.has('--requests');
 // The offline modes never call the model, even with a key in the environment (Bun loads .env).
-const useModel = Boolean(process.env.AI_GATEWAY_API_KEY) && !flags.has('--templates') && !requestsOnly && !checkArgs;
+const useModel = Boolean(String(process.env.ANTHROPIC_API_KEY ?? '').trim()) && !flags.has('--templates') && !requestsOnly && !checkArgs;
 
 function loadFixtures() {
   const files = readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.json')).sort();
@@ -132,8 +132,8 @@ if (useModel) {
 
 if (!asJson) {
   console.log(`Ops brief eval: ${fixtures.length} fixture(s). ${useModel
-    ? `Model ${modelId} via ${process.env.AI_GATEWAY_BASE_URL || 'https://ai-gateway.vercel.sh'} (one call per fixture).`
-    : 'No model calls (AI_GATEWAY_API_KEY unset or --templates): template briefs only.'}`);
+    ? `Model ${modelId} via the Claude API (one call per fixture).`
+    : 'No model calls (ANTHROPIC_API_KEY unset or --templates): template briefs only.'}`);
   console.log(`System prompt: ${BRIEF_SYSTEM_PROMPT.length} chars.\n`);
 }
 

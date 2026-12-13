@@ -31,13 +31,13 @@ beforeEach(() => {
   mocks.getSupabaseAdmin.mockResolvedValue(db.client);
   mocks.collectRadioFacts.mockClear();
   mocks.fetchAirportStatus.mockClear();
-  process.env.AI_GATEWAY_API_KEY = 'k';
+  process.env.ANTHROPIC_API_KEY = 'k';
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => { throw new Error(`unexpected fetch ${url}`); });
 });
 afterEach(() => {
   vi.restoreAllMocks();
   delete process.env.ENHANCED_RADAR_ENABLED;
-  delete process.env.AI_GATEWAY_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
 });
 
 describe('Enhanced Radar switch', () => {
