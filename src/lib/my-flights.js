@@ -372,9 +372,10 @@ function reconcileImpl(td, liveFlight, nowMs) {
  * code, and is now filled from the flight's own data. Only from a payload that agrees with the end
  * that is known, though: one flight number flies several legs a day (UA1872 MCO→IAH→MSP), and
  * "IAH→?" must not become IAH→IAH from the first leg. A diverted payload's destination is where the
- * aircraft went, not the route, so it fills no "?" destination. Until it is filled, a "?" end comes
- * back as "?", exactly as it always did. An empty end, and a watch saved with no route at all, are
- * filled from the answer as before.
+ * aircraft went, not the route, so it fills no "?" destination, and "?→?" is filled only from an
+ * answer that is not diverted. Until it is filled, a "?" end comes back as "?", exactly as it
+ * always did. An empty end, and a watch saved with no route at all, are filled from the answer as
+ * before.
  *
  * @param {string|null|undefined} watchedRoute  e.g. 'ORD→DEN'.
  * @param {Object|null|undefined} td
@@ -394,7 +395,10 @@ export function resolveMyFlightRoute(watchedRoute, td) {
   // that is not filled comes back exactly as before: "?" stays "?", so everything that reads the
   // route (the explanation's other-leg check, the risk airports, the inbound search) sees what it
   // always saw.
-  const origCode = rawOrigin === '?' ? (agrees && tdOrigin) || '?' : rawOrigin || tdOrigin;
+  // "?→?" knows no end to check an answer against, so a diverted answer (which names where the
+  // aircraft went) fills neither end and the card stays "?→?", as on the live site.
+  const bothUnknown = rawOrigin === '?' && rawDest === '?';
+  const origCode = rawOrigin === '?' ? (agrees && !(bothUnknown && diverted) && tdOrigin) || '?' : rawOrigin || tdOrigin;
   const destCode = rawDest === '?' ? (agrees && !diverted && tdDest) || '?' : rawDest || tdDest;
   const known = (code) => Boolean(code) && code !== '?';
   const route = known(origCode) && known(destCode) ? `${origCode}→${destCode}` : String(watchedRoute || '');

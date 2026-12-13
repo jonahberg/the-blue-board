@@ -242,6 +242,11 @@ describe('resolveMyFlightRoute', () => {
       expect(resolveMyFlightRoute('', diverted)).toEqual({ origCode: 'DEN', destCode: 'MKE', route: 'DEN→MKE', needsBackfill: true });
     });
 
+    it('"?→?" is filled only from an answer that is not diverted; a diverted one leaves it as it was', () => {
+      expect(resolveMyFlightRoute('?→?', { origin: { iata: 'DEN' }, destination: { iata: 'MKE' }, diverted: true })).toEqual({ origCode: '?', destCode: '?', route: '?→?', needsBackfill: false });
+      expect(resolveMyFlightRoute('?→?', denBos)).toEqual({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
+    });
+
     it('a complete saved route is left exactly as it was', () => {
       expect(resolveMyFlightRoute('ORD→DEN', denBos)).toEqual({ origCode: 'ORD', destCode: 'DEN', route: 'ORD→DEN', needsBackfill: false });
     });
