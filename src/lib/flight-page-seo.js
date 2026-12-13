@@ -19,9 +19,9 @@ import { SITE_URL } from './site.js';
 /**
  * Head copy for one flight page. Built from the ident alone, on purpose: the head never depends on
  * the data, so a page always renders, and the live status reaches a link preview through the card
- * image (/flight/:ident/card.png), which is built from the data. (The HTML function asks one thing
- * of the archive, whether the number has any row at all, and only to choose the robots value:
- * src/lib/flight-known.js.)
+ * image (/flight/:ident/card.png), which is built from the data. (The HTML function asks the
+ * archive two things, whether the number has any row at all and whether the archive is still being
+ * written, and only to choose the robots value: src/lib/flight-known.js.)
  *
  * @param {string} ident  canonical, e.g. "UA929".
  * @param {{from: string, to: string, date: string} | null} [leg]  the leg the address names: its
