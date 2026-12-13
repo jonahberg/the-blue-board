@@ -398,9 +398,9 @@ export function computeMetrics(
   // (which had equalled a cancellation). Split into an exclusive 30–60m bucket (×1) and
   // the 60m+ bucket (×2).
   const delayed30to60 = Math.max(0, index.delayed30 - index.delayed60);
-  // Dec 2026: per 100 flights due so far on the boards in the index (never fewer than
-  // IROPS_DIVISOR_FLOOR, nor than those boards' rows), not per 100 of the whole day's rows; at the
-  // end of a day the two are the same.
+  // Dec 2026: per 100 flights due so far on the boards in the index (never fewer than the smaller of
+  // IROPS_DIVISOR_FLOOR and those boards' rows), not per 100 of the whole day's rows; at the end of a
+  // day the two are the same.
   const divisor = iropsDivisor(index.due, index.rows);
   const score = divisor > 0
     ? ((index.cancellations * 3 + index.delayed60 * 2 + delayed30to60 + index.diversions * 2) / divisor * 100)

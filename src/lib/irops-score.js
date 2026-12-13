@@ -74,13 +74,13 @@ export const IROPS_SIGNIFICANT_AT = 40;
 //
 // The floor: at the start of a day only a handful of flights are due, and a few late ones
 // would swing the label (three flights an hour late among five due would read 120). So the divisor
-// is never fewer than this many flights, or than every row on the boards when they hold fewer. At
-// 200, one cancellation moves the index 1.5 points.
+// is never fewer than the smaller of this many flights and every row on the counted boards. At 200,
+// one cancellation moves the index 1.5 points.
 export const IROPS_DIVISOR_FLOOR = 200;
 
 /**
- * What the index divides by: the flights due so far, never fewer than IROPS_DIVISOR_FLOOR (or than
- * every row, when the boards hold fewer).
+ * What the index divides by: the flights due so far, never fewer than the smaller of
+ * IROPS_DIVISOR_FLOOR and every row on the counted boards.
  * @param {number} dueFlights
  * @param {number} totalFlights  every row on the boards
  */

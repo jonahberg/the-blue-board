@@ -43,10 +43,10 @@ const SCORE_TONE: Record<string, string> = {
 // The cancellation sentence comes from cancellation-display.js: the Canceled figure and the score
 // both count confirmed cancellations only. Since Dec 2026 the server divides by the flights due so
 // far, counting nothing before its scheduled time (a cancellation known early included), never fewer
-// than IROPS_DIVISOR_FLOOR or than every row on the counted boards, and leaves out a hub still on its previous day's board
-// once another hub's day began more than 12 h after it (the coverage line names it). The client
-// fallback still divides by every row on the today departure boards it has loaded, due or not
-// (irops-client.js), and its words say so.
+// than the smaller of IROPS_DIVISOR_FLOOR and every row on the counted boards, and leaves out a hub
+// still on its previous day's board once another hub's day began more than 12 h after it (a line
+// under the coverage line names it). The client fallback still divides by every row on the today
+// departure boards it has loaded, due or not (irops-client.js), and its words say so.
 const SERVER_TOOLTIP = `Network-wide severity across United's hubs, weighting cancellations (×3), diversions (×2), 60min+ delays (×2) and 30–60min delays (×1) — including flights held past schedule — per 100 flights due so far (a flight counts once its scheduled departure time has come, a canceled one too; while fewer than ${IROPS_DIVISOR_FLOOR} are due, per ${IROPS_DIVISOR_FLOOR}, or per every flight on the counted boards if they hold fewer): ${IROPS_BANDS_TEXT}. A hub still on its previous day's board is left out once another hub's day began more than 12 hours after it; the line below names it. ${IROPS_CANCELLATION_TOOLTIP}`;
 
 const CLIENT_TOOLTIP = `Estimated from today's departure boards loaded in your session (server IROPS feed unavailable). Severity weights cancellations (×3), diversions (×2), 60min+ delays (×2) and 30–60min delays (×1) per 100 flights scheduled today on those boards, due or not: ${IROPS_BANDS_TEXT}. ${IROPS_CANCELLATION_TOOLTIP}`;

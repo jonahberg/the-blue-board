@@ -143,9 +143,8 @@ previous evening, at a time when the numerator was still inflated (held flights 
 limit, unconfirmed cancellations weighted ×3). The inflation has since been fixed (F073b, the
 board-clock rule for held flights, the seen-flying override). Two guards answer the rest:
 
-- **The floor.** The divisor is never fewer than 200 flights (`IROPS_DIVISOR_FLOOR`), or than every
-  row on the boards in the index when they hold fewer, so a handful of early flights cannot swing the
-  label.
+- **The floor.** The divisor is never fewer than the smaller of 200 flights (`IROPS_DIVISOR_FLOOR`)
+  and every row on the boards in the index, so a handful of early flights cannot swing the label.
 - **Previous-day boards are left out.** From local midnight until its 6 AM rollover a hub's board is
   its previous day's, every flight on it due. Once another hub's board began more than 12 hours after
   it (`iropsHubsLeftOut`), such a board is left out of the index, so a finished evening at one hub
