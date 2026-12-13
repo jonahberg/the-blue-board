@@ -295,7 +295,8 @@ const LEVEL_PRESENTATION = {
  * @param {Record<string,number>} [opts.hubOtps]  on-time % per hub, keyed by hub code.
  * @param {object} [opts.faaIndex]  faaDelayIndex ({ code: airportEntry }).
  * @param {string[]} [opts.hubCodes]  UA hub IATA codes whose FAA programs count.
- * @param {number|string|null} [opts.iropsScore]  IROPS severity index (0-100), null when unknown.
+ * @param {number|string|null} [opts.iropsScore]  IROPS severity index (weighted points per 100 flights due
+ *   so far; it can pass 100), null when unknown.
  * @param {Record<string,number>} [opts.hubDayOffsets]  -1 for a hub whose reading is yesterday's board.
  * @param {Record<string,number>} [opts.hubCancelRates]  hub-health.js hubCancelRates().
  * @returns {{level:'normal'|'minor'|'significant', severity:'green'|'amber'|'red', label:string,
@@ -440,7 +441,9 @@ export function deriveOpsHealth(opts = {}) {
     return { level: 'advisory', text: `Disrupted: ${text}` };
   }
   if (iropsScore !== null && iropsScoreCls(iropsScore) === 'high') {
-    return { level: 'advisory', text: `Elevated irregular ops — IROPS ${iropsScore}/100` };
+    // Dec 2026: "IROPS index 56.7", not "56.7/100": the index is points per 100 flights due so far and
+    // can pass 100, so it is not a score out of 100.
+    return { level: 'advisory', text: `Elevated irregular ops — IROPS index ${iropsScore}` };
   }
   // A delay program listed only under `programs` (the amber chip's own reading).
   const amberGdp = (opts.hubCodes || []).find((hub) => hubProgramMarker(opts.faaIndex, hub)?.label === 'Ground delay program');
@@ -455,7 +458,7 @@ export function deriveOpsHealth(opts = {}) {
     const phrase = hubTroublePhrase(hub, impaired[hub], { programs, hubOtps: opts.hubOtps, faaIndex: opts.faaIndex });
     // "Ground delay program…" → "ground delay program…"; "EWR on-time 67%" keeps its code.
     const lead = /^[A-Z][a-z]/.test(phrase) ? `${phrase[0].toLowerCase()}${phrase.slice(1)}` : phrase;
-    return { level: 'advisory', text: `Some delays: ${lead}${iropsScore !== null ? ` — IROPS ${iropsScore}/100` : ''}` };
+    return { level: 'advisory', text: `Some delays: ${lead}${iropsScore !== null ? ` — IROPS index ${iropsScore}` : ''}` };
   }
   return { level: 'advisory', text: 'Some delays' };
 }
