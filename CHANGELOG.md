@@ -4,6 +4,17 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.1] - 2026-12-12
+
+**A Schedule tab left open past a hub's midnight no longer shows yesterday's flights under today's date, and "Yesterday" is never filled with this morning's aircraft.**
+
+### Fixed
+- **Each board remembers the day it was asked for.** After a hub's midnight the Schedule tab shows its loading state and loads the new day once, instead of drawing the old board under the new date. The hub's on-time chip, the disruption card and the equipment-swap badges read only a board for their own day. On a page that is not visible the load waits until the page is shown.
+- **Search names a result's day as the dashboard names it now**, so a result found on a board loaded before midnight no longer opens the wrong day.
+- **The live-feed stand-in is used only for the hub's calendar today.** Before 6 AM during an outage of the schedule source, "Yesterday" shows a stored copy or says it could not be loaded, where it used to list this morning's aircraft under yesterday's date.
+
+Known limits: a daily flight number found on a board held from before midnight opens Yesterday's instance; a screen reader may hear "Operations status changed" once at the day change while the disruption figures are unavailable.
+
 ## [1.38.0] - 2026-12-12
 
 **The ops brief and the delay explanation call the Claude API directly, and the site now has its own daily ceiling on model spend, which the delay explanation counts against too.**
