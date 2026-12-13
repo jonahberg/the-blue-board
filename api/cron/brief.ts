@@ -36,7 +36,7 @@ import { collectBriefSources, type CollectedSources } from '../_brief-collect.js
 import { cleanupOldBriefs, insertBrief, loadLatestBrief, touchBriefChecked, type BriefRow, type LatestBriefMeta } from '../_brief-store.js';
 import { getFeatureSpendForDay, readUsdCap, recordFeatureSpend, utcDay } from '../_feature-spend.js';
 import { generateBriefWithModel, type BriefModelResult } from '../_brief-model.js';
-import { BRIEF_MIN_HUB_READINGS, buildBriefFacts, computeTone, hubReadingCount, materialKey } from '../../src/lib/brief-facts.js';
+import { BRIEF_MIN_HUB_READINGS, briefIndexBand, buildBriefFacts, computeTone, hubReadingCount, materialKey } from '../../src/lib/brief-facts.js';
 import { buildTemplateBrief } from '../../src/lib/brief-template.js';
 import { verifyBrief } from '../../src/lib/brief-verify.js';
 import { briefWorstCaseCostUsd, buildBriefRequest } from '../../src/lib/brief-prompt.js';
@@ -118,19 +118,23 @@ export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronS
   if (readings < BRIEF_MIN_HUB_READINGS) {
     return { status: 'skipped', reason: `${readings} hub on-time reading(s); ${BRIEF_MIN_HUB_READINGS} are needed`, skipped: collection.skipped, errors: collected.errors };
   }
+
+  const latest = await loadLatestBrief<LatestBriefMeta & Pick<BriefRow, 'facts'>>('id, generated_at, checked_at, facts_hash, source, template_reason, tone, facts');
+  if (!latest.ok) return { status: latest.reason === 'table missing' ? 'unconfigured' : 'error', reason: latest.reason };
+  const prev = latest.value;
+  // Dec 2026: the index band the latest brief acted on, so a reading sitting on a band line does not
+  // re-write the brief at every crossing (iropsBandHeld; the change key only, never the words).
+  const indexBandBefore = briefIndexBand(prev?.facts);
+
   const extra = await (deps.extraFacts ?? radioExtraFacts)(collected, facts, nowMs).catch((e: any) => {
     console.warn('brief extra facts failed:', e?.message || e);
     return { facts: [] as any[], report: { error: String(e?.message || e).slice(0, 200) } };
   });
-  if (extra.facts.length) ({ facts, collection } = buildBriefFacts({ ...collected, extraFacts: extra.facts }, { nowMs }));
+  ({ facts, collection } = buildBriefFacts({ ...collected, ...(extra.facts.length ? { extraFacts: extra.facts } : {}) }, { nowMs, indexBandBefore }));
   const collectionReport: Record<string, unknown> = { ...collection, errors: collected.errors };
   if (extra.report !== undefined) collectionReport.radio = extra.report;
   const hash = factsHash(facts);
 
-  const latest = await loadLatestBrief<LatestBriefMeta>('id, generated_at, checked_at, facts_hash, source, template_reason, tone');
-  if (!latest.ok) return { status: latest.reason === 'table missing' ? 'unconfigured' : 'error', reason: latest.reason };
-
-  const prev = latest.value;
   if (prev && prev.facts_hash === hash) {
     const ageMs = nowMs - Date.parse(prev.generated_at);
     const retryTransient = prev.source === 'template' && TRANSIENT_FAILURES.has(String(prev.template_reason))

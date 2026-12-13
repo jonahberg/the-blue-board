@@ -122,6 +122,55 @@ export function iropsHubsLeftOut(boardDays, nowSec) {
 export const IROPS_BANDS_TEXT =
   `Normal under ${IROPS_MINOR_AT} · Minor ${IROPS_MINOR_AT}–${IROPS_SIGNIFICANT_AT} · Significant ${IROPS_SIGNIFICANT_AT}+`;
 
+// ── Acting on a band change (Dec 2026) ──
+// Divided by the flights due so far, the index is a running rate: on a day whose rate sits near a
+// line it can cross the line many times, where the whole-day formula climbed past it once. What acts
+// on a band change and remembers the band it last acted on (the screen-reader announcer, the brief
+// job) moves UP a band as soon as the index reaches the line and DOWN only once it is this many points
+// under it. The number, the card and the header chip show the current reading. 4 was the smallest
+// margin with no band acted on and then withdrawn on any of 60 synthetic days at each rate tried
+// either side of 20 and of 40.
+export const IROPS_BAND_DOWN_MARGIN = 4;
+
+/** Each band's label, as iropsScoreLabel() prints it. */
+export const IROPS_BAND_LABEL = Object.freeze({
+  normal: 'NORMAL OPERATIONS',
+  minor: 'MINOR DISRUPTION',
+  significant: 'SIGNIFICANT DISRUPTION',
+});
+
+/**
+ * The band of one reading, or null when it is not a number.
+ * @param {number|string|null|undefined} score
+ * @returns {'normal'|'minor'|'significant'|null}
+ */
+export function iropsBand(score) {
+  if (score === null || score === undefined || score === '') return null;
+  const n = Number(score);
+  if (!Number.isFinite(n)) return null;
+  return n < IROPS_MINOR_AT ? 'normal' : n < IROPS_SIGNIFICANT_AT ? 'minor' : 'significant';
+}
+
+/**
+ * The band to act on, given the band last acted on and the new reading: up as soon as the reading
+ * reaches a line, down only once it is IROPS_BAND_DOWN_MARGIN or more under it. With no band acted on
+ * yet (or one it does not know) it is the reading's band; with no reading it keeps the band.
+ * @param {string|null|undefined} lastBand
+ * @param {number|string|null|undefined} score
+ * @returns {'normal'|'minor'|'significant'|null}
+ */
+export function iropsBandHeld(lastBand, score) {
+  const raw = iropsBand(score);
+  const last = lastBand === 'normal' || lastBand === 'minor' || lastBand === 'significant' ? lastBand : null;
+  if (raw === null) return last;
+  const rank = { normal: 0, minor: 1, significant: 2 };
+  if (last === null || rank[raw] >= rank[last]) return raw;
+  const n = Number(score);
+  if (n <= IROPS_MINOR_AT - IROPS_BAND_DOWN_MARGIN) return 'normal';
+  if (last === 'significant' && n <= IROPS_SIGNIFICANT_AT - IROPS_BAND_DOWN_MARGIN) return 'minor';
+  return last;
+}
+
 export function iropsScoreCls(score) {
   return score < IROPS_MINOR_AT ? 'low' : score < IROPS_SIGNIFICANT_AT ? 'med' : 'high';
 }

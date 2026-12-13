@@ -9,7 +9,7 @@
 
 import { useEffect, useRef } from 'react';
 
-import { iropsScoreLabel } from '@/lib/irops-score.js';
+import { IROPS_BAND_LABEL, iropsBandHeld } from '@/lib/irops-score.js';
 import { useIrops } from '../state/irops';
 import { useUi } from '../state/ui';
 
@@ -25,16 +25,21 @@ export function IropsAnnouncer() {
   //
   // `score` is the server value when there is one and the client fallback's otherwise, so
   // both IROPS paths announce through this one region without either knowing about it.
-  const lastLabel = useRef<string | null>(null);
+  //
+  // Dec 2026: the band spoken is iropsBandHeld's, from the band last spoken: up as soon as the index
+  // reaches a line, down only once it is 4 points under it, so a reading that sits on a line is not
+  // read out at every crossing. The card beside it shows the current reading.
+  const lastBand = useRef<string | null>(null);
   useEffect(() => {
     if (score === null || score === undefined) return;
-    const label = iropsScoreLabel(score) as string;
-    // Skip the FIRST label: an opening reading is not a change, and announcing it would
+    const band = iropsBandHeld(lastBand.current, score) as keyof typeof IROPS_BAND_LABEL | null;
+    if (band === null) return;
+    // Skip the FIRST band: an opening reading is not a change, and announcing it would
     // speak over the page load.
-    if (lastLabel.current !== null && lastLabel.current !== label) {
-      announce(`Operations status changed: ${label.toLowerCase()}`);
+    if (lastBand.current !== null && lastBand.current !== band) {
+      announce(`Operations status changed: ${IROPS_BAND_LABEL[band].toLowerCase()}`);
     }
-    lastLabel.current = label;
+    lastBand.current = band;
   }, [score, announce]);
 
   return (

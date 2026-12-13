@@ -57,7 +57,10 @@ export function fakeSupabase({ tables = {}, failures = {} } = {}) {
     }
     if (q.limit != null) out = out.slice(0, q.limit);
     if (q.head) return { data: null, count: out.length, error: null };
-    return { data: out.map((r) => ({ ...r })), error: null };
+    // Only the columns asked for, as PostgREST answers (Dec 2026): a reader that needs a column it did
+    // not select must fail here too.
+    const cols = typeof q.columns === 'string' && q.columns.trim() !== '*' ? q.columns.split(',').map((c) => c.trim()).filter(Boolean) : null;
+    return { data: out.map((r) => (cols ? Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]])) : { ...r })), error: null };
   }
 
   function from(table) {

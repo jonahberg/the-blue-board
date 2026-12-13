@@ -44,7 +44,7 @@ import {
 import {
   HUB_IMPAIRED_OTP_BELOW, HUB_IMPAIRING_CANCEL_RATE, faaItemImpairsHub, networkStatus, isWholeAirportClosure, withoutRoutineClosures,
 } from './ops-health.js';
-import { IROPS_MINOR_AT, IROPS_SIGNIFICANT_AT } from './irops-score.js';
+import { IROPS_MINOR_AT, IROPS_SIGNIFICANT_AT, iropsBandHeld } from './irops-score.js';
 import { buildFaaIndex } from './faa-context.js';
 import { computeFlightCategory, computeOpsImpact, parseCeiling, visibilityMiles } from './metar-category.js';
 import { airportTz } from './time-format.js';
@@ -597,12 +597,25 @@ function hubsReporting(n, day) {
  */
 
 /**
+ * The index band a stored brief acted on: its `net.index` fact's material ("index:minor"), or null.
+ * @param {Array<{id?: string, material?: string|null}>|null|undefined} facts  a stored brief's facts
+ * @returns {'normal'|'minor'|'significant'|null}
+ */
+export function briefIndexBand(facts) {
+  const material = Array.isArray(facts) ? facts.find((f) => f && f.id === 'net.index')?.material : null;
+  const m = /^index:(normal|minor|significant)$/.exec(String(material ?? ''));
+  return m ? /** @type {'normal'|'minor'|'significant'} */ (m[1]) : null;
+}
+
+/**
  * Build the brief's facts.
  * @param {BriefSources} sources
- * @param {{nowMs: number}} options
+ * @param {{nowMs: number, indexBandBefore?: string|null}} options  `indexBandBefore`: the index band the
+ *   latest stored brief acted on (briefIndexBand), so the index's change key moves down a band only
+ *   once the index is IROPS_BAND_DOWN_MARGIN under the line (iropsBandHeld).
  * @returns {{facts: BriefFact[], collection: {sources: Record<string, string>, skipped: string[], hubReadings: number, airSchedule?: Record<string, unknown>}}}
  */
-export function buildBriefFacts(sources, { nowMs }) {
+export function buildBriefFacts(sources, { nowMs, indexBandBefore = null }) {
   /** @type {BriefFact[]} */
   const facts = [];
   const skipped = [];
@@ -935,7 +948,10 @@ export function buildBriefFacts(sources, { nowMs }) {
         // Significant (40+) disrupts on its own. The minor band alone is an ordinary evening (Nov 22
         // 2026): it counts only beside one impaired hub, at 30 or more, through net.status.
         toneFloor: band === 'significant' ? 'disrupted' : 'calm',
-        material: `index:${band}`,
+        // The change key is the band acted on (Dec 2026): up as soon as the index reaches a line, down
+        // only 4 points under it, from the band the latest stored brief acted on. The statement, the
+        // severity and the tone floor stay the current reading's.
+        material: `index:${iropsBandHeld(indexBandBefore, score) ?? band}`,
         score,
       });
     }
