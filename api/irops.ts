@@ -330,25 +330,30 @@ export function computeMetrics(
 
   // Every board: the counts the answer has always carried.
   let cancellations = 0, delayed30 = 0, delayed60 = 0, diversions = 0;
-  // The network index's own: the boards in indexHubs only. Its divisor (Dec 2026, iropsDivisor) is the
-  // rows whose scheduled departure has come on their own board's clock, plus any row scored in the top
-  // whatever its time (a flight canceled hours ahead); a row with no scheduled time counts.
+  // The network index's own: the boards in indexHubs only, and on them only the rows whose scheduled
+  // departure has come on their own board's clock (Dec 2026, iropsDivisor). Nothing counts before its
+  // scheduled time, top or bottom: a cancellation known in the morning for an afternoon flight counts
+  // when that flight was due to leave (it is on the Canceled figure at once). A row with no scheduled
+  // time counts. A delay cannot score early anyway: a confirmed one needs a real departure after the
+  // scheduled time (/api/schedule stamps one only on a flight that has left), a held one the clock past it.
   const index = { rows: 0, due: 0, cancellations: 0, delayed30: 0, delayed60: 0, diversions: 0 };
   const worstDelays: WorstDelay[] = [];
 
   for (const { hub, fl, clockSec, holdsInferred } of allRows) {
+    const schedT = fl.time?.scheduled?.departure || 0;
     const inIndex = !leftOut.has(hub);
+    const counted = inIndex && (!schedT || schedT <= clockSec);
     if (inIndex) index.rows++;
+    if (counted) index.due++;
     const status = fl.status?.generic?.status?.text?.toLowerCase() || '';
     const cancelled = cancellationKind(fl);
-    if (cancelled) { cancellations++; if (inIndex) index.cancellations++; }
+    if (cancelled) { cancellations++; if (counted) index.cancellations++; }
     // F017: a diverted flight is weighted once, as a diversion. It normally has a (late) real
     // departure, so without this early-out it would also fall into the delay buckets below and
     // score diversions*2 + delayed60*2 = 4 points — more than a cancellation (×3).
-    if (status === 'diverted') { diversions++; if (inIndex) { index.diversions++; index.due++; } continue; }
+    if (status === 'diverted') { diversions++; if (counted) index.diversions++; continue; }
     const delayed30Before = delayed30, delayed60Before = delayed60;
 
-    const schedT = fl.time?.scheduled?.departure || 0;
     const actT = fl.time?.real?.departure || 0;
     if (schedT && actT && actT > schedT) {
       const delayMin = Math.round((actT - schedT) / 60);
@@ -378,10 +383,9 @@ export function computeMetrics(
         worstDelays.push({ ident, route: `${orig}→${dest}`, delay: overdueMin });
       }
     }
-    if (inIndex) {
+    if (counted) {
       index.delayed30 += delayed30 - delayed30Before;
       index.delayed60 += delayed60 - delayed60Before;
-      if (!schedT || schedT <= clockSec || cancelled || delayed30 > delayed30Before) index.due++;
     }
   }
 
@@ -410,7 +414,7 @@ export function computeMetrics(
     score: parseFloat(score.toFixed(1)),
     /** Every row on the hub boards, due or not, left out of the index or not. */
     totalFlights,
-    /** The flights the score could count by now on the boards in indexHubs (before the floor): see iropsDivisor. */
+    /** The flights due so far on the boards in indexHubs, the only rows the score counts (before the floor): see iropsDivisor. */
     dueFlights: index.due,
     /** The hubs whose boards the score counts (Dec 2026): every hub with rows but those left out (iropsHubsLeftOut). */
     indexHubs,

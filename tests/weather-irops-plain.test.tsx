@@ -130,7 +130,8 @@ describe('IROPS block: the "?" says what the index is per 100 of', () => {
     };
     renderCard();
     const text = await tooltipText();
-    expect(text).toContain('per 100 flights due so far (at least 200)');
+    expect(text).toContain('per 100 flights due so far (a flight counts once its scheduled departure time has come, a canceled one too; while fewer than 200 are due, per 200, or per every flight on the counted boards if they hold fewer)');
+    expect(text).not.toContain('at least 200');
     expect(text).not.toContain('scheduled flights');
     // Dec 2026: not "all United hubs": a hub still on its previous day's board can be left out.
     expect(text).not.toContain('all United hubs');

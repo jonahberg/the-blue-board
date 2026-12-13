@@ -130,9 +130,12 @@ here once a week of data shows how much it moves the numbers.
 Until December 2026 the index divided by every departure on the day's hub boards, due or not. The
 top of the fraction can only hold flights that were already due, so each morning the index started
 near zero and climbed all day whatever was happening: a bad morning read NORMAL OPERATIONS for hours.
-It now divides by the departures due so far on each board's own clock (plus any flight already
-scored, such as one canceled hours ahead). At the end of a day the two are the same, so the bands,
-set on whole-day scores, still apply.
+It now divides by the departures due so far on each board's own clock, and nothing counts before its
+scheduled time, top or bottom: a cancellation known in the morning for an afternoon flight counts when
+that flight was due to leave (the card's Canceled figure shows it at once). Counted as soon as known,
+a handful of afternoon cancellations weighed against the morning's few flights due read SIGNIFICANT
+on a calm morning. At the end of a day the two are the same, so the bands, set on whole-day scores,
+still apply.
 
 This had been tried and refused earlier ("the ratcheting denominator"), for two reasons. A
 due-flights divisor read 100.0 when only three flights were due, and it read SIGNIFICANT on a

@@ -114,7 +114,9 @@ describe('the disruption index divides by the flights due so far', () => {
     expect(m.dueFlights).toBe(5);
   });
 
-  it('a flight canceled six hours before its time counts in the top and the bottom', () => {
+  it('a flight canceled six hours before its time counts in neither the top nor the bottom until its time comes', () => {
+    // Nothing counts before its scheduled time (Dec 2026 review): a cancellation known in the morning
+    // for the afternoon would otherwise be weighed against the morning's few flights due.
     const now = DAY + 12 * H;
     const rows = [];
     for (let i = 0; i < 250; i++) {
@@ -127,24 +129,47 @@ describe('the disruption index divides by the flights due so far', () => {
     }
     rows.push(row('EWR', 999, { sched: now + 6 * H, status: 'canceled' }));
     const m = computeMetrics({ EWR: rows }, now, { EWR: now - 300 });
+    // The card's Canceled figure counts it at once, as on the live site.
     expect(m.cancellations).toBe(1);
     expect(m.totalFlights).toBe(401);
-    expect(m.score).toBe(parseFloat(((3 / 251) * 100).toFixed(1)));
-    expect(m.dueFlights).toBe(251);
+    expect(m.score).toBe(0);
+    expect(m.dueFlights).toBe(250);
+    // Once its time has come it counts in both (the later board: every other flight has left on time).
+    const later = now + 8 * H;
+    const laterRows = rows.map((r) => (r.status.generic.status.text === 'scheduled'
+      ? row('EWR', 0, { sched: r.time.scheduled.departure, realDep: r.time.scheduled.departure + 120 })
+      : r));
+    const at = computeMetrics({ EWR: laterRows }, later, { EWR: later - 300 });
+    expect(at.dueFlights).toBe(401);
+    expect(at.score).toBe(parseFloat(((3 / 401) * 100).toFixed(1)));
   });
 
-  it('a delay the provider has already stamped on a later flight counts in the bottom too', () => {
+  it('a delay stamped on a flight not yet due counts in neither until its time (the all-board count keeps it)', () => {
+    // /api/schedule sets a real departure only on a flight that has left, so this row cannot come
+    // from it; a feed that did send one would still not score before the flight's time.
     const now = DAY + 12 * H;
     const rows = [];
     for (let i = 0; i < 250; i++) {
       const sched = now - 6 * H + i * 60;
       rows.push(row('IAH', i, { sched, realDep: sched + 120 }));
     }
-    // Due in 30 minutes, already given a departure time two hours after that.
     rows.push(row('IAH', 998, { sched: now + 1800, status: 'scheduled', realDep: now + 1800 + 2 * H }));
     const m = computeMetrics({ IAH: rows }, now, { IAH: now - 300 });
     expect(m.delayed60).toBe(1);
-    expect(m.dueFlights).toBe(251);
+    expect(m.dueFlights).toBe(250);
+    expect(m.score).toBe(0);
+  });
+
+  it('a diverted flight counts once its time has come, like every other row', () => {
+    const now = DAY + 12 * H;
+    const rows = Array.from({ length: 300 }, (_, i) => row('DEN', i, { sched: now - 6 * H + i * 60, realDep: now - 6 * H + i * 60 + 120 }));
+    rows.push(row('DEN', 997, { sched: now - H, status: 'diverted', realDep: now - H + 600 }));
+    // Left 35 minutes early and diverted before its scheduled time: not counted until that time.
+    rows.push(row('DEN', 996, { sched: now + 20 * 60, status: 'diverted', realDep: now - 15 * 60 }));
+    const m = computeMetrics({ DEN: rows }, now, { DEN: now - 300 });
+    expect(m.diversions).toBe(2);
+    expect(m.dueFlights).toBe(301);
+    expect(m.score).toBe(parseFloat(((2 / 301) * 100).toFixed(1)));
   });
 
   it("is measured on each board's own clock, and a row with no scheduled time counts as due", () => {
