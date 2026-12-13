@@ -87,6 +87,7 @@ vi.mock('@supabase/supabase-js', () => ({
         eq(col, val) { call.methods.push('eq'); call.filters[col] = val; return builder; },
         gt(col, val) { call.methods.push('gt'); call.filters[`>${col}`] = val; return builder; },
         gte(col, val) { call.methods.push('gte'); call.filters[`>=${col}`] = val; return builder; },
+        retry(enabled) { call.methods.push('retry'); call.retry = enabled; return builder; },
         in(col, vals) { call.methods.push('in'); call.filters[`in:${col}`] = [...vals]; return builder; },
         order() { call.methods.push('order'); return builder; },
         limit(n) { call.methods.push('limit'); call.limit = n; return builder; },
@@ -217,7 +218,7 @@ afterEach(() => {
   // Nothing is ever fetched, and only reads of our own table are made.
   expect(net.calls).toEqual([]);
   for (const c of db.calls) {
-    expect(c.methods.every((m) => ['select', 'eq', 'gt', 'gte', 'in', 'order', 'limit', 'abortSignal'].includes(m)), `${c.table}: ${c.methods}`).toBe(true);
+    expect(c.methods.every((m) => ['select', 'eq', 'gt', 'gte', 'in', 'order', 'limit', 'retry', 'abortSignal'].includes(m)), `${c.table}: ${c.methods}`).toBe(true);
   }
   vi.useRealTimers();
   vi.unstubAllEnvs();
@@ -243,7 +244,7 @@ describe('a made-up flight number', () => {
     expect(PAGE_CACHE_CONTROL).toBe('public, max-age=0, s-maxage=3600, stale-while-revalidate=86400');
   });
 
-  it('reads one row of the archive for that number, from the page\'s own first day, plus the one archive-alive row, and nothing else', async () => {
+  it('reads one row of the archive for that number, from the page\'s own first day, plus the one archive-alive row, and nothing else; neither read is retried', async () => {
     await call({ ident: 'UA9999' });
     expect(db.calls).toHaveLength(2);
     const [read] = archiveReads();
@@ -251,13 +252,14 @@ describe('a made-up flight number', () => {
     expect(read.cols).toBe('service_date');
     expect(read.filters).toEqual({ flight_no: 'UA9999', '>=service_date': '2026-10-10' });
     expect(read.limit).toBe(1);
-    expect(read.methods).toEqual(['select', 'eq', 'gte', 'limit', 'abortSignal']);
+    expect(read.methods).toEqual(['select', 'eq', 'gte', 'limit', 'retry', 'abortSignal']);
     const [guard] = guardReads();
     expect(guard.table).toBe('flight_history');
     expect(guard.cols).toBe('service_date');
     expect(guard.filters).toEqual({ 'in:flight_no': [...ARCHIVE_WITNESS_FLIGHTS], '>=service_date': '2026-11-09' });
     expect(guard.limit).toBe(1);
-    expect(guard.methods).toEqual(['select', 'in', 'gte', 'limit', 'abortSignal']);
+    expect(guard.methods).toEqual(['select', 'in', 'gte', 'limit', 'retry', 'abortSignal']);
+    for (const c of db.calls) expect(c.retry, c.table).toBe(false);
   });
 
   it('HEAD gets the same headers and no body', async () => {
