@@ -107,7 +107,7 @@ describe('the disruption index divides by the flights due so far', () => {
     }
     const m = computeMetrics({ ORD: rows }, now, { ORD: now - 300 });
     expect(m.delayed60).toBe(3);
-    // Three flights an hour late, 2 points each, per 100 of at least 200 flights.
+    // Three flights an hour late, 2 points each, per 100 of the floor's 200 flights.
     expect(m.score).toBe(3);
     expect(iropsScoreLabel(m.score)).toBe('NORMAL OPERATIONS');
     expect(IROPS_DIVISOR_FLOOR).toBe(200);

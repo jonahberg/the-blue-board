@@ -237,7 +237,7 @@ export type IropsHubMetrics = Record<
 
 export type IropsData = {
   score: number;
-  /** Confirmed cancellations on every hub board (the score weights them ×3 on the boards in `indexHubs`). */
+  /** Confirmed cancellations on every hub board, counted at once (the score weighs each ×3 once its flight is due, on the boards in `indexHubs`). */
   cancellations: number;
   delayed30: number;
   delayed60: number;

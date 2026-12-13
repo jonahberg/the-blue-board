@@ -110,8 +110,9 @@ describe('IROPS block: hub codes in its live region stay text', () => {
   });
 });
 
-// Dec 2026: the server index divides by the flights due so far (never fewer than 200), the client
-// fallback still by every row on the boards it has loaded; each "?" says which.
+// Dec 2026: the server index divides by the flights due so far (never fewer than the smaller of 200
+// and the counted boards' flights), the client fallback still by every row on the boards it has
+// loaded; each "?" says which.
 describe('IROPS block: the "?" says what the index is per 100 of', () => {
   beforeAll(() => {
     // Radix positions the explanation with floating-ui, which needs a ResizeObserver jsdom lacks.
@@ -129,7 +130,7 @@ describe('IROPS block: the "?" says what the index is per 100 of', () => {
     return screen.getByRole('tooltip').textContent || '';
   }
 
-  it('the server index: per 100 flights due so far, at least 200', async () => {
+  it('the server index: per 100 flights due so far, its floor stated truly', async () => {
     st.data = {
       score: 24.1, cancellations: 3, delayed30: 30, delayed60: 12, diversions: 0,
       totalFlights: 1800, dueFlights: 640, hubMetrics: {},

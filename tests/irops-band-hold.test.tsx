@@ -57,7 +57,7 @@ describe('IropsAnnouncer speaks a band change once, not at every crossing', () =
   });
 
   it('still speaks a real fall, once the index is four points under the line', () => {
-    expect(play([18, 21, 17, 16.5, 15.9, 17, 19.5])).toEqual([
+    expect(play([18, 21, 17, 17, 16, 17, 19])).toEqual([
       'Operations status changed: minor disruption',
       'Operations status changed: normal operations',
     ]);
