@@ -21,6 +21,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 Known limits: the ceiling is counted per UTC day. When the database cannot be read, the delay explanation's ceiling holds per server instance, not across instances. The Claude API is a single provider: if it is down, the brief publishes templates and the delay explanation cannot answer until it recovers.
 
+## [1.37.25] - 2026-12-12
+
+**The test suite stops failing at random: a Schedule load that outlives the dashboard now stops instead of running on, and three timing-sensitive tests wait for the thing they test.**
+
+### Fixed
+- **A Schedule load still running when the dashboard is torn down stops where it is.** After the dashboard's "Try again" (or at the end of a test), a load, a retry waiting out its backoff or the background preload left over from the old dashboard no longer goes on to request boards or set state. A dashboard that stays up behaves as before.
+- **Tests wait for the event, not the clock.** The followed-link tab tests wait for the browser's own history event instead of a fixed 20 ms, the every-fire rollover test has a 30-second limit, and a new test loads a board with React's StrictMode on.
+
+Known limit: right after "Try again", the fresh dashboard can ask for one board once more than it used to.
+
 ## [1.37.24] - 2026-12-12
 
 **The Live map, Fleet and Starlink tabs stop saying "live" for data that is not: a stale feed is labelled stale, older counts carry their date, and the selected flight keeps its marker.**

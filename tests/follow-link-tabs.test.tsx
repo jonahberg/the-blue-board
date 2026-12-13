@@ -110,11 +110,21 @@ function mountAt(url: string) {
 
 const address = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
+/**
+ * Resolves once the window fires `type`. jsdom delivers a history move a task or two after the call
+ * (hashchange right after popstate, in the same task), later still on a busy machine, so a test
+ * waits for the event itself rather than a fixed time.
+ */
+function nextWindowEvent(type: 'popstate' | 'hashchange') {
+  return new Promise<void>((resolve) => window.addEventListener(type, () => resolve(), { once: true }));
+}
+
 /** The browser's Back button: jsdom traverses the history and fires popstate and hashchange. */
 async function back() {
   await act(async () => {
+    const popped = nextWindowEvent('popstate');
     window.history.back();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await popped;
   });
 }
 
@@ -508,8 +518,9 @@ describe('focus and the announcement after a followed link', () => {
     expect(document.activeElement).toBe(panel('starlink'));
 
     await act(async () => {
+      const popped = nextWindowEvent('popstate');
       window.history.forward();
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await popped;
     });
     await nextFrame();
 
@@ -568,8 +579,9 @@ describe('focus and the announcement after a followed link', () => {
     const replace = vi.spyOn(window.history, 'replaceState');
     try {
       await act(async () => {
+        const changed = nextWindowEvent('hashchange');
         window.location.hash = '#fleet';
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await changed;
       });
       expect(seen.ui!.tab).toBe('fleet');
       expect(seen.ui!.announcement).toBe('Fleet');
