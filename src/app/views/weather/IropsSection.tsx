@@ -3,7 +3,8 @@
  *
  * Two paths, and which one is showing is never ambiguous (inventory §24, F002):
  *
- *  - SERVER (`/api/irops`): all nine hubs, one direction, one day, held-flight aware. This
+ *  - SERVER (`/api/irops`): the nine hubs (one still on its previous day's board is left out once
+ *    another hub's day began more than 12 h after it), one direction, held-flight aware. This
  *    is the authoritative writer. Once it has answered, the client recompute may not touch
  *    the bar, the announcer or the ticker's score.
  *  - CLIENT FALLBACK: today's DEPARTURES boards this session happens to have loaded,
