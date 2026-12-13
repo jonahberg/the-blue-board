@@ -8,6 +8,7 @@
 
 import { HUB_TZ } from './hubTz.js';
 import { isOnGround } from './flight-phase.js';
+import { getTzOffsetLabel } from './time-format.js';
 
 /**
  * Has upstream first recorded this tail's Starlink within the last 7 days?
@@ -67,7 +68,9 @@ export function getServedConflictTails(disputed, tails, syncedAt) {
  * @param {number|null|undefined} ts  unix seconds.
  * @param {string} airportIata
  * @param {(hub: string) => string} tzAbbrev  hub → 'CDT'/'JST'/…; injected so the one
- *   implementation in main.js stays the only one.
+ *   implementation in main.js stays the only one. When it has no abbreviation for the zone ('' —
+ *   Asia/Tokyo and Pacific/Guam under some runtimes), the zone's offset at the departure stands in
+ *   ("GMT+9"), the fallback `formatTimeWithTz` uses, so a hub time never prints bare.
  * @returns {string} '' for a missing or invalid timestamp.
  */
 export function formatFlightTime(ts, airportIata, tzAbbrev) {
@@ -77,7 +80,7 @@ export function formatFlightTime(ts, airportIata, tzAbbrev) {
   const tz = HUB_TZ[airportIata];
   if (tz) {
     return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz })
-      + ' ' + tzAbbrev(airportIata);
+      + ' ' + (tzAbbrev(airportIata) || getTzOffsetLabel(d, tz));
   }
   return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false, timeZoneName: 'short' });
 }

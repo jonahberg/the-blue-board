@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { HUB_ORDER } from '../src/lib/hub-health.js';
+import { getStartOfHubDay } from '../src/lib/hubTz.js';
 import {
   AGE_CHIP_THRESHOLD_SECONDS,
   AGG_CACHE_MAX_BOARDS,
@@ -13,6 +14,7 @@ import {
   boardAgeSec,
   boardAsOfMs,
   boardConditionAt,
+  boardIsForDay,
   boardLoadMessage,
   completenessSuffix,
   describeBoardCondition,
@@ -746,6 +748,44 @@ describe('staleFollowUpDelayMs (F16)', () => {
     expect(staleFollowUpDelayMs({ day: 0, stale: false, dataAge: 600 })).toBeNull();
     expect(staleFollowUpDelayMs({ day: 1, stale: true, dataAge: 40000 })).toBeNull();
     expect(staleFollowUpDelayMs({ day: 0, stale: true, dataAge: 5000, followUp: true })).toBeNull();
+  });
+});
+
+describe('boardIsForDay: a board in memory is only for the hub-local day it was fetched for', () => {
+  const at = (iso) => Date.parse(iso);
+  // ORD's Saturday Dec 12 2026 (CST, UTC-6) ends at 06:00Z on Dec 13; Tokyo's (JST, UTC+9) at 15:00Z on Dec 12.
+  const ORD_SAT = getStartOfHubDay('ORD', 0, new Date('2026-12-12T21:00:00Z'));
+  const ORD_SUN = getStartOfHubDay('ORD', 1, new Date('2026-12-12T21:00:00Z'));
+  const NRT_SAT = getStartOfHubDay('NRT', 0, new Date('2026-12-12T14:50:00Z'));
+
+  it("Today's board is Today's until the hub's midnight, then it is Yesterday's", () => {
+    const board = { dayStartSec: ORD_SAT };
+    expect(boardIsForDay(board, 'ORD', 0, at('2026-12-12T21:00:00Z'))).toBe(true);
+    expect(boardIsForDay(board, 'ORD', 0, at('2026-12-13T05:59:59Z'))).toBe(true);
+    expect(boardIsForDay(board, 'ORD', 0, at('2026-12-13T06:00:00Z'))).toBe(false);
+    expect(boardIsForDay(board, 'ORD', -1, at('2026-12-13T06:00:00Z'))).toBe(true);
+  });
+
+  it("Tomorrow's board becomes Today's at the hub's midnight", () => {
+    const board = { dayStartSec: ORD_SUN };
+    expect(boardIsForDay(board, 'ORD', 1, at('2026-12-13T05:59:59Z'))).toBe(true);
+    expect(boardIsForDay(board, 'ORD', 1, at('2026-12-13T06:00:00Z'))).toBe(false);
+    expect(boardIsForDay(board, 'ORD', 0, at('2026-12-13T06:00:00Z'))).toBe(true);
+  });
+
+  it("each hub's day changes at its own midnight, not the visitor's", () => {
+    // 15:00Z is midnight in Tokyo and 9 AM in Chicago.
+    expect(boardIsForDay({ dayStartSec: NRT_SAT }, 'NRT', 0, at('2026-12-12T14:59:59Z'))).toBe(true);
+    expect(boardIsForDay({ dayStartSec: NRT_SAT }, 'NRT', 0, at('2026-12-12T15:00:00Z'))).toBe(false);
+    expect(boardIsForDay({ dayStartSec: ORD_SAT }, 'ORD', 0, at('2026-12-12T15:00:00Z'))).toBe(true);
+  });
+
+  it('a board that does not say which day it is for is never taken for one', () => {
+    const now = at('2026-12-12T21:00:00Z');
+    for (const board of [null, undefined, {}, { dayStartSec: 0 }, { dayStartSec: Number.NaN }, { dayStartSec: 'x' }]) {
+      expect(boardIsForDay(board, 'ORD', 0, now)).toBe(false);
+    }
+    expect(boardIsForDay({ dayStartSec: ORD_SAT }, '', 0, now)).toBe(false);
   });
 });
 

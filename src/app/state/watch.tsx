@@ -20,9 +20,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { MAX_WATCHED, applyWatchChanges, readWatched, writeWatched } from '@/lib/watch-utils.js';
+import { deleteSettled, owedDelete, owedDeleteOver, readOwedDelete } from '@/lib/push-delete.js';
 import { fetchPushConfig, postPushSubscribe } from '../data/api';
 import type { WatchedFlight } from '../data/types';
-import { STORAGE_KEYS, readString, safeLocalStorage, writeString } from './storage';
+import { STORAGE_KEYS, readString, removeKey, safeLocalStorage, writeString } from './storage';
 
 export type PushState = {
   /** The server has VAPID keys configured. */
@@ -193,6 +194,13 @@ export function WatchProvider({ children }: { children: ReactNode }) {
   /** A change made before `/api/push-subscribe` answered, still to be mirrored. */
   const syncPending = useRef(false);
 
+  /** The owed delete is settled for `endpoint`: drop it, unless it has been replaced meanwhile. */
+  const settleOwedDelete = useCallback((endpoint: string) => {
+    if (readOwedDelete(readString(STORAGE_KEYS.pushDeleteOwed))?.endpoint === endpoint) {
+      removeKey(STORAGE_KEYS.pushDeleteOwed);
+    }
+  }, []);
+
   /**
    * Mirror the current list to the server. Requires a service worker, PushManager,
    * Notification permission and a configured server; an empty list unsubscribes. Failures
@@ -216,11 +224,18 @@ export function WatchProvider({ children }: { children: ReactNode }) {
         const existing = await registration.pushManager.getSubscription();
         if (list.length === 0) {
           if (existing) {
-            await postPushSubscribe({
-              action: 'unsubscribe',
-              subscription: { endpoint: existing.endpoint },
-            });
-            await existing.unsubscribe();
+            const endpoint = existing.endpoint;
+            // Owed until the server settles it (src/lib/push-delete.js): if this request does not
+            // get through, it is sent again on the next visit.
+            writeString(STORAGE_KEYS.pushDeleteOwed, owedDelete(endpoint, Date.now()));
+            try {
+              const answer = await postPushSubscribe({ action: 'unsubscribe', subscription: { endpoint } });
+              if (deleteSettled(answer)) settleOwedDelete(endpoint);
+            } finally {
+              // The browser ends its own subscription at once, whatever the request answered, so
+              // no alert reaches a visitor who removed their last flight.
+              await existing.unsubscribe();
+            }
           }
           return;
         }
@@ -239,8 +254,66 @@ export function WatchProvider({ children }: { children: ReactNode }) {
         /* push is best-effort */
       }
     },
-    [bootstrapped, configured, vapidKey],
+    [bootstrapped, configured, vapidKey, settleOwedDelete],
   );
+  /** The latest `syncSubscription`, so the retry below keeps one identity and runs once per visit. */
+  const syncRef = useRef(syncSubscription);
+  syncRef.current = syncSubscription;
+
+  /**
+   * A delete the server has not settled is sent again each time the site is opened and whenever
+   * the tab comes back into view, never on a timer. The retries end, and the stored address is
+   * removed, when the server settles it, when a flight is listed again (its own post stores the
+   * record; watching a flight clears this in `addTo`), 30 days after the first request, when what
+   * is stored cannot be read, or when the browser holds a subscription on that address again.
+   */
+  const retrying = useRef(false);
+  const retryOwedDelete = useCallback(async () => {
+    const raw = readString(STORAGE_KEYS.pushDeleteOwed);
+    if (raw === null || retrying.current) return;
+    const owed = readOwedDelete(raw);
+    if (!owed || owedDeleteOver(owed, Date.now()) || readLatest(safeLocalStorage()).length > 0) {
+      removeKey(STORAGE_KEYS.pushDeleteOwed);
+      return;
+    }
+    retrying.current = true;
+    let sent = false;
+    try {
+      // The browser still holds a subscription on that address (its own unsubscribe failed, or it
+      // was handed the same address again): a late delete could remove a record that address is
+      // using now, so the retry is dropped instead. `getRegistration()` settles without a worker.
+      const registration = typeof navigator !== 'undefined' ? await navigator.serviceWorker?.getRegistration?.() : undefined;
+      const held = await registration?.pushManager?.getSubscription?.();
+      if (held?.endpoint === owed.endpoint) {
+        removeKey(STORAGE_KEYS.pushDeleteOwed);
+        return;
+      }
+      sent = true;
+      const answer = await postPushSubscribe({ action: 'unsubscribe', subscription: { endpoint: owed.endpoint } });
+      if (deleteSettled(answer)) settleOwedDelete(owed.endpoint);
+    } catch {
+      /* still owed: the next visit tries again */
+    } finally {
+      retrying.current = false;
+    }
+    // A flight was watched while the delete was on its way. The push service may have handed the
+    // new subscription the same address, and the delete may have reached the server after that
+    // flight's post, so the list is posted again: the record the visitor wants is stored back.
+    if (sent) {
+      const list = readLatest(safeLocalStorage());
+      if (list.length > 0) await syncRef.current(list);
+    }
+  }, [readLatest, settleOwedDelete]);
+
+  useEffect(() => {
+    void retryOwedDelete();
+    if (typeof document === 'undefined') return undefined;
+    function onVisible() {
+      if (document.visibilityState === 'visible') void retryOwedDelete();
+    }
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [retryOwedDelete]);
 
   useEffect(() => {
     if (!bootstrapped || !syncPending.current) return;
@@ -252,6 +325,8 @@ export function WatchProvider({ children }: { children: ReactNode }) {
   const addTo = useCallback(
     (storage: Storage | null, current: WatchedFlight[], entry: WatchedFlight) => {
       if (current.length === 0) setJustAddedFirst(true);
+      // Watching a flight again ends an owed delete: this post stores the record.
+      removeKey(STORAGE_KEYS.pushDeleteOwed);
       void syncSubscription(commit(storage, [entry, ...current]));
     },
     [commit, syncSubscription],

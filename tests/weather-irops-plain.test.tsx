@@ -29,7 +29,10 @@ vi.mock('../src/app/state/irops', () => ({
     reportClientScore: () => {},
   }),
 }));
-vi.mock('../src/app/state/schedule', () => ({ useSchedule: () => ({ boards: {} }) }));
+vi.mock('../src/app/state/schedule', () => ({
+  useSchedule: () => ({ boards: {} }),
+  useBoardsForTheirDay: (boards: unknown) => boards,
+}));
 vi.mock('../src/app/state/weather', () => ({
   useWeather: () => ({
     faaIndex: {

@@ -226,6 +226,31 @@ export function freshnessAgo(lastUpdated, now = Date.now()) {
 export const STARLINK_SCHEDULE_STALE_MS = 6 * 60 * 60 * 1000;
 
 /**
+ * Whether a roster `/api/starlink-data` answered with is the older saved file: `'static'` is the
+ * roster file committed in the repository, served when the tracker and the stored snapshot both
+ * failed. It is the same file the page's own fallback loads when the endpoint cannot be read at
+ * all (state/fleet.tsx), carries no sync time, and may be weeks old. A "-stale" tier is our own
+ * recent sync and is not the saved file.
+ *
+ * A label only: the tab shows `STARLINK_SAVED_ROSTER_NOTE` with the roster and changes nothing
+ * else. It is not `degraded`, which switches the schedules request, the board, the map's Starlink
+ * toggle and the hero's map shortcut off: the edge caches a `static` roster answer for five minutes
+ * and the schedules separately for up to an hour, so beside an old roster they often still work.
+ * @param {string|null|undefined} servedFrom
+ * @returns {boolean}
+ */
+export function starlinkRosterIsSavedCopy(servedFrom) {
+  return servedFrom === 'static';
+}
+
+/**
+ * The note shown under the "Starlink Roster" heading while the roster is the older saved file
+ * (`starlinkRosterIsSavedCopy`, or the page's own fallback load). It gives no date: the file
+ * carries none.
+ */
+export const STARLINK_SAVED_ROSTER_NOTE = 'Showing an older saved copy of the Starlink roster, which may be out of date.';
+
+/**
  * Whether the served schedule is stale, and how old it is in words.
  * @param {{syncedAt?: string|null, servedFrom?: string|null, nowMs?: number}} input
  * @returns {{ago: string|null, stale: boolean}}
@@ -242,15 +267,30 @@ export function starlinkScheduleAge({ syncedAt, servedFrom, nowMs = Date.now() }
  * The departures board's subtitle freshness phrase (and the source line's), replacing
  * `freshnessAgo(lastUpdated)`:
  *   "schedule synced 2h ago · airborne live"
+ *   "schedule synced 2h ago · airborne as of 19:51Z"   (the live feed is stale)
+ *   "schedule synced 2h ago"                    (the live feed has never answered)
  *   "tracker offline, schedule from 22h ago"   (a "-stale" source, or older than 6 h)
  *   "scheduled times"                          (no sync time: the static roster)
- * @param {{syncedAt?: string|null, servedFrom?: string|null, nowMs?: number}} input
+ * The board's Airborne marks come from the live flight feed, so "airborne live" holds only while
+ * the header's feed chip reads LIVE: `airborne` is `feedStaleness()` (src/lib/feed-stale.js), and
+ * while it reads STALE the phrase dates the marks with the feed's own time instead. It adds no
+ * "(stale)": at 360 px that pushed the board's subtitle onto a third line the moment the feed
+ * turned stale, and the time already says it (the hero's chip and the header say STALE). With no
+ * feed data at all (`airborne.none`: the header reads LOADING or NO DATA) there are no Airborne
+ * marks to date, so the phrase gives only the schedule part.
+ * @param {{syncedAt?: string|null, servedFrom?: string|null, nowMs?: number,
+ *   airborne?: {stale: boolean, asOf: string|null, none?: boolean}}} input
  * @returns {string}
  */
-export function starlinkScheduleFreshness({ syncedAt, servedFrom, nowMs = Date.now() } = {}) {
+export function starlinkScheduleFreshness({ syncedAt, servedFrom, nowMs = Date.now(), airborne } = {}) {
   const { ago, stale } = starlinkScheduleAge({ syncedAt, servedFrom, nowMs });
   if (!ago) return 'scheduled times';
-  return stale ? `tracker offline, schedule from ${ago}` : `schedule synced ${ago} · airborne live`;
+  if (stale) return `tracker offline, schedule from ${ago}`;
+  if (airborne && airborne.none) return `schedule synced ${ago}`;
+  if (airborne && airborne.stale) {
+    return airborne.asOf ? `schedule synced ${ago} · airborne as of ${airborne.asOf}` : `schedule synced ${ago}`;
+  }
+  return `schedule synced ${ago} · airborne live`;
 }
 
 /**
@@ -258,12 +298,13 @@ export function starlinkScheduleFreshness({ syncedAt, servedFrom, nowMs = Date.n
  * freshness when there is a sync time, otherwise null and the line says nothing about freshness.
  * It used to print the tracker's frozen `lastUpdated` ("Updated 16d ago"), and "live" when that was
  * missing.
- * @param {{syncedAt?: string|null, servedFrom?: string|null, nowMs?: number}} input
+ * @param {{syncedAt?: string|null, servedFrom?: string|null, nowMs?: number,
+ *   airborne?: {stale: boolean, asOf: string|null, none?: boolean}}} input
  * @returns {string|null}
  */
-export function starlinkSourceFreshness({ syncedAt, servedFrom, nowMs = Date.now() } = {}) {
+export function starlinkSourceFreshness({ syncedAt, servedFrom, nowMs = Date.now(), airborne } = {}) {
   if (!syncedAt || Number.isNaN(Date.parse(syncedAt))) return null;
-  return starlinkScheduleFreshness({ syncedAt, servedFrom, nowMs });
+  return starlinkScheduleFreshness({ syncedAt, servedFrom, nowMs, airborne });
 }
 
 /**

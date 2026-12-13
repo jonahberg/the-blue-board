@@ -30,7 +30,7 @@ import { faaAlertLines } from '@/lib/weather-cards.js';
 import { cn } from '@/lib/utils';
 import { JargonTerm } from '../../features/JargonTerm';
 import { useIrops } from '../../state/irops';
-import { useSchedule } from '../../state/schedule';
+import { useBoardsForTheirDay, useSchedule } from '../../state/schedule';
 import { useWeather } from '../../state/weather';
 
 const SCORE_TONE: Record<string, string> = {
@@ -81,7 +81,8 @@ function Placeholder({ label }: { label: string }) {
 
 export function IropsSection() {
   const irops = useIrops();
-  const { boards } = useSchedule();
+  // Past a hub's midnight its loaded today board is the day before's: not counted (boardIsForDay).
+  const boards = useBoardsForTheirDay(useSchedule().boards);
   const { faaIndex } = useWeather();
   const { reportClientScore } = irops;
 
