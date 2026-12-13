@@ -3,10 +3,22 @@
 //   - BRIEF_STRICT_CHECK unset, or any value but `off` ("shadow", "on", anything else): the check runs
 //     on the brief about to be published and what it flags is stored in the verifier report
 //     (`verifier.strict`). Apart from that record, the stored row, the /api/brief body, the cron's
-//     summary, the database calls and the logs are what live main's code gives (the pinned baseline);
-//   - `off`: the check does not run, and all of those are live main's exactly;
-//   - a throw inside the check publishes exactly as live main, is recorded as { error: true }, and
+//     summary, the database calls and the logs are what the same code WITHOUT the check gives (the
+//     pinned baseline);
+//   - `off`: the check does not run, and all of those are the code without the check's, exactly;
+//   - a throw inside the check publishes exactly as without it, is recorded as { error: true }, and
 //     logs one warning.
+//
+// THE BASELINE (tests/fixtures/brief-stored-baseline.json) is what the harness below gives on a
+// commit whose brief code has no stricter check, for every fixture, saved sample and case. Any change
+// that alters what the brief cron stores, serves or logs (a fact's words, a template, the verifier, the
+// cron) moves it on purpose, and these tests then fail until it is regenerated:
+//     bun scripts/brief-stored-baseline.mjs <commit>
+// where <commit> holds the change (committed); the script exports it, takes the check's one recording
+// line out of the export, runs this file's harness there on this checkout's fixtures, samples and
+// cases, and rewrites the baseline; then set the commit the first test below expects to it. Never
+// regenerate from code that records: the tests would compare the check with itself. Say what moved
+// and why before committing (`git diff` shows which digests changed; the script prints how many).
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,7 +47,15 @@ import { __resetFeatureSpendForTests } from '../api/_feature-spend.js';
 import { radioFactsFromStatus } from '../src/lib/brief-radio.js';
 import { strictCases } from './fixtures/brief-strict-cases.js';
 
-// ---- harness: the same code made the baseline, run on live main (see BASELINE.commit) ----
+// ---- harness: the same code makes the baseline (scripts/brief-stored-baseline.mjs runs it as is) ----
+/** The environment every run starts from: a model key (a run turns generation off for a template), nothing else set. */
+function harnessEnv() {
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  delete process.env.AI_GATEWAY_API_KEY;
+  delete process.env.BRIEF_CRON;
+  delete process.env.BRIEF_DAILY_USD_CAP;
+  delete process.env.ENHANCED_RADAR_ENABLED;
+}
 const FIXTURE_DIR = new URL('./fixtures/brief/', import.meta.url);
 const SAMPLE_DIR = new URL('./fixtures/brief-samples/', import.meta.url);
 const fixtureNames = () => readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.json')).sort().map((f) => f.replace(/\.json$/, ''));
@@ -105,7 +125,7 @@ async function allRuns() {
 }
 // ---- end harness ----
 
-/** Live main's runs, by the harness above, at the commit it names. */
+/** The runs of the code without the check, by the harness above, at the commit it names. */
 const BASELINE = JSON.parse(readFileSync(new URL('./fixtures/brief-stored-baseline.json', import.meta.url), 'utf8'));
 
 const setMode = (value) => {
@@ -116,11 +136,7 @@ const setMode = (value) => {
 const RECORDING = [undefined, 'shadow', 'on', 'garbage'];
 
 beforeEach(() => {
-  process.env.ANTHROPIC_API_KEY = 'test-key';
-  delete process.env.AI_GATEWAY_API_KEY;
-  delete process.env.BRIEF_CRON;
-  delete process.env.BRIEF_DAILY_USD_CAP;
-  delete process.env.ENHANCED_RADAR_ENABLED;
+  harnessEnv();
   delete process.env.BRIEF_STRICT_CHECK;
   strictMocks.throwNow = false;
   // No unit test may reach the network.
@@ -146,15 +162,15 @@ describe('BRIEF_STRICT_CHECK', () => {
   });
 });
 
-describe('nothing published changes: every fixture and saved sample against live main', () => {
-  it('the baseline was made on live main and covers every fixture and saved sample', () => {
-    expect(BASELINE.commit).toBe('7c3b5715efed113c239f7c70a31f1b999b5b4c78');
+describe('nothing published changes: every fixture and saved sample against the code without the check', () => {
+  it('the baseline was made on the code without the check and covers every fixture and saved sample', () => {
+    expect(BASELINE.commit).toBe('c0f62c7bf0d58a82015703ff6b96a29a5d99d501');
     expect(Object.keys(BASELINE.rows).sort()).toEqual([...fixtureNames().map((n) => `fixture:${n}`), ...sampleNames().map((n) => `sample:${n}`)].sort());
     expect(Object.keys(BASELINE.rows)).toHaveLength(90);
   });
 
   for (const value of [...RECORDING, 'off']) {
-    it(`${value ?? 'unset'}: row, /api/brief body, summary, database calls and logs are live main's${value === 'off' ? ', byte for byte' : ', apart from the record'}`, async () => {
+    it(`${value ?? 'unset'}: row, /api/brief body, summary, database calls and logs are the code without the check's${value === 'off' ? ', byte for byte' : ', apart from the record'}`, async () => {
       setMode(value);
       const runs = await allRuns();
       const moved = Object.entries(runs).flatMap(([key, run]) => {
@@ -173,13 +189,13 @@ describe('nothing published changes: every fixture and saved sample against live
 
 // Every code the check can raise, in every place it can raise it (headline, item, traveler note),
 // and each known wrong flag on a true sentence, as a model brief that today's check publishes
-// (tests/fixtures/brief-strict-cases.js): through the cron in every setting, against what live
-// main's code gives for the same input. A change that let the record act on any of them (drop the
+// (tests/fixtures/brief-strict-cases.js): through the cron in every setting, against what the code
+// without the check gives for the same input. A change that let the record act on any of them (drop the
 // sentence, the note, swap the headline) moves the stored row, the body and the summary.
-describe('every code in every place, and each known wrong flag, run through the cron against live main', () => {
+describe('every code in every place, and each known wrong flag, run through the cron against the code without the check', () => {
   const CASES = strictCases();
 
-  it('live main gave a pinned result for each case', () => {
+  it('the code without the check gave a pinned result for each case', () => {
     expect(Object.keys(BASELINE.cases)).toEqual(CASES.map((c) => c.name));
     const places = new Set(CASES.flatMap((c) => c.strict.map((r) => `${r.code} ${r.where.replace(/\[\d+\]$/, '')}`)));
     for (const code of ['figure_wrong_airport', 'program_kind', 'program_state', 'yesterday_as_now']) {
@@ -188,7 +204,7 @@ describe('every code in every place, and each known wrong flag, run through the 
   });
 
   for (const c of CASES) {
-    it(`${c.name}: published as live main publishes it, in every setting; recorded unless off`, async () => {
+    it(`${c.name}: published as without the check, in every setting; recorded unless off`, async () => {
       for (const value of [...RECORDING, 'off']) {
         setMode(value);
         const run = await cronRun(c.fx, c.json);
@@ -244,7 +260,7 @@ describe('what the stricter check records, without changing what is published', 
   });
 
   for (const value of [undefined, 'on']) {
-    it(`${value ?? 'unset'}: a throw inside the check publishes exactly as live main, records { error: true } and logs one warning`, async () => {
+    it(`${value ?? 'unset'}: a throw inside the check publishes exactly as without it, records { error: true } and logs one warning`, async () => {
       const off = await run(CASE_1, 'off');
       strictMocks.throwNow = true;
       const broken = await run(CASE_1, value);

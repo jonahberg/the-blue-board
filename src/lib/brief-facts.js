@@ -903,12 +903,20 @@ export function buildBriefFacts(sources, { nowMs }) {
 
     // ── The disruption index and the network status (the strip's own chip) ──
     const score = Number(sources.irops.score);
-    // The index counts every hub board; when the ones too far behind hold too many of its
-    // departures, its own fact is left out (BRIEF_INDEX_MAX_STALE_SHARE).
+    // The hubs the index counts (Dec 2026, /api/irops `indexHubs`): a hub still on its previous day's
+    // board is left out once another hub's day began more than 12 h after it. An answer without the
+    // list counted every hub.
+    const indexHubList = Array.isArray(sources.irops.indexHubs) ? sources.irops.indexHubs : null;
+    const leftOutHubs = indexHubList
+      ? BRIEF_HUBS.filter((h) => Number(sources.irops.hubMetrics?.[h]?.total) > 0 && !indexHubList.includes(h))
+      : [];
+    // When the boards in the index that are too far behind hold too many of its departures, its own
+    // fact is left out (BRIEF_INDEX_MAX_STALE_SHARE).
     let indexFlights = 0;
     let behindFlights = 0;
     const behindHubs = [];
     for (const [hub, m] of Object.entries(sources.irops.hubMetrics || {})) {
+      if (indexHubList && !indexHubList.includes(hub)) continue;
       const total = Number(m?.total) > 0 ? Number(m.total) : 0;
       indexFlights += total;
       if (total > 0 && boardBehindReason(m, nowMs)) { behindFlights += total; behindHubs.push(hub); }
@@ -927,7 +935,9 @@ export function buildBriefFacts(sources, { nowMs }) {
         id: 'net.index',
         kind: 'network',
         // "Network disruption index" is the measure's name on the page (the IROPS section).
-        statement: `The network disruption index, which weighs cancellations, long delays and diversions across United's hub departures, is ${score}, ${bandText}.`,
+        // Dec 2026: among the departures due so far; while hubs are left out, the rule, never their
+        // names (a stored brief is reused for up to an hour, and which hubs are left out changes).
+        statement: `The network disruption index, which weighs cancellations, long delays and diversions among the departures due so far at United's hubs${leftOutHubs.length ? ", not counting hubs still on the previous day's boards" : ''}, is ${score}, ${bandText}.`,
         values: uniq([String(score), String(IROPS_MINOR_AT), String(IROPS_SIGNIFICANT_AT)]),
         at: iso(asOf.irops ?? nowMs),
         link: { tab: 'weather', section: 'irops' },

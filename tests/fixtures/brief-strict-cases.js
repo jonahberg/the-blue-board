@@ -1,8 +1,8 @@
 // Model briefs that today's verifier publishes and the stricter check flags: every code it can raise,
 // in every place it can raise it (headline, item, traveler note), and each known wrong flag on a true
 // sentence (tests/brief-strict.test.js) as an item. tests/brief-strict-cron.test.js runs each through
-// the cron and compares what is published with what live main's code publishes for the same input
-// (the digests in brief-stored-baseline.json, `cases`, were made from this file on live main).
+// the cron and compares what is published with what the same code without the check publishes for the
+// same input (the digests in brief-stored-baseline.json, `cases`, are made from this file).
 // Invented sentences, not stored briefs.
 import { readFileSync } from 'node:fs';
 
