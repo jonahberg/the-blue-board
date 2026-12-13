@@ -32,6 +32,18 @@ export function phaseGroupOf(f) {
   return isOnGround(f) ? 'Ground' : getPhaseGroup(getPhase(f.alt, f.vr, f.spd).phase);
 }
 
+/**
+ * The phase a Live map marker is drawn and named with: 'Ground' for every aircraft the sidebar
+ * counts under Ground (`phaseGroupOf`, so a takeoff or landing roll with the feed's on-ground flag
+ * reads as on the ground, as the Ground filter that shows it says), otherwise `getPhase()`'s own
+ * phase, exactly as before for every airborne aircraft.
+ * @param {Object} f
+ * @returns {string}
+ */
+export function mapMarkerPhase(f) {
+  return phaseGroupOf(f) === 'Ground' ? 'Ground' : getPhase(f.alt, f.vr, f.spd).phase;
+}
+
 /** The complement of `isOnGround` — the one "airborne" filter the tabs share. */
 export function isAirborne(f) {
   return !isOnGround(f);
