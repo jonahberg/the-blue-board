@@ -1,0 +1,366 @@
+{
+ "commit": "7c3b5715efed113c239f7c70a31f1b999b5b4c78",
+ "about": "What the brief cron stores for every fixture's template brief and every saved sample's model brief on live main (v1.37.21) at this commit: sha256 of JSON.stringify of the stored row without its id (row) and of its published fields (published), computed by the harness in tests/brief-strict-cron.test.js run on that commit's code.",
+ "rows": {
+  "fixture:calm-afternoon": {
+   "row": "08bd90dbb270ce91bcaaf8792e1622cfebd4ec4dce53e9ceb9bbce69c4838d80",
+   "published": "260a014c4cbe837453826b37a0e7a55afb24cbd343228702baa087de19690219"
+  },
+  "fixture:five-nonhub-storm": {
+   "row": "67c53735aab0116550509915df362cbc19e8525eb4073485e78ae14f60f61727",
+   "published": "a7fc6a413fbd93058231441874cae31a1b66e89f1a84504c7bc17421519ea89c"
+  },
+  "fixture:ground-stop-with-radio": {
+   "row": "c6de0ba2f6df4408a0850a2881af5911fef4dc69492ff33f91e49700571d7747",
+   "published": "f3f459e8e02e57ac248875e93a5a4ca9ad2e514a39080ec15d37f9847bac8957"
+  },
+  "fixture:hub-and-nonhub-gdp": {
+   "row": "13bf7cc2f24ad897780c8d5f6a417b61768db287e05b4488bb71b61c2cc4ae94",
+   "published": "5460309a6f55f3a07f6254c7448e5fc3298be7eb35f3eb44ab136220d5b00d42"
+  },
+  "fixture:hub-ground-stop": {
+   "row": "c8da7b3eafa6d9bf26f7ef8c9e85ad96896363c9a197f73f5b997f4d32efc0c1",
+   "published": "e451d6506b84c721ed0f1657cb367b1a6aac662b3b17ccc87b6bdfe25d3c910c"
+  },
+  "fixture:light-schedule-calm": {
+   "row": "313c361ce7aababbea2c11d0d079b2145197106db79e4e1bcd024b2e3002e77f",
+   "published": "9e296170f170107b7d679b243daf89058817155f211eb98f22790a5422a94128"
+  },
+  "fixture:light-schedule-halt": {
+   "row": "ee466ca7fbb37df7e6497a3a7c27b3bea0ebf38cf43eccf1b9e8c6460eb444e9",
+   "published": "ca3e045a908641e8395c2afe2ea2e1a0edf90d6bf5eebd6bd7dd250c691b13c9"
+  },
+  "fixture:live-2026-11-10-evening": {
+   "row": "9b084c70f8035f69094a49ecac06537e1fc2707dc8017235f716286ecb1381c1",
+   "published": "a678721ad93182f3390edff5d1726eeff62edc049dbf5f4f194c51f5146a7c2c"
+  },
+  "fixture:nationwide-stop-2026-11-13": {
+   "row": "b83a09974f5998c389970379cc05b93a1e99d11c8ab0a850aa1e50a0040889aa",
+   "published": "e2672d8658f82a8abea653aba99e3b06a229a394bb7bc558e32941af1030c1fd"
+  },
+  "fixture:nonhub-gdp-calm": {
+   "row": "e61a8afd71a6e1006e5053635a676716bfd69f8ec70ae8df4a723d202406f296",
+   "published": "4a6f69199910407a3e963ec5d87144c4a77ad7f17c4e46ed66d79c30cbd94e0d"
+  },
+  "fixture:nonhub-gdp-specimen": {
+   "row": "4625d935968f7b87be55ff1c3602ea585e750aac46e00327144335a52ef19e93",
+   "published": "2870c51f1ccc25856d9b1b600a47aabbd19e2ad6591ee2770f00eb3b060e0cbe"
+  },
+  "fixture:nonhub-gs-calm": {
+   "row": "630b987ad88206571532032e48698127afba325a8a00ab36c1d4daabab9d6e4a",
+   "published": "88af7ab91f66fe9c6f1928be154cea3e8531f2d1f1f116a5ed9bca01649cf54e"
+  },
+  "fixture:ord-79-variant": {
+   "row": "85c48daa5cbb07eab5e1a9158d3ed5ec61e68a2ec15b17817577dce595f111ca",
+   "published": "22dd8b797fe322e7d7399b3d0dd9f56f00da67e76156f6b865b70c3e9c400ffc"
+  },
+  "fixture:ord-80-specimen": {
+   "row": "f585cfe4dc5b23f94853358a4125aa2ffb2090a3cdbadc6e48408ff7014c48b9",
+   "published": "aafc98d58ba52d76759124ac7911ad94a8049ea39e8810613122f106469a5da4"
+  },
+  "fixture:overnight-low-traffic": {
+   "row": "4549e87ffbf5b02ec671cab3ffd137a17b4af8c15961c0438f3f5bc66fcfb807",
+   "published": "18ea54f352e997e5aec897a7b1f4fd17820d44999e46b10622343855b2d0fe76"
+  },
+  "fixture:plan-times-evening": {
+   "row": "93c61bd3da1f34772c7ab966418e0ceb5e6ea70ade04dcf099a2a1ff425d4b2e",
+   "published": "67d000dcd22209b4bb1f97023c7100129b0c198dddf5669256684fe08aaa7ef4"
+  },
+  "fixture:planned-only-tomorrow": {
+   "row": "8b8d8ecbe3e51ca66ad1608d3a48d1c6d6b56c45b9c4907affea3f8a6d84288b",
+   "published": "e50e8ac7438dc41ae67394adc461736fee822015f000b57f8bfd6d64996406de"
+  },
+  "fixture:planned-only-watch": {
+   "row": "311cf40246126fce02d16b477f5a7e3e562df2c182d7f374dc3b0a7e5c2d4673",
+   "published": "0db8435f471344e76e07d781ec348972e8334c55611cac47c87a2ec42c2b8533"
+  },
+  "fixture:schedule-read-failed": {
+   "row": "b6af341b225e31b0ae237fe043b97c05cd2cbde6e1e929c64a63603b686803e4",
+   "published": "e2672d8658f82a8abea653aba99e3b06a229a394bb7bc558e32941af1030c1fd"
+  },
+  "fixture:schedule-rows-missing": {
+   "row": "76b5e0aa9a13f5da57020781a0000f85a9c20e50db3be0b3601a6d5057478aaf",
+   "published": "e2672d8658f82a8abea653aba99e3b06a229a394bb7bc558e32941af1030c1fd"
+  },
+  "fixture:sfo-gdp-morning": {
+   "row": "ada59a42258c8c4e481f830e33e713e460ecd8a210e50d9e590d8b70357fae55",
+   "published": "3be82307bed1f3cbc04dd3b7cb401ef5729e4a26b6ca7b421e1d678ba5e33571"
+  },
+  "fixture:storm-day": {
+   "row": "f084a138a4eaa39e1254651d0b56947be2eea05b4eca8b6395ef1b068ad726a0",
+   "published": "f04ef08042dd8e9750a05ce2876670cea45944a995edc15e40dd430e3f9ab6a1"
+  },
+  "fixture:thanksgiving-2026-afternoon-lighter": {
+   "row": "2c961fe873a368fb68fd5ad70b9834df48f78de309595e7a02de33ed50ba04c0",
+   "published": "8f53a1108c58c09c86c4f29964bec041af4927b0341c6ada1154189c3039d965"
+  },
+  "fixture:thanksgiving-2026-evening-capped": {
+   "row": "812135ebce06a915097b997afe9ba27f16b599555f0ccfe04e0381fd06741ec8",
+   "published": "9ed8eb224483fca68d912a87540a0b9d4cde687f67359aa821acb44fe5f813dd"
+  },
+  "fixture:thanksgiving-2026-evening-one-hub-watch": {
+   "row": "f90c7defa1ea5d4c6119e770a6bc4ec6d9b45270b701e15f54cd31c60072bb04",
+   "published": "8adc64bc63f1eeffb80c2ceb12987121f5c4435d5e888c3c27e8e4a37b7ee568"
+  },
+  "fixture:thanksgiving-2026-halt-light-schedule": {
+   "row": "c09ee2607075fd5e4d6785c2720f6a6add8b048c6aff2da65baea32f433eb1d5",
+   "published": "43e0cd09b61ccfe9519804f105b0e8e0f3f8c69b8211d066cb5e868ac61e6ddf"
+  },
+  "fixture:thanksgiving-2026-morning-after": {
+   "row": "6cda8ce927d3ffc4edfaf9c7304e6e8b7ac65b9f24e7ee891e39b923eae084c2",
+   "published": "21f8107393fe866b493a8eace8938a64dbb612bde640aac639d7c711ba118ca2"
+  },
+  "fixture:unconfirmed-cancellations": {
+   "row": "3f4dfcefcfcb2007e1ac3d2282563735e41a4a3ceb46dd6a3ea5c339a3c79df8",
+   "published": "5279680132196edad976b2b379f63d45e451132269c7adb8211816b0ef14e527"
+  },
+  "fixture:watch-nonhub-and-one-hub-gdp-calm": {
+   "row": "8377a400b3c0663c61968ee8b8cfd50732fdcd6363596e31689ed84d7ef76c42",
+   "published": "5a9620ec92d4617666de9d7c8b218325b611bd0ca00c6a9e9865200e85a2c5a5"
+  },
+  "fixture:watch-one-hub-gdp-calm": {
+   "row": "0327dbdc5035fb8f55e49adadcd115b9ae05f34a185c7dc862dc0fc984e27ae1",
+   "published": "8616597a4d4f14d6ad2037ed357b5f1bab3ee4ec116406dc35c60a1f691cdfcc"
+  },
+  "fixture:watch-one-hub-gdp-index-31": {
+   "row": "26f938992f23f1418f7c9a984c7d35225b34796ba94766f681e19f3ce5170f54",
+   "published": "6fa6f0f2b1669621ae1829e3b96d37daadd82f03daf92a75a6d1c436effa2185"
+  },
+  "fixture:watch-one-hub-soft-calm": {
+   "row": "5835a072031e5d06c3dd619b6040cda8e58f8d2001045142e22b82e430b20a05",
+   "published": "efcd025a593e68556ba0c381ba5c4f6dee3fda584c65b20e6a7d0e9650f892bd"
+  },
+  "fixture:watch-two-hub-faa-delays-45": {
+   "row": "ef937986c7a85658a9f31bc14ec5b4501eb3182bb65f1c91622756e619c9b66c",
+   "published": "8f9f4bb2bd5ee8eda2121fb75e182a25c6e361e7b07cbb99da1e74c8f28d60ac"
+  },
+  "fixture:watch-two-hub-gdp": {
+   "row": "6e7d2b2b30b503a7df09d2608367fedcfee571e227c86f91cd594eb8c07278a4",
+   "published": "a2a9783af7183dfe816063e95be1f340ad0a3debdc235e10a2885e440d54803d"
+  },
+  "sample:calm-afternoon.1": {
+   "row": "71b0ce6171d90ab916f409ea354a92feae21f83817449b9422cfc76692e7260c",
+   "published": "673087826214c42aa401da2ccf091dc3a8a0d28e823d379e74f4e4ce1a06bd8e"
+  },
+  "sample:five-nonhub-storm.1": {
+   "row": "96c5898d7b8e529c2b64f6ad96082fcb67e0d88a7d6de3850357d2ef55e9663c",
+   "published": "dab7aff910e7804404cbba4938766fc9a78210348000c7c266c707eacac87a28"
+  },
+  "sample:five-nonhub-storm.2": {
+   "row": "1045f8e28f243067156edfb4be42f8778e64c0568e7e271bbd0e3ce74a4658b8",
+   "published": "05a41cb1e52d825fe02fb816e6866c532684e63ffb957f2b33cba9c7b3fa9a7b"
+  },
+  "sample:five-nonhub-storm.3": {
+   "row": "da42bfc0ed08659d86ca9f42023f4d93ad43cf437bed89e9c5154fa6d3e372f6",
+   "published": "492740e37a82dc295b2e48da18858b354f626074252e06418ce1a0e2c5759d0f"
+  },
+  "sample:ground-stop-with-radio.1": {
+   "row": "18a51f1687643836b8552c88b2c34df251f3894ab6c39364f953b0a107276f8b",
+   "published": "f30677e9e8519c28b330e113c67389b3240e500a3e75d419fee44af3a51a5e8e"
+  },
+  "sample:hub-and-nonhub-gdp.1": {
+   "row": "cb46aaf96c013a58b2577aac7a4c7950abfa19511472279529458f94c28ce555",
+   "published": "c4714d20cd74b2fbf77708e3269aaf0a9efcc5ca6e9983163d5c4f57e6c4a64e"
+  },
+  "sample:hub-and-nonhub-gdp.2": {
+   "row": "866324071f5e96a1237497ef938f228cd2738d2fe6bc29f4f6f6276cef9891db",
+   "published": "492d8539904afd6280a82a28f73885ae634c3828f641f704ccd42f308c0a3a00"
+  },
+  "sample:hub-and-nonhub-gdp.3": {
+   "row": "e4c4b790e60ce1bbed933afaa9d62a2469818fc95bc1708af3996d640fe9c3d0",
+   "published": "772591e72bbbf2bdf6dec700e345ad28960f9194ca596a1141d05de3e9495b12"
+  },
+  "sample:hub-ground-stop.1": {
+   "row": "b368fd6e1c2b5f99e0611926cb8a4e302b892e0f95da74dd198800f2171342bd",
+   "published": "3ddb3c40083ca641255b56784d7f2afff214eb2febbeee4de756528fe3c13fe1"
+  },
+  "sample:light-schedule-calm.1": {
+   "row": "188da754bd0cbb79cd8de3a16346f7d8b7c31afd62fbb09bf9be0e64713f0cd4",
+   "published": "06097914d8eb8d3efe118a1527b4ac0b7de1988a1869ee0ca03c08dfcb3c7181"
+  },
+  "sample:light-schedule-halt.1": {
+   "row": "1225c62945f92ca28b9d11d1871a2f78fca73f0b85e88e5b95c5fa608d0700d1",
+   "published": "5d9c0a51d03720a93fdf92a5b4fec624052e7551844769aeea0e925f7adcdaf0"
+  },
+  "sample:live-2026-11-10-evening.1": {
+   "row": "483b1ae60db810096aeeaef2be5233215bc4f4ff430627cd402f83fd79e71c0c",
+   "published": "284264a211d2b74f7d9d19bd93d29b34fd3c70bbf8f6b499febbdfa90d2d941a"
+  },
+  "sample:nationwide-stop-2026-11-13.1": {
+   "row": "d981458a1625d13c73b611a6d5635ba3f6320ea535361751543f21e232462319",
+   "published": "23b5d59ae175407e3217ceaa3b6e545c288d5858ea260a7f2705f124a98842bb"
+  },
+  "sample:nationwide-stop-2026-11-13.2": {
+   "row": "b93aa3da9745d15a5670c18f21137e64f203bb58682b13b5913714a4f368be15",
+   "published": "3fc0e3f63b5ae82688a48f74280051453de966016748f088585a1ed83fe6678c"
+  },
+  "sample:nationwide-stop-2026-11-13.3": {
+   "row": "d4691636d19bf333814ada5d0e8bef5c271c51fd62a88b6abd284672731168e1",
+   "published": "32ae182e503dbaa3727488d142f0d545145917781a46c6a109a20726a04735e2"
+  },
+  "sample:nonhub-gdp-calm.1": {
+   "row": "b70e1c6c434d045623a2541cd8f73ac8c8e5defac77dcba9beb3eaf1f80745b2",
+   "published": "7cde2e1bcf29ccf4e45a4dbe6d752a1aae58928372c0d53a69f965db73afeefe"
+  },
+  "sample:nonhub-gdp-calm.2": {
+   "row": "86444b0d737dfff44193a62d9193e8b7c67f0455e9bce40e4b8e30ed01cf070c",
+   "published": "1100f307d646788f5413694c9382553bb66a974c3006bb632edd53ee9ac6c053"
+  },
+  "sample:nonhub-gdp-calm.3": {
+   "row": "0a3577a189fceffe469a82ce7558ce6a079ed48cfd2e33225f161d8951e8ae9a",
+   "published": "431c016239649cbdfbfb9a2c769abf512c5c89d41e1488e6b92bf3473ade6a13"
+  },
+  "sample:nonhub-gdp-specimen.1": {
+   "row": "a6433576b62462c42b3d3b69e3acf2ac4a45f33a49d7d18d0697c357c00b44ff",
+   "published": "e196b00d3cfec82534514800c1d21119f8ff5dc13e22c649900d22952772f79f"
+  },
+  "sample:nonhub-gdp-specimen.2": {
+   "row": "dc3ae578cc7ebcafd7d0cb586622a031f874c5bca3cdead6f8ee044a74994320",
+   "published": "c39e67c8e497eed2cc704ad18864c310dbf081f097cfdfd3932ee599d424ae91"
+  },
+  "sample:nonhub-gdp-specimen.3": {
+   "row": "6eb3e8e1ef3056ba241594892fd11d9ab45cb24db5da19074e5dfd568d90caa0",
+   "published": "b81c30f089cc0943d21d99d9e0835a93a9c84b663666b3c49ea16ab7a296aaf7"
+  },
+  "sample:nonhub-gs-calm.1": {
+   "row": "dd5b3cdd35a83ea62e484c899b20cfeabdef797738f1a65c84b7fc666fda40b9",
+   "published": "087cff41fd1341cfe85e7e0d82fb30baf504ec4aa6eaa5d251c3ca8d4bae8eba"
+  },
+  "sample:nonhub-gs-calm.2": {
+   "row": "20c6c2ece73283911ee7fc13acc4ed142982d010489ab6d85a8753363771842d",
+   "published": "52780d0b1682db12e36a5a243e2f53dd04855ed26dea2b41d53a3f73dbc8c61b"
+  },
+  "sample:nonhub-gs-calm.3": {
+   "row": "a50783a15cc7d7efee1435b89c38232ab0948b7718424b52390fa28af1287818",
+   "published": "9a154af9e405feb9c3aff9210fefb7cbc0cb45ce4cb935691f8f4763763c170c"
+  },
+  "sample:ord-79-variant.1": {
+   "row": "51ae02f9197c75c27ce6dcde6dc9e7870af4b8c35d7cd86fcd1d83d2c81ddf35",
+   "published": "7959cbfc2431a3adbdc3465f0e0ac2a120abf023d4390a3fe44388adf0e6ca12"
+  },
+  "sample:ord-79-variant.2": {
+   "row": "417ffd2f3d88668dbe6ecc810782371d26967cb053f4329c39632db75d363dd7",
+   "published": "a01bdae2a6d1bf2a972a09fa37b09bb4e35b012d7cbdd632ad470b380456c6a0"
+  },
+  "sample:ord-79-variant.3": {
+   "row": "8ccd6e121567a018578ed34ae02464e34b349aa045683eaa6a2f98b06aadbc02",
+   "published": "0f0842ad4606977dc77a86dfba39db654cfedeb38f056e1a00f61602f5ade236"
+  },
+  "sample:ord-80-specimen.1": {
+   "row": "c5b16ba48a211845b13b01572f7e9aac3a2fa10c8f656ec1498d9027b0152569",
+   "published": "bd3aa231d6bdfa72f7ac1ab8e204d4deaf4eb533c852b220ca833280b1ee512e"
+  },
+  "sample:ord-80-specimen.2": {
+   "row": "fa2a6c44d95a3e66d9430df6ad16e28ad2eef1f8b0b3ca27e2433d0cbba4de75",
+   "published": "47056fe4984dc62995ecfbcf978281c2f25164054ebd23da74ef07ce9043388d"
+  },
+  "sample:ord-80-specimen.3": {
+   "row": "269f50b0df44d0e162d3e4652ee0975741d3edff9f7fd047172324b6ea23756c",
+   "published": "f59949c71cba0934a98ed533444df538c0979ddb7c26b9732288d578581731eb"
+  },
+  "sample:overnight-low-traffic.1": {
+   "row": "0f17f3bfdc87db2e60b6fc8acacb8bd97eba4e7a9b53c0897feed1f3e7a6eeb5",
+   "published": "12fcb56d6dc8e2bc6758e5566fcf279f91b4edec6752bd7483e633926da4a0b8"
+  },
+  "sample:plan-times-evening.1": {
+   "row": "577aad4576bddb53287675f6d6dfc4700ade577a3a5e1d734ff225d12f6c77be",
+   "published": "1d34d5e70c359e66b64fd7f6fc87c6834019980afeecc646f973e1421c08a261"
+  },
+  "sample:plan-times-evening.2": {
+   "row": "6094da90ebb520ae5452c5f3f44175cd70ff50cfe164bcc364d1a360e1acb22c",
+   "published": "06833450e2057c91d5ebbb070322a98fa1a8f6bd13590c2bb65b542b8a0f2df5"
+  },
+  "sample:plan-times-evening.3": {
+   "row": "c02f0e6a50fca2e56bd571640658b8a45965f0350c82b153fa22c07764d9b1c0",
+   "published": "8d3f4680e7a49a9c2f494ee7036e27064f5e2635ace0f51e912fe76715a0e678"
+  },
+  "sample:planned-only-tomorrow.1": {
+   "row": "49f677ad46344e851b3189f4a3247ff4d49c45daa7832c36b65a14e0cef22968",
+   "published": "ab4ae18d037a6d0bdc439de100e67551f80acaa1bd3c6796c397e03f1f000e31"
+  },
+  "sample:planned-only-tomorrow.2": {
+   "row": "88c981937d2d3fe7fb8231c9caad402e3b3158859c81485d7776cbb8038ac505",
+   "published": "436c859db25a6ddbf41a4d35842fa8a1593c4da0f4009ce21c009d83c5623071"
+  },
+  "sample:planned-only-tomorrow.3": {
+   "row": "039d9b827e96a9e93bf6ca7421e09dc0307d9c92d1dafff84bf5e2cf1c026f02",
+   "published": "016d2b6dd5f283da84415c8babca6014e76d5744e897b4204b8b3e17a2443055"
+  },
+  "sample:planned-only-watch.1": {
+   "row": "be7918fd0873c61335af2910cb5a08ebc63ed429b7183b430377f5df0ffb27e8",
+   "published": "c6bee4f780f517dde99f8c32a4a814d1818bf41ed0b46cb97f4ff678b9836bc3"
+  },
+  "sample:schedule-read-failed.1": {
+   "row": "8b0710bff300da2a9c22fc39f7f012942dbc4815b7fb2c88585596be34723a29",
+   "published": "117a81bc9726bf741c7eb1d8615c4e4b929513a64159fd7a5c0e598313e955b8"
+  },
+  "sample:schedule-rows-missing.1": {
+   "row": "82a30bbc5d635d9c359a0513f9f4b8a048088c495062f0c926f1d140f8310841",
+   "published": "218205b89ad7dc19354b5d6b51e7be54b63c699bca4bde00cffc46f89e8bc045"
+  },
+  "sample:sfo-gdp-morning.1": {
+   "row": "4efe6da3815831296e407df54c6ba1e9e3020fbcebd2dec4a84c9b21248cc808",
+   "published": "3404afafb31e9ccdc27cc1ad56629b645d9c2bb299276ea437b0f8415ed6e455"
+  },
+  "sample:storm-day.1": {
+   "row": "8a524d1fe63d2e8b5a16eaf3e455b324d8b5a4bee93d28142d29d861532c0b3b",
+   "published": "3335c30be7bcc11f7ef66bca361a7c78793b52cd209f52de83e69ac9200133fe"
+  },
+  "sample:thanksgiving-2026-afternoon-lighter.1": {
+   "row": "a6a3623dc223daf0d00771cdbe94f661fd9c4f5e71eb6cfd69d49f829e99d7eb",
+   "published": "723cc245f315983c59232fda8537d2573606ed748fa79da20f782dc5ee26c06a"
+  },
+  "sample:thanksgiving-2026-evening-capped.1": {
+   "row": "d2c856b94ff190c6ab7abf353960c4aa8c41d7037ca408a25441403f3ef381d0",
+   "published": "195b1f0eb6b54ea7116592cfbead52433d21eb413cea914f85271f362ce7e672"
+  },
+  "sample:thanksgiving-2026-evening-one-hub-watch.1": {
+   "row": "3dc570c5e74d7d2bfc97b0eb36e7e347a53f2b9239dd2805587aab3547653939",
+   "published": "442d7efe8671f5e89e6fb06f4b93f8e1bc9b2032b2637ff7a2c9f14106e23411"
+  },
+  "sample:thanksgiving-2026-halt-light-schedule.1": {
+   "row": "db772cefba1a9c8431889cc4c3d792da9a2101e066a24a0808a763fb512f2e70",
+   "published": "d0d102a5cac4420823cdfa053e01674856e05eb865e18708ff970ff43a9a7343"
+  },
+  "sample:thanksgiving-2026-morning-after.1": {
+   "row": "98c66371739c5168e9cb01cc7b3e3ccbb2ece6d29dac5a24aa0b726cb4099dd7",
+   "published": "d80b9173334d6fb0a73c2dafa2920f70b443ae4f402c75d0fe24e947e8b83d10"
+  },
+  "sample:unconfirmed-cancellations.1": {
+   "row": "79e75498f6abb004884d3c54084654521024dbf77ded6961b6b363b35ebdffc7",
+   "published": "4d8ec6eb38defe47bf0bb09139fdf219d3845c637a57d1bc18f4db683a6b277d"
+  },
+  "sample:watch-nonhub-and-one-hub-gdp-calm.1": {
+   "row": "06460f9e332bbd84e2a6a639262b8e06ddf499c101619a33642fea8907f79cf1",
+   "published": "6ca916a39813d85657e55044e79c4d666ccfa68cdd6fecb7dd7ee4a8add5f0cb"
+  },
+  "sample:watch-one-hub-gdp-calm.1": {
+   "row": "d26d939184728c50292c9bc26886b71d54165323bc8bbb167c90b3bea7e41a7c",
+   "published": "04cf827b5c6d50b9ed76796a0f634abb3cf3cb458cb71dd064ea9dd708f7c59c"
+  },
+  "sample:watch-one-hub-gdp-calm.2": {
+   "row": "6271c765d3c002ecd3f919127539b1b338f48513c2438b980debf519d9877318",
+   "published": "65950d225c4b66f03780fa3c7064fd5d96310bc84a329024071fbf195be831c2"
+  },
+  "sample:watch-one-hub-gdp-calm.3": {
+   "row": "ae3ecc8b354b4bd2612700bf34f98f0fcc8eb6edf91100da5965cdf19bdf1923",
+   "published": "4a0ee30cbeffab850ac307aedd776b8bcfa03666a16c73f8f96804ae894d5e3e"
+  },
+  "sample:watch-one-hub-gdp-index-31.1": {
+   "row": "420eb79e86275eed3d52ac14b6e552fe4e8e62ad37d9668c6be92b958573b8ed",
+   "published": "078f6db9e178adbfd5414ab8d08a1f9b296a0b47ff68489f9a6d0029703feb54"
+  },
+  "sample:watch-one-hub-soft-calm.1": {
+   "row": "f1ef9895878b4bed0711e0085f59dbbdb1e1445911dce2580c288f978abab6d5",
+   "published": "15e53216142a7226ddfc8c9241e9bf2fc822484d81f18b5e48f0a9003ea4c9f8"
+  },
+  "sample:watch-two-hub-faa-delays-45.1": {
+   "row": "afb1acbf1e0269b81687c363ba545ce5f200e451d27ab46ff2a3b72871440032",
+   "published": "fb687bb2f236a19c6827d15fb868d3b1582821dce9b6ea516c7dea59ee1cac36"
+  },
+  "sample:watch-two-hub-gdp.1": {
+   "row": "be0237f5518a16e62298b683d777c262a1a08638521566fcf9acde78339ec1af",
+   "published": "4a5b32b24835c286dd4a1e51ac8306e602544d4ce5422cffab5ea9d3f18f4f03"
+  }
+ }
+}

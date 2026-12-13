@@ -296,6 +296,25 @@ so "what a fact allows" and "what a sentence claims" are measured with one ruler
 If no item survives → template (`no_items_survived`). The report (items in, items dropped with
 reasons, headline kept/replaced, traveler note, tone, warnings) is stored with every brief.
 
+**The stricter second check (Dec 2026, recording only by default).** The checks above pool what a
+sentence's facts allow, so a sentence citing two airports' facts could give one airport's figures
+under the other's name, call a ground stop a delay program, or say a stop in effect was lifted.
+`strictCheckBrief` (`src/lib/brief-strict.js`) reads the brief about to be published airport by
+airport (a sentence is cut at the clause break before each new airport's name) and reports, per
+sentence: `figure_wrong_airport` (a number, time or percentage beside an airport allowed only by facts
+about other airports; a fact about no single airport, such as a count across the hubs, may sit beside
+any), `program_kind` ("ground stop" or "(ground) delay program" with no cited fact of that kind for
+that airport, read from the facts' own statements; a kind said not to be there is not a claim),
+`program_state` ("lifted", "ended", "no longer", "cleared", "resumed", "moving again" beside an
+airport whose cited stop or delay program is in effect; every such fact says "in effect", so the
+opposite direction has nothing to check), and `yesterday_as_now` (a hub's on-time figure, or the hub
+called behind, trailing or lowest, said as now while every on-time fact of that hub's own it cites is
+from yesterday's board; the other hubs' figure follows the fact's `othersDay`). The cron stores
+`verifier.strict = { mode, wouldDrop, reasons: [{ where, code }] }` (no sentence text) with every
+brief; `BRIEF_STRICT_CHECK` chooses what it does (Switches). Over the 56 saved samples and the 34
+fixture templates it flags nothing (`tests/brief-strict.test.js`), and in `shadow` and `off` every
+stored row matches what v1.37.21 stored (`tests/brief-strict-cron.test.js`).
+
 Text it rejects, from `tests/brief-verify.test.js`:
 
 | item | cites | result |
@@ -436,6 +455,7 @@ count-only `flight_history` reads on the rare run when far fewer flights are fly
 | `BRIEF_MODEL_ID` | `anthropic/claude-haiku-5.5` | override the model id without a deploy |
 | `AI_GATEWAY_API_KEY` | — | shared with delay-explain; unset → templates only |
 | `AI_GATEWAY_BASE_URL` | `https://ai-gateway.vercel.sh` | shared with delay-explain |
+| `BRIEF_STRICT_CHECK` | `shadow` | the stricter second check (below, "Verification"): `shadow` (or any value but `on`/`off`) records what it would drop in `verifier.strict` and changes nothing published; `on` drops it (a flagged headline or no item left → template); `off` does not run it |
 | `ENHANCED_RADAR_ENABLED` | off | exactly `1` turns radio facts on |
 | `ENHANCED_RADAR_API_KEY` | — | the Enhanced Radar key (`sk_…`); unset → no calls |
 | `ENHANCED_RADAR_DAILY_USD_CAP` | `12` | radio spend per UTC day; `0` = no calls |
@@ -466,6 +486,7 @@ the gateway's message on the detail line, and in production as that template rea
 | gateway 402 / 401·403 / 429 / other 4xx / 5xx / timeout | template | `gateway_budget`, `gateway_forbidden`, `model_rate_limited`, `model_rejected`, `model_error`, `model_timeout` |
 | refusal, truncated output, empty text, unparseable JSON, wrong shape | template | `model_refusal`, `model_truncated`, `model_empty`, `invalid_json`, `invalid_shape` |
 | every item fails verification | template | `no_items_survived` |
+| `BRIEF_STRICT_CHECK=on`: the stricter check flags the headline, or every item | template | `strict_headline`, `strict_no_items_survived` |
 | the template itself fails verification (a bug) | the template, published anyway | `verifier.templateCheck`, error logged |
 | radio: switch off, no trigger, cap, recent attempt, ledger down, refusal, timeout | a brief without radio facts; the reason per hub in `collection.radio` | never a template reason; a radio failure never fails the brief |
 
