@@ -414,8 +414,11 @@ export function parseQuickAdd(raw) {
   const value = String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
   if (!value) return null;
   if (TAIL_RE.test(value)) return { kind: 'tail', reg: value };
-  if (/^UAL\d/.test(value)) return { kind: 'flight', flight: `UA${value.slice(3)}` };
-  const flight = value.startsWith('UA') ? value : `UA${value}`;
+  const typed = /^UAL\d/.test(value) ? `UA${value.slice(3)}` : value.startsWith('UA') ? value : `UA${value}`;
+  // A leading zero is the same flight (0929 is UA929) and a run of zeros is no flight, as the
+  // alerts sign-up reads them (api/push-subscribe.ts).
+  const flight = typed.replace(/^UA0+(?=\d)/, 'UA');
+  if (flight === 'UA0') return null;
   return { kind: 'flight', flight };
 }
 

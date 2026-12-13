@@ -6,10 +6,12 @@ import {
   onboardingHubSeed,
   DISMISS_TTL_MS,
   BMAC_LANDED_COOLDOWN_MS,
+  BMAC_TAPPED_COOLDOWN_MS,
   TRIGGER_TIME_MS,
   TRIGGER_CLICKS_NEW,
   TRIGGER_CLICKS_RETURNING,
 } from '../src/lib/engagement.js';
+import { DONATE_TAPPED_COOLDOWN_MS } from '../src/lib/donate-prompt.js';
 
 function fakeStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -161,6 +163,29 @@ describe('bmacEligible', () => {
 
   it('is eligible when storage throws (edge case)', () => {
     expect(bmacEligible({ getItem() { throw new Error('SecurityError'); } }, NOW)).toBe(true);
+  });
+
+  // Dec 2026: a tap on the toast's link is remembered like a tap on the support strip's button.
+  it('is not eligible for 90 days after a tap on its link, the support strip\'s quiet after a tap', () => {
+    expect(BMAC_TAPPED_COOLDOWN_MS).toBe(DONATE_TAPPED_COOLDOWN_MS);
+    expect(BMAC_TAPPED_COOLDOWN_MS).toBe(90 * DAY);
+    expect(bmacEligible(fakeStorage({ 'bb-bmac-tapped': String(NOW - 15 * DAY) }), NOW)).toBe(false);
+    expect(bmacEligible(fakeStorage({ 'bb-bmac-tapped': String(NOW - 89 * DAY) }), NOW)).toBe(false);
+    expect(bmacEligible(fakeStorage({ 'bb-bmac-tapped': String(NOW - 91 * DAY) }), NOW)).toBe(true);
+  });
+
+  it('a tap and a dismiss each keep it quiet while their own period runs', () => {
+    // Dismissed 3 days ago, tapped long ago: the dismiss still holds.
+    expect(bmacEligible(fakeStorage({ 'bb-bmac-dismissed': String(NOW - 3 * DAY), 'bb-bmac-tapped': String(NOW - 100 * DAY) }), NOW)).toBe(false);
+    // Dismissed 20 days ago, tapped 10 days ago: the tap still holds.
+    expect(bmacEligible(fakeStorage({ 'bb-bmac-dismissed': String(NOW - 20 * DAY), 'bb-bmac-tapped': String(NOW - 10 * DAY) }), NOW)).toBe(false);
+    // Both over.
+    expect(bmacEligible(fakeStorage({ 'bb-bmac-dismissed': String(NOW - 20 * DAY), 'bb-bmac-tapped': String(NOW - 100 * DAY) }), NOW)).toBe(true);
+  });
+
+  it('ignores a tap record that is 0 or unparseable, like the dismiss record', () => {
+    expect(bmacEligible(fakeStorage({ 'bb-bmac-tapped': '0' }), NOW)).toBe(true);
+    expect(bmacEligible(fakeStorage({ 'bb-bmac-tapped': 'garbage' }), NOW)).toBe(true);
   });
 });
 

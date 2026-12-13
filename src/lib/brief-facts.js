@@ -22,8 +22,8 @@
 //                delay program, an on-time figure under 70% today, FAA delays of 45 minutes or more and
 //                a hub's cancellations at 10% are marked `impairs` instead, and how many hubs are
 //                impaired is weighed by the network status (`net.status`, whose floor is
-//                networkStatus()'s level). A ground stop or closure at a hub, a hub under 50% and the
-//                index at 40 or more are still "disrupted" on their own.
+//                networkStatus()'s level). A ground stop or closure at a hub, a hub under 50% today and
+//                the index at 40 or more are still "disrupted" on their own.
 //   - impairs    (optional) the United hub this fact shows impaired now (ops-health.js hubImpairments):
 //                it marks the hub a calm brief must still name, and is never a tone by itself.
 //   - material   the part of the fact that, when it changes, warrants a new brief: the story, not the
@@ -46,7 +46,7 @@ import {
 } from './ops-health.js';
 import { IROPS_MINOR_AT, IROPS_SIGNIFICANT_AT } from './irops-score.js';
 import { buildFaaIndex } from './faa-context.js';
-import { computeFlightCategory, computeOpsImpact, parseCeiling, parseVisibilitySM } from './metar-category.js';
+import { computeFlightCategory, computeOpsImpact, parseCeiling, visibilityMiles } from './metar-category.js';
 import { airportTz } from './time-format.js';
 import { isOnGround } from './flight-phase.js';
 import { isExpressCallsign } from './airborne-count.js';
@@ -234,8 +234,9 @@ export function maxTone(...tones) {
  * its facts carry `impairs` and the words name it (brief-template.js, brief-verify.js). `otp.soft`
  * (two hubs soft today) and `faa.active.count` (delay programs at two hubs) say the same on their
  * own. Far fewer flights in the air than usual (`air.normal`) is a watch or disrupted floor of its
- * own. "Disrupted" is unchanged: a ground stop or closure at a hub, a hub under 50%, the index at 40
- * or more, the network status "Disrupted". A program at an airport that is not a hub, a possible
+ * own. "Disrupted" is a ground stop or closure at a hub, a hub under 50% today (Dec 2026: no longer a
+ * reading from yesterday's board), the index at 40 or more, the network status "Disrupted". A
+ * program at an airport that is not a hub, a possible
  * program, weather and yesterday's figures are calm (Nov 2026: a Seattle delay program set a
  * "Watch" brief beside a "Smooth Ops" header).
  * @param {Array<{toneFloor?: string}>} facts
@@ -572,6 +573,8 @@ function hubsReporting(n, day) {
  * @property {boolean} [later]  a possible program whose window opens on a later local day (plannedFact)
  * @property {boolean} [outlier]  a healthy hub's on-time fact sent because it trails the others
  * @property {boolean} [yesterday]  a hub's on-time fact read from yesterday's board
+ * @property {'today'|'yesterday'|'mixed'} [othersDay]  on such a fact, the day of the other hubs' figures
+ *   (boardsDay), so the template can say both in their own day (Dec 2026)
  * @property {boolean} [lighterSchedule]  air.normal says the schedule is lighter than usual today
  * @property {boolean} [inLineWithSchedule]  ... and that the count in the air is in line with it (calm)
  * @property {boolean} [lightScheduleDay]  air.normal says United schedules far fewer flights for the
@@ -737,13 +740,19 @@ export function buildBriefFacts(sources, { nowMs }) {
     const readingsDay = boardsDay(readingHubs, dayOffsets);
     for (const [hub, r] of Object.entries(readings)) {
       if (hub === outlier && othersFloor !== null) {
-        // Healthy, but trailing the others (Nov 12 2026: O'Hare at 80% beside 89% or better).
-        const past = readingsDay === 'yesterday';
+        // Healthy, but trailing the others (Nov 12 2026: O'Hare at 80% beside 89% or better). Each
+        // figure in its own board's day (Dec 2026: on a night of mixed boards, Newark's figure from
+        // yesterday's board read "is at 80% on time so far today").
+        const past = dayOffsets[hub] !== 0;
+        const othersDay = readingsDay === 'mixed' ? boardsDay(readingHubs.filter((h) => h !== hub), dayOffsets) : readingsDay;
+        const others = othersDay === 'mixed'
+          ? `whose latest figures, some of them yesterday's, are ${othersFloor}% or better`
+          : othersDay === 'yesterday' ? `which were at ${othersFloor}% or better${past ? '' : ' yesterday'}` : `which are at ${othersFloor}% or better`;
         facts.push({
           id: `otp.${hub}`,
           kind: 'otp',
           hub,
-          statement: `${hubLabel(hub)} ${past ? 'was' : 'is'} at ${r.otp}% on time ${past ? 'yesterday' : 'so far today'} (${r.operated} departed), behind the other hubs, which ${past ? 'were' : 'are'} at ${othersFloor}% or better.`,
+          statement: `${hubLabel(hub)} ${past ? 'was' : 'is'} at ${r.otp}% on time ${past ? 'yesterday' : 'so far today'} (${r.operated} departed), behind the other hubs, ${others}.`,
           values: uniq([`${r.otp}%`, String(r.operated), `${othersFloor}%`, `${ON_TIME_GRACE_MIN} minutes`, ...airportForms(hub)]),
           at: iso(r.at),
           link: { tab: 'schedule', hub },
@@ -753,6 +762,7 @@ export function buildBriefFacts(sources, { nowMs }) {
           // Healthy: never the tone, and never a change on its own (it comes and goes with the gap).
           material: null,
           outlier: true,
+          ...(past ? { yesterday: true, othersDay } : {}),
         });
         continue;
       }
@@ -764,8 +774,9 @@ export function buildBriefFacts(sources, { nowMs }) {
       const when = yesterday ? 'yesterday' : 'so far today';
       const tail = yesterday ? "; today's figures are not in yet" : '';
       // A soft reading from yesterday's board ranks with a hub under 80% (Nov 22 2026): it never impairs
-      // the hub, and at 45 it led the brief above today's FAA delays.
-      const severity = r.otp < 50 ? 70 : r.otp < BRIEF_SOFT_HUB_OTP && !yesterday ? 45 : r.otp < BRIEF_HEALTHY_HUB_OTP ? 20 : 5;
+      // the hub, and at 45 it led the brief above today's FAA delays. So does one under 50% (Dec 2026):
+      // at 70 it led above them too, and anchored a "disrupted right now" headline on yesterday.
+      const severity = r.otp < 50 && !yesterday ? 70 : r.otp < BRIEF_SOFT_HUB_OTP && !yesterday ? 45 : r.otp < BRIEF_HEALTHY_HUB_OTP ? 20 : 5;
       facts.push({
         id: `otp.${hub}`,
         kind: 'otp',
@@ -775,13 +786,14 @@ export function buildBriefFacts(sources, { nowMs }) {
         at: iso(r.at),
         link: { tab: 'schedule', hub },
         severity,
-        // Under 50% disrupts the network on its own (unchanged). Under 70% TODAY impairs the hub: one
-        // such hub is named, not a tone (computeTone, Nov 22 2026); yesterday's reading never is.
-        toneFloor: r.otp < 50 ? 'disrupted' : 'calm',
+        // Under 50% TODAY disrupts the network on its own. Under 70% TODAY impairs the hub: one such hub
+        // is named, not a tone (computeTone, Nov 22 2026). Yesterday's reading never does either (Dec
+        // 2026: Newark's finished Friday at 45% made the 2:30 AM ET brief "Disrupted" in the present tense).
+        toneFloor: r.otp < 50 && !yesterday ? 'disrupted' : 'calm',
         ...(r.otp < BRIEF_SOFT_HUB_OTP && !yesterday ? { impairs: hub } : {}),
         // A reading from yesterday's board (by the board's own day): the calm template names a soft one
         // as yesterday's, never as now (brief-template.js).
-        ...(yesterday ? { yesterday: true } : {}),
+        ...(yesterday ? { yesterday: true, othersDay: boardsDay(readingHubs.filter((h) => h !== hub), dayOffsets) } : {}),
         // A healthy hub is not news: its reading moving, appearing or aging out is not a change.
         material: r.otp >= BRIEF_HEALTHY_HUB_OTP ? null : `otp:${round(r.otp, 5)}`,
       });
@@ -798,12 +810,21 @@ export function buildBriefFacts(sources, { nowMs }) {
       const day = boardsDay(hubs, dayOffsets);
       const reporting = hubsReporting(n, day);
       const are = day === 'yesterday' ? 'were' : 'are';
+      // On a night of mixed boards (Dec 2026) every figure from yesterday's board is said as yesterday's,
+      // in the past tense, so the model has nothing present-tense to copy ("Newark (EWR) is lowest at 45%
+      // on time" was Newark's finished day). A figure from today's board keeps its words; a group of
+      // figures from both days is "the latest figures …, some of them yesterday's" (no "boards": the
+      // statements keep to the traveler's words).
+      const lowYesterday = dayOffsets[low] !== 0;
+      const mixedGroup = "some of them yesterday's";
       if (!allHealthy) {
         facts.push({
           id: 'otp.min',
           kind: 'otp',
           hub: low,
-          statement: `Of the ${reporting}, ${hubLabel(low)} ${day === 'yesterday' ? 'was' : 'is'} lowest at ${readings[low].otp}% on time.`,
+          statement: day === 'mixed' && lowYesterday
+            ? `Of the ${reporting}, ${hubLabel(low)} had the lowest figure: ${readings[low].otp}% on time yesterday.`
+            : `Of the ${reporting}, ${hubLabel(low)} ${day === 'yesterday' ? 'was' : 'is'} lowest at ${readings[low].otp}% on time.`,
           values: uniq([`${readings[low].otp}%`, String(n), numberWord(n), ...airportForms(low)]),
           at: iso(readings[low].at),
           link: { tab: 'schedule', hub: low },
@@ -818,10 +839,15 @@ export function buildBriefFacts(sources, { nowMs }) {
         // The trailing hub has its own fact; the summary covers the others.
         const others = sorted.slice(1);
         const floorPct = readings[others[0]].otp;
+        const othersDay = boardsDay(others, dayOffsets);
         facts.push({
           id: 'otp.floor',
           kind: 'otp',
-          statement: `The other ${hubsReporting(others.length, day)} ${are} at ${floorPct}% on time or better.`,
+          statement: othersDay === 'mixed'
+            ? `The latest figures of the other ${hubsReporting(others.length, 'mixed')}, ${mixedGroup}, are ${floorPct}% on time or better.`
+            : othersDay === 'yesterday'
+              ? `The other ${hubsReporting(others.length, 'yesterday')} were at ${floorPct}% on time or better.`
+              : `The other ${hubsReporting(others.length, day)} ${are} at ${floorPct}% on time or better.`,
           values: uniq([String(others.length), numberWord(others.length), `${floorPct}%`]),
           at: iso(Math.min(...others.map((h) => readings[h].at ?? nowMs))),
           link: { tab: 'schedule', hub: others[0] },
@@ -834,9 +860,11 @@ export function buildBriefFacts(sources, { nowMs }) {
         facts.push({
           id: 'otp.floor',
           kind: 'otp',
-          statement: allHealthy
-            ? `All ${reporting} ${are} at ${floorPct}% on time or better.`
-            : `All ${reporting} ${are} at ${floorPct}% on time or better; ${airportDisplayName(low)} ${day === 'yesterday' ? 'was' : 'is'} the lowest.`,
+          statement: day === 'mixed'
+            ? `The latest figures of all ${reporting}, ${mixedGroup}, are ${floorPct}% on time or better${allHealthy ? '' : `; ${airportDisplayName(low)}${lowYesterday ? ', yesterday, was' : ' is'} the lowest`}.`
+            : allHealthy
+              ? `All ${reporting} ${are} at ${floorPct}% on time or better.`
+              : `All ${reporting} ${are} at ${floorPct}% on time or better; ${airportDisplayName(low)} ${day === 'yesterday' ? 'was' : 'is'} the lowest.`,
           values: uniq([String(n), numberWord(n), `${floorPct}%`, ...(allHealthy ? [] : airportForms(low))]),
           at: iso(Math.min(...hubs.map((h) => readings[h].at ?? nowMs))),
           // The chip proves the floor with the lowest hub's board (the IROPS bar shows no on-time).
@@ -847,14 +875,21 @@ export function buildBriefFacts(sources, { nowMs }) {
           material: allHealthy ? null : `floor:${round(floorPct, 5)}`,
         });
       } else {
-        const names = soft.map((h) => `${airportDisplayName(h)} (${readings[h].otp}%)`);
+        const nameOf = (h) => `${airportDisplayName(h)} (${readings[h].otp}%)`;
+        const names = soft.map(nameOf);
         // Two or more soft hubs on today's boards are network-wide (a watch); one is named, and a
         // reading from yesterday's board never counts (computeTone, Nov 22 2026).
         const softToday = soft.filter((h) => dayOffsets[h] === 0);
+        const softYesterday = soft.filter((h) => dayOffsets[h] !== 0);
+        const under = `under ${BRIEF_SOFT_HUB_OTP}% on time`;
         facts.push({
           id: 'otp.soft',
           kind: 'otp',
-          statement: `${capitalize(numberWord(soft.length))} of the ${reporting} ${day === 'yesterday' ? plural(soft.length, 'was', 'were') : plural(soft.length, 'is', 'are')} under ${BRIEF_SOFT_HUB_OTP}% on time: ${joinNames(names)}.`,
+          statement: day === 'mixed' && softToday.length && softYesterday.length
+            ? `Of the ${reporting}, ${joinNames(softToday.map(nameOf))} ${plural(softToday.length, 'is', 'are')} ${under} so far today, and ${joinNames(softYesterday.map(nameOf))} ${plural(softYesterday.length, 'was', 'were')} yesterday.`
+            : day === 'mixed' && softYesterday.length
+              ? `${capitalize(numberWord(soft.length))} of the ${reporting} ${plural(soft.length, 'was', 'were')} ${under} yesterday: ${joinNames(names)}.`
+              : `${capitalize(numberWord(soft.length))} of the ${reporting} ${day === 'yesterday' ? plural(soft.length, 'was', 'were') : plural(soft.length, 'is', 'are')} ${under}: ${joinNames(names)}.`,
           values: uniq([String(soft.length), numberWord(soft.length), String(n), numberWord(n), `${BRIEF_SOFT_HUB_OTP}%`,
             ...soft.map((h) => `${readings[h].otp}%`), ...soft.flatMap((h) => airportForms(h))]),
           at: iso(Math.min(...soft.map((h) => readings[h].at ?? nowMs))),
@@ -1292,7 +1327,10 @@ function faaActiveFact(code, p, { isHub, nowMs, asOfMs }) {
     // A delay program, or delays starting at 45 minutes or more, at a United hub (ops-health.js
     // faaItemImpairsHub, the test networkStatus applies to the same /api/faa entry).
     ...(isHub && faaItemImpairsHub(p) ? { impairs: code } : {}),
-    material: `${suffix}:${endMs ? round(endMs / 60000, 15) : 'open'}:${cause || ''}:${avg ? round(avg, 15) : ''}${endDay ? `:${endDay}` : ''}`,
+    // ":ended" once the listed end time has passed, when the text drops "until …" (Dec 2026: the cron
+    // reused a brief still saying "until 8:30 PM ET" for up to an hour). A true/false, never a clock
+    // value, so the key moves once at the end time and holds still on every run before and after.
+    material: `${suffix}:${endMs ? round(endMs / 60000, 15) : 'open'}:${cause || ''}:${avg ? round(avg, 15) : ''}${endDay ? `:${endDay}` : ''}${endMs !== null && endMs <= nowMs ? ':ended' : ''}`,
   };
 }
 
@@ -1442,9 +1480,10 @@ function weatherFact(hub, raw, atMs, skipped) {
   const values = [...airportForms(hub), 'weather'];
   if (cat === 'LIFR' || cat === 'IFR') {
     const ceil = parseCeiling(raw);
-    const vis = parseVisibilitySM(raw);
+    // Statute miles, or metres converted (Tokyo Narita reports "0800"), as the category read them.
+    const visMiles = visibilityMiles(raw);
     const lowCeil = ceil && ceil.feet < (cat === 'LIFR' ? 500 : 1000);
-    const lowVis = vis && vis.miles < (cat === 'LIFR' ? 1 : 3);
+    const lowVis = visMiles !== null && visMiles < (cat === 'LIFR' ? 1 : 3);
     const very = cat === 'LIFR' ? 'very ' : '';
     if (lowCeil) conditions.push(`${very}low clouds`);
     if (lowVis) conditions.push(`${very}low visibility`);

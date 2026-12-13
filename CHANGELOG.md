@@ -4,6 +4,65 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.23] - 2026-12-12
+
+**The email sign-up says plainly when it cannot take an address instead of "please try again" forever, signing up twice keeps the first sign-up, and the landed toast remembers a tap.**
+
+### Fixed
+- **An address the email list cannot store gets a clear answer.** The sign-up accepted addresses with an apostrophe, an accent, an ampersand, a trailing dot or an underscore in the domain; the list refused them, and the visitor was told to try again every time. The sign-up now checks with the list's own rule (`src/lib/waitlist-email.js`) and says the limit is on the site's side, not a mistake in the address. An address that looks like a typing slip keeps the ordinary "Invalid or missing email address". The list's rule itself is unchanged.
+- **Signing up again keeps the first sign-up.** A second sign-up with the same address wiped the first one's feature request and source. The first source now stays, and the feature request is replaced only when the new sign-up carries one.
+- **One welcome email per sign-up.** Two quick submissions (a double Enter) could both send it. Only the request that creates the list entry sends the email, and the dialog ignores a second submit while the first is in flight. The daily cap on welcome emails is unchanged.
+- **The landed toast remembers a tap on its link** for 90 days, as the support strip does, instead of asking again. A middle-click counts as a tap. The privacy page's "In your browser" section says so.
+- **The cover-a-day calendar says its days are counted in US Central time**, once, under the calendar.
+
+Known limit, unchanged: after a payment, the "today" line can take about five minutes to show the cover.
+
+## [1.37.22] - 2026-12-12
+
+**A dashboard file that fails to load reloads the page once instead of leaving a dead tab, link extras leave the address bar once they are used, and a stalled live-feed request no longer freezes the map.**
+
+### Fixed
+- **A script file that fails to load reloads the page once.** Tabs and overlays load their code when first needed. When a file was gone (a new version went out while the tab was open, or a network blip), the tab showed an error that "Try again" could never clear, and one failed overlay file replaced the whole dashboard. The page now reloads once (`src/lib/chunk-reload.js`), recording the attempt first so it cannot loop, and each overlay has its own boundary, so a failed overlay shows nothing instead of taking the dashboard down. The privacy page says a tab remembers that one reload.
+- **Link extras leave the address bar once they are used.** After arriving on `/?tab=schedule&hub=ewr` and moving to another tab, a reload or a copied link opens the tab the visitor is on. `?waitlist=`, `?aircraft=`, `?q=` and a flight lookup's `?flight=` leave when their dialog closes, each only its own. Tracking parameters and an open flight's link stay, and arriving on a link and staying keeps it exactly as it was.
+- **The arrival link's hub is used once.** After the visitor's first change of tab, a Live view that loads late no longer filters the map or pulls the visitor back to it. Known limit: a saved address that carries a hub and another tab's hash (`/?hub=ORD#schedule`) no longer filters the Live map when Live is opened later; the site's own links never produce that form.
+- **A live-feed request gives up after 35 seconds** (`FEED_TIMEOUT_MS`) and falls into the existing retry ladder, so a connection that never answers cannot block every later poll, the Refresh button and the return-to-tab refresh.
+- **A failed save of the home hub is silent**, like every other preference, instead of crashing the dashboard when browser storage is full.
+- **Only a middle-click counts as a secondary click on the support links.** A right-click no longer does; left clicks are unchanged.
+
+## [1.37.21] - 2026-12-12
+
+**The backup reader for FAA airport status reads the FAA's real XML, fog reported in metres is read, and yesterday's bad day no longer reads as "Disrupted" now.**
+
+### Fixed
+- **The FAA backup reader reads the real document.** When the FAA's JSON source is down the site falls back to the XML one, and the reader was written against a hand-made sample: on the real document it found nothing and answered "no programs", so a ground delay program in force disappeared from the site. It is now tested against a saved copy of the FAA's own feed. A document it cannot read in full is never served or stored as "no programs": the last good answer is served marked stale, or the existing error. A closure counts as a whole-airport closure only in its plain form; anything narrower, or one that states a purpose, is listed as a notice. A ground stop's end time is kept only when it is an absolute time.
+- **During an outage the FAA is asked at most once per 30 seconds per server instance**, and the failure is logged once per window. The last good answer is still looked up and served on every request. Known limit: an instance with nothing to serve can take up to 30 seconds longer to show the FAA's recovery.
+- **Visibility reported in metres is read** (`visibilityMiles`), so fog at Tokyo Narita or Guam is no longer scored as clear weather. The statute-mile group wins when present.
+- **A figure from yesterday's board is yesterday's.** Before a hub's first flights of the day its on-time figure still comes from yesterday's board; under 50% there set the network status and the brief's tone to "Disrupted", and the brief's facts called it "so far today". The network status now takes its worst hub from today's readings only, and the brief, its prompt and the fallback template state such figures in the past tense with "yesterday". "Yesterday" is the hub's local day.
+- **The brief is rewritten when an FAA program's listed end time passes**, instead of describing it until something else changes.
+
+## [1.37.20] - 2026-12-12
+
+**The feed, sitemaps and llms files load for any client, the privacy page says what the site really stores, and a hub page's departed count matches its board.**
+
+### Fixed
+- **The feed, the sitemaps and the llms files are served whatever the `Accept` header.** A client that asked for `/feed.xml` as RSS, a sitemap as XML or `/llms.txt` as plain text got a 406 naming only HTML and Markdown. A request for a known file now goes straight to the static file (`isStaticAssetPath`); only page routes can answer 406, and pages negotiate as before.
+- **The privacy page says what flight alerts store and how to delete it.** It names the push address and keys, the watched flights and what was last seen of them, the push services that deliver alerts, and how the record is removed. It also lists the map and radar tile hosts the dashboard loads from, adds an "In your browser" section for what is kept on the device, says how long an IP address is held for rate limits, notes that a donation emails the site's owner its amount and optional display name, drops a service the site no longer loads, and carries a "Last updated" date. Tests tie the sentences to the code (stored columns, allowed hosts, storage keys, limiter windows).
+- **A hub page's departed count no longer reads lower than its own board.** A flight shown as departed with no departure time recorded yet was left out of "N departed", so the line could count fewer departures than the rows under it. The board data now carries a whole-board `untimed` count and the line adds it. Known limit: the figure is each answer's own, so in two rare cases (an answer built without the live overlay; a sighting that moves to a flight number's second leg) it can step down until the next answer.
+- **"N canceled" says it counts confirmed cancellations only**, in words from tablet width up and in the tooltip at every width, using the Schedule tab's wording.
+- **The documents written for AI agents say what is true.** The Markdown version of `/news` points to the feed and the sitemap for the full story list; the llms files name the four pages that have a Markdown version and say what an address under `/flight/` answers.
+
+## [1.37.19] - 2026-12-12
+
+**A flight alert that fails to send is sent on the next run instead of being lost, and a busy push service can no longer cost a subscription.**
+
+### Fixed
+- **A failed alert send is retried.** The alert job stored a flight's new state before it knew the send had worked, so one busy answer from the push service lost that alert for good. A failed send is now sorted into one of three kinds (`pushFailureKind`): the address is gone (the subscription is removed at once, as before); the send can never work (not retried, counted, and the subscription is removed at three); or the failure is passing, such as no answer or a busy push service (the old state is kept so the alert goes out on a later run, and the subscription is never removed for it). Subscriptions with a recent failure are served after every healthy one.
+- **Each send has a 10-second limit**, so one push service that never answers cannot hold up a run. Known limit, unchanged: the sends are made one after another and the limit bounds each send, not the run.
+- **A second alert for the same flight sounds again** instead of replacing the first one silently.
+- **Alert times name their zone honestly.** Seven airports are added to the zone table (BNE, NAN, BLR, AMM, GYE, MAN, YAP). An airport still missing prints its time as UTC and says so; "local" appears only when the zone is known.
+- **Tapping an alert opens the flight page for the watched leg** (flight, route and departure day) instead of a dashboard search by flight number, which could land on another leg or on nothing.
+- **The alerts sign-up uses the site's own flight-number rule.** A leading zero is the same flight (`UA0929` is `UA929`), numbers that cannot exist (`UA0`) are dropped, and a subscription whose keys are not the shape browsers send is refused.
+
 ## [1.37.18] - 2026-12-12
 
 **The Schedule tab says when its board was really built, equipment swaps compare a board only with the same day, and a hub's on-time chip no longer mixes days.**

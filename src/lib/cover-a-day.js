@@ -442,6 +442,12 @@ export const ANY_AMOUNT_LINE = 'Any amount counts toward a day.';
 export const NAME_LINE = 'You can add a name at checkout to show on the day you cover.';
 /** The rule, for under the About section's calendar. */
 export const COVER_RULE_LINE = `Each ${COST} covers the day it is given, or the next open day after it. Smaller amounts add up toward a day.`;
+/**
+ * Said once, under the About section's calendar (Dec 2026): "today" and every day there are US
+ * Central dates (`COVER_TIME_ZONE`), so late in the evening in Honolulu the ring is already on
+ * tomorrow, and in the morning in Guam it is still on yesterday.
+ */
+export const CENTRAL_TIME_LINE = 'Days are counted in US Central time.';
 /** Today, while nobody has covered it. */
 export const TODAY_OPEN_LINE = 'No one has covered today yet.';
 

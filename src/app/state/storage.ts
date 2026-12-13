@@ -21,6 +21,8 @@ export const STORAGE_KEYS = {
   waitlistSubmitted: 'bb_waitlist_submitted',
   waitlistDismissed: 'bb_waitlist_dismissed',
   bmacDismissed: 'bb-bmac-dismissed',
+  /** A tap on the landed toast's link, as an epoch (Dec 2026, new — not a legacy key): 90 days' quiet. */
+  bmacTapped: 'bb-bmac-tapped',
   /**
    * The deep-use support ask's answer (Oct 2026, new — not a legacy key): written by the donation
    * modal until Nov 2026, by the "cover a day" strip since, same key and format.

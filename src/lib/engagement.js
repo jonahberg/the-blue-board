@@ -16,11 +16,20 @@
 // Modal construction, timers and the per-session "already shown" flag stay in the
 // components — that flag is session state, not storage.
 
+import { DONATE_TAPPED_COOLDOWN_MS } from './donate-prompt.js';
+
 /** Dismissals of the waitlist last 7 days. */
 export const DISMISS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** The landing thank-you toast is capped to once per 14 days. */
 export const BMAC_LANDED_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * A tap on the toast's link keeps it away for 90 days (Dec 2026), the same quiet the support
+ * strip keeps after a tap on its button: the dashboard cannot see whether they paid. Stored as
+ * an epoch under `bb-bmac-tapped`, beside the dismiss record.
+ */
+export const BMAC_TAPPED_COOLDOWN_MS = DONATE_TAPPED_COOLDOWN_MS;
 
 /** Time-based waitlist trigger: 5 minutes of active use. */
 export const TRIGGER_TIME_MS = 5 * 60 * 1000;
@@ -125,7 +134,8 @@ export function waitlistState(storage, now = Date.now(), { clicks = 0, forced = 
 }
 
 /**
- * Is the "glad you landed" BMAC toast outside its 14-day cooldown?
+ * Is the "glad you landed" BMAC toast outside its 14-day cooldown after a dismiss, and its
+ * 90-day one after a tap on its link?
  * @param {{getItem: Function}} storage
  * @param {number} [now]  epoch ms.
  * @returns {boolean} true (eligible) when nothing is stored or storage throws.
@@ -134,6 +144,8 @@ export function bmacEligible(storage, now = Date.now()) {
   try {
     const last = Number(storage.getItem('bb-bmac-dismissed') || 0);
     if (last && (now - last) < BMAC_LANDED_COOLDOWN_MS) return false;
+    const tapped = Number(storage.getItem('bb-bmac-tapped') || 0);
+    if (tapped && (now - tapped) < BMAC_TAPPED_COOLDOWN_MS) return false;
   } catch (e) { /* storage unavailable — fail open */ }
   return true;
 }
