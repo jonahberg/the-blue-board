@@ -35,7 +35,7 @@ import { join } from 'node:path';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { createRateLimiter } from './_rate-limit.js';
-import { boundedQuery } from './_bounded.js';
+import { boundedQuery, isDbTimeout } from './_bounded.js';
 import { getSupabaseAdmin } from './_schedule-snapshots.js';
 import { flightPagePath, parseFlightIdent } from '../src/lib/flight-page.js';
 import { legQuery, parseLegPin } from '../src/lib/flight-leg.js';
@@ -69,9 +69,11 @@ let shellFetchFailedAt = 0;
 
 // Each read runs once, with no retry: by default the database client waits a second and retries a
 // read that hit a network error, a 503 or a 520, which only ran into the 800 ms limit, so a failing
-// database added 800 ms to every uncached flight page. Failing at once costs a page nothing and
-// logs the real cause. Each read's error line is written at most once a minute per instance, its
-// message cut to one short line.
+// database added 800 ms to every uncached flight page. Failing at once costs a page about nothing
+// and logs the real cause. A database that does not answer at all still costs one page the 800 ms
+// limit; the instance then skips the reads for a minute (NOT_ANSWERING_MS, src/lib/flight-known.js),
+// so it costs one page per instance per minute, not every page. Each read's error line is written
+// at most once a minute per instance, its message cut to one short line.
 const errorLog = {
   number: createLogLimiter({ log: (line) => console.error(line) }),
   recent: createLogLimiter({ log: (line) => console.error(line) }),
@@ -132,6 +134,7 @@ const flightKnown = createFlightKnownCheck({
   readAlive: readArchiveAlive,
   readCovered: readArchiveCovered,
   warn: (message) => console.warn(message),
+  timedOut: (answer) => isDbTimeout((answer as { error?: unknown } | null)?.error),
 });
 
 /** Test seams. */

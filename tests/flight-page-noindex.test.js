@@ -124,6 +124,7 @@ import {
   FLIGHT_KNOWN_TIMEOUT_MS,
   KNOWN_MEMO_MS,
   NOT_ALIVE_MEMO_MS,
+  NOT_ANSWERING_MS,
   STALE_ARCHIVE_MESSAGE,
   STALE_LOG_EVERY_MS,
   UNKNOWN_MEMO_MS,
@@ -390,6 +391,8 @@ describe('any doubt serves the live page, remembers nothing, and the next reques
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS);
     expect(archiveReads()[0].signal.aborted).toBe(true);
     db.hang = false;
+    // The archive counts as not answering for a minute (nothing read); then it is asked again.
+    vi.setSystemTime(NOW_MS + FLIGHT_KNOWN_TIMEOUT_MS + NOT_ANSWERING_MS);
     const res = await call({ ident: 'UA9999' });
     expect(robots(res.body)).toBe('noindex, follow');
     expect(archiveReads()).toHaveLength(2);
@@ -609,6 +612,67 @@ describe('error lines while the database fails', () => {
       expect(line).toMatch(/internal error/);
       expect(line).not.toMatch(/203\.0\.113\.77|visitor-tracking-tag|utm_source/);
     }
+  });
+});
+
+describe('a database that does not answer: one wait per instance per minute, not one per page', () => {
+  it('the first uncached page takes the limit; for a minute after, pages make no read and are the live page at once; then one tries again; a recovered database is read normally', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW_MS });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.hang = true;
+    let first = null;
+    call({ ident: 'UA9999' }).then((r) => { first = r; });
+    await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
+    expect(first).toBe(null);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(first).toEqual(livePage('UA9999'));
+    const started = NOW_MS + FLIGHT_KNOWN_TIMEOUT_MS;
+    const readsSoFar = db.calls.length;
+    expect(readsSoFar).toBe(3);
+    // Within the minute, no timer advanced: a made-up number, a known number and a leg address are
+    // each the live page at once, and nothing is read.
+    db.history = historyRows(['2026-11-11']);
+    const leg = { from: 'ORD', to: 'LHR', date: '2026-11-11' };
+    expect(await call({ ident: 'UA9998' })).toEqual(livePage('UA9998'));
+    expect(await call({ ident: 'UA929' })).toEqual(livePage('UA929'));
+    expect(await call({ ident: 'UA9999', ...leg })).toEqual(livePage('UA9999', leg));
+    vi.setSystemTime(started + NOT_ANSWERING_MS - 1);
+    expect(await call({ ident: 'UA9997' })).toEqual(livePage('UA9997'));
+    expect(db.calls.length).toBe(readsSoFar);
+    // A minute after it started, one request tries again (still hanging: it waits the limit once).
+    vi.setSystemTime(started + NOT_ANSWERING_MS);
+    let retry = null;
+    call({ ident: 'UA9996' }).then((r) => { retry = r; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(db.calls.length).toBe(readsSoFar + 3);
+    await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS);
+    expect(retry).toEqual(livePage('UA9996'));
+    // The database recovers: after the next minute it is read normally again.
+    db.hang = false;
+    vi.setSystemTime(started + 2 * NOT_ANSWERING_MS + 2 * FLIGHT_KNOWN_TIMEOUT_MS);
+    expect(robots((await call({ ident: 'UA9995' })).body)).toBe('noindex, follow');
+    expect(await call({ ident: 'UA929' })).toEqual(livePage('UA929'));
+  });
+
+  it('concurrent first requests share the one wait: one that came in later is released at the same moment', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW_MS });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.hang = true;
+    const done = {};
+    call({ ident: 'UA9001' }).then((r) => { done.a = r; });
+    await vi.advanceTimersByTimeAsync(400);
+    call({ ident: 'UA9002' }).then((r) => { done.b = r; });
+    await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 400);
+    expect(done).toEqual({ a: livePage('UA9001'), b: livePage('UA9002') });
+    expect([archiveReads().length, guardReads().length, coveredReads().length]).toEqual([2, 1, 1]);
+  });
+
+  it('a fast failure does not start the minute: the next page reads again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.errors.flight_history = { code: 'XX000', message: 'internal error' };
+    await call({ ident: 'UA9999' });
+    await call({ ident: 'UA9998' });
+    expect(archiveReads()).toHaveLength(2);
   });
 });
 

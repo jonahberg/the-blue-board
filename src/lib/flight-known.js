@@ -31,7 +31,9 @@
 // must become indexable soon); doubt never. (2, 3) once for all numbers, as one answer: 'alive' for
 // ten minutes; 'not alive' for one minute, which caps the reads a stale archive costs at one pair a
 // minute while noticing a recovery within a minute; doubt never, as for (1). Concurrent asks share
-// one read.
+// one read. A read that ends at the time limit makes the archive count as not answering for a
+// minute (NOT_ANSWERING_MS): no page reads it meanwhile, every page is served as before, and checks
+// already waiting are released at once; errors that come back fast do not count.
 //
 // No I/O here: the reads, the clock, the logger and the limits are passed in (api/flight-page.ts).
 
@@ -85,6 +87,13 @@ export const STALE_ARCHIVE_MESSAGE =
 export const ERROR_LOG_EVERY_MS = 60_000;
 /** A database error message in a log line is cut to this many characters. */
 export const LOG_MESSAGE_MAX = 200;
+/**
+ * After a read ends at the time limit, the archive is treated as not answering for this long: no
+ * flight page reads it, every page is served as before (as on the live site), and the first request
+ * after it tries again. So a database that never answers costs one page per instance per minute
+ * the time limit, not every page.
+ */
+export const NOT_ANSWERING_MS = 60_000;
 
 /**
  * The first service day the page's own archive read covers (api/flight.ts readHistory).
@@ -205,13 +214,25 @@ export function combineAlive(recent, covered) {
 
 const LATE = Symbol('late');
 
+/** A promise and the function that resolves it. */
+function deferred() {
+  /** @type {(value: unknown) => void} */
+  let resolve = () => {};
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
 /**
  * The check, with its memos.
  *
  * @param {{ read: ArchiveRead, readAlive?: ArchiveAliveRead, readCovered?: ArchiveAliveRead,
  *   now?: () => number, timeoutMs?: number,
  *   knownMs?: number, unknownMs?: number, max?: number, aliveMs?: number, notAliveMs?: number,
- *   staleLogEveryMs?: number, warn?: (message: string) => void }} options
+ *   staleLogEveryMs?: number, warn?: (message: string) => void, notAnsweringMs?: number,
+ *   timedOut?: (answer: unknown) => boolean }} options  `timedOut` says whether an answer is the
+ *   reader's own "ran out of time" (api/_bounded.ts boundedQuery), which counts as no answer.
  * @returns {{ check: (ident: string) => Promise<FlightKnown>, size: () => number, reset: () => void }}
  */
 export function createFlightKnownCheck({
@@ -227,6 +248,8 @@ export function createFlightKnownCheck({
   notAliveMs = NOT_ALIVE_MEMO_MS,
   staleLogEveryMs = STALE_LOG_EVERY_MS,
   warn = () => {},
+  notAnsweringMs = NOT_ANSWERING_MS,
+  timedOut = () => false,
 }) {
   /** @type {Map<string, { verdict: FlightKnown, until: number }>} */
   const memo = new Map();
@@ -237,6 +260,37 @@ export function createFlightKnownCheck({
   /** @type {Promise<ArchiveAlive> | null} */
   let aliveInFlight = null;
   let staleLoggedAt = -Infinity;
+  /** Until when the archive counts as not answering (a read ended at the time limit). */
+  let notAnsweringUntil = -Infinity;
+  /** Resolves when the archive starts counting as not answering, releasing every waiting check. */
+  let wake = deferred();
+  let waiters = 0;
+
+  function startNotAnswering() {
+    if (now() < notAnsweringUntil) return;
+    notAnsweringUntil = now() + notAnsweringMs;
+    const woken = wake;
+    wake = deferred();
+    woken.resolve(LATE);
+  }
+
+  /**
+   * `promise`, or LATE as soon as the archive starts counting as not answering: a request that came
+   * in during another's wait is released with it instead of waiting out its own.
+   *
+   * @template T
+   * @param {Promise<T>} promise
+   * @returns {Promise<T | typeof LATE>}
+   */
+  function untilWoken(promise) {
+    waiters += 1;
+    const current = wake;
+    return Promise.race([promise, /** @type {Promise<typeof LATE>} */ (current.promise)]).finally(() => {
+      waiters -= 1;
+      // Nobody waits any more: a fresh one, so finished checks leave nothing behind on the old one.
+      if (waiters === 0 && wake === current) wake = deferred();
+    });
+  }
 
   /**
    * One read under the time limit, counted from its own start. A late answer loses the race and is
@@ -255,11 +309,24 @@ export function createFlightKnownCheck({
     });
     try {
       const answer = await Promise.race([Promise.resolve().then(run), late]);
-      return answer === LATE ? 'doubt' : classify(answer);
+      if (answer === LATE || isTimedOut(answer)) {
+        startNotAnswering();
+        return 'doubt';
+      }
+      return classify(answer);
     } catch {
       return 'doubt';
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  /** @param {unknown} answer */
+  function isTimedOut(answer) {
+    try {
+      return Boolean(timedOut(answer));
+    } catch {
+      return false;
     }
   }
 
@@ -313,6 +380,8 @@ export function createFlightKnownCheck({
 
   return {
     async check(ident) {
+      // The archive did not answer in time a moment ago: no read at all, the page as before.
+      if (now() < notAnsweringUntil) return 'doubt';
       const key = String(ident);
       const hit = memo.get(key);
       const remembered = hit && now() < hit.until ? hit.verdict : null;
@@ -320,9 +389,10 @@ export function createFlightKnownCheck({
       // All three reads start now, each bounded from its start, so together they take no longer
       // than one time limit; a read already under way (another request's) finishes sooner.
       const archiveAlive = askAlive();
-      const own = remembered || (await askNumber(key));
+      const own = remembered || (await untilWoken(askNumber(key)));
+      if (own === LATE) return 'doubt';
       if (own !== 'unknown') return own; // known, or doubt: never waits on the archive-alive reads
-      return (await archiveAlive) === 'alive' ? 'unknown' : 'doubt';
+      return (await untilWoken(archiveAlive)) === 'alive' ? 'unknown' : 'doubt';
     },
     size: () => memo.size,
     reset() {
@@ -331,6 +401,8 @@ export function createFlightKnownCheck({
       alive = null;
       aliveInFlight = null;
       staleLoggedAt = -Infinity;
+      notAnsweringUntil = -Infinity;
+      wake = deferred();
     },
   };
 }
