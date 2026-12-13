@@ -30,6 +30,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Card } from '@/components/ui/card';
+import { feedStaleness } from '@/lib/feed-stale.js';
 import { matchAircraft } from '@/lib/fleet-match.js';
 import { starlinkMainlineShare } from '@/lib/fleet-utils.js';
 import { HUB_ORDER } from '@/lib/hub-health.js';
@@ -50,6 +51,7 @@ import {
   sortRoster,
   starlinkBoardEmptyText,
   starlinkBoardFooter,
+  STARLINK_SAVED_ROSTER_NOTE,
   starlinkScheduleFreshness,
   starlinkSourceFreshness,
 } from '@/lib/starlink-roster.js';
@@ -208,6 +210,15 @@ export default function StarlinkView() {
   );
   const airborneCount = Object.keys(airborneByTail).length;
   const hasLive = feed.flights.length > 0;
+  // The header chip's rule (src/lib/feed-stale.js): while it reads STALE, the airborne chip, the
+  // board's subtitle and the source line stop saying "now" / "live" and give the feed's own time;
+  // while it reads LOADING or NO DATA (`none`) the last two say nothing about airborne marks.
+  // Primitives, so the memoised hero and the memos below change only when the feed's state does.
+  const { stale: feedStale, asOf: feedAsOf, none: feedNone } = feedStaleness({
+    flightCount: feed.flights.length,
+    freshness: feed.freshness,
+    lastGoodTs: feed.lastGoodTs,
+  });
   const hasFlights = Object.keys(flightsByTail).length > 0;
 
   /** Hub-local abbreviation for `formatFlightTime()`; non-hubs fall back inside that helper. */
@@ -335,8 +346,14 @@ export default function StarlinkView() {
     [flightsByTail],
   );
   const boardFreshness = useMemo(
-    () => starlinkScheduleFreshness({ syncedAt: boardSyncedAt, servedFrom: boardServedFrom, nowMs }) as string,
-    [boardSyncedAt, boardServedFrom, nowMs],
+    () =>
+      starlinkScheduleFreshness({
+        syncedAt: boardSyncedAt,
+        servedFrom: boardServedFrom,
+        nowMs,
+        airborne: { stale: feedStale, asOf: feedAsOf, none: feedNone },
+      }) as string,
+    [boardSyncedAt, boardServedFrom, nowMs, feedStale, feedAsOf, feedNone],
   );
   const boardFooter = useMemo(
     () => starlinkBoardFooter({ syncedAt: boardSyncedAt, servedFrom: boardServedFrom, nowMs }) as string,
@@ -493,8 +510,9 @@ export default function StarlinkView() {
         syncedAt: starlink.syncedAt,
         servedFrom: starlink.servedFrom,
         nowMs,
+        airborne: { stale: feedStale, asOf: feedAsOf, none: feedNone },
       }) as string | null,
-    [starlink.syncedAt, starlink.servedFrom, nowMs],
+    [starlink.syncedAt, starlink.servedFrom, nowMs, feedStale, feedAsOf, feedNone],
   );
 
   const canFilterMap = starlink.tails.size > 0 && !starlink.degraded;
@@ -507,6 +525,8 @@ export default function StarlinkView() {
         barsNote={barsNote}
         newThisWeek={newTails.size}
         airborneCount={airborneCount}
+        airborneStale={feedStale}
+        airborneAsOf={feedAsOf}
         canFilterMap={canFilterMap}
         verified={showLedger ? (mismatches.summary?.verifiedStarlink ?? null) : null}
         checked={mismatches.summary?.totalPlanes ?? null}
@@ -552,6 +572,13 @@ export default function StarlinkView() {
         <h3 id="sl-roster-title" className="text-sm font-semibold">
           Starlink Roster
         </h3>
+        {/* The roster is the older saved file (the endpoint's `static` answer, or the page's own
+            fallback load). A plain note with fixed words, not a live region; it switches nothing off. */}
+        {starlink.savedCopy && aircraft.length > 0 ? (
+          <p className="text-xs text-muted-foreground" id="sl-roster-saved">
+            {STARLINK_SAVED_ROSTER_NOTE}
+          </p>
+        ) : null}
         <RosterControls
           search={search}
           onSearch={onSearch}

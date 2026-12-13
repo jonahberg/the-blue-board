@@ -211,21 +211,28 @@ function DashboardShell() {
       <Attribution />
       <MobileNav tab={tab} onSelect={(id) => setTab(id)} onOpenHelp={() => setOnboardingOpen(true)} />
 
-      <Suspense fallback={null}>
-        <FlightSheet />
-        <SearchPalette />
-        <BriefSheet />
-        <SupportSheet />
-      </Suspense>
+      {/* The lazy overlays load at start. Their own boundary: an overlay whose script file failed
+          to load (after the one reload, ErrorBoundary.tsx) renders nothing rather than taking the
+          dashboard down. Any other overlay error still reaches the dashboard's boundary. */}
+      <ErrorBoundary scope="The overlays" quiet>
+        <Suspense fallback={null}>
+          <FlightSheet />
+          <SearchPalette />
+          <BriefSheet />
+          <SupportSheet />
+        </Suspense>
+      </ErrorBoundary>
       <WatchPanel open={watchOpen} onOpenChange={setWatchOpen} />
-      <Suspense fallback={null}>
-        <AircraftDetailDialog />
-        <DelayExplainDialog />
-        <Fr24LookupDialog />
-        <Onboarding />
-        <WaitlistDialog />
-        <DisclaimerDialog />
-      </Suspense>
+      <ErrorBoundary scope="The overlays" quiet>
+        <Suspense fallback={null}>
+          <AircraftDetailDialog />
+          <DelayExplainDialog />
+          <Fr24LookupDialog />
+          <Onboarding />
+          <WaitlistDialog />
+          <DisclaimerDialog />
+        </Suspense>
+      </ErrorBoundary>
       <LegalPopover />
       <BmacToast />
       <IropsAnnouncer />

@@ -78,7 +78,9 @@ describe('privacy page', () => {
 
   it('says what the site keeps in your browser, and that clearing site data removes it', () => {
     for (const thing of ['your watch list', 'your home hub', 'flights you have opened', 'tips, prompts and news items',
-      'whether you have signed up for email', 'copies of pages and data']) {
+      'seen, dismissed, tapped or answered',
+      'whether you have signed up for email', 'copies of pages and data',
+      'whether the page has already reloaded itself once in this tab after a file failed to load']) {
       expect(text, thing).toContain(thing);
     }
     expect(text).toContain("Clearing this site's data in your browser removes all of it");
@@ -193,7 +195,7 @@ describe('privacy page: the code it describes', () => {
     const { STORAGE_KEYS } = await import('../src/app/state/storage.ts');
     // If a key is added, the page's "In your browser" paragraph has to say what it holds.
     expect(Object.values(STORAGE_KEYS).sort()).toEqual([
-      'bb-bmac-dismissed', 'bb-onboarded', 'bb-visited', 'bb_donate_prompt', 'bb_email_prompt',
+      'bb-bmac-dismissed', 'bb-bmac-tapped', 'bb-onboarded', 'bb-visited', 'bb_donate_prompt', 'bb_email_prompt',
       'bb_home_airport', 'bb_onboarding_dismissed', 'bb_push_prompted', 'bb_reg_ledger_v1',
       'bb_sched_preload_ts', 'bb_tips_dismissed', 'bb_waitlist_dismissed', 'bb_waitlist_submitted',
       'bb_watched_flights', 'news_dismissed_slug', 'watchedFlights',
@@ -203,6 +205,9 @@ describe('privacy page: the code it describes', () => {
     expect(FLIGHT_COUNT_STORAGE_KEY).toBe('bb_flights_opened');
     const { swapStorageKey } = await import('../src/lib/schedule-load.js');
     expect(swapStorageKey('ORD', 'departures', 1)).toBe('bb_sched_ORD_departures_1');
+    // A third, in session storage: whether this tab has already reloaded once after a file failed to load.
+    const { CHUNK_RELOAD_KEY } = await import('../src/lib/chunk-reload.js');
+    expect(CHUNK_RELOAD_KEY).toBe('bb_chunk_reload');
     // The service worker's caches: copies of pages and data.
     expect(read('public/sw.js')).toMatch(/const CACHE_PREFIX = 'blueboard-';/);
     // Every file that writes browser storage, so a new writer brings this test (and the page) up.
@@ -211,7 +216,8 @@ describe('privacy page: the code it describes', () => {
       'src/app/features/BmacToast.tsx', 'src/app/features/NewsBanner.tsx', 'src/app/features/Onboarding.tsx',
       'src/app/features/SupportStrip.tsx', 'src/app/features/TipStrip.tsx', 'src/app/features/WaitlistDialog.tsx',
       'src/app/features/WaitlistStrip.tsx', 'src/app/state/feed.tsx', 'src/app/state/schedule.tsx',
-      'src/app/state/storage.ts', 'src/app/state/watch.tsx', 'src/lib/engagement.js', 'src/lib/equipment-swaps.js',
+      'src/app/state/storage.ts', 'src/app/state/watch.tsx', 'src/lib/chunk-reload.js', 'src/lib/engagement.js',
+      'src/lib/equipment-swaps.js',
       'src/lib/home-airport.js', 'src/lib/usage-count.js', 'src/lib/watch-utils.js',
     ]);
   });

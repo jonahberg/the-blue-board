@@ -106,3 +106,36 @@ describe('WaitlistDialog close writes the 7-day dismissal', () => {
     expectFreshDismissal(before);
   });
 });
+
+describe('?waitlist=1 leaves the address when the visitor closes the dialog (Dec 2026)', () => {
+  const address = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
+
+  it('stays while the dialog shows, then leaves once it is closed, keeping the rest', async () => {
+    window.history.replaceState(null, '', '/?waitlist=1&utm_source=post');
+    await openWaitlist();
+    expect(address()).toBe('/?waitlist=1&utm_source=post');
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole('dialog', { name: TITLE }), { key: 'Escape' });
+    });
+    expect(screen.queryByRole('dialog', { name: TITLE })).toBeNull();
+    expect(address()).toBe('/?utm_source=post');
+  });
+
+  it('stays when the dialog never showed, so a reload tries again', async () => {
+    // Someone who already gave an email is never asked again: the dialog does not show.
+    localStorage.setItem('bb_waitlist_submitted', 'true');
+    resetEngagement();
+    window.history.replaceState(null, '', '/?waitlist=1');
+    await act(async () => {
+      render(
+        <UiProvider>
+          <Probe />
+          <WaitlistDialog />
+        </UiProvider>,
+      );
+    });
+    await act(async () => ui!.setWaitlistOpen(true));
+    expect(screen.queryByRole('dialog', { name: TITLE })).toBeNull();
+    expect(address()).toBe('/?waitlist=1');
+  });
+});

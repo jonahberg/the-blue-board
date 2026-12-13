@@ -116,7 +116,8 @@ const setMode = (value) => {
 const RECORDING = [undefined, 'shadow', 'on', 'garbage'];
 
 beforeEach(() => {
-  process.env.AI_GATEWAY_API_KEY = 'test-key';
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  delete process.env.AI_GATEWAY_API_KEY;
   delete process.env.BRIEF_CRON;
   delete process.env.BRIEF_DAILY_USD_CAP;
   delete process.env.ENHANCED_RADAR_ENABLED;
@@ -127,6 +128,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  delete process.env.ANTHROPIC_API_KEY;
   delete process.env.AI_GATEWAY_API_KEY;
   delete process.env.BRIEF_GENERATION;
   delete process.env.BRIEF_STRICT_CHECK;
