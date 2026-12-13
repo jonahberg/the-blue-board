@@ -76,6 +76,32 @@ export function myFlightPendingChip(failures) {
 }
 
 /**
+ * The mark a card's risk badge carries when the FAA status could not be read for its score.
+ *
+ * With the FAA answer stale, or its first fetch failed, the risk model is given no FAA programs at
+ * all, so an ORD→EWR flight under an EWR ground stop scored 4/100 and the badge read a plain LOW
+ * (Dec 12 2026). The score itself is left alone (the prediction log grades it); the badge says what
+ * it could not see. Only once the status has actually failed to load or gone stale
+ * (`faaUnknownSince`, faa-freshness.js), never while the first answer is still on its way.
+ *
+ * The mark ("FAA N/A", in the card's own words for a missing input) rides inside the badge's
+ * control and is narrower than any badge, so the card's header is no taller for it. Its explanation
+ * (the control's hover text) is the AI explanation's own sentence for the same state.
+ *
+ * @param {number|null|undefined} faaUnknownSince  the weather store's: set while the FAA picture is
+ *   unknown (a failed first fetch, or a stale answer), null otherwise.
+ * @returns {{text: string, description: string}|null}
+ */
+export function myFlightRiskFaaMark(faaUnknownSince) {
+  if (!Number.isFinite(faaUnknownSince)) return null;
+  return {
+    text: 'FAA N/A',
+    description:
+      'The site could not read the FAA status feed just now, so nothing is known about ground stops or delay programs, and this score does not count them.',
+  };
+}
+
+/**
  * What the countdown line reads at `now`.
  *
  * Scheduled/delayed flights count to BOARDING first and then to departure; airborne

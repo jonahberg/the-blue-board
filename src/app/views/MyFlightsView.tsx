@@ -46,6 +46,7 @@ import {
   buildInboundRiskContext,
   findInboundAircraft,
   liveFlightForLeg,
+  myFlightRiskFaaMark,
   reconcileLiveArrival,
   resolveMyFlightRoute,
 } from '@/lib/my-flights.js';
@@ -80,6 +81,8 @@ export default function MyFlightsView() {
   const { weatherOpsByHub, faaIndex, nas } = weather;
   // The FAA feed has loaded and is current: only then is "nothing listed" a fact for the AI read.
   const faaAvailable = faaFeedCurrent(weather);
+  // Set only once the FAA status has failed to load or gone stale (faa-freshness.js).
+  const faaUnknownSince = weather.faaUnknownSince;
   const { hubRates } = useIrops();
   const { byHub: hubOtp } = useHubHealth();
   const { boards, nowSec } = useSchedule();
@@ -302,6 +305,8 @@ export default function MyFlightsView() {
         journeySegments: segments,
         risk,
         riskNA,
+        // Either score (its own or the board's) was computed from this FAA picture.
+        riskFaaMark: risk ? (myFlightRiskFaaMark(faaUnknownSince) as MyFlightCardModel['riskFaaMark']) : null,
         explainContext,
       };
     });
@@ -314,6 +319,7 @@ export default function MyFlightsView() {
     starlink,
     faaIndex,
     faaAvailable,
+    faaUnknownSince,
     weatherOpsByHub,
     hubOtp,
     hubRates,

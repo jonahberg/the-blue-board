@@ -1,0 +1,208 @@
+// @vitest-environment jsdom
+/**
+ * The My Flights view as a visitor sees it, with its stores stubbed and /api/flight-times answered
+ * by the test (Dec 12 2026).
+ *
+ * Every card asks by flight number and shows whichever leg is answered, as it always has.
+ */
+
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { FlightTimes, WatchedFlight } from '../src/app/data/types';
+
+const h = vi.hoisted(() => ({
+  watched: [] as unknown[],
+  answer: null as unknown,
+  weather: {
+    weatherOpsByHub: {} as Record<string, unknown>,
+    faaIndex: {},
+    nas: null,
+    faaAsOf: 0 as number | null,
+    faaStale: false,
+    faaUnknownSince: null as number | null,
+  },
+  boards: {} as Record<string, unknown>,
+}));
+
+const ui = vi.hoisted(() => ({ openDelayExplain: vi.fn() }));
+vi.mock('../src/app/state/follow-link', () => ({ useFollowDeepLink: () => () => {} }));
+const api = vi.hoisted(() => ({ fetchFlightTimes: vi.fn() }));
+vi.mock('../src/app/data/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/app/data/api')>()),
+  fetchFlightTimes: api.fetchFlightTimes,
+  fetchAircraftHistory: () => new Promise(() => {}),
+  fetchCheckFlight: () => new Promise(() => {}),
+  fetchPredictFlight: () => new Promise(() => {}),
+}));
+vi.mock('../src/app/state/watch', () => ({
+  useWatch: () => ({
+    watched: h.watched,
+    updateRoute: () => {},
+    toggle: () => true,
+    isWatched: () => true,
+    clearAll: () => {},
+  }),
+}));
+vi.mock('../src/app/state/ui', () => ({
+  useUi: () => ({
+    tab: 'myflight',
+    select: () => {},
+    focusOn: () => {},
+    setTab: () => {},
+    openAircraft: () => {},
+    openDelayExplain: ui.openDelayExplain,
+    announce: () => {},
+  }),
+}));
+vi.mock('../src/app/state/feed', () => ({ useFeed: () => ({ flights: [] }) }));
+vi.mock('../src/app/state/fleet', () => ({ useFleet: () => ({ fleetByReg: {}, starlink: { tails: new Set() } }) }));
+vi.mock('../src/app/state/weather', () => ({ useWeather: () => h.weather }));
+vi.mock('../src/app/state/irops', () => ({ useIrops: () => ({ hubRates: {} }) }));
+vi.mock('../src/app/state/schedule', () => ({
+  useHubHealth: () => ({ hubs: [], byHub: {} }),
+  useSchedule: () => ({ boards: h.boards, nowSec: () => Math.floor(Date.now() / 1000) }),
+}));
+
+import { TooltipProvider } from '@/components/ui/tooltip';
+import MyFlightsView from '../src/app/views/MyFlightsView';
+import { clearFlightTimesCache } from '../src/app/views/myflight/useFlightTimes';
+
+const iso = (minutesFromNow: number) => new Date(Date.now() + minutesFromNow * 60000).toISOString();
+
+function leg(origin: string, destination: string, overrides: Partial<FlightTimes> = {}): FlightTimes {
+  return {
+    success: true,
+    flight: 'UA1872',
+    origin: { iata: origin, terminal: 'B', gate: '12' },
+    destination: { iata: destination, terminal: 'C', gate: 'C30' },
+    departure: { gate: { scheduled: iso(-90), estimated: '', actual: iso(-85) }, takeoff: {} },
+    arrival: { gate: { scheduled: iso(70), estimated: iso(65), actual: '' }, landing: {} },
+    status: 'en-route',
+    cancelled: false,
+    diverted: false,
+    source: 'schedule-cache',
+    ...overrides,
+  } as FlightTimes;
+}
+
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
+
+beforeEach(() => {
+  clearFlightTimesCache();
+  h.weather = { weatherOpsByHub: {}, faaIndex: {}, nas: null, faaAsOf: Date.now(), faaStale: false, faaUnknownSince: null };
+  h.boards = {};
+  api.fetchFlightTimes.mockImplementation(async () => {
+    if (h.answer instanceof Error) throw h.answer;
+    return h.answer;
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  clearFlightTimesCache();
+  vi.clearAllMocks();
+});
+
+async function view(watched: WatchedFlight[], answer: FlightTimes | Error) {
+  h.watched = watched;
+  h.answer = answer;
+  await act(async () => {
+    render(
+      <TooltipProvider>
+        <MyFlightsView />
+      </TooltipProvider>,
+    );
+  });
+  await act(async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  });
+}
+
+// With the FAA status stale, or its first fetch failed, the risk model gets no FAA programs at all:
+// an ORD→EWR flight under an EWR ground stop scored 4/100 and the card said a plain LOW (Dec 12
+// 2026). The score is left as it is (the prediction log grades it); a mark in the badge's control
+// says the FAA status could not be read. Never while the first FAA answer is still on its way.
+describe('My Flights: the risk badge says when the FAA status could not be read', () => {
+  const RISK = /(V\.HIGH|HIGH|MOD|LOW) RISK/;
+  const ahead = () =>
+    leg('IAH', 'MSP', {
+      departure: { gate: { scheduled: iso(160), estimated: '', actual: '' }, takeoff: {} },
+      arrival: { gate: { scheduled: iso(325), estimated: '', actual: '' }, landing: {} },
+      status: 'scheduled',
+    } as Partial<FlightTimes>);
+  const card = (flight: string) => screen.getByRole('heading', { name: flight }).closest('[data-slot="card"]') as HTMLElement;
+  const UNKNOWN_SINCE = Date.now() - 10 * 60000;
+
+  it('FAA status current: the badge alone', async () => {
+    await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], ahead());
+    expect(card('UA1872').textContent).toMatch(RISK);
+    expect(card('UA1872').textContent).not.toContain('FAA N/A');
+  });
+
+  it('the first FAA answer still on its way: the badge alone, no mark', async () => {
+    h.weather = { ...h.weather, faaAsOf: null, faaStale: false, faaUnknownSince: null };
+    await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], ahead());
+    expect(card('UA1872').textContent).toMatch(RISK);
+    expect(card('UA1872').textContent).not.toContain('FAA N/A');
+  });
+
+  it('the first FAA fetch failed: the badge carries the mark, inside its own control', async () => {
+    h.weather = { ...h.weather, faaAsOf: null, faaStale: false, faaUnknownSince: UNKNOWN_SINCE };
+    await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], ahead());
+    expect(card('UA1872').textContent).toMatch(RISK);
+    expect(card('UA1872').textContent).toContain('FAA N/A');
+    // Not another chip in the row: a third chip wrapped a phone card's header (89 → 165 px at 390 px).
+    const mark = screen.getByText('FAA N/A');
+    expect(mark.closest('button')?.textContent).toMatch(/RISK\s*FAA N\/A$/);
+  });
+
+  it('the FAA answer has gone stale: the badge carries the mark', async () => {
+    h.weather = { ...h.weather, faaStale: true, faaUnknownSince: UNKNOWN_SINCE };
+    await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], ahead());
+    expect(card('UA1872').textContent).toMatch(RISK);
+    expect(card('UA1872').textContent).toContain('FAA N/A');
+  });
+
+  it('the Schedule board\'s score, reused when the card has no times, carries it too', async () => {
+    h.weather = {
+      ...h.weather,
+      faaAsOf: null,
+      faaUnknownSince: UNKNOWN_SINCE,
+      weatherOpsByHub: { ORD: { level: 'SEVERE', reasons: ['thunderstorms'], hasThunderstorms: true, gustKt: 41 } },
+    };
+    const departure = Math.floor(Date.now() / 1000) + 2 * 3600;
+    h.boards = {
+      'ORD-departures-0': {
+        hub: 'ORD',
+        dir: 'departures',
+        rows: [
+          {
+            identification: { number: { default: 'UA500' } },
+            status: { text: 'Expected', generic: { status: { text: 'scheduled' } } },
+            airport: { origin: { code: { iata: 'ORD' } }, destination: { code: { iata: 'EWR' } } },
+            time: { scheduled: { departure, arrival: departure + 2 * 3600 }, estimated: {}, real: {} },
+          },
+        ],
+      },
+    };
+    const { ApiError } = await vi.importActual<typeof import('../src/app/data/api')>('../src/app/data/api');
+    await view([{ flight: 'UA500', route: 'ORD→EWR', status: '', ts: 1 }], new ApiError(404, '/api/flight-times → HTTP 404'));
+    expect(card('UA500').textContent).toMatch(RISK);
+    expect(card('UA500').textContent).toContain('FAA N/A');
+  });
+
+  it('no score (RISK N/A): no mark beside it', async () => {
+    h.weather = { ...h.weather, faaStale: true, faaUnknownSince: UNKNOWN_SINCE };
+    const { ApiError } = await vi.importActual<typeof import('../src/app/data/api')>('../src/app/data/api');
+    await view([{ flight: 'UA500', route: 'ORD→EWR', status: '', ts: 1 }], new ApiError(404, '/api/flight-times → HTTP 404'));
+    expect(card('UA500').textContent).toContain('RISK N/A');
+    expect(card('UA500').textContent).not.toContain('FAA N/A');
+  });
+});

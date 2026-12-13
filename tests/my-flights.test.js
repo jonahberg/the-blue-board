@@ -13,6 +13,7 @@ import {
   myFlightPendingChip,
   myFlightStatusChip,
   myFlightTimes,
+  myFlightRiskFaaMark,
   parseQuickAdd,
   resolveMyFlightRoute,
   seatConfigString,
@@ -238,6 +239,23 @@ describe('resolveMyFlightRoute', () => {
     it('a complete saved route is left exactly as it was', () => {
       expect(resolveMyFlightRoute('ORD→DEN', denBos)).toEqual({ origCode: 'ORD', destCode: 'DEN', route: 'ORD→DEN', needsBackfill: false });
     });
+  });
+});
+
+// Dec 12 2026: with the FAA status stale, or its first fetch failed, the risk model gets no FAA
+// programs at all, so an ORD→EWR flight under an EWR ground stop scored 4/100 and the card said a
+// plain LOW.
+describe('myFlightRiskFaaMark (the risk badge when the FAA status could not be read)', () => {
+  it('no mark while the FAA status is known, or while its first answer is still on its way', () => {
+    expect(myFlightRiskFaaMark(null)).toBeNull();
+    expect(myFlightRiskFaaMark(undefined)).toBeNull();
+  });
+
+  it('once it failed to load or went stale: a chip the size of RISK N/A, explained in the AI explanation\'s words', () => {
+    const mark = myFlightRiskFaaMark(Date.parse('2026-12-12T14:05:00Z'));
+    expect(mark.text).toBe('FAA N/A');
+    expect(mark.description).toMatch(/could not read the FAA status feed just now/);
+    expect(mark.description).toMatch(/ground stops or delay programs/);
   });
 });
 
