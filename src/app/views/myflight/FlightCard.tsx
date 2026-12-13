@@ -72,7 +72,7 @@ export type MyFlightCardModel = {
    * Set when the FAA status could not be read for the score (`myFlightRiskFaaMark`): a mark inside
    * the badge's own control, so a score that could not see a ground stop never reads as a plain LOW.
    */
-  riskFaaMark?: { text: string; description: string } | null;
+  riskFaaMark?: { text: string; srText: string; description: string } | null;
   explainContext: Record<string, unknown> | null;
 };
 
@@ -226,7 +226,17 @@ export function FlightCard({
                   {risk.label} RISK
                 </span>
                 {riskFaaMark ? (
-                  <span className="text-[9px] leading-none font-semibold text-muted-foreground">{riskFaaMark.text}</span>
+                  <>
+                    {/* Never wider than the badge above it (w-0 min-w-full), so the control, and the
+                        header, are no wider or taller for it on a touch screen; beside it with a mouse. */}
+                    <span
+                      aria-hidden="true"
+                      className="w-0 min-w-full text-center text-[9px] leading-none font-semibold whitespace-nowrap text-muted-foreground pointer-fine:md:w-auto pointer-fine:md:min-w-0"
+                    >
+                      {riskFaaMark.text}
+                    </span>
+                    <span className="sr-only">{riskFaaMark.srText}</span>
+                  </>
                 ) : null}
               </button>
             ) : null}

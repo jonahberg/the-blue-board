@@ -190,31 +190,35 @@ describe('My Flights: the risk badge says when the FAA status could not be read'
   it('FAA status current: the badge alone', async () => {
     await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], ahead());
     expect(card('UA1872').textContent).toMatch(RISK);
-    expect(card('UA1872').textContent).not.toContain('FAA N/A');
+    expect(card('UA1872').textContent).not.toContain('NO FAA DATA');
   });
 
   it('the first FAA answer still on its way: the badge alone, no mark', async () => {
     h.weather = { ...h.weather, faaAsOf: null, faaStale: false, faaUnknownSince: null };
     await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], ahead());
     expect(card('UA1872').textContent).toMatch(RISK);
-    expect(card('UA1872').textContent).not.toContain('FAA N/A');
+    expect(card('UA1872').textContent).not.toContain('NO FAA DATA');
   });
 
   it('the first FAA fetch failed: the badge carries the mark, inside its own control', async () => {
     h.weather = { ...h.weather, faaAsOf: null, faaStale: false, faaUnknownSince: UNKNOWN_SINCE };
     await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], ahead());
     expect(card('UA1872').textContent).toMatch(RISK);
-    expect(card('UA1872').textContent).toContain('FAA N/A');
+    expect(card('UA1872').textContent).toContain('NO FAA DATA');
     // Not another chip in the row: a third chip wrapped a phone card's header (89 → 165 px at 390 px).
-    const mark = screen.getByText('FAA N/A');
-    expect(mark.closest('button')?.textContent).toMatch(/RISK\s*FAA N\/A$/);
+    const mark = screen.getByText('NO FAA DATA');
+    const control = mark.closest('button') as HTMLElement;
+    expect(control.textContent).toContain('RISK');
+    // A screen reader hears it in plain words, as part of the badge's control.
+    expect(screen.getByRole('button', { name: /RISK\s*No FAA data: the site could not read the FAA status/ })).toBe(control);
+    expect(mark.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('the FAA answer has gone stale: the badge carries the mark', async () => {
     h.weather = { ...h.weather, faaStale: true, faaUnknownSince: UNKNOWN_SINCE };
     await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], ahead());
     expect(card('UA1872').textContent).toMatch(RISK);
-    expect(card('UA1872').textContent).toContain('FAA N/A');
+    expect(card('UA1872').textContent).toContain('NO FAA DATA');
   });
 
   it('the Schedule board\'s score, reused when the card has no times, carries it too', async () => {
@@ -242,7 +246,7 @@ describe('My Flights: the risk badge says when the FAA status could not be read'
     const { ApiError } = await vi.importActual<typeof import('../src/app/data/api')>('../src/app/data/api');
     await view([{ flight: 'UA500', route: 'ORD→EWR', status: '', ts: 1 }], new ApiError(404, '/api/flight-times → HTTP 404'));
     expect(card('UA500').textContent).toMatch(RISK);
-    expect(card('UA500').textContent).toContain('FAA N/A');
+    expect(card('UA500').textContent).toContain('NO FAA DATA');
   });
 
   it('no score (RISK N/A): no mark beside it', async () => {
@@ -250,7 +254,7 @@ describe('My Flights: the risk badge says when the FAA status could not be read'
     const { ApiError } = await vi.importActual<typeof import('../src/app/data/api')>('../src/app/data/api');
     await view([{ flight: 'UA500', route: 'ORD→EWR', status: '', ts: 1 }], new ApiError(404, '/api/flight-times → HTTP 404'));
     expect(card('UA500').textContent).toContain('RISK N/A');
-    expect(card('UA500').textContent).not.toContain('FAA N/A');
+    expect(card('UA500').textContent).not.toContain('NO FAA DATA');
   });
 });
 // Dec 12 2026 guard: watches follow their flight number. Adding one passes exactly what the live

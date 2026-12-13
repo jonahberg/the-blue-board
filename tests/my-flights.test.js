@@ -256,9 +256,10 @@ describe('myFlightRiskFaaMark (the risk badge when the FAA status could not be r
     expect(myFlightRiskFaaMark(undefined)).toBeNull();
   });
 
-  it('once it failed to load or went stale: a chip the size of RISK N/A, explained in the AI explanation\'s words', () => {
+  it('once it failed to load or went stale: NO FAA DATA, said plainly to a screen reader, explained in the AI explanation\'s words', () => {
     const mark = myFlightRiskFaaMark(Date.parse('2026-12-12T14:05:00Z'));
-    expect(mark.text).toBe('FAA N/A');
+    expect(mark.text).toBe('NO FAA DATA');
+    expect(mark.srText).toMatch(/^No FAA data: the site could not read the FAA status/);
     expect(mark.description).toMatch(/could not read the FAA status feed just now/);
     expect(mark.description).toMatch(/ground stops or delay programs/);
   });

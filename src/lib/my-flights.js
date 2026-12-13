@@ -84,18 +84,19 @@ export function myFlightPendingChip(failures) {
  * it could not see. Only once the status has actually failed to load or gone stale
  * (`faaUnknownSince`, faa-freshness.js), never while the first answer is still on its way.
  *
- * The mark ("FAA N/A", in the card's own words for a missing input) rides inside the badge's
- * control and is narrower than any badge, so the card's header is no taller for it. Its explanation
- * (the control's hover text) is the AI explanation's own sentence for the same state.
+ * The mark ("NO FAA DATA") rides inside the badge's control, under the badge on a phone, so the
+ * card's header is no taller for it; a screen reader hears it in plain words (`srText`). Its hover
+ * text is the AI explanation's own sentence for the same state.
  *
  * @param {number|null|undefined} faaUnknownSince  the weather store's: set while the FAA picture is
  *   unknown (a failed first fetch, or a stale answer), null otherwise.
- * @returns {{text: string, description: string}|null}
+ * @returns {{text: string, srText: string, description: string}|null}
  */
 export function myFlightRiskFaaMark(faaUnknownSince) {
   if (!Number.isFinite(faaUnknownSince)) return null;
   return {
-    text: 'FAA N/A',
+    text: 'NO FAA DATA',
+    srText: 'No FAA data: the site could not read the FAA status, so this score does not count ground stops or delay programs.',
     description:
       'The site could not read the FAA status feed just now, so nothing is known about ground stops or delay programs, and this score does not count them.',
   };
