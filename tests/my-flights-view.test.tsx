@@ -6,7 +6,7 @@
  * Every card asks by flight number and shows whichever leg is answered, as it always has.
  */
 
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FlightTimes, WatchedFlight } from '../src/app/data/types';
@@ -35,12 +35,13 @@ vi.mock('../src/app/data/api', async (importOriginal) => ({
   fetchCheckFlight: () => new Promise(() => {}),
   fetchPredictFlight: () => new Promise(() => {}),
 }));
+const watchSpy = vi.hoisted(() => ({ toggle: vi.fn((..._args: unknown[]) => true) }));
 vi.mock('../src/app/state/watch', () => ({
   useWatch: () => ({
     watched: h.watched,
     updateRoute: () => {},
-    toggle: () => true,
-    isWatched: () => true,
+    toggle: watchSpy.toggle,
+    isWatched: (flight: string) => (h.watched as WatchedFlight[]).some((entry) => entry.flight === flight),
     clearAll: () => {},
   }),
 }));
@@ -251,5 +252,16 @@ describe('My Flights: the risk badge says when the FAA status could not be read'
     await view([{ flight: 'UA500', route: 'ORD→EWR', status: '', ts: 1 }], new ApiError(404, '/api/flight-times → HTTP 404'));
     expect(card('UA500').textContent).toContain('RISK N/A');
     expect(card('UA500').textContent).not.toContain('FAA N/A');
+  });
+});
+// Dec 12 2026 guard: watches follow their flight number. Adding one passes exactly what the live
+// site passes (no leg, no departure pin, no extra field), so the request it makes is the live one.
+describe('My Flights quick add adds the flight as the live site does', () => {
+  it('passes the flight number, with no route and no status, and nothing else', async () => {
+    await view([], leg('MCO', 'IAH'));
+    const field = screen.getByRole('textbox', { name: 'Add a flight to track' });
+    fireEvent.change(field, { target: { value: 'ua 929' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(watchSpy.toggle.mock.calls).toEqual([['UA929', '', '']]);
   });
 });

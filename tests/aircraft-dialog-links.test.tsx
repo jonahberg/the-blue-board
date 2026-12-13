@@ -5,7 +5,7 @@
  * the type's link lives in the link row), the Starlink badge, a ★ name, and the live flight's
  * number, split out of the block that sends the map to the aircraft.
  */
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const ui = vi.hoisted(() => ({
@@ -37,7 +37,8 @@ vi.mock('../src/app/state/fleet', () => ({
     retry: () => {},
   }),
 }));
-vi.mock('../src/app/state/watch', () => ({ useWatch: () => ({ isWatched: () => false, toggle: () => true }) }));
+const watchSpy = vi.hoisted(() => ({ toggle: vi.fn((..._args: unknown[]) => true) }));
+vi.mock('../src/app/state/watch', () => ({ useWatch: () => ({ isWatched: () => false, toggle: watchSpy.toggle }) }));
 vi.mock('../src/app/state/follow-link', () => ({ useFollowDeepLink: () => () => {} }));
 
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -201,3 +202,20 @@ describe('AircraftDetailDialog address: ?aircraft= leaves when the dialog closes
     expect(address()).toBe('/?aircraft=N37502');
   });
 });
+
+// Dec 12 2026 guard: watches follow their flight number. The dialog's Watch passes exactly what the
+// live site passes (the live row's route, "?" for an end the feed does not give), nothing more.
+describe('AircraftDetailDialog: Watch adds the flight as the live site does', () => {
+  it('passes the flight, the live row\'s route and "airborne", and nothing else', async () => {
+    watchSpy.toggle.mockClear();
+    feed.flights = [{
+      fr24id: '3c', icao24: 'a', lat: 40, lon: -100, hdg: 90, alt: 10000, spd: 220, vr: 0, squawk: null,
+      acType: 'B39M', reg: 'N37502', origin: 'DEN', dest: '', flightIATA: 'UA360', onGround: false,
+      callsign: 'UAL360', airline: 'UAL',
+    }];
+    await renderDialog();
+    fireEvent.click(screen.getByRole('button', { name: /^Watch$/ }));
+    expect(watchSpy.toggle.mock.calls).toEqual([['UA360', 'DEN→?', 'airborne']]);
+  });
+});
+
