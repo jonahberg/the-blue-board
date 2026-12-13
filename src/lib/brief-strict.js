@@ -8,6 +8,12 @@
 //   figure_wrong_airport  a number, time or percentage next to an airport's name is allowed only by
 //                         facts about OTHER airports ("Denver is at 58%" citing Denver's and Newark's
 //                         on-time facts, when 58% is Newark's).
+//   program_kind          "ground stop" next to an airport whose cited facts hold no ground stop, or
+//                         "(ground) delay program" next to one whose facts hold no ground delay
+//                         program: the two are not interchangeable. A kind said not to be there ("no
+//                         ground stop", "neither … nor") is not a claim of one. The kind a fact holds
+//                         is in its statement's own words: a possible program "a ground stop or ground
+//                         delay program" holds both.
 //
 // How a sentence is read (airportSegments): it is cut into stretches, one per airport named, at the
 // last clause break (",", ";", ":", ".", " and ", " but ", " while ") before the next airport's
@@ -29,6 +35,13 @@ import { ON_TIME_GRACE_MIN } from './hub-health.js';
 const CLAUSE_BREAK_RE = /[,;:.!?](?=\s|$)|\s(?:and|but|while|whereas)\s/g;
 /** The claims this pass ties to an airport: numbers, percentages and clock times. */
 const FIGURE_TYPES = new Set(['number', 'percent', 'time']);
+/** Words naming the kind of an FAA program. "Delay program" alone is a ground delay program. */
+const PROGRAM_KIND_WORDS = Object.freeze({
+  ground_stop: /\bground[-\s]+stops?\b/gi,
+  ground_delay_program: /\b(?:ground\s+)?delay\s+programs?\b/gi,
+});
+/** Words that say something is not there: a program word after one, in its clause, is not a claim. */
+const NEGATION_RE = /\b(?:no|not|none|neither|nor|without)\b|n't\b/i;
 /** The airport code in the id of a fact about one airport. */
 const OWN_AIRPORT_ID_RE = /^(?:faa\.(?:active|planned)|otp|cxl|wx)\.([A-Z]{3})(?:\.|$)/;
 
@@ -119,9 +132,33 @@ export function strictSentenceReasons(text, factIds, factIndex) {
   const cited = [...new Set(Array.isArray(factIds) ? factIds : [])].map((id) => factIndex.get(id)).filter(Boolean);
   const codes = new Set();
   for (const segment of airportSegments(text)) {
+    const about = cited.filter((f) => isAbout(f, segment));
     if (figureWrongAirport(segment, cited)) codes.add('figure_wrong_airport');
+    if (programKindUnsupported(segment, about)) codes.add('program_kind');
   }
   return [...codes];
+}
+
+/** The clause a word at `index` sits in, up to the word: from the last clause break before it. */
+function clauseBefore(text, index) {
+  const before = text.slice(0, index);
+  let from = 0;
+  for (const m of before.matchAll(CLAUSE_BREAK_RE)) from = (m.index ?? 0) + m[0].length;
+  return before.slice(from);
+}
+
+/** The program kinds a fact holds, in its statement's words (FAA facts only). */
+function programKindsOf(fact) {
+  if (fact.kind !== 'faa' && fact.kind !== 'faa_planned') return [];
+  const statement = normalizeText(fact.statement || '');
+  return Object.entries(PROGRAM_KIND_WORDS).filter(([, re]) => new RegExp(re.source, 'i').test(statement)).map(([kind]) => kind);
+}
+
+/** A program kind said (not denied) in this stretch that no cited fact about its airport holds. */
+function programKindUnsupported(segment, about) {
+  const held = new Set(about.flatMap(programKindsOf));
+  return Object.entries(PROGRAM_KIND_WORDS).some(([kind, re]) => !held.has(kind)
+    && [...segment.text.matchAll(re)].some((m) => !NEGATION_RE.test(clauseBefore(segment.text, m.index ?? 0))));
 }
 
 /** A figure in this stretch that only facts about other airports allow. */

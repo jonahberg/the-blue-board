@@ -120,6 +120,47 @@ describe('figure_wrong_airport: each figure belongs to the airport it sits next 
   });
 });
 
+describe('program_kind: a ground stop and a ground delay program are not interchangeable', () => {
+  const PLANNED = factsOf(fixtureOf('planned-only-watch'));
+  const PLANNED_INDEX = indexOf(PLANNED);
+
+  it('case 2: "a ground delay program" citing a ground-stop fact, as an item and as a headline', () => {
+    expect(reasons('A ground delay program is holding flights into Newark until 8:30 PM ET because of thunderstorms.', ['faa.active.EWR.gs'])).toEqual(['program_kind']);
+    expect(reasons('A ground delay program is slowing flights into Newark.', ['faa.active.EWR.gs'])).toEqual(['program_kind']);
+    // …and the other way round, and "delay program" alone.
+    expect(reasons('A ground stop is holding flights into LaGuardia until 11:59 PM ET.', ['faa.active.LGA.gdp'])).toEqual(['program_kind']);
+    expect(reasons('A delay program is holding flights into Newark.', ['faa.active.EWR.gs'])).toEqual(['program_kind']);
+  });
+
+  it('today’s verifier publishes it', () => {
+    const out = verifyBrief({
+      headline: 'A ground delay program is slowing flights into Newark.', tone: 'calm', traveler_note: null,
+      items: [{ text: 'A ground delay program is holding flights into Newark until 8:30 PM ET because of thunderstorms.', fact_ids: ['faa.active.EWR.gs'] }],
+    }, STOP);
+    expect(out.report.dropped).toEqual([]);
+    expect(out.report.headline.status).toBe('kept');
+  });
+
+  it('the right kind for the airport named is not flagged', () => {
+    expect(reasons('A ground stop is holding flights into Newark until 8:30 PM ET because of thunderstorms.', ['faa.active.EWR.gs'])).toEqual([]);
+    expect(reasons('A ground delay program is holding flights into LaGuardia until 11:59 PM ET.', ['faa.active.LGA.gdp'])).toEqual([]);
+    expect(reasons('A ground stop holds flights into Newark, and a ground delay program holds flights into LaGuardia.', ['faa.active.EWR.gs', 'faa.active.LGA.gdp'])).toEqual([]);
+    // The kind must be the named airport's own: LaGuardia's delay program does not cover Newark.
+    expect(reasons('A ground delay program holds flights into Newark.', ['faa.active.EWR.gs', 'faa.active.LGA.gdp'])).toEqual(['program_kind']);
+  });
+
+  it('a possible program says its kind as the plan does ("a ground stop or ground delay program")', () => {
+    expect(reasons('A ground stop is possible for flights into Newark until 9:00 PM ET; it is not in effect.', ['faa.planned.EWR'], PLANNED_INDEX)).toEqual([]);
+    expect(reasons('A ground delay program is possible for flights into San Francisco after 4:00 PM PT.', ['faa.planned.SFO'], PLANNED_INDEX)).toEqual([]);
+    expect(reasons('A ground stop is possible for flights into San Francisco after 4:00 PM PT.', ['faa.planned.SFO'], PLANNED_INDEX)).toEqual(['program_kind']);
+  });
+
+  it('a kind said not to be in effect is not a claim of one', () => {
+    expect(reasons('Newark has no ground delay program; a ground stop holds flights there.', ['faa.active.EWR.gs'])).toEqual([]);
+    expect(reasons('No FAA ground stop or ground delay program is in effect at a United hub, but the FAA has a ground delay program for flights into LaGuardia.', ['faa.active.count', 'faa.active.LGA.gdp'])).toEqual([]);
+  });
+});
+
 describe('strictCheckBrief', () => {
   it('reads the headline against every fact the brief cites, and says where each sentence fails', () => {
     const out = strictCheckBrief({
