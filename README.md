@@ -170,7 +170,7 @@ asset prefix.
 | [Starlink Tracker](https://unitedstarlinktracker.com) | Starlink-equipped aircraft, per-flight Starlink checks and predictions | Roster every 4 hours; flight checks on demand | [@martinamps](https://github.com/martinamps/ua-starlink-tracker) |
 | [Iowa State NEXRAD](https://mesonet.agron.iastate.edu) | Radar imagery | ~5min | Direct tile server |
 | [Supabase](https://supabase.com) | Waitlist, schedule snapshots, tail sightings, watch alerts | Real-time | Postgres with RLS |
-| [Anthropic Claude](https://anthropic.com) | AI delay explanations | On-demand | Claude Haiku 5.5 via Vercel AI Gateway, cached 5min |
+| [Anthropic Claude](https://anthropic.com) | AI delay explanations | On-demand | Claude Haiku 5.5 via the Claude API, cached 5min |
 | [Resend](https://resend.com) | Email delivery | On-demand | Welcome emails, update emails, payment alerts to the owner |
 
 ---
@@ -187,7 +187,7 @@ asset prefix.
 - **Hosting:** [Vercel](https://vercel.com) (serverless functions + edge CDN + routing middleware)
 - **Database:** [Supabase](https://supabase.com) (waitlist, schedule snapshots, tail sightings, watch subscriptions, provider spend)
 - **Email:** [Resend](https://resend.com) (waitlist welcome emails, update broadcasts, payment alerts to the owner)
-- **AI:** [Anthropic Claude](https://anthropic.com) via the Vercel AI Gateway (delay explanations)
+- **AI:** [Anthropic Claude](https://anthropic.com), Claude Haiku 5.5 via the Claude API (delay explanations)
 - **Runtime:** [Bun](https://bun.sh) (package manager + script runner)
 - **Testing:** [Vitest](https://vitest.dev) + [Playwright](https://playwright.dev) (`bun run test`, never bare `bun test`)
 - **Analytics:** Vercel Web Analytics

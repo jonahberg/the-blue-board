@@ -79,21 +79,28 @@ Open work, checked against the code on 2026-11-10. Each entry names the file it 
   `req.query` helper. If it returns, `NODE_OPTIONS=--disable-warning=DEP0169` silences it.
 - [ ] **CSP `style-src 'unsafe-inline'`** (`vercel.json`). Drop it after an inline-style audit;
   `script-src` already has no `'unsafe-inline'`.
-- [ ] **Spend alerting.** Checked against the code Nov 23 2026. Capped in code: the brief's model
-  call (`BRIEF_DAILY_USD_CAP`, default $0.50 a UTC day, `api/cron/brief.ts`), counted across
-  instances in `feature_spend_daily` (`sql/022`) and closed when it cannot be read; Enhanced Radar radio status
+- [ ] **Spend alerting.** Checked against the code Nov 23 2026; the model calls updated Dec 12 2026.
+  Capped in code: the two model calls together (`AI_DAILY_USD_CAP`, default $5 a UTC day for the
+  brief and delay explain, the brief's share set aside first; `api/_feature-spend.ts`): the brief's
+  call (`BRIEF_DAILY_USD_CAP`, default $0.50 a UTC day and never more than `AI_DAILY_USD_CAP`,
+  `api/cron/brief.ts`), counted across instances in `feature_spend_daily` (`sql/022`) and closed
+  when it cannot be read; delay explain (`api/delay-explain.ts`, the rest of `AI_DAILY_USD_CAP`,
+  checked against the call's worst case before each call), counted across instances in
+  `feature_spend_daily` and per instance (at most $0.50 an instance a day) when Supabase cannot be
+  read; Enhanced Radar radio status
   (`ENHANCED_RADAR_DAILY_USD_CAP` / `ENHANCED_RADAR_MONTHLY_USD_CAP`, defaults $12 and $100,
   `api/_radio-status.ts`, booked in its ledger before each call); AeroDataBox
   (`AERODATABOX_DAILY_UNIT_BUDGET`, default 400 units, `api/_cost-state.ts`, across instances via
   `sql/009`, per instance when Supabase fails); the FR24 official API
   (`OFFICIAL_FR24_DAILY_CALL_CAP`, default 200 calls a UTC day, per instance, checked only by
-  `api/schedule.ts`). Not capped by spend: delay explain (`api/delay-explain.ts`, an AI Gateway
-  call bounded per request and per IP: 260 output tokens, 20 requests a minute, a 5-minute cache,
-  a 5-minute pause after a gateway 402) and the official FR24 calls from `/api/fr24-flight`,
+  `api/schedule.ts`). Delay explain is also bounded per request and per IP: 260 output tokens, 20
+  requests a minute, a 5-minute cache, and a 5-minute pause after a billing error or a reached
+  Claude API spend limit. Not capped by spend: the official FR24 calls from `/api/fr24-flight`,
   `/api/flight-times` and `/api/aircraft-history` (rate limits and the shared 402 block only). Alerted: only AeroDataBox, at 80% of its budget,
   through the warm cron's pipeline alert (`api/cron/warm-schedules.ts` → `api/_alert.ts`, when
-  `ALERT_WEBHOOK_URL` is set). A tripped brief or radio cap, an FR24 or gateway 402, and
-  delay explain's spend show only in function logs.
+  `ALERT_WEBHOOK_URL` is set). A tripped model, brief or radio cap, an FR24 402, and a Claude API
+  billing error or spend limit show only in function logs (the model spend itself is in
+  `feature_spend_daily`).
 - [ ] **Dependency audit in CI.** Checked Nov 23 2026. On, in the repository's settings:
   Dependabot alerts, Dependabot security updates, and CodeQL default setup (weekly and on pull
   requests, the "Analyze (javascript-typescript)" checks). Missing: a `.github/dependabot.yml` (no
@@ -105,7 +112,7 @@ Open work, checked against the code on 2026-11-10. Each entry names the file it 
   5.11.2, fflate via satori, minimatch via `@vercel/nft` and ts-morph). Fix or `--ignore` them
   before adding `bun audit` to CI, or the step fails every run.
 - [ ] **Secrets rotation.** No written procedure for rotating `SUPABASE_SERVICE_ROLE_KEY`,
-  `RESEND_API_KEY`, `AI_GATEWAY_API_KEY`, `FR24_API_TOKEN`, `AERODATABOX_API_KEY`, `CRON_SECRET`
+  `RESEND_API_KEY`, `ANTHROPIC_API_KEY`, `FR24_API_TOKEN`, `AERODATABOX_API_KEY`, `CRON_SECRET`
   and the VAPID keys.
 - [ ] **Logs and PII.** Check what the function logs retain (watch-alert and waitlist paths in
   particular) and for how long.

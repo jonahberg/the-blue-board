@@ -1,7 +1,7 @@
 // The offline modes of the brief eval harness (scripts/brief-eval.mjs): --requests prints exactly
 // the request production would send, one JSON line per fixture and nothing else, and neither it nor
-// --check calls the model even with a gateway key in the environment. Each test spawns the script,
-// so each has its own 30-second timeout.
+// --check calls the model even with ANTHROPIC_API_KEY in the environment. Each test spawns the
+// script, so each has its own 30-second timeout.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,8 +15,14 @@ import { radioFactsFromStatus } from '../src/lib/brief-radio.js';
 const ROOT = resolve(__dirname, '..');
 const DIR = resolve(ROOT, 'tests', 'fixtures', 'brief');
 const FIXTURES = readdirSync(DIR).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(readFileSync(resolve(DIR, f), 'utf8')));
-// A key that would make the default mode call the gateway: the offline modes must ignore it.
-const env = { ...process.env, AI_GATEWAY_API_KEY: 'offline-test-key', AI_GATEWAY_BASE_URL: 'http://127.0.0.1:9' };
+// A key that would make the default mode call the Claude API: the offline modes must ignore it. It
+// is not a real key, so a stray call could only ever be refused. The old gateway settings are
+// removed so nothing can rely on them.
+const env = { ...process.env, ANTHROPIC_API_KEY: 'offline-test-key' };
+delete env.ANTHROPIC_BASE_URL;
+delete env.AI_GATEWAY_API_KEY;
+delete env.AI_GATEWAY_BASE_URL;
+delete env.ANTHROPIC_AUTH_TOKEN;
 const run = (...args) => execFileSync(process.execPath, [resolve(ROOT, 'scripts', 'brief-eval.mjs'), ...args], { cwd: ROOT, env, encoding: 'utf8', timeout: 30_000 });
 
 describe('brief-eval --requests', () => {
@@ -35,6 +41,27 @@ describe('brief-eval --requests', () => {
       expect(req.user).toBe(buildBriefUserMessage(facts, nowMs));
       expect(req.schema).toEqual(BRIEF_OUTPUT_SCHEMA);
     });
+  }, 30_000);
+});
+
+describe('brief-eval default mode', () => {
+  const NO_CALLS = /^Ops brief eval: 1 fixture\(s\)\. No model calls \(ANTHROPIC_API_KEY unset or --templates\): template briefs only\./;
+
+  it('--templates makes no call even with ANTHROPIC_API_KEY set, and says which key decides', () => {
+    const out = run('--templates', 'calm-afternoon');
+    expect(out).toMatch(NO_CALLS);
+    expect(out).not.toMatch(/gateway/i);
+  }, 30_000);
+
+  it('the old gateway key alone no longer turns model calls on', () => {
+    // Pointed at the dead port too, so even a script that still read it could not reach anything.
+    const oldEnv = { ...env, AI_GATEWAY_API_KEY: 'offline-test-key', AI_GATEWAY_BASE_URL: 'http://127.0.0.1:9' };
+    delete oldEnv.ANTHROPIC_API_KEY;
+    // Run from an empty folder: Bun loads env files from the working directory, and a checkout's
+    // own env file may hold ANTHROPIC_API_KEY. The script finds its fixtures from its own path.
+    const cwd = mkdtempSync(join(tmpdir(), 'brief-eval-noenv-'));
+    const out = execFileSync(process.execPath, [resolve(ROOT, 'scripts', 'brief-eval.mjs'), 'calm-afternoon'], { cwd, env: oldEnv, encoding: 'utf8', timeout: 30_000 });
+    expect(out).toMatch(NO_CALLS);
   }, 30_000);
 });
 

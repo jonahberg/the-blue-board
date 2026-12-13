@@ -1,5 +1,5 @@
-// The brief's model call (api/_brief-model.ts) with the Anthropic SDK mocked. Pins: the same
-// gateway client setup as api/delay-explain.ts plus maxRetries: 0; one model-id constant with an env
+// The brief's model call (api/_brief-model.ts) with the Anthropic SDK mocked. Pins: the Claude API
+// client with ANTHROPIC_API_KEY, no Bearer token and maxRetries: 0; one model-id constant with an env
 // override; the request written for Haiku 5.5 (structured output, explicit effort, no temperature);
 // the JSON found by block type after a thinking block; stop reasons checked; and what each failure
 // books against the spend cap.
@@ -23,25 +23,25 @@ beforeEach(() => {
   __resetBriefModelForTests();
   mockCreate.mockReset();
   MockAnthropic.mockClear();
-  process.env.AI_GATEWAY_API_KEY = 'gw-test';
-  delete process.env.AI_GATEWAY_BASE_URL;
+  process.env.ANTHROPIC_API_KEY = 'test value';
   delete process.env.BRIEF_MODEL_ID;
 });
-afterEach(() => { delete process.env.AI_GATEWAY_API_KEY; });
+afterEach(() => { delete process.env.ANTHROPIC_API_KEY; });
 
 describe('generateBriefWithModel', () => {
-  it('builds the gateway client like delay-explain (Bearer only) with SDK retries off', async () => {
+  it('builds the Claude API client: ANTHROPIC_API_KEY only (no Bearer token), the fixed host, SDK retries off', async () => {
     mockCreate.mockResolvedValue({ content: [{ type: 'text', text: JSON.stringify(BRIEF) }], stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 200 } });
     await generateBriefWithModel(FACTS, NOW);
-    expect(MockAnthropic).toHaveBeenCalledWith({ baseURL: 'https://ai-gateway.vercel.sh', apiKey: null, authToken: 'gw-test', maxRetries: 0 });
+    expect(MockAnthropic).toHaveBeenCalledTimes(1);
+    expect(MockAnthropic).toHaveBeenCalledWith({ apiKey: 'test value', authToken: null, baseURL: 'https://api.anthropic.com', maxRetries: 0 });
   });
 
-  it('sends the Haiku 5.5 request: catalog model id, structured output, explicit effort, no sampling params', async () => {
+  it('sends the Haiku 5.5 request: Claude API model id, structured output, explicit effort, no sampling params', async () => {
     mockCreate.mockResolvedValue({ content: [{ type: 'text', text: JSON.stringify(BRIEF) }], stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 200 } });
     await generateBriefWithModel(FACTS, NOW);
     const [body, opts] = mockCreate.mock.calls[0];
-    expect(body.model).toBe('anthropic/claude-haiku-5.5');
-    expect(BRIEF_DEFAULT_MODEL_ID).toBe('anthropic/claude-haiku-5.5');
+    expect(body.model).toBe('claude-haiku-5-5');
+    expect(BRIEF_DEFAULT_MODEL_ID).toBe('claude-haiku-5-5');
     expect(body.system).toBe(BRIEF_SYSTEM_PROMPT);
     expect(body.output_config).toEqual({ effort: 'low', format: { type: 'json_schema', schema: BRIEF_OUTPUT_SCHEMA } });
     expect(body).not.toHaveProperty('temperature');
@@ -52,8 +52,9 @@ describe('generateBriefWithModel', () => {
   });
 
   it('BRIEF_MODEL_ID overrides the model without a deploy', () => {
-    process.env.BRIEF_MODEL_ID = 'claude-haiku-5-5';
     expect(briefModelId()).toBe('claude-haiku-5-5');
+    process.env.BRIEF_MODEL_ID = 'claude-sonnet-5-5';
+    expect(briefModelId()).toBe('claude-sonnet-5-5');
   });
 
   it('finds the JSON by block type after a thinking block, and prices the usage', async () => {
@@ -91,12 +92,54 @@ describe('generateBriefWithModel', () => {
 });
 
 describe('classifyModelError', () => {
-  it('maps gateway and SDK errors to template reasons', () => {
-    expect(classifyModelError({ status: 402 })).toEqual({ reason: 'gateway_budget', maybeBilled: false });
-    expect(classifyModelError({ status: 403 })).toEqual({ reason: 'gateway_forbidden', maybeBilled: false });
+  /** A thrown API error shaped like the SDK's: `.status` plus the parsed body in `.error`. */
+  const apiError = (status, type, message, details) => {
+    const body = { type: 'error', error: { type, message, ...(details ? { details } : {}) } };
+    return Object.assign(new Error(`${status} ${JSON.stringify(body)}`), { status, error: body });
+  };
+  const PROVIDER_BILLING = { reason: 'provider_billing', maybeBilled: false };
+
+  it('maps SDK and API errors to template reasons', () => {
+    expect(classifyModelError(Object.assign(new Error('Request was aborted.'), { name: 'AbortError' }))).toEqual({ reason: 'model_timeout', maybeBilled: true });
     expect(classifyModelError({ status: 429 })).toEqual({ reason: 'model_rate_limited', maybeBilled: false });
     expect(classifyModelError({ status: 503 })).toEqual({ reason: 'model_error', maybeBilled: false });
     expect(classifyModelError(new TypeError('fetch failed'))).toEqual({ reason: 'model_error', maybeBilled: true });
+  });
+
+  it('a billing problem or a reached spend limit is provider_billing', () => {
+    expect(classifyModelError({ status: 402 })).toEqual(PROVIDER_BILLING);
+    expect(classifyModelError(apiError(402, 'billing_error', 'Billing problem.'))).toEqual(PROVIDER_BILLING);
+    expect(classifyModelError(apiError(400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API.'))).toEqual(PROVIDER_BILLING);
+    // The usage tier's monthly spend limit: a 429 that is not a rate limit (checked before the plain 429).
+    expect(classifyModelError(apiError(429, 'rate_limit_error', 'Monthly spend limit reached.', { error_code: 'enforced_spend_limit_reached' }))).toEqual(PROVIDER_BILLING);
+    // A spend limit the account owner set, for the organization or a workspace: a 400.
+    expect(classifyModelError(apiError(400, 'invalid_request_error', 'You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.'))).toEqual(PROVIDER_BILLING);
+    expect(classifyModelError(apiError(400, 'invalid_request_error', 'You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.'))).toEqual(PROVIDER_BILLING);
+  });
+
+  it('a 401 or 403 is provider_forbidden', () => {
+    expect(classifyModelError({ status: 401 })).toEqual({ reason: 'provider_forbidden', maybeBilled: false });
+    expect(classifyModelError(apiError(401, 'authentication_error', 'invalid x-api-key'))).toEqual({ reason: 'provider_forbidden', maybeBilled: false });
+    expect(classifyModelError({ status: 403 })).toEqual({ reason: 'provider_forbidden', maybeBilled: false });
+    expect(classifyModelError(apiError(403, 'permission_error', 'Your API key does not have permission to use the specified resource.'))).toEqual({ reason: 'provider_forbidden', maybeBilled: false });
+    // The SDK refusing to send for want of a credential: nothing ran, and the next run would fail the
+    // same way, so it is not one of the reasons the cron retries.
+    expect(classifyModelError(new Error('Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set.'))).toEqual({ reason: 'provider_forbidden', maybeBilled: false });
+  });
+
+  it('a plain 429 is still a rate limit, and a plain 400 still a rejection', () => {
+    expect(classifyModelError(apiError(429, 'rate_limit_error', 'Number of request tokens has exceeded your per-minute rate limit'))).toEqual({ reason: 'model_rate_limited', maybeBilled: false });
+    expect(classifyModelError(apiError(400, 'invalid_request_error', 'max_tokens: must be greater than or equal to 1'))).toEqual({ reason: 'model_rejected', maybeBilled: false });
+    expect(classifyModelError({ status: 400 })).toEqual({ reason: 'model_rejected', maybeBilled: false });
+    // A 400 that only contains a word the delay explanation's wide matcher accepts (`plan`) is still a
+    // rejected request, not a billing problem.
+    expect(classifyModelError(apiError(400, 'invalid_request_error', 'messages.0.content: explanation text is too long'))).toEqual({ reason: 'model_rejected', maybeBilled: false });
+  });
+
+  it('no longer names the gateway', () => {
+    for (const e of [{ status: 402 }, { status: 401 }, { status: 403 }]) {
+      expect(classifyModelError(e).reason).not.toMatch(/gateway/);
+    }
   });
 });
 

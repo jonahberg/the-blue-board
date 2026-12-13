@@ -1,7 +1,6 @@
-// The brief's one model call, through the Vercel AI Gateway exactly as api/delay-explain.ts does it:
-// the Anthropic SDK pointed at the gateway's Anthropic-compatible endpoint, Bearer-only auth with
-// AI_GATEWAY_API_KEY, AI_GATEWAY_BASE_URL as the override host. Only the client construction is
-// shared; the request itself (src/lib/brief-prompt.js) is written for Haiku 5.5:
+// The brief's one model call, straight to the Claude API with the Anthropic SDK and ANTHROPIC_API_KEY,
+// as api/delay-explain.ts does it. The request itself (src/lib/brief-prompt.js) is written for
+// Haiku 5.5:
 //   - thinking is on by default there, so the JSON is found by block type, not content[0];
 //   - stop_reason is checked (refusal, max_tokens) before anything is parsed;
 //   - no temperature (non-default sampling is a 400 on Haiku 5.5); effort is set explicitly;
@@ -10,13 +9,15 @@
 //
 // No Supabase import here: scripts/brief-eval.mjs imports this file to send the production request.
 
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
+import { newClaudeClient } from './_claude-client.js';
+import { isCredentialMissingError, isCreditBalanceError, isOwnSpendLimitError, isSpendLimitError } from './_model-errors.js';
 import { BRIEF_DEFAULT_MODEL_ID, briefCostUsd, briefWorstCaseCostUsd, buildBriefRequest, readBriefResponse } from '../src/lib/brief-prompt.js';
 
 /** Long enough for BRIEF_MAX_TOKENS at the speed measured in production (about 165 tokens a second). */
 export const BRIEF_MODEL_TIMEOUT_MS = 45_000;
 
-/** The model id actually sent: BRIEF_MODEL_ID, else the gateway catalog id. */
+/** The model id actually sent: BRIEF_MODEL_ID, else the Claude API id for Claude Haiku 5.5. */
 export function briefModelId(): string {
   const configured = String(process.env.BRIEF_MODEL_ID ?? '').trim();
   return configured || BRIEF_DEFAULT_MODEL_ID;
@@ -25,14 +26,8 @@ export function briefModelId(): string {
 let client: Anthropic | null = null;
 function getClient(): Anthropic {
   if (!client) {
-    client = new Anthropic({
-      baseURL: process.env.AI_GATEWAY_BASE_URL || 'https://ai-gateway.vercel.sh',
-      // apiKey: null stops the SDK reading ANTHROPIC_API_KEY and sending x-api-key beside the
-      // gateway's Bearer token (api/delay-explain.ts, F114).
-      apiKey: null,
-      authToken: process.env.AI_GATEWAY_API_KEY,
-      maxRetries: 0,
-    });
+    // No SDK retries: a failed run is retried by the next cron run, and one attempt is one booking.
+    client = newClaudeClient({ maxRetries: 0 });
   }
   return client;
 }
@@ -57,14 +52,22 @@ export type BriefModelResult = {
 };
 
 /**
- * Classify a thrown SDK/gateway error into a template reason and whether it may have been billed.
+ * Classify a thrown SDK/API error into a template reason and whether it may have been billed.
  * A 4xx is a refusal before any work (not billed); a timeout or dropped connection may have been.
+ * `provider_billing`: a billing problem (402, or a 400 naming the credit balance) or a reached spend
+ * limit (the monthly limit's 429, or a 400 for a limit the account owner set). Requests fail until
+ * it is resolved. `provider_forbidden`: the key was refused (401), lacks permission (403), or was
+ * unusable so the SDK sent nothing.
  */
 export function classifyModelError(e: any): { reason: string; maybeBilled: boolean } {
   const status = Number(e?.status);
+  if (isCredentialMissingError(e)) return { reason: 'provider_forbidden', maybeBilled: false };
   if (e?.name === 'AbortError' || /abort|timed? ?out/i.test(String(e?.message || ''))) return { reason: 'model_timeout', maybeBilled: true };
-  if (status === 402) return { reason: 'gateway_budget', maybeBilled: false };
-  if (status === 401 || status === 403) return { reason: 'gateway_forbidden', maybeBilled: false };
+  if (status === 402) return { reason: 'provider_billing', maybeBilled: false };
+  if (isCreditBalanceError(e) || isOwnSpendLimitError(e)) return { reason: 'provider_billing', maybeBilled: false };
+  // Before the plain 429 below: this 429 is the monthly spend limit, not a rate limit.
+  if (isSpendLimitError(e)) return { reason: 'provider_billing', maybeBilled: false };
+  if (status === 401 || status === 403) return { reason: 'provider_forbidden', maybeBilled: false };
   if (status === 429) return { reason: 'model_rate_limited', maybeBilled: false };
   if (status >= 400 && status < 500) return { reason: 'model_rejected', maybeBilled: false };
   if (status >= 500) return { reason: 'model_error', maybeBilled: false };

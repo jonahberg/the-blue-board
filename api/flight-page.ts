@@ -6,9 +6,16 @@
 // Graph / Twitter tags substituted in (src/lib/flight-page-seo.js), so a link texted to someone
 // previews as that flight, with its own card image (/flight/:ident/card.png → api/flight-card.ts).
 //
-// It reads no database and calls no provider: the head is built from the ident alone, and the live
-// content is filled in the browser from /api/flight. So a page always renders, and the CDN can keep
-// it for an hour.
+// It calls no provider: the head is built from the ident alone, and the live content is filled in
+// the browser from /api/flight. So a page always renders, and the CDN can keep it for an hour.
+//
+// Three one-row reads of our own database, together (src/lib/flight-known.js): whether the archive
+// has any row of the number in the page's window, whether the archive is still being written, and
+// whether it covers the start of that window. With no row and a live, covering archive, the page
+// can only say "we don't have this flight", so it is sent as the same page with `noindex, follow`
+// and kept briefly. Any doubt (no client, an error, a slow answer, an archive that looks stale or
+// incomplete) serves the page as before. A page for one leg (?from=…&to=…&date=…) is served as
+// before without any of the reads: /api/flight also looks for a named leg on the boards.
 //
 // The shell is found in three tiers:
 //   1. dist/flight.html from this function's own bundle (vercel.json `includeFiles`; the static
@@ -28,8 +35,20 @@ import { join } from 'node:path';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { createRateLimiter } from './_rate-limit.js';
+import { boundedQuery, isDbTimeout } from './_bounded.js';
+import { getSupabaseAdmin } from './_schedule-snapshots.js';
 import { flightPagePath, parseFlightIdent } from '../src/lib/flight-page.js';
 import { legQuery, parseLegPin } from '../src/lib/flight-leg.js';
+import {
+  ARCHIVE_WITNESS_FLIGHTS,
+  FLIGHT_KNOWN_TIMEOUT_MS,
+  archiveAliveSince,
+  archiveCoveredRange,
+  archiveWindowStart,
+  createFlightKnownCheck,
+  createLogLimiter,
+  logMessage,
+} from '../src/lib/flight-known.js';
 import { renderFlightShell, renderMissingFlightShell } from '../src/lib/flight-page-seo.js';
 import { SITE_URL } from '../src/lib/site.js';
 
@@ -37,16 +56,93 @@ const isRateLimited = createRateLimiter('flight-page', 60);
 
 export const PAGE_CACHE_CONTROL = 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400';
 export const MISSING_CACHE_CONTROL = 'public, max-age=0, s-maxage=600';
+/**
+ * A number the archive has no row of: ten minutes at the CDN and no stale window, so a number that
+ * starts flying is indexable again within this plus UNKNOWN_MEMO_MS (src/lib/flight-known.js).
+ */
+export const UNKNOWN_FLIGHT_CACHE_CONTROL = 'public, max-age=0, s-maxage=600';
 /** The tier-2 fetch gives up after this long. */
 export const SHELL_FETCH_TIMEOUT_MS = 3000;
 
 let shellCache: string | null = null;
 let shellFetchFailedAt = 0;
 
+// Each read runs once, with no retry: by default the database client waits a second and retries a
+// read that hit a network error, a 503 or a 520, which only ran into the 800 ms limit, so a failing
+// database added 800 ms to every uncached flight page. Failing at once costs a page about nothing
+// and logs the real cause. A database that does not answer at all still costs one page the 800 ms
+// limit; the instance then skips the reads for a minute (NOT_ANSWERING_MS, src/lib/flight-known.js),
+// so it costs one page per instance per minute, not every page. Each read's error line is written
+// at most once a minute per instance, its message cut to one short line.
+const errorLog = {
+  number: createLogLimiter({ log: (line) => console.error(line) }),
+  recent: createLogLimiter({ log: (line) => console.error(line) }),
+  covered: createLogLimiter({ log: (line) => console.error(line) }),
+};
+
+/**
+ * The page's own first read (api/flight.ts readHistory), narrowed to one row of one column: our
+ * own table, never a provider. Null without settings.
+ */
+async function readArchiveRow(ident: string, nowMs: number) {
+  const supabase = await getSupabaseAdmin();
+  if (!supabase) return null;
+  const answer = await boundedQuery<any>(
+    supabase
+      .from('flight_history')
+      .select('service_date')
+      .eq('flight_no', ident)
+      .gte('service_date', archiveWindowStart(nowMs))
+      .limit(1)
+      .retry(false),
+    FLIGHT_KNOWN_TIMEOUT_MS,
+  );
+  if (answer?.error) errorLog.number.write(`flight-page: archive check failed for ${ident} (${logMessage(answer.error.message)}); served indexable`);
+  return answer;
+}
+
+/**
+ * One row for any of a fixed list of long-running daily flights (src/lib/flight-known.js) dated
+ * `from` through `to`. The primary key serves it: one short range per listed number, stopping at
+ * the first row. Null without settings.
+ */
+async function readListedRow(from: string, to: string | null) {
+  const supabase = await getSupabaseAdmin();
+  if (!supabase) return null;
+  let query = supabase.from('flight_history').select('service_date').in('flight_no', ARCHIVE_WITNESS_FLIGHTS).gte('service_date', from);
+  if (to) query = query.lte('service_date', to);
+  return boundedQuery<any>(query.limit(1).retry(false), FLIGHT_KNOWN_TIMEOUT_MS);
+}
+
+/** Whether the archive is still being written: a listed row since UTC today minus two days. */
+async function readArchiveAlive(nowMs: number) {
+  const answer = await readListedRow(archiveAliveSince(nowMs), null);
+  if (answer?.error) errorLog.recent.write(`flight-page: archive-alive check failed (${logMessage(answer.error.message)}); served indexable`);
+  return answer;
+}
+
+/** Whether the archive covers the page's window: a listed row near its start. */
+async function readArchiveCovered(nowMs: number) {
+  const { from, to } = archiveCoveredRange(nowMs);
+  const answer = await readListedRow(from, to);
+  if (answer?.error) errorLog.covered.write(`flight-page: archive-coverage check failed (${logMessage(answer.error.message)}); served indexable`);
+  return answer;
+}
+
+const flightKnown = createFlightKnownCheck({
+  read: readArchiveRow,
+  readAlive: readArchiveAlive,
+  readCovered: readArchiveCovered,
+  warn: (message) => console.warn(message),
+  timedOut: (answer) => isDbTimeout((answer as { error?: unknown } | null)?.error),
+});
+
 /** Test seams. */
 export function __resetFlightPageForTests(): void {
   shellCache = null;
   shellFetchFailedAt = 0;
+  flightKnown.reset();
+  for (const limiter of Object.values(errorLog)) limiter.reset();
 }
 
 function readShellFromBundle(): string | null {
@@ -148,6 +244,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.error(`flight-page: shell substitution failed (${rendered.missing.join(', ')})`);
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300');
     return res.status(200).send(shell);
+  }
+  // A number the page has nothing for: the same page, kept out of search, briefly. Only a clean
+  // "no row" answer with a live archive does this; a page for one leg never asks.
+  if (!leg && (await flightKnown.check(parsed.ident)) === 'unknown') {
+    const noindex = renderMissingFlightShell(rendered.html);
+    if (noindex !== rendered.html) {
+      res.setHeader('Cache-Control', UNKNOWN_FLIGHT_CACHE_CONTROL);
+      return res.status(200).send(req.method === 'HEAD' ? '' : noindex);
+    }
   }
   res.setHeader('Cache-Control', PAGE_CACHE_CONTROL);
   return res.status(200).send(req.method === 'HEAD' ? '' : rendered.html);

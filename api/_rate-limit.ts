@@ -13,7 +13,7 @@ const windows = new Map<string, number>();
 let lastCleanup = Date.now();
 const CLEANUP_INTERVAL = 300_000; // 5 minutes
 
-function getClientIp(req: MinimalRequest): string {
+export function getClientIp(req: MinimalRequest): string {
   // Prefer x-real-ip (set by Vercel edge, not spoofable) over x-forwarded-for
   const realIp = req.headers?.['x-real-ip'];
   if (realIp) return Array.isArray(realIp) ? realIp[0] : realIp;
