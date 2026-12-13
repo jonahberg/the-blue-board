@@ -6,8 +6,8 @@
 // updateHubStats :1945-1976). The DOM writes, the marker diffing and the toggle state
 // stay with their callers; only the maths lives here.
 
-import { getPhase, getPhaseGroup } from './flight-phase.js';
 import { haversineNm } from './geo.js';
+import { phaseGroupOf } from './live-stats.js';
 
 /**
  * A hub filter matches a flight out to 93 NAUTICAL MILES (~172 km), not just at the gate:
@@ -55,12 +55,35 @@ export function filterLiveFlights(flights, filters = {}, deps = {}) {
         (f.onGround && hubEntry && haversineNm(f.lat, f.lon, hubEntry.lat, hubEntry.lon) < HUB_PROXIMITY_NM);
       if (!matchesHub) return false;
     }
+    // The sidebar counts' own rule (`phaseGroupOf`: Ground whenever the feed or the telemetry says
+    // so), so a phase shows exactly the aircraft its count counts. Telemetry alone put a takeoff
+    // or landing roll (on-ground flag, 50 kt or more) under Cruise while the count said Ground.
     if (phaseGroup) {
-      if (getPhaseGroup(getPhase(f.alt, f.vr, f.spd).phase) !== phaseGroup) return false;
+      if (phaseGroupOf(f) !== phaseGroup) return false;
     }
     if (starlinkOnly && !(isStarlink && isStarlink(f))) return false;
     return true;
   });
+}
+
+/**
+ * The flights the Live map draws a marker for: the filtered set, plus the selected flight when a
+ * filter hides it. A flight picked from search, the Starlink board's "Track" or the aircraft dialog
+ * was panned to and given its route line (which reads every flight) with no aircraft at the end
+ * of it while a hub or phase filter was on. The filters, the sidebar count and the list still read
+ * the filtered set; this adds one marker to the map only.
+ *
+ * @param {Array<Object>} filtered  what `filterLiveFlights()` returned.
+ * @param {Array<Object>} flights  every flight in the feed.
+ * @param {string|null|undefined} selectedId  the selected flight's `fr24id`, if any.
+ * @returns {Array<Object>} `filtered` itself when it already holds the selection, nothing is
+ *   selected, or the selected flight has left the feed; otherwise a copy with the feed's row added.
+ */
+export function mapMarkerFlights(filtered, flights, selectedId) {
+  if (!selectedId) return filtered;
+  if ((filtered || []).some((f) => f.fr24id === selectedId)) return filtered;
+  const selected = (flights || []).find((f) => f.fr24id === selectedId);
+  return selected ? [...(filtered || []), selected] : filtered;
 }
 
 /**

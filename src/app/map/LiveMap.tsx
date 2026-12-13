@@ -10,8 +10,9 @@
  *    which would paint straight over a shadcn Sheet or Dialog at z-50 — a new stacking
  *    context keeps the map's internal ladder from escaping into the page.
  *
- * Marker colours, sizes and the SVG come from `src/lib/plane-icon.js`; the phase, the
- * long-haul test and the great-circle maths come from `src/lib/flight-phase.js` and
+ * Marker colours, sizes and the SVG come from `src/lib/plane-icon.js`; the phase from
+ * `mapMarkerPhase` in `src/lib/live-stats.js` (the sidebar counts' Ground rule, then
+ * `src/lib/flight-phase.js`); the long-haul test and the great-circle maths from
  * `src/lib/geo.js`; the operating carrier from `src/lib/express-operators.js`; the region
  * presets from `src/lib/map-regions.js`. Nothing about those rules is re-implemented here.
  */
@@ -23,8 +24,9 @@ import 'leaflet/dist/leaflet.css';
 import { AIRPORTS, AIRPORT_COORDS, IATA_CITIES } from '@/lib/airports.js';
 import { resolveFlightRoute } from '../data/route';
 import { centreForOcclusion, flightPanelOcclusion } from '@/lib/flight-panel-occlusion.js';
-import { getPhase } from '@/lib/flight-phase.js';
 import { operatorFromCallsign } from '@/lib/express-operators.js';
+import { mapMarkerFlights } from '@/lib/live-filters.js';
+import { mapMarkerPhase } from '@/lib/live-stats.js';
 import { greatCirclePoints, isLonghaul, normalizeLonContinuity, wrapLonNear } from '@/lib/geo.js';
 import { northAnchoredView } from '@/lib/map-fit.js';
 import { getRegion, regionBounds } from '@/lib/map-regions.js';
@@ -165,7 +167,7 @@ export function panelAwareCentre(
 export type LiveMapProps = {
   /** Every flight in the feed — the click handler resolves against the freshest row. */
   flights: Flight[];
-  /** The subset the current filters allow on the map. */
+  /** The subset the current filters allow on the map (the selected flight is drawn as well). */
   filtered: Flight[];
   selectedId: string | null;
   onSelect: (flight: Flight) => void;
@@ -417,14 +419,19 @@ export function LiveMap({
     const markers = markersRef.current;
     const seen = new Set<string>();
     const centerLng = map.getCenter().lng;
+    // The selected flight is drawn even when a hub or phase filter hides it: search, "Track" and
+    // the aircraft dialog pan here and draw its route, which would otherwise end at no aircraft.
+    const drawn = mapMarkerFlights(filtered, flights, selectedId) as Flight[];
 
-    for (const flight of filtered) {
+    for (const flight of drawn) {
       seen.add(flight.fr24id);
       // Snap each aircraft to the world copy nearest the current centre, so an IDL-crossing
       // flight (SFO→SYD) is never drawn a world away from the rest of the fleet.
       const lon = wrapLonNear(flight.lon, centerLng);
 
-      const phase = (getPhase(flight.alt, flight.vr, flight.spd) as { phase: string }).phase;
+      // The counts' rule for the on-ground case: a takeoff or landing roll is drawn and named as on
+      // the ground, as the Ground filter that shows it says. Airborne aircraft are unchanged.
+      const phase = mapMarkerPhase(flight) as string;
       const ident = flight.flightIATA || flight.callsign || '';
       const watched = Boolean(ident) && watchedIdents.has(ident);
       // Violet only while the Starlink highlight is on; by default the map is mainline vs Express.
@@ -472,7 +479,7 @@ export function LiveMap({
         markers.delete(id);
       }
     }
-  }, [filtered, selectedId, watchedIdents, starlinkTails, layers.longhaul, layers.starlink]);
+  }, [filtered, flights, selectedId, watchedIdents, starlinkTails, layers.longhaul, layers.starlink]);
 
   // ── NEXRAD overlay ────────────────────────────────────────────────────────
   useEffect(() => {
