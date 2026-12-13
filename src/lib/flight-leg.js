@@ -136,6 +136,23 @@ export function flightLegHref(rawIdent, leg) {
   return link ? flightLegPath(link.ident, leg) : null;
 }
 
+/**
+ * The flight page a flight alert opens (api/cron/watch-alerts.ts): the watched leg's page when the
+ * watch is pinned to a leg whose day the day rule can tell, else the flight's own page. The day is
+ * worked out here from the scheduled departure and the origin (`legDay`), never taken from the
+ * watch's stored date, which is a UTC date when the origin's zone was unknown.
+ *
+ * @param {{flight?: string, legDep?: string, legOrigin?: string, legDest?: string} | null} watch
+ * @returns {string | null}  null when the number has no page.
+ */
+export function watchedLegHref(watch) {
+  const depSec = Math.floor(Date.parse(watch?.legDep || '') / 1000);
+  const from = String(watch?.legOrigin || '');
+  const to = String(watch?.legDest || '');
+  const leg = depSec > 0 && from && to ? { from, to, date: legDay(from, depSec) } : null;
+  return flightLegHref(watch?.flight, leg);
+}
+
 /** A live aircraft is this leg only from an hour before its scheduled departure… */
 const LIVE_EARLY_SEC = 3600;
 /** …to this long after it (the longest United legs, plus delays). */

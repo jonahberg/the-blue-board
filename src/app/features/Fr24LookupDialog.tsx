@@ -54,6 +54,7 @@ import {
 } from '@/lib/fr24-lookup.js';
 import { fetchFr24Flight } from '../data/api';
 import { shareUrl } from '../data/share';
+import { removeFlightLinkFor } from '../state/address';
 import { useFleet } from '../state/fleet';
 import { useFollowDeepLink } from '../state/follow-link';
 import { useUi } from '../state/ui';
@@ -141,7 +142,7 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 
 export default function Fr24LookupDialog() {
-  const { fr24Query, openFr24, announce } = useUi();
+  const { fr24Query, openFr24, announce, selection } = useUi();
   const { fleetDb, fleetByReg } = useFleet();
   const [state, setState] = useState<LookupState>({ phase: 'loading' });
   const [failure, setFailure] = useState<string | null>(null);
@@ -225,9 +226,23 @@ export default function Fr24LookupDialog() {
     setTimeout(() => setShareLabel('Share'), 2000);
   }
 
+  /**
+   * The visitor closes the lookup (✕, Escape, outside, or a tail link that takes them on). A flight
+   * link in the address that names this flight (`?flight=` / `?q=`: a flight alert, the search
+   * box; state/deep-links.ts opened this from it) then leaves, so a reload or a copied link does
+   * not reopen it. A lookup that fails and closes itself (`fail` above) leaves the link for a
+   * reload to try again. While the flight sheet is open, the link is the sheet's (its shareable
+   * address, FlightSheet.tsx), even for this same flight: it stays, and the sheet takes `?flight=`
+   * and `?q=` out itself when it closes.
+   */
+  function closeByVisitor() {
+    openFr24(null);
+    if (fr24Query && !selection) removeFlightLinkFor(fr24Query);
+  }
+
   return (
     <>
-      <Dialog open={open} onOpenChange={(next) => (next ? undefined : openFr24(null))}>
+      <Dialog open={open} onOpenChange={(next) => (next ? undefined : closeByVisitor())}>
         <DialogContent
           aria-label="Flight lookup"
         // The title's flight number is a link now; Radix would land on it and Enter would leave
@@ -327,7 +342,7 @@ export default function Fr24LookupDialog() {
                   {flight.aircraft?.reg ? (
                     <>
                       {' · '}
-                      <TailAnchor reg={flight.aircraft.reg} onFollowed={() => openFr24(null)} />
+                      <TailAnchor reg={flight.aircraft.reg} onFollowed={closeByVisitor} />
                     </>
                   ) : null}
                 </p>

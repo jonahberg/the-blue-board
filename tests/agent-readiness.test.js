@@ -16,7 +16,7 @@ import {
   NOSCRIPT_LINKS,
   homeJsonLd,
 } from '../src/lib/home-seo.js';
-import { isKnownRoutePath, normalizePathname } from '../src/lib/site-routes.js';
+import { ASSET_PATHS, isKnownRoutePath, normalizePathname } from '../src/lib/site-routes.js';
 import { GET as getSitemap } from '../src/pages/sitemap.xml.ts';
 import { hubs } from '../src/data/hubs/index.js';
 
@@ -278,6 +278,48 @@ describe('3. Markdown content negotiation (acceptmarkdown.com)', () => {
       .toBe('markdown-asset');
   });
 
+  // Dec 2026: the matcher sends the feed, the sitemaps and the llms files through the resolver, which
+  // answered a client asking for the file's own type (a feed reader's application/rss+xml, a sitemap
+  // fetcher's application/xml, text/plain for llms.txt) with 406 "available in text/html,
+  // text/markdown". A file is not a page: the static host serves it, whatever the Accept header says.
+  it('hands every non-page file to the static host, whatever the Accept header', () => {
+    const accepts = [
+      'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8',
+      'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8',
+      'application/rss+xml',
+      'application/xml',
+      'text/xml',
+      'application/xml,text/xml',
+      'text/plain',
+      'text/markdown',
+      'application/json',
+      'text/html;q=0',
+      '*/*',
+      null,
+    ];
+    const files = [...ASSET_PATHS, '/data/fleet.json', '/_astro/index.BcD3f.css', '/icons/icon-192.png'];
+    for (const path of ['/feed.xml', '/sitemap.xml', '/news-sitemap.xml', '/llms.txt', '/llms-full.txt']) {
+      expect(files, path).toContain(path);
+    }
+    for (const path of files) {
+      for (const accept of accepts) {
+        for (const method of ['GET', 'HEAD']) {
+          expect(resolveAgentResponse({ pathname: path, accept, method }), `${method} ${path} ${accept}`)
+            .toEqual({ kind: 'html' });
+        }
+      }
+    }
+  });
+
+  it('still answers 406 for a page that cannot be served as asked', () => {
+    for (const path of ['/', '/hubs/ord', '/fleet', '/flight/UA1', '/about']) {
+      for (const accept of ['application/json', 'application/xml', 'text/plain']) {
+        expect(resolveAgentResponse({ pathname: path, accept }), `${path} ${accept}`)
+          .toMatchObject({ kind: 'not-acceptable', status: 406 });
+      }
+    }
+  });
+
   it('declares HTML first so an unconstrained client keeps getting the dashboard', () => {
     expect(PRODUCES[0]).toBe('text/html');
   });
@@ -328,6 +370,59 @@ describe('3. Markdown content negotiation (acceptmarkdown.com)', () => {
 });
 
 describe('4. agent instruction / when-to-use', () => {
+  // Dec 2026: the news twin sent agents to news-sitemap.xml for "the current list" of stories, and
+  // that file holds only the last two days' (src/pages/news-sitemap.xml.ts). The feed and the main
+  // sitemap list every story.
+  it('the news twin points agents at files that list every story', async () => {
+    const news = agentMarkdown['/news'];
+    expect(news).not.toContain('news-sitemap.xml');
+    expect(news).toContain('https://theblueboard.co/feed.xml');
+    expect(news).toContain('https://theblueboard.co/sitemap.xml');
+    const { articles } = await import('../src/data/news/index.js');
+    const { GET: getFeed } = await import('../src/pages/feed.xml.ts');
+    const feed = await getFeed().text();
+    const sitemap = await getSitemap().text();
+    expect(articles.length).toBeGreaterThan(2);
+    for (const { slug } of articles) {
+      expect(feed, slug).toContain(`https://theblueboard.co/news/${slug}<`);
+      expect(sitemap, slug).toContain(`https://theblueboard.co/news/${slug}<`);
+    }
+  });
+
+  // Dec 2026: both llms files promised "a clean Markdown representation of the page" for any page;
+  // only the routes in agentMarkdown have one, and every other page answers with its HTML.
+  for (const [name, source] of [['llms.txt', llmsTxt], ['llms-full.txt', llmsFullTxt]]) {
+    it(`${name} names the pages that have a Markdown version, and only those`, () => {
+      const paragraph = source.split(/\n\s*\n/).find((p) => p.startsWith('Send `Accept: text/markdown`'));
+      expect(paragraph).toBeTruthy();
+      const named = [...paragraph.matchAll(/`(\/[a-z-]*)`/g)].map((m) => m[1]);
+      expect(named).toEqual(Object.keys(agentMarkdown));
+      expect(source).not.toMatch(/Markdown representation of the\s+page instead/);
+      expect(source).not.toMatch(/every page URL answers `Accept: text\/markdown`/);
+    });
+  }
+
+  // Dec 2026 review: both files said every nonexistent path gets a Markdown 404 body. Only a path
+  // outside the site's sections does: one under a section may be a real page as far as the
+  // middleware can tell (site-routes.js), so the static host answers it with the HTML 404 page.
+  for (const [name, source] of [['llms.txt', llmsTxt], ['llms-full.txt', llmsFullTxt]]) {
+    it(`${name} says which missing paths get a Markdown 404 and which get the HTML one`, () => {
+      expect(source).not.toMatch(/Nonexistent paths return a real HTTP 404, with a Markdown body/);
+      const sentence = /A path outside the site's\s+sections[\s\S]*?HTML 404 page[^.]*\./.exec(source)?.[0];
+      expect(sentence).toBeTruthy();
+      expect(sentence).toMatch(/Markdown body/);
+      // What the resolver really does, for the sections the sentence names and for a stray path.
+      const sections = [...sentence.matchAll(/\/([a-z]+)\/…/g)].map((m) => m[1]);
+      expect(sections.length).toBeGreaterThan(0);
+      for (const section of sections) {
+        expect(resolveAgentResponse({ pathname: `/${section}/no-such-page`, accept: 'text/markdown' }), section)
+          .toEqual({ kind: 'html' });
+      }
+      expect(resolveAgentResponse({ pathname: '/no-such-page', accept: 'text/markdown' }))
+        .toMatchObject({ kind: 'markdown', status: 404 });
+    });
+  }
+
   for (const [name, source] of [['llms.txt', llmsTxt], ['llms-full.txt', llmsFullTxt]]) {
     it(`${name} names when to use the site and how to call it`, () => {
       expect(source).toContain('## When To Use This Site');

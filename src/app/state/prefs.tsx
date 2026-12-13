@@ -15,7 +15,7 @@ import {
   readHomeAirport,
   writeHomeAirport,
 } from '@/lib/home-airport.js';
-import { safeLocalStorage } from './storage';
+import { removeKey, safeLocalStorage, writeString } from './storage';
 
 export type PrefsValue = {
   /** IATA code, or '' for "no preference". */
@@ -39,6 +39,13 @@ const NULL_STORAGE = {
   removeItem: () => {},
 };
 
+/**
+ * Where the home hub is written: the wrapped helpers, so a full or blocked storage loses the
+ * preference and never the dashboard. `writeHomeAirport` lets a storage error through, and it runs
+ * inside a state updater here, where a throw replaced the whole dashboard with its error screen.
+ */
+const GUARDED_STORAGE = { setItem: writeString, removeItem: removeKey };
+
 export function PrefsProvider({ children }: { children: ReactNode }) {
   // Read SYNCHRONOUSLY, in the initializer. Reading in an effect meant the first render
   // always had homeAirport='', and anything that captures the value once — the schedule
@@ -50,14 +57,14 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   );
 
   const setHomeAirport = useCallback((code: string) => {
-    writeHomeAirport(safeLocalStorage() ?? NULL_STORAGE, code);
+    writeHomeAirport(GUARDED_STORAGE, code);
     setHome(code || '');
   }, []);
 
   const cycleHomeAirport = useCallback(() => {
     setHome((current) => {
       const next = nextHomeAirport(current) as string;
-      writeHomeAirport(safeLocalStorage() ?? NULL_STORAGE, next);
+      writeHomeAirport(GUARDED_STORAGE, next);
       return next;
     });
   }, []);

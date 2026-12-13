@@ -16,6 +16,7 @@ import {
   trimBoardRow,
 } from '../src/lib/hub-board.js';
 import { getStartOfHubDay } from '../src/lib/hubTz.js';
+import { computeScheduleStatCounts } from '../src/lib/board-stats.js';
 import {
   NOW_SEC,
   ORD_DAY_START,
@@ -134,6 +135,20 @@ describe('hubBoardTotals', () => {
       makeRow({ ident: 'UA4', sched: cst('16:00') }),
     ];
     expect(hubBoardTotals(board, NOW_SEC)).toMatchObject({ departed: 1, presumed: 2, upcoming: 1, otp: 100 });
+  });
+
+  // Dec 2026: the hub page's "departed" adds these, so it never sits under rows saying "Departed".
+  it('sends the whole board\'s departed-but-untimed count beside the recorded one (the dashboard\'s "Departed · not timed")', () => {
+    const seen = makeRow({ ident: 'UA2', sched: cst('14:30') });
+    seen.live = { seenAt: (NOW_SEC - 120) * 1000 };
+    const board = [
+      makeRow({ ident: 'UA1', sched: cst('12:00'), real: cst('12:02'), text: 'departed', generic: 'departed' }),
+      seen, // the live feed saw it leave: no recorded time yet
+      makeRow({ ident: 'UA3', sched: cst('13:00'), text: 'departed', generic: 'departed' }), // the provider's word, no time
+      makeRow({ ident: 'UA4', sched: cst('16:00') }),
+    ];
+    expect(hubBoardTotals(board, NOW_SEC)).toMatchObject({ departed: 1, untimed: 2, otp: 100, upcoming: 1, presumed: 0 });
+    expect(hubBoardTotals(board, NOW_SEC).untimed).toBe(computeScheduleStatCounts(board, { dir: 'departures', nowSec: NOW_SEC }).untimed);
   });
 
   it('has no on-time share before the first departure', () => {

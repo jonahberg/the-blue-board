@@ -50,6 +50,15 @@ describe('deriveOpsHealth', () => {
     expect(h.text).toBe('Disrupted: ORD on-time 42%');
   });
 
+  // Dec 2026: at 2:30 AM ET Newark's finished Friday board at 45% read "Disrupted: EWR on-time 45%"
+  // in the present tense.
+  it('a hub under 50% on yesterday’s board is not "Disrupted" now; today’s worst hub is the one named', () => {
+    const yesterday = deriveOpsHealth({ hubOtps: { EWR: 45, ORD: 88, DEN: 90 }, hubDayOffsets: { EWR: -1 }, faaIndex: {}, hubCodes: HUBS, iropsScore: 12 });
+    expect(yesterday).toEqual({ level: 'normal', text: '' });
+    const both = deriveOpsHealth({ hubOtps: { EWR: 45, ORD: 48, DEN: 90 }, hubDayOffsets: { EWR: -1 }, faaIndex: {}, hubCodes: HUBS, iropsScore: 12 });
+    expect(both.text).toBe('Disrupted: ORD on-time 48%');
+  });
+
   it('a ground stop at a UA hub always disrupts, even with healthy OTP', () => {
     const h = deriveOpsHealth({
       hubOtps: { ORD: 90 },
@@ -244,8 +253,11 @@ describe('networkStatus — the one definition behind the strip chip, the ticker
       .toBe('significant');
     expect(deriveOpsHealth({ hubOtps: { ORD: 92 }, faaIndex: { EWR: { groundStop: true } }, hubCodes: HUBS, iropsScore: 10 }).text)
       .toBe('Disrupted: ground stop for flights into EWR');
-    // …and so is any hub under 50% on-time; a GDP is minor beside the index at 30 (Nov 22 2026).
+    // …and so is any hub under 50% on-time today; a GDP is minor beside the index at 30 (Nov 22 2026).
     expect(networkStatus({ hubOtps: { ORD: 92, IAH: 49 }, hubCodes: HUBS, iropsScore: 10 }).level).toBe('significant');
+    expect(networkStatus({ hubOtps: { ORD: 92, IAH: 49 }, hubDayOffsets: { IAH: 0 }, hubCodes: HUBS, iropsScore: 10 }).level).toBe('significant');
+    // A finished earlier day is not the network now (Dec 2026).
+    expect(networkStatus({ hubOtps: { ORD: 92, IAH: 49 }, hubDayOffsets: { IAH: -1 }, hubCodes: HUBS, iropsScore: 10 }).level).toBe('normal');
     expect(networkStatus({ hubOtps: { ORD: 92 }, faaIndex: { SFO: { groundDelay: true } }, hubCodes: HUBS, iropsScore: 30 }).level)
       .toBe('minor');
   });

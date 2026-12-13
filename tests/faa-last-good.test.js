@@ -6,13 +6,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // The Supabase client is a fake whose one table row the tests can see and set.
-const db = vi.hoisted(() => ({ row: null, upserts: [], readError: null, readHangs: false }));
+const db = vi.hoisted(() => ({ row: null, upserts: [], readError: null, readHangs: false, reads: 0 }));
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     from: (table) => ({
       select: () => ({
         eq: (_col, key) => ({
           limit: () => {
+            db.reads++;
             if (db.readHangs) return new Promise(() => {});
             if (db.readError) return Promise.resolve({ data: null, error: { message: db.readError } });
             const hit = db.row && db.row.table === table && db.row.value.key === key ? [db.row.value] : [];
@@ -29,7 +30,7 @@ vi.mock('@supabase/supabase-js', () => ({
   }),
 }));
 
-import handler, { __resetFaaHandlerForTests } from '../api/faa.js';
+import handler, { FAA_FAILURE_HOLD_MS, __resetFaaHandlerForTests } from '../api/faa.js';
 import { __resetRateLimitersForTests } from '../api/_rate-limit.js';
 import { FAA_LAST_GOOD_KEY, FAA_LAST_GOOD_TABLE } from '../api/_faa-last-good.js';
 import {
@@ -101,7 +102,7 @@ describe('/api/faa — the stored last good answer', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    Object.assign(db, { row: null, upserts: [], readError: null, readHangs: false });
+    Object.assign(db, { row: null, upserts: [], readError: null, readHangs: false, reads: 0 });
     process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://test.supabase.co';
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
     __resetFaaHandlerForTests();
@@ -204,4 +205,70 @@ describe('/api/faa — the stored last good answer', () => {
     expect(res.headers['X-BB-FAA-Stale']).toBe('60');
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('this server'));
   });
+
+  // Dec 12 2026 re-check: the 30-second hold after a failure with nothing to serve (api/faa.ts
+  // FAA_FAILURE_HOLD_MS) was honoured before the last-good lookup, so a server that had just failed
+  // answered 502 for 30 seconds even when the stored copy could be read (live main served it, stale, on
+  // the next request). The hold now skips only the requests to the FAA.
+  describe('inside the failure hold', () => {
+    /** Both FAA sources refuse; every request to them is counted. */
+    const faaCalls = [];
+    const faaDown = async (url) => { faaCalls.push(String(url)); return { ok: false, status: 403 }; };
+    const storedBy = (airports, atMs) => {
+      db.row = { table: FAA_LAST_GOOD_TABLE, value: { key: FAA_LAST_GOOD_KEY, payload: faaLastGoodPayload(airports), refreshed_at: new Date(atMs).toISOString() } };
+    };
+    beforeEach(() => { faaCalls.length = 0; });
+
+    it('a stored read that failed once is tried again: the next request inside the window is served stale, with no FAA request', async () => {
+      storedBy([{ airportCode: 'EWR', programs: [] }], T0.getTime() - 2 * 60_000); // another server, 2 minutes ago
+      db.readError = 'read timed out';
+      const first = await serveOnce(faaDown);
+      expect(first.statusCode).toBe(502);
+      expect(faaCalls).toHaveLength(2);
+
+      db.readError = null;
+      later(5_000);
+      const second = await serveOnce(faaDown);
+      expect(second.statusCode).toBe(200);
+      expect(second.body).toEqual([{ airportCode: 'EWR', programs: [] }]);
+      expect(second.headers['X-BB-FAA-Stale']).toBe(String(2 * 60 + 5));
+      expect(faaCalls).toHaveLength(2); // none for the second request
+    });
+
+    it('an answer another server stores during the hold is served stale on the next request, then from memory', async () => {
+      expect((await serveOnce(faaDown)).statusCode).toBe(502);
+      later(8_000);
+      storedBy([{ airportCode: 'SFO', programs: [] }], T0.getTime() + 7_000);
+      later(10_000);
+      const res = await serveOnce(faaDown);
+      expect(res.statusCode).toBe(200);
+      expect(res.body[0].airportCode).toBe('SFO');
+      expect(res.headers['X-BB-FAA-Stale']).toBe('3');
+      // Kept in memory as before: the next request does not need the store.
+      db.readError = 'should not be read';
+      const readsBefore = db.reads;
+      later(20_000);
+      const again = await serveOnce(faaDown);
+      expect(again.statusCode).toBe(200);
+      expect(db.reads).toBe(readsBefore);
+      expect(faaCalls).toHaveLength(2);
+    });
+
+    it('with nothing stored: ten requests over 27 seconds make one JSON and one XML request, one store read each, and one logged error', async () => {
+      for (let i = 0; i < 10; i++) {
+        later(i * 3000);
+        const res = await serveOnce(faaDown);
+        expect(res.statusCode).toBe(502);
+      }
+      expect(faaCalls.filter((u) => u.endsWith('/api/airport-events'))).toHaveLength(1);
+      expect(faaCalls.filter((u) => u.endsWith('/api/airport-status-information'))).toHaveLength(1);
+      expect(console.error).toHaveBeenCalledTimes(1);
+      expect(db.reads).toBe(10);
+      later(FAA_FAILURE_HOLD_MS + 1000);
+      await serveOnce(faaDown);
+      expect(faaCalls).toHaveLength(4);
+      expect(console.error).toHaveBeenCalledTimes(2);
+    });
+  });
 });
+
