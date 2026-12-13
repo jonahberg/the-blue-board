@@ -1,0 +1,186 @@
+// The brief's stricter second check (src/lib/brief-strict.js). Today's verifier (brief-verify.js) tests
+// every number, time and name in a sentence against everything the sentence's facts allow together, so
+// a sentence can carry one airport's figures under another's name. This pass reads a sentence airport
+// by airport and reports, for a brief today's verifier already passed, which sentences it would also
+// drop and why. It changes nothing on its own: the cron records what it says (api/cron/brief.ts).
+import { readFileSync, readdirSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+import { extractClaims, scanClaims } from '../src/lib/brief-claims.js';
+import { buildBriefFacts } from '../src/lib/brief-facts.js';
+import { radioFactsFromStatus } from '../src/lib/brief-radio.js';
+import { airportSegments, strictCheckBrief, strictSentenceReasons } from '../src/lib/brief-strict.js';
+import { buildTemplateBrief } from '../src/lib/brief-template.js';
+import { briefFromSavedResponse, verifyBrief } from '../src/lib/brief-verify.js';
+
+const FIXTURES = new URL('./fixtures/brief/', import.meta.url);
+const SAMPLES = new URL('./fixtures/brief-samples/', import.meta.url);
+const fixtureOf = (name) => JSON.parse(readFileSync(new URL(`${name}.json`, FIXTURES), 'utf8'));
+/** A fixture's facts as the cron builds them, with the radio facts it carries (scripts/brief-eval.mjs). */
+const factsOf = (fx) => {
+  const nowMs = Date.parse(fx.nowIso);
+  const radio = Object.entries(fx.radio || {}).flatMap(([hub, status]) => radioFactsFromStatus(hub, status, { nowMs }));
+  return buildBriefFacts({ ...fx.sources, extraFacts: radio }, { nowMs }).facts;
+};
+const indexOf = (facts) => new Map(facts.map((f) => [f.id, f]));
+
+const STOP = factsOf(fixtureOf('hub-ground-stop'));
+const STOP_INDEX = indexOf(STOP);
+const STORM = factsOf(fixtureOf('five-nonhub-storm'));
+const STORM_INDEX = indexOf(STORM);
+const reasons = (text, ids, index = STOP_INDEX) => strictSentenceReasons(text, ids, index);
+
+describe('scanClaims', () => {
+  it('lists the same claims as extractClaims, each with where it starts', () => {
+    for (const text of [
+      "A ground stop holds flights into Newark (EWR) until 8:30 PM ET; Chicago O'Hare is at 88%, seven hubs.",
+      'Delays at JFK average 74 minutes, up to 180, and at LaGuardia 92 minutes.',
+    ]) {
+      const scanned = scanClaims(text);
+      expect(scanned.map(({ index, ...c }) => c)).toEqual(extractClaims(text));
+      for (const c of scanned) expect(text.slice(c.index, c.index + c.raw.length)).toBe(c.raw);
+    }
+  });
+});
+
+describe('airportSegments: a sentence read airport by airport', () => {
+  it('splits at the clause break before the next airport, or at its name', () => {
+    const segs = airportSegments('Newark has 21 confirmed cancellations among its 391 departures today, and Dulles has 10 among its 248.');
+    expect(segs.map((s) => s.codes)).toEqual([['EWR'], ['IAD']]);
+    expect(segs.map((s) => s.figures.map((v) => v.raw))).toEqual([['21', '391'], ['10', '248']]);
+    // "a delay program … into LaGuardia": the words before the name go with it.
+    const two = airportSegments('A ground stop holds flights into Newark until 8:30 PM ET, and a ground delay program holds flights into LaGuardia until 11:59 PM ET.');
+    expect(two.map((s) => s.text)).toEqual(['A ground stop holds flights into Newark until 8:30 PM ET,', ' and a ground delay program holds flights into LaGuardia until 11:59 PM ET.']);
+    // With no break between them, at the next airport's name.
+    expect(airportSegments('Newark 58%, Denver 91%').map((s) => s.text)).toEqual(['Newark 58%', ', Denver 91%']);
+    expect(airportSegments('Newark at 58% Denver at 91%').map((s) => s.text)).toEqual(['Newark at 58% ', 'Denver at 91%']);
+  });
+
+  it('one airport named twice ("Newark (EWR)", "Houston (IAH)") is one stretch', () => {
+    expect(airportSegments('Newark (EWR) is at 58%.').map((s) => s.codes)).toEqual([['EWR']]);
+    expect(airportSegments('Houston (IAH) is at 90%.').map((s) => s.codes)).toEqual([['IAH']]);
+  });
+
+  it('an airport listed with no figure of its own shares the figures that follow ("JFK and LaGuardia … 74 and 92 minutes")', () => {
+    const [jfk, lga] = airportSegments('Ground delay programs for flights into New York JFK and New York LaGuardia average 74 minutes and 92 minutes.');
+    expect(jfk.figures).toEqual([]);
+    expect(lga.group.codes).toEqual(['JFK', 'LGA']);
+  });
+
+  it('a sentence that names no airport has none', () => {
+    expect(airportSegments('The other hubs are running normally, at 85% or better.')).toEqual([]);
+  });
+});
+
+describe('figure_wrong_airport: each figure belongs to the airport it sits next to', () => {
+  it('case 3: a Newark sentence carrying LaGuardia’s time and delays (both facts cited)', () => {
+    expect(reasons('A ground stop holds flights into Newark until 11:59 PM ET, with delays averaging 54 minutes, up to 121 minutes.', ['faa.active.EWR.gs', 'faa.active.LGA.gdp']))
+      .toEqual(['figure_wrong_airport']);
+  });
+
+  it('case 4: Denver and Newark swapped, each citing both hubs', () => {
+    expect(reasons('Denver is at 58% on time so far today, with 11 confirmed cancellations among its 385 departures.', ['otp.DEN', 'otp.EWR', 'cxl.EWR']))
+      .toEqual(['figure_wrong_airport']);
+    expect(reasons('Newark is at 91% on time so far today.', ['otp.EWR', 'otp.DEN'])).toEqual(['figure_wrong_airport']);
+  });
+
+  it('case 5: two hubs’ cancellation counts swapped in one sentence', () => {
+    expect(reasons('Dulles has 21 confirmed cancellations among its 391 departures, while Newark has 10 among its 248.', ['cxl.EWR', 'cxl.IAD'], STORM_INDEX))
+      .toEqual(['figure_wrong_airport']);
+  });
+
+  it('every one of those passes today’s verifier: the finding this check answers', () => {
+    const passes = (text, ids, facts = STOP) => verifyBrief({ headline: 'Thunderstorms are holding flights into Newark.', tone: 'disrupted', items: [{ text, fact_ids: ids }], traveler_note: null }, facts).report.dropped;
+    expect(passes('A ground stop holds flights into Newark until 11:59 PM ET, with delays averaging 54 minutes, up to 121 minutes.', ['faa.active.EWR.gs', 'faa.active.LGA.gdp'])).toEqual([]);
+    expect(passes('Newark is at 91% on time so far today.', ['otp.EWR', 'otp.DEN'])).toEqual([]);
+    expect(passes('Dulles has 21 confirmed cancellations among its 391 departures, while Newark has 10 among its 248.', ['cxl.EWR', 'cxl.IAD'], STORM)).toEqual([]);
+  });
+
+  it('the true sentences are not flagged: each airport with its own figures', () => {
+    expect(reasons('A ground stop holds flights into Newark until 8:30 PM ET because of thunderstorms.', ['faa.active.EWR.gs', 'faa.active.LGA.gdp'])).toEqual([]);
+    expect(reasons('Denver is at 91% on time so far today.', ['otp.DEN', 'otp.EWR'])).toEqual([]);
+    expect(reasons('Newark is at 58% on time so far today, with 11 confirmed cancellations among its 385 departures.', ['otp.EWR', 'cxl.EWR', 'otp.DEN'])).toEqual([]);
+  });
+
+  it('two airports in one sentence, each with its own figure, are not flagged', () => {
+    expect(reasons('Newark is at 58% on time and Denver is at 91%.', ['otp.EWR', 'otp.DEN'])).toEqual([]);
+    expect(reasons('Dulles has 10 confirmed cancellations among its 248 departures, while Newark has 21 among its 391.', ['cxl.EWR', 'cxl.IAD'], STORM_INDEX)).toEqual([]);
+    expect(reasons('A ground stop holds flights into Newark until 8:30 PM ET, and a ground delay program holds flights into LaGuardia until 11:59 PM ET, with delays averaging 54 minutes, up to 121 minutes.', ['faa.active.EWR.gs', 'faa.active.LGA.gdp'])).toEqual([]);
+    // Listed together, then their figures in the same order.
+    expect(reasons('Ground delay programs for flights into New York JFK and New York LaGuardia average 74 minutes and 92 minutes, up to 180 and 210 minutes.', ['faa.active.JFK.gdp', 'faa.active.LGA.gdp'], STORM_INDEX)).toEqual([]);
+  });
+
+  it('a figure from a fact about no single airport (a count across the hubs) may sit beside any airport', () => {
+    expect(reasons('Denver is at 91% on time; one of the seven hubs reporting is under 70%.', ['otp.DEN', 'otp.soft'])).toEqual([]);
+    expect(reasons('Newark has a ground stop, and 781 United flights are in the air.', ['faa.active.EWR.gs', 'air.total'])).toEqual([]);
+  });
+
+  it('a value in a sentence that names no airport is left to today’s check', () => {
+    expect(reasons('11 United departures from the hubs are confirmed canceled today.', ['cxl.EWR', 'cxl.confirmed'])).toEqual([]);
+  });
+});
+
+describe('strictCheckBrief', () => {
+  it('reads the headline against every fact the brief cites, and says where each sentence fails', () => {
+    const out = strictCheckBrief({
+      headline: 'Newark is at 91% on time.',
+      headline_fact_ids: [],
+      tone: 'disrupted',
+      items: [
+        { text: 'Denver is at 91% on time so far today.', fact_ids: ['otp.DEN'] },
+        { text: 'Newark is at 58% on time so far today.', fact_ids: ['otp.EWR'] },
+      ],
+      traveler_note: { text: 'If you are flying to Newark, check your flight status; delays reach 121 minutes.', fact_ids: ['faa.active.EWR.gs', 'faa.active.LGA.gdp'] },
+    }, STOP);
+    expect(out).toEqual({
+      wouldDrop: 2,
+      reasons: [{ where: 'headline', code: 'figure_wrong_airport' }, { where: 'traveler_note', code: 'figure_wrong_airport' }],
+    });
+  });
+
+  it('an empty or odd brief is read without a throw', () => {
+    expect(strictCheckBrief({ headline: '', items: [], traveler_note: null }, [])).toEqual({ wouldDrop: 0, reasons: [] });
+    expect(strictCheckBrief({ headline: 'Newark.', items: [{ text: 'Newark is at 58%.', fact_ids: ['nope'] }], traveler_note: null }, STOP)).toEqual({ wouldDrop: 0, reasons: [] });
+  });
+});
+
+// The regression gate: every saved real model answer (tests/fixtures/brief-samples, each named for its
+// fixture) as the cron would publish it, and every fixture's template brief. The target is zero
+// sentences flagged; a sentence flagged on purpose is listed here with the reason.
+describe('regression gate: the stricter check over the saved samples and the templates', () => {
+  const sentencesOf = (b) => [b.headline, ...b.items.map((i) => i.text), ...(b.traveler_note ? [b.traveler_note.text] : [])];
+  const fixtures = readdirSync(FIXTURES).filter((f) => f.endsWith('.json')).sort().map((f) => f.replace(/\.json$/, ''));
+  const samples = readdirSync(SAMPLES).filter((f) => f.endsWith('.json')).sort();
+
+  it('flags no sentence of any fixture’s template brief', () => {
+    let sentences = 0;
+    const flagged = [];
+    for (const name of fixtures) {
+      const facts = factsOf(fixtureOf(name));
+      const b = buildTemplateBrief(facts);
+      sentences += sentencesOf(b).length;
+      for (const r of strictCheckBrief(b, facts).reasons) flagged.push(`${name} ${r.where} ${r.code}`);
+    }
+    expect(fixtures).toHaveLength(34);
+    expect(sentences).toBe(170);
+    expect(flagged).toEqual([]);
+  });
+
+  it('flags no sentence of any saved sample as published', () => {
+    let sentences = 0;
+    const flagged = [];
+    for (const file of samples) {
+      const facts = factsOf(fixtureOf(file.replace(/\.\d+\.json$/, '')));
+      const out = briefFromSavedResponse(readFileSync(new URL(file, SAMPLES), 'utf8'), facts);
+      expect(out.source).toBe('model');
+      sentences += sentencesOf(out.brief).length;
+      for (const r of strictCheckBrief(out.brief, facts).reasons) flagged.push(`${file} ${r.where} ${r.code}`);
+    }
+    expect(samples).toHaveLength(56);
+    expect(sentences).toBe(SAMPLE_SENTENCES);
+    expect(flagged).toEqual([]);
+  });
+});
+
+/** Every sentence (headline, items, traveler note) the 56 samples publish. */
+const SAMPLE_SENTENCES = 277;
