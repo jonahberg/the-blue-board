@@ -62,6 +62,67 @@ describe('metar API', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it('input checks: a malformed id or an over-long list is a 400 (no-store) before any upstream request', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok([]));
+    const tooMany = Array.from({ length: 41 }, (_, i) => `K${String(i).padStart(3, '0')}`).join(',');
+    for (const ids of ['A,B,C', 'KORD,KD', 'KORD,KDENX', tooMany]) {
+      const res = createRes();
+      await handler({ method: 'GET', headers: { origin: 'http://localhost:3000' }, query: { ids } }, res);
+      expect(res.statusCode, ids).toBe(400);
+      expect(res.body).toEqual({ error: 'Invalid airport IDs' });
+      expect(res.headers['Cache-Control'], ids).toBe('no-store');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('input checks: a repeated station makes one upstream request', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const id = String(url).match(/ids=([A-Z0-9]+)/)?.[1] || '';
+      return ok([station(id)]);
+    });
+    const res = createRes();
+    await handler({ method: 'GET', headers: { origin: 'http://localhost:3000' }, query: { ids: 'KORD,kord,KDEN,KORD' } }, res);
+    expect(res.statusCode).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(res.body.map((r) => r.icaoId).sort()).toEqual(['KDEN', 'KORD']);
+  });
+
+  it("input checks: the site's own requests are served as before (nine hubs; a full 36-station chunk)", async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const id = String(url).match(/ids=([A-Z0-9]+)/)?.[1] || '';
+      return ok([station(id)]);
+    });
+    const hubs = 'KEWR,KIAH,KORD,KDEN,KSFO,KLAX,KIAD,RJAA,PGUM';
+    let res = createRes();
+    await handler({ method: 'GET', headers: { origin: 'https://theblueboard.co' }, url: `/api/metar?ids=${hubs}` }, res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toHaveLength(9);
+    // The flight page encodes the commas (src/lib/flight-page-read.js).
+    res = createRes();
+    await handler({ method: 'GET', headers: {}, url: `/api/metar?ids=${encodeURIComponent(hubs)}` }, res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toHaveLength(9);
+    const chunk = Array.from({ length: 36 }, (_, i) => `K${String(i).padStart(3, '0')}`).join(',');
+    fetchMock.mockClear();
+    res = createRes();
+    await handler({ method: 'GET', headers: { origin: 'http://localhost:3000' }, query: { ids: chunk } }, res);
+    expect(res.statusCode).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(36);
+    expect(res.headers['Cache-Control']).toBe('s-maxage=300, stale-while-revalidate=600');
+  });
+
+  it('a repeated ids param uses its first value instead of failing', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const id = String(url).match(/ids=([A-Z0-9]+)/)?.[1] || '';
+      return ok([station(id)]);
+    });
+    const res = createRes();
+    await handler({ method: 'GET', headers: {}, url: '/api/metar?ids=KORD&ids=KDEN' }, res);
+    expect(res.statusCode).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.body.map((r) => r.icaoId)).toEqual(['KORD']);
+  });
+
   it('returns weather data on success', async () => {
     const mockData = {
       data: [{

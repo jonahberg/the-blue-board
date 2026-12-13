@@ -105,17 +105,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const rawAirline = getQuery(req)?.airline as unknown;
   const airlineParam = Array.isArray(rawAirline) ? rawAirline[0] : rawAirline;
   const airline = typeof airlineParam === 'string' && airlineParam ? airlineParam : 'UAL';
-  // Validate airline: 2-4 letter ICAO code. Validation + cacheKey live ABOVE the try so the catch
-  // can look up this airline's last-known-good payload; an invalid code has no feed to fall back
-  // to and keeps its plain 400.
-  if (!/^[A-Z0-9]{2,4}$/i.test(airline)) {
+  // Input check: the one code the site's own callers send. Every one of them asks for
+  // `airline=UAL` (src/app/data/api.ts, src/scripts/fleet-live.ts, src/scripts/newark-live.ts,
+  // src/scripts/flight-page.ts, api/_brief-collect.ts), so any other value is refused here, before
+  // any upstream request. Validation + cacheKey live ABOVE the try so the catch can look up the
+  // last-known-good payload. no-store: a refusal is never a cacheable answer.
+  if (airline.toUpperCase() !== 'UAL') {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(400).json({ error: 'Invalid airline code' });
   }
 
   const normalizedAirline = airline.toUpperCase();
   const cacheKey = `feed:${normalizedAirline}`;
   // Every resilience mechanism below (fresh cache, last-known-good, stale-serve, the empty-feed
-  // retry) is UNITED-ONLY. The endpoint still answers any validated code for compatibility, but a
+  // retry) is UNITED-ONLY. Since the input check above, UAL is the only code that gets this far, so
+  // the non-UAL branches below are unreachable; they stay as a second line. A
   // caller-controlled key must never occupy or evict the state real users depend on: feedCache holds
   // exactly one entry, so alternating codes would thrash it into uselessness, and a per-airline
   // last-known-good store is evictable by anyone with curl. Non-UAL requests are therefore

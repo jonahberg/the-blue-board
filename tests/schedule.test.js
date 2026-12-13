@@ -19,6 +19,7 @@ import { getStartOfDayForHub } from '../api/irops.js';
 import { __resetRateLimitersForTests } from '../api/_rate-limit.js';
 import { recordAdbUnits, isAdbOrganicRefreshGated, getAdbPacedAllowance, __resetAdbSpendForTests } from '../api/_cost-state.js';
 import { getStartOfHubDay } from '../src/lib/hubTz.js';
+import { SCHEDULE_FETCH_DAY_OFFSETS, SCHEDULE_DAY_CLOCK_GRACE_MS, isScheduleFetchDay } from '../src/lib/schedule-day-range.js';
 import { classifySchedStatus } from '../src/lib/schedule-status.js';
 import { isHost } from './helpers/url-host.js';
 
@@ -651,9 +652,10 @@ describe('schedule API', () => {
       };
     });
 
-    // Two days back: snapped day is never "today", keeping the today-only live-feed rescue out of
-    // this test's fetch counts regardless of wall-clock time.
-    const ts1 = Math.floor(Date.now() / 1000) - 172800;
+    // Yesterday: at the pinned clock (past 06:00 in Denver and Newark) the snapped day is never
+    // "today", keeping the today-only live-feed rescue out of this test's fetch counts. (This used
+    // to ask for two days back, which is now answered from stored copies only.)
+    const ts1 = getStartOfHubDay('DEN', -1);
     const req1 = {
       method: 'GET',
       headers: { origin: 'http://localhost:3000' },
@@ -663,7 +665,7 @@ describe('schedule API', () => {
 
     await handler(req1, res1);
 
-    const ts2 = ts1 + 60;
+    const ts2 = getStartOfHubDay('EWR', -1);
     const req2 = {
       method: 'GET',
       headers: { origin: 'http://localhost:3000' },
@@ -919,7 +921,8 @@ describe('schedule API', () => {
       return { ok: false, status: 500, text: async () => 'FR24 unavailable', headers: { get: () => null } };
     });
 
-    const ts = getStartOfDayForHub('LAX') + 2 * 86400;
+    // Tomorrow (this used to ask for two days ahead, which is now answered from stored copies only).
+    const ts = getStartOfHubDay('LAX', 1);
     const req = {
       method: 'GET',
       headers: { origin: 'http://localhost:3000' },
@@ -1240,13 +1243,14 @@ describe('schedule API', () => {
   });
 
   it('returns a fresh+complete persisted snapshot honestly flagged, without a pointless refresh', async () => {
-    // Two days back: the snapped day is never "today", so the empty-board live-feed rescue
-    // (a today-only path) cannot add clock-dependent fetches to this test.
+    // Yesterday: at the pinned clock (past 06:00 in Chicago) the snapped day is never "today", so
+    // the empty-board live-feed rescue (a today-only path) cannot add clock-dependent fetches to
+    // this test. (Two days back, as this used to ask for, is now never refreshed at all.)
     // The snapshot is COMPLETE and only 5 min old, so it is genuinely fresh: the handler must serve
     // it as cached:true but stale:false, degraded:false (honest labeling) and must NOT trigger a
     // background refresh — a refresh of a fresh+complete board can only degrade it to a partial.
     // (Audit: stale/degraded mislabeling + busy-hub flapping.)
-    const ts = Math.floor(Date.now() / 1000) - 172800;
+    const ts = getStartOfHubDay('ORD', -1);
     const tsSnapped = getStartOfHubDay('ORD', 0, new Date(ts * 1000));
     scheduleSnapshotMocks.loadScheduleSnapshot.mockResolvedValue({
       data: {
@@ -1791,7 +1795,7 @@ describe('schedule API', () => {
       ok: true, headers: { get: () => null },
       json: async () => ({ result: { response: { airport: { pluginData: {} } } } }),
     });
-    const ts = Math.floor(Date.now() / 1000) - 172800;
+    const ts = getStartOfHubDay('ORD', -1); // yesterday: a day that still goes through the aggregate fetch
     const res = createRes();
     await handler({ method: 'GET', headers: { origin: 'http://localhost:3000' }, query: { hub: 'ORD', dir: 'departures', timestamp: String(ts), page: '3' } }, res);
     expect(res.statusCode).toBe(200);
@@ -2536,5 +2540,407 @@ describe('first load of a board with no copy anywhere', () => {
 
     expect(providerCalled).toBe(true);
     expect(res.body.meta.providerDeferred).toBeUndefined();
+  });
+});
+
+// Limits (Dec 2026): the Schedule tab offers yesterday, today and tomorrow, and the warm cron, /api/irops
+// and the seed script ask for the same three days. Days -2 through +2 go on as on the live site (a device
+// clock wrong by up to a day lands there). Any other day inside the ±7-day range is answered from stored
+// copies only: no provider, official, scrape or live-feed request, and no background refresh.
+describe('days beyond two either side of today are answered from stored copies only', () => {
+  const SECRET = 'test-cron-secret-1234';
+
+  beforeEach(() => {
+    resetScheduleTestState();
+    // Pinned (Date only) more than 70 minutes from every hub's midnight, so "three days away" is
+    // never inside the clock grace at the range edge (src/lib/schedule-day-range.js).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-12T18:00:00Z'));
+    process.env.CRON_SECRET = SECRET;
+    process.env.FR24_API_TOKEN = 'test-token-12345678';
+    process.env.SCHEDULE_OFFICIAL_FALLBACK_ENABLED = '1';
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    delete process.env.SCHEDULE_OFFICIAL_FALLBACK_ENABLED;
+    cleanupScheduleTestEnv();
+  });
+
+  // Every outside source the board can reach, counted by kind. Each answers with a failure, so a
+  // request that does reach one still ends quickly.
+  function countOutsideCalls() {
+    process.env.AERODATABOX_API_KEY = 'adb-test-key';
+    const calls = { provider: 0, official: 0, scrape: 0, feed: 0 };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const u = String(url);
+      // Hosts are compared exactly: a substring test would also match a look-alike address.
+      let host = '';
+      let path = '';
+      try {
+        ({ hostname: host, pathname: path } = new URL(u));
+      } catch {
+        host = '';
+      }
+      if (/aerodatabox|aedbx/i.test(u)) calls.provider++;
+      else if (host === 'fr24api.flightradar24.com') calls.official++;
+      else if (host === 'api.flightradar24.com' && path.startsWith('/common')) calls.scrape++;
+      else if (host === 'data-cloud.flightradar24.com') calls.feed++;
+      return { ok: false, status: 403, text: async () => 'blocked', json: async () => ({}), headers: { get: () => null } };
+    });
+    return calls;
+  }
+
+  async function get(hub, day, extra = {}, headers = {}) {
+    const res = createRes();
+    await handler({
+      method: 'GET',
+      headers: { origin: 'http://localhost:3000', ...headers },
+      query: { hub, dir: 'departures', timestamp: String(getStartOfHubDay(hub, day)), ...extra },
+    }, res);
+    // Let anything handed to the background start before the counts are read.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return res;
+  }
+
+  function storedBoard(hub, day, { partial = false, ageMs = 4 * 3600_000 } = {}) {
+    const ts = getStartOfHubDay(hub, day);
+    return {
+      data: {
+        flights: [{
+          airline: { code: { iata: 'UA' } },
+          identification: { number: { default: 'UA777' } },
+          time: { scheduled: { departure: ts + 3600, arrival: ts + 7200 } },
+          airport: { origin: { code: { iata: hub } }, destination: { code: { iata: 'SFO' } } },
+        }],
+        total: 1, totalFetched: 1, pagesScanned: 1, totalPages: 1, cached: false, partial, hub, dir: 'departures',
+        meta: { source: 'aerodatabox', ...(partial ? { partialReason: 'live_feed_fallback' } : {}) },
+      },
+      refreshedAt: Date.now() - ageMs,
+    };
+  }
+
+  it('with no stored copy: an empty "not loaded yet" board, no board-source request, short CDN life, nothing written', async () => {
+    const calls = countOutsideCalls();
+    for (const [hub, day] of [['ORD', 5], ['IAH', -3], ['EWR', 3], ['DEN', -4], ['SFO', 7], ['LAX', -6]]) {
+      const res = await get(hub, day);
+      expect(res.statusCode, `${hub} ${day}`).toBe(200);
+      expect(res.body.total).toBe(0);
+      expect(res.body.flights).toEqual([]);
+      expect(res.body.partial).toBe(true);
+      expect(res.body.meta.providerDeferred).toBe(true);
+      expect(res.headers['Cache-Control']).toBe('s-maxage=30, stale-while-revalidate=60');
+    }
+    expect(calls).toEqual({ provider: 0, official: 0, scrape: 0, feed: 0 });
+    expect(scheduleSnapshotMocks.loadScheduleSnapshot).toHaveBeenCalledTimes(6);
+    expect(scheduleSnapshotMocks.saveScheduleSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('serves a stored complete board as before, without the background refresh an old one would get', async () => {
+    const calls = countOutsideCalls();
+    scheduleSnapshotMocks.loadScheduleSnapshot.mockResolvedValue(storedBoard('ORD', 4));
+    const res = await get('ORD', 4);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.total).toBe(1);
+    expect(res.body.meta.fallbackScope).toBe('persistent');
+    expect(res.headers['Cache-Control']).toBe('s-maxage=60, stale-while-revalidate=600');
+    // Again, now from this instance's memory (the snapshot read above filed it there).
+    const again = await get('ORD', 4);
+    expect(again.body.total).toBe(1);
+    expect(calls).toEqual({ provider: 0, official: 0, scrape: 0, feed: 0 });
+    expect(scheduleSnapshotMocks.saveScheduleSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('serves a stored partial board instead of fetching to improve it', async () => {
+    const calls = countOutsideCalls();
+    scheduleSnapshotMocks.loadScheduleSnapshot.mockResolvedValue(storedBoard('ORD', -3, { partial: true }));
+    const res = await get('ORD', -3);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.total).toBe(1);
+    expect(res.body.meta.fallbackScope).toBe('persistent_partial');
+    expect(res.headers['Cache-Control']).toBe('s-maxage=60, stale-while-revalidate=600');
+    expect(calls).toEqual({ provider: 0, official: 0, scrape: 0, feed: 0 });
+  });
+
+  it('holds for a forced warm request too (the warm cron only ever asks for -1, 0 and +1)', async () => {
+    const calls = countOutsideCalls();
+    const res = await get('ORD', 3, { forceRefresh: '1', officialFallback: '0', providerFallback: '1', scraperFallback: '0' },
+      { authorization: `Bearer ${SECRET}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.total).toBe(0);
+    expect(res.headers['Cache-Control']).toBe('no-store');
+    expect(calls).toEqual({ provider: 0, official: 0, scrape: 0, feed: 0 });
+  });
+
+  it('days -2 through +2 still fetch exactly as on the live site (2 provider requests each)', async () => {
+    const calls = countOutsideCalls();
+    for (const day of [-2, -1, 0, 1, 2]) {
+      resetScheduleTestState();
+      process.env.FR24_API_TOKEN = 'test-token-12345678';
+      process.env.SCHEDULE_OFFICIAL_FALLBACK_ENABLED = '0';
+      const dayCalls = countOutsideCalls();
+      const res = await get('DEN', day);
+      expect(res.statusCode, `day ${day}`).toBe(200);
+      expect(dayCalls.provider, `day ${day}`).toBe(2);
+    }
+    expect(calls.provider).toBe(0); // the first spy was replaced before any request
+  });
+
+  it('a forced warm of an offered day still reaches the provider', async () => {
+    const calls = countOutsideCalls();
+    const res = await get('ORD', 1, { forceRefresh: '1', officialFallback: '0', providerFallback: '1', scraperFallback: '0' },
+      { authorization: `Bearer ${SECRET}` });
+    expect(res.statusCode).toBe(200);
+    expect(calls.provider).toBe(2);
+  });
+});
+
+// Clock error at the edges of the day range (Dec 2026). A device clock that is off asks for Tomorrow or
+// Yesterday by its own day: up to a day off, that is -2..+2 by the server's clock, which goes on as on the
+// live site. At a hub's midnight the day three ahead becomes two ahead (and two back becomes three back);
+// a 70-minute grace there means the answer a shared cache keeps for that URL is a real board, and a
+// device a whole day off is served as on the live site even across the 23-hour day.
+describe('clock error at the edges of the day range', () => {
+  const MIDNIGHT = getStartOfHubDay('ORD', 1, new Date('2026-12-12T18:00:00Z')) * 1000; // 13 Dec 00:00 CST
+
+  beforeEach(() => {
+    resetScheduleTestState();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    process.env.FR24_API_TOKEN = 'test-token-12345678';
+    process.env.SCHEDULE_OFFICIAL_FALLBACK_ENABLED = '0';
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    delete process.env.SCHEDULE_OFFICIAL_FALLBACK_ENABLED;
+    delete process.env.SCHEDULE_LIVE_FEED_FALLBACK_ENABLED;
+    cleanupScheduleTestEnv();
+  });
+
+  // The provider answers every board with five United departures on the requested hub-local date.
+  // `failSecondWindow`: the second of a board's two windows fails, so the board is partial.
+  // `onProviderCall(n)`: runs as provider request n (1-based) arrives.
+  function stubProviderRows({ failSecondWindow = false, onProviderCall = null } = {}) {
+    process.env.AERODATABOX_API_KEY = 'adb-test-key';
+    // `board`: the other board sources (official API, web schedule, live feed), hosts compared exactly.
+    const calls = { provider: 0, board: 0, other: 0 };
+    const BOARD_HOSTS = new Set(['fr24api.flightradar24.com', 'api.flightradar24.com', 'data-cloud.flightradar24.com']);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const u = String(url);
+      if (!/aerodatabox|aedbx/i.test(u)) {
+        let host = '';
+        try { host = new URL(u).hostname; } catch { host = ''; }
+        if (BOARD_HOSTS.has(host)) calls.board++;
+        else calls.other++;
+        return { ok: false, status: 404, headers: { get: () => null }, text: async () => '', json: async () => ({}) };
+      }
+      calls.provider++;
+      onProviderCall?.(calls.provider);
+      if (failSecondWindow && calls.provider % 2 === 0) {
+        return { ok: false, status: 500, headers: { get: () => null }, text: async () => 'boom', json: async () => ({}) };
+      }
+      const date = u.match(/\/(\d{4}-\d{2}-\d{2})T/)?.[1] || '';
+      const departures = Array.from({ length: 5 }, (_, i) => ({
+        number: `UA ${100 + i}`, callSign: `UAL${100 + i}`, status: 'Expected', airline: { iata: 'UA', icao: 'UAL' },
+        departure: { airport: { iata: 'ORD' }, scheduledTime: { utc: `${date} ${14 + i}:00Z` } },
+        arrival: { airport: { iata: 'LGA' }, scheduledTime: { utc: `${date} ${17 + i}:00Z` } },
+        aircraft: { model: 'Boeing 737-900' },
+      }));
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ departures, arrivals: [] }) };
+    });
+    return calls;
+  }
+
+  async function getTs(ts, extra = {}) {
+    const res = createRes();
+    await handler({
+      method: 'GET',
+      headers: { origin: 'http://localhost:3000' },
+      query: { hub: 'ORD', dir: 'departures', timestamp: String(ts), ...extra },
+    }, res);
+    return res;
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  // A full board, with the cache header any in-range board gets.
+  const isNormalBoard = (res) => {
+    expect(res.statusCode).toBe(200);
+    expect(res.body.partial).toBe(false);
+    expect(res.body.total).toBe(5);
+    expect(res.body.meta.providerDeferred).toBeUndefined();
+    expect(res.body.meta.partialReason).not.toBe('not_stored');
+    expect(res.headers['Cache-Control']).toBe('s-maxage=3600, stale-while-revalidate=600');
+  };
+
+  it('a device more than ten minutes fast, with Tomorrow open at the hub midnight, gets the full board, as on the live site', async () => {
+    // 23:49 hub time; the device has already turned the day, so its Tomorrow is the server's day after tomorrow.
+    const calls = stubProviderRows();
+    vi.setSystemTime(new Date(MIDNIGHT - 11 * 60_000));
+    const res = await getTs(getStartOfHubDay('ORD', 2));
+    isNormalBoard(res);
+    expect(calls.provider).toBe(2);
+  });
+
+  it('the coming +2, asked 5 s before the hub midnight (+3 by the server clock), gets the normal board, and so does a load of the same URL after midnight', async () => {
+    const calls = stubProviderRows();
+    vi.setSystemTime(new Date(MIDNIGHT - 5_000));
+    const ts = getStartOfHubDay('ORD', 2, new Date(MIDNIGHT));
+    const early = await getTs(ts);
+    isNormalBoard(early);
+    expect(calls.provider).toBe(2);
+
+    vi.setSystemTime(new Date(MIDNIGHT + 60_000));
+    const later = await getTs(ts);
+    isNormalBoard(later);
+    expect(calls.provider).toBe(2); // the board fetched in the grace window, from this instance's memory
+  });
+
+  it('the old -2, asked 5 s after the hub midnight (-3 by the server clock), gets the normal board', async () => {
+    const calls = stubProviderRows();
+    vi.setSystemTime(new Date(MIDNIGHT + 4_000));
+    const res = await getTs(getStartOfHubDay('ORD', -2, new Date(MIDNIGHT - 1_000)));
+    isNormalBoard(res);
+    expect(calls.provider).toBe(2);
+  });
+
+  it('71 minutes before the hub midnight the coming +2 is still +3: stored copies only, as before', async () => {
+    const calls = stubProviderRows();
+    vi.setSystemTime(new Date(MIDNIGHT - 71 * 60_000));
+    const res = await getTs(getStartOfHubDay('ORD', 2, new Date(MIDNIGHT)));
+    expect(res.statusCode).toBe(200);
+    expect(res.body.total).toBe(0);
+    expect(res.body.meta.partialReason).toBe('not_stored');
+    expect(res.body.meta.providerDeferred).toBe(true);
+    expect(res.headers['Cache-Control']).toBe('s-maxage=30, stale-while-revalidate=60');
+    expect(calls.provider).toBe(0);
+  });
+
+  it('far-off days and bad timestamps answer as before', async () => {
+    const calls = stubProviderRows();
+    vi.setSystemTime(new Date('2026-12-12T18:00:00Z'));
+    for (const day of [-3, 3, 7]) {
+      const res = await getTs(getStartOfHubDay('ORD', day));
+      expect(res.statusCode, `day ${day}`).toBe(200);
+      expect(res.body.meta.partialReason, `day ${day}`).toBe('not_stored');
+    }
+    for (const bad of [String(getStartOfHubDay('ORD', -7)), String(Math.floor(Date.now() / 1000) + 8 * 86400), 'abc', '']) {
+      const res = await getTs(bad);
+      expect(res.statusCode, `timestamp ${bad}`).toBe(400);
+    }
+    expect(calls.provider).toBe(0);
+  });
+
+  it("a request for a day beyond the range leaves that board's hourly refresh turn untaken: once the day is in range, its refresh runs", async () => {
+    const calls = stubProviderRows();
+    const edge = Math.max(...SCHEDULE_FETCH_DAY_OFFSETS) + 1; // the first day beyond the range
+    // 20 minutes before the grace opens, that day is beyond the range; 22 minutes later (well inside
+    // the board's hourly refresh turn) it is in range.
+    const outside = MIDNIGHT - SCHEDULE_DAY_CLOCK_GRACE_MS - 20 * 60_000;
+    const inside = MIDNIGHT - SCHEDULE_DAY_CLOCK_GRACE_MS + 2 * 60_000;
+    const ts = getStartOfHubDay('ORD', edge, new Date(outside));
+    expect(isScheduleFetchDay('ORD', ts, new Date(outside))).toBe(false);
+    expect(isScheduleFetchDay('ORD', ts, new Date(inside))).toBe(true);
+    // A stored complete copy, 4 hours old: old enough for a background refresh to ask the provider.
+    scheduleSnapshotMocks.loadScheduleSnapshot.mockResolvedValue({
+      data: {
+        flights: [{
+          airline: { code: { iata: 'UA' } },
+          identification: { number: { default: 'UA777' } },
+          time: { scheduled: { departure: ts + 3600, arrival: ts + 7200 } },
+          airport: { origin: { code: { iata: 'ORD' } }, destination: { code: { iata: 'SFO' } } },
+        }],
+        total: 1, totalFetched: 1, pagesScanned: 1, totalPages: 1, cached: false, partial: false, hub: 'ORD', dir: 'departures',
+        meta: { source: 'aerodatabox' },
+      },
+      refreshedAt: outside - 4 * 3600_000,
+    });
+
+    vi.setSystemTime(new Date(outside));
+    const first = await getTs(ts);
+    expect(first.statusCode).toBe(200);
+    expect(first.body.total).toBe(1);
+    await settle();
+    expect(calls.provider).toBe(0);
+
+    vi.setSystemTime(new Date(inside));
+    const second = await getTs(ts);
+    expect(second.statusCode).toBe(200);
+    expect(second.body.total).toBe(1); // the stored copy, while the refresh runs behind it
+    await vi.waitFor(() => expect(calls.provider).toBe(2), { timeout: 3000, interval: 20 });
+  });
+
+  it('a device 24 hours fast with Tomorrow open, an hour before the midnight that starts the 23-hour day, gets the full board, as on the live site', async () => {
+    // 23:30 CST on Sat 7 Mar 2026 at ORD. The device reads 00:30 CDT on Mon 9 Mar (Sunday has 23
+    // hours), so its Tomorrow is Tue 10 Mar: three days ahead by the server's clock.
+    const calls = stubProviderRows();
+    const serverNow = new Date('2026-03-08T05:30:00Z');
+    vi.setSystemTime(serverNow);
+    const ts = getStartOfHubDay('ORD', 1, new Date(serverNow.getTime() + 24 * 3600_000));
+    expect(ts).toBe(getStartOfHubDay('ORD', 3, serverNow)); // setup check
+    const res = await getTs(ts);
+    isNormalBoard(res);
+    expect(calls.provider).toBe(2);
+  });
+
+  it('when the stored-copy read runs out of time for a day beyond the range, the copy in memory is served and nothing is fetched or written', async () => {
+    // A partial board for a day that is in range (by the grace) just before, then beyond it.
+    process.env.SCHEDULE_LIVE_FEED_FALLBACK_ENABLED = 'false';
+    const calls = stubProviderRows({ failSecondWindow: true });
+    const ts = getStartOfHubDay('ORD', -2, new Date(MIDNIGHT - 1_000)); // -3 once the hub's midnight passes
+    const filedAt = MIDNIGHT + SCHEDULE_DAY_CLOCK_GRACE_MS - 2 * 60_000;
+    const askedAt = MIDNIGHT + SCHEDULE_DAY_CLOCK_GRACE_MS + 30_000;
+    expect(isScheduleFetchDay('ORD', ts, new Date(filedAt))).toBe(true);
+    expect(isScheduleFetchDay('ORD', ts, new Date(askedAt))).toBe(false);
+
+    vi.setSystemTime(new Date(filedAt));
+    const filed = await getTs(ts);
+    expect(filed.body.partial).toBe(true);
+    expect(filed.body.total).toBe(5);
+    await settle();
+
+    scheduleSnapshotMocks.saveScheduleSnapshot.mockClear();
+    scheduleSnapshotMocks.loadScheduleSnapshot.mockImplementation(async (_key, options) => {
+      options?.onTimeout?.();
+      return null;
+    });
+    const before = calls.provider + calls.board;
+    vi.setSystemTime(new Date(askedAt));
+    const res = await getTs(ts, { officialFallback: '0', providerFallback: '0', scraperFallback: '0' });
+    await settle();
+    expect(res.statusCode).toBe(200);
+    expect(res.body.total).toBe(5);
+    expect(res.body.cached).toBe(true);
+    expect(calls.provider + calls.board).toBe(before);
+    expect(scheduleSnapshotMocks.saveScheduleSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('an hour-old copy in memory for a day beyond the range is served without a refresh: nothing is fetched or written', async () => {
+    // The only way such a copy can be in this instance's memory is a server clock that moved back,
+    // so the test files it that way: day +2 is fetched at noon, and while the provider answers, the
+    // clock moves back 25 hours (the day is then +3). 61 minutes later the copy is past its hour.
+    const T1 = new Date('2026-12-12T18:00:00Z');
+    const T2 = T1.getTime() - 25 * 3600_000;
+    const calls = stubProviderRows({ onProviderCall: (n) => { if (n === 1) vi.setSystemTime(new Date(T2)); } });
+    vi.setSystemTime(T1);
+    const ts = getStartOfHubDay('ORD', 2, T1);
+    const filed = await getTs(ts);
+    isNormalBoard(filed);
+    await settle();
+    const askedAt = new Date(T2 + 61 * 60_000);
+    expect(isScheduleFetchDay('ORD', ts, askedAt)).toBe(false);
+
+    scheduleSnapshotMocks.saveScheduleSnapshot.mockClear();
+    const before = calls.provider + calls.board;
+    vi.setSystemTime(askedAt);
+    const res = await getTs(ts);
+    await settle();
+    expect(res.statusCode).toBe(200);
+    expect(res.body.total).toBe(5);
+    expect(res.body.cached).toBe(true);
+    expect(res.body.stale).toBe(true); // over an hour old
+    // The copy served is the one held in memory, not the last complete copy: without this the test
+    // would still pass if the in-memory copy stopped being reached.
+    expect(res.body.meta.fallbackScope).toBeUndefined();
+    expect(calls.provider + calls.board).toBe(before);
+    expect(scheduleSnapshotMocks.saveScheduleSnapshot).not.toHaveBeenCalled();
   });
 });

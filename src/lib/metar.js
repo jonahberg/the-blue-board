@@ -157,3 +157,33 @@ export function chunkMetarStationIds(stations, maxQueryLength = 180) {
   if (current.length) chunks.push(current.join(','));
   return chunks;
 }
+
+/**
+ * Most stations one `/api/metar` request may ask for. The site's largest request is one
+ * `chunkMetarStationIds()` chunk: 180 characters of four-character ids = 36 stations (the Weather
+ * tab's hubs plus the airports on loaded boards and watched routes). The crons, the ops brief and
+ * the flight page send the nine hubs. 40 leaves a little room above 36, and is also the most the
+ * endpoint's 200-character limit admits.
+ */
+export const METAR_MAX_STATIONS_PER_REQUEST = 40;
+
+/**
+ * Input checks for `/api/metar?ids=`: the station list the handler will fetch, or null when the
+ * request must be refused. Each comma-separated id must be exactly four letters or digits (every
+ * station the site asks for is a four-character ICAO id), case-insensitive; empty tokens are
+ * ignored, as they always were. Repeated ids are asked for once, in request order, and more than
+ * METAR_MAX_STATIONS_PER_REQUEST distinct ids is refused.
+ *
+ * @param {unknown} ids  the `ids` query value.
+ * @returns {string[]|null} upper-cased, de-duplicated station ids; null to refuse.
+ */
+export function parseMetarStationIds(ids) {
+  if (typeof ids !== 'string' || !/^[A-Z0-9,]{1,200}$/i.test(ids)) return null;
+  const stations = [];
+  for (const token of ids.toUpperCase().split(',')) {
+    if (!token) continue;
+    if (!/^[A-Z0-9]{4}$/.test(token)) return null;
+    if (!stations.includes(token)) stations.push(token);
+  }
+  return stations.length > METAR_MAX_STATIONS_PER_REQUEST ? null : stations;
+}

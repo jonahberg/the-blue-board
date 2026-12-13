@@ -18,6 +18,7 @@ import { peekHubDisruptionMinutes, kickDisruptionRefresh } from './faa.js';
 import { waitUntil } from '@vercel/functions';
 import { icaoToIata, isInternationalRoute } from '../src/lib/airport-metadata.js';
 import { getStartOfHubDay } from '../src/lib/hubTz.js';
+import { isScheduleFetchDay } from '../src/lib/schedule-day-range.js';
 import { fetchUnitedFeed } from './_united-feed.js';
 import { peekRegSightings, kickRegSightingsRefresh, peekRegSightingsLoadedAt } from './_reg-sightings.js';
 import { applySightingsToBoard } from '../src/lib/reg-overlay.js';
@@ -1934,6 +1935,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // sent it, and it was an uncached-per-page scrape surface. A `page` param is now ignored.)
     const currentAggKey = `agg:${hub}:${dir}:${ts}`;
     aggKey = currentAggKey;
+    // Limits (src/lib/schedule-day-range.js): whether this day may reach the outside sources at all,
+    // decided once, before any serve path below. A day beyond the range is never refreshed and never
+    // takes a board's background-refresh turn (shouldEnable…ForBackgroundRefresh): every
+    // triggerBackgroundRefresh call below is behind this check.
+    const fetchDay = isScheduleFetchDay(hub, ts);
 
     // Live FAA disruption magnitude for this hub (meta.hubDisruptionMinutes). The frontend feeds
     // it into classifySchedStatus so a GDP hub stops time-inferring false "Departed" rows.
@@ -2027,7 +2033,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (stale && !stale.data.partial) {
       // Skip the refresh for a fresh + complete board: there is nothing to refresh and the refresh
       // can only degrade it to a partial. (Audit: busy-hub board flapping.)
-      if (!isFreshComplete(stale)) {
+      if (fetchDay && !isFreshComplete(stale)) {
         triggerBackgroundRefresh(hub, dir, ts, currentAggKey, ttl, functionDeadline, {
           allowTargetedOfficialRescue: false,
           // F036: background refresh of the paid official API is age+cooldown gated, same shape as
@@ -2058,7 +2064,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (fallbackComplete) {
       // Skip the refresh for a fresh + complete last-known board: refreshing it can only replace the
       // full board with a partial. Only refresh once it is genuinely old. (Audit: board flapping.)
-      if (!isFreshComplete(fallbackComplete)) {
+      if (fetchDay && !isFreshComplete(fallbackComplete)) {
         triggerBackgroundRefresh(hub, dir, ts, currentAggKey, ttl, functionDeadline, {
           allowTargetedOfficialRescue: false,
           // F036: same age+cooldown gate as above — no bare allowOfficialFallback passthrough.
@@ -2089,7 +2095,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // Skip the refresh for a fresh + complete persisted snapshot: it is already the best board and
         // a refresh can only degrade it. A partial snapshot (or an old one) still refreshes so the
         // frozen-board recovery path is preserved. (Audit: board flapping.)
-        if (!isFreshComplete(persistentFallback)) {
+        if (fetchDay && !isFreshComplete(persistentFallback)) {
           // F036: same age+cooldown gate as above, computed once so it also governs the targeted
           // rescue flag below — no path may bypass it.
           const officialBackgroundRefreshAllowed = !pendingAggs.has(currentAggKey) && shouldEnableOfficialForBackgroundRefresh(
@@ -2117,7 +2123,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // runs with both metered sources off; the next request reads the snapshot again.
     if (snapshotReadTimedOut && !persistentFallback && stale && Number(stale.data?.total || 0) > 0) {
       console.warn(`Schedule snapshot read timed out for ${currentAggKey}; serving the in-memory copy instead of fetching`);
-      if (!pendingAggs.has(currentAggKey)) {
+      if (fetchDay && !pendingAggs.has(currentAggKey)) {
         triggerBackgroundRefresh(hub, dir, ts, currentAggKey, ttl, functionDeadline, {
           allowTargetedOfficialRescue: false,
           disableOfficialSource: true,
@@ -2153,6 +2159,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         setAggregateCacheHeader(res, result, cdnMaxAge, swr, wantsForce);
         return res.status(200).json(withDisruption({ ...result, cached: true }));
       }
+    }
+
+    // Limits: only days -2 through +2 from the hub's today (yesterday, today and tomorrow, the days
+    // the site asks for, plus one more each side for a device clock wrong by up to a day, with a
+    // 70-minute clock grace at the outer edges; see src/lib/schedule-day-range.js) go on to the
+    // outside sources below. Any other day is answered from stored copies only: the partial
+    // snapshot held back above for a fetch, or else an empty "not loaded yet" board
+    // (meta.providerDeferred, as the page already shows for a held-back fetch) with the short CDN
+    // life of any empty partial board. Nothing is cached or written.
+    if (!fetchDay) {
+      if (partialPersistentFallback) {
+        res.setHeader('Cache-Control', `s-maxage=60, stale-while-revalidate=${swr}`);
+        return res.status(200).json(withDisruption(buildDegradedResponse(partialPersistentFallback, 'persistent_partial')));
+      }
+      const notStored = {
+        flights: [], total: 0, totalFetched: 0, pagesScanned: 0, totalPages: 0, cached: false, partial: true, hub, dir,
+        meta: { partialReason: 'not_stored', providerDeferred: true, completeness: 0 },
+      };
+      setAggregateCacheHeader(res, notStored, cdnMaxAge, swr, wantsForce);
+      return res.status(200).json(withDisruption(notStored));
     }
 
     // Every path above serves a complete copy when one exists, so a request that gets here has
