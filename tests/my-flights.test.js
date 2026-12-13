@@ -8,7 +8,6 @@ import {
   findInboundAircraft,
   findLiveFlight,
   formatCountdown,
-  myFlightCardRoute,
   myFlightCountdown,
   myFlightGateLabels,
   myFlightPendingChip,
@@ -257,41 +256,6 @@ describe('myFlightRiskFaaMark (the risk badge when the FAA status could not be r
     expect(mark.text).toBe('FAA N/A');
     expect(mark.description).toMatch(/could not read the FAA status feed just now/);
     expect(mark.description).toMatch(/ground stops or delay programs/);
-  });
-});
-
-// Dec 12 2026: one flight number can fly several legs a day (UA1872 MCO→IAH, then IAH→MSP), and a
-// card shows whichever leg the server answers for the number. Its header kept the saved route, so a
-// watcher of IAH→MSP read the MCO→IAH leg's status, gates and countdown under "IAH → MSP". The header
-// now names the leg the data is about. Which leg is shown, and what is asked, are unchanged.
-describe('myFlightCardRoute: the card\'s header names the leg its data is about', () => {
-  const mcoIah = { success: true, origin: { iata: 'MCO' }, destination: { iata: 'IAH' } };
-  const iahMsp = { success: true, origin: { iata: 'IAH' }, destination: { iata: 'MSP' } };
-
-  it('data about another leg than the saved route: that leg\'s route', () => {
-    expect(myFlightCardRoute('IAH→MSP', mcoIah)).toEqual({ origCode: 'MCO', destCode: 'IAH' });
-    // A route learned from the first answer (MCO→IAH), the number now on IAH→MSP.
-    expect(myFlightCardRoute('MCO→IAH', iahMsp)).toEqual({ origCode: 'IAH', destCode: 'MSP' });
-  });
-
-  it('data about the saved route: the saved route, an unknown end filled from it', () => {
-    expect(myFlightCardRoute('IAH→MSP', iahMsp)).toEqual({ origCode: 'IAH', destCode: 'MSP' });
-    expect(myFlightCardRoute('IAH→?', iahMsp)).toEqual({ origCode: 'IAH', destCode: 'MSP' });
-  });
-
-  it('a diverted answer keeps the planned route', () => {
-    expect(myFlightCardRoute('IAH→MSP', { ...iahMsp, destination: { iata: 'FSD' }, diverted: true })).toEqual({ origCode: 'IAH', destCode: 'MSP' });
-  });
-
-  it('no data, a failed answer, or one naming no airports: the saved route, as before', () => {
-    expect(myFlightCardRoute('IAH→MSP', null)).toEqual({ origCode: 'IAH', destCode: 'MSP' });
-    expect(myFlightCardRoute('IAH→MSP', { success: false })).toEqual({ origCode: 'IAH', destCode: 'MSP' });
-    expect(myFlightCardRoute('IAH→MSP', { success: true, origin: {}, destination: {} })).toEqual({ origCode: 'IAH', destCode: 'MSP' });
-    expect(myFlightCardRoute('', null)).toEqual({ origCode: '', destCode: '' });
-  });
-
-  it('a watch saved by number: the data\'s route', () => {
-    expect(myFlightCardRoute('', mcoIah)).toEqual({ origCode: 'MCO', destCode: 'IAH' });
   });
 });
 

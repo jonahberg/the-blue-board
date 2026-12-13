@@ -126,30 +126,23 @@ async function view(watched: WatchedFlight[], answer: FlightTimes | Error) {
   });
 }
 
-// UA1872 flies MCO→IAH, then IAH→MSP. A card asks by flight number and shows whichever leg is
-// answered; its header kept the saved route, so "IAH → MSP" sat over the MCO→IAH leg's EN ROUTE,
-// gates and countdown. The header now names the leg the data is about.
-describe('My Flights: the header names the leg the card shows', () => {
+// UA1872 flies MCO→IAH, then IAH→MSP. A card asks by flight number, shows whichever leg is answered
+// and keeps the route it was saved with, for its header, its risk badge's airports and the AI
+// explanation, exactly as the live site does (Dec 12 2026: naming the leg shown instead moved the
+// badge onto that leg's airports, and a ground stop at the watched leg's destination read LOW).
+describe('My Flights: a card keeps its saved route, as on the live site', () => {
   const card = () => screen.getByRole('heading', { name: 'UA1872' }).closest('[data-slot="card"]') as HTMLElement;
   const routeLine = () => (screen.getByRole('heading', { name: 'UA1872' }).nextElementSibling?.textContent || '');
 
-  it('saved IAH→MSP while the number is answered with MCO→IAH in the air: MCO → IAH over that leg\'s data', async () => {
+  it('saved IAH→MSP while the number is answered with MCO→IAH in the air: IAH → MSP over that leg\'s data', async () => {
     await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], leg('MCO', 'IAH'));
-    // Asked by number, exactly as before.
     expect(api.fetchFlightTimes).toHaveBeenCalledWith('UA1872', undefined, undefined);
-    expect(routeLine()).toMatch(/\(MCO\) → .*\(IAH\)/);
-    expect(routeLine()).not.toContain('MSP');
+    expect(routeLine()).toMatch(/\(IAH\) → .*\(MSP\)/);
     expect(card().textContent).toContain('EN ROUTE');
     expect(card().textContent).toContain('Gate 12');
   });
 
-  it('the answer is the saved leg: the saved route', async () => {
-    await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], leg('IAH', 'MSP'));
-    expect(routeLine()).toMatch(/\(IAH\) → .*\(MSP\)/);
-  });
-
-  it('the badge and its explanation are about the leg shown too, with that leg\'s own times', async () => {
-    // Saved IAH→MSP; the number is answered with leg 1, MCO→IAH, still to leave.
+  it('the badge and its explanation stay on the saved route, the leg shown marked as another leg', async () => {
     const leg1 = leg('MCO', 'IAH', {
       departure: { gate: { scheduled: iso(45), estimated: '', actual: '' }, takeoff: {} },
       arrival: { gate: { scheduled: iso(205), estimated: '', actual: '' }, landing: {} },
@@ -161,12 +154,11 @@ describe('My Flights: the header names the leg the card shows', () => {
       screen.getByRole('button', { name: 'Explain Delay Risk' }).click();
     });
     const context = ui.openDelayExplain.mock.calls[0][0] as { route: string; facts: Record<string, unknown> };
-    expect(context.route).toBe('MCO→IAH');
-    expect(context.facts).toMatchObject({ origin: 'MCO', destination: 'IAH' });
-    expect(context.facts).not.toHaveProperty('otherLeg');
+    expect(context.route).toBe('IAH→MSP');
+    expect(context.facts).toMatchObject({ origin: 'IAH', destination: 'MSP', otherLeg: { origin: 'MCO', destination: 'IAH' } });
   });
 
-  it('a watch saved by number: the route of the leg answered', async () => {
+  it('a watch saved by number: the route of its first answer', async () => {
     await view([{ flight: 'UA1872', route: '', status: '', ts: 1 }], leg('MCO', 'IAH'));
     expect(api.fetchFlightTimes).toHaveBeenCalledWith('UA1872', undefined, undefined);
     expect(routeLine()).toMatch(/\(MCO\) → .*\(IAH\)/);

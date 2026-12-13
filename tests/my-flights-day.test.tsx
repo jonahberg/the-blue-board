@@ -12,8 +12,8 @@
  * The clock runs from 14:00Z to 00:30Z the next day in 15 s steps (the hook's sweep), and the test
  * records what the card shows, which alerts fire, and every request. Every watch follows its flight
  * number: each day must raise the live site's alerts and send its requests (the live values below
- * were measured by running this file against the live code), and the card's route must name the
- * leg it shows. Requests differ only where a number is answered "not found".
+ * were measured by running this file against the live code), and the card keeps the route it was
+ * saved with, as on the live site. Requests differ only where a number is answered "not found".
  *
  * Measuring another version: SIM_OUT=<file> writes each scenario's record there and skips the
  * assertions.
@@ -387,38 +387,41 @@ const LIVE: Record<string, Live> = {
 
 const dataSeq = (run: Run) => run.timeline.map((e) => `${e.t} ${e.chip} ${e.data}`);
 const alertSeq = (run: Run) => run.alerts.map((a) => `${a.t} ${a.message}`);
-const ROUTE_OF = { leg1: 'MCO→IAH', leg2: 'IAH→MSP' } as const;
 
-/** What a visitor sees and hears is the live site's, and so are the requests; the card's route names the leg shown. */
-function asLiveWithItsRoute(name: string, run: Run) {
+/**
+ * What a visitor sees and hears is the live site's, and so are the requests. The card's route is the
+ * one it was saved with (the live site's), whichever leg it shows: `route(e)` says which that is.
+ */
+function asLive(name: string, run: Run, route: (e: Run['timeline'][number]) => string) {
   const live = LIVE[name];
   expect(dataSeq(run)).toEqual(live.data);
   expect(alertSeq(run)).toEqual(live.alerts);
   expect(run.toasts).toHaveLength(live.toasts);
   expect(run.askKinds).toEqual(live.asks);
   expect(run.providerCalls).toBe(live.providerCalls);
-  for (const e of run.timeline) if (e.data !== 'none') expect(`${e.t} ${e.header}`).toBe(`${e.t} ${ROUTE_OF[e.data]}`);
+  for (const e of run.timeline) expect(`${e.t} ${e.header}`).toBe(`${e.t} ${route(e)}`);
 }
 
 
 describe('a day of UA1872 (MCO→IAH, then IAH→MSP) on My Flights', () => {
   scenario(NAMES.byNumber, () => runDay({ flight: 'UA1872', route: '', status: '', ts }), (run) => {
-    asLiveWithItsRoute(NAMES.byNumber, run);
+    asLive(NAMES.byNumber, run, () => 'MCO→IAH');
     // The route it learned from its first answer is stored, as on the live site.
     expect(run.stored).toEqual([expect.objectContaining({ route: 'MCO→IAH' })]);
   });
 
   scenario(NAMES.boardRow, () => runDay({ flight: 'UA1872', route: 'IAH→MSP', status: 'Scheduled', ts }), (run) =>
-    asLiveWithItsRoute(NAMES.boardRow, run));
+    asLive(NAMES.boardRow, run, () => 'IAH→MSP'));
 
   scenario(NAMES.pinnedLeg1, () => runDay({ flight: 'UA1872', route: 'IAH→MSP', status: 'Scheduled', ts, dep: LEG1_DEP }), (run) =>
-    asLiveWithItsRoute(NAMES.pinnedLeg1, run));
+    asLive(NAMES.pinnedLeg1, run, () => 'IAH→MSP'));
 
   scenario(NAMES.link, () => runDay({ flight: 'UA1872', route: 'IAH→MSP', status: '', ts, dep: LEG2_DEP }), (run) =>
-    asLiveWithItsRoute(NAMES.link, run));
+    asLive(NAMES.link, run, () => 'IAH→MSP'));
 
   scenario(NAMES.unknownEnd, () => runDay({ flight: 'UA1872', route: 'IAH→?', status: 'airborne', ts }), (run) => {
-    asLiveWithItsRoute(NAMES.unknownEnd, run);
+    // Live kept "IAH → ?" all day. Leg 1 (MCO→IAH) never fills it; leg 2's first answer does.
+    asLive(NAMES.unknownEnd, run, (e) => (e.data === 'leg2' ? 'IAH→MSP' : 'IAH→?'));
     // The "?" is filled from the leg it agrees with (IAH→MSP); leg 1 (MCO→IAH) never fills it.
     expect(run.stored).toEqual([expect.objectContaining({ route: 'IAH→MSP' })]);
   });
@@ -427,7 +430,7 @@ describe('a day of UA1872 (MCO→IAH, then IAH→MSP) on My Flights', () => {
     sim.outages = [[Date.parse('2026-12-12T18:00:00Z'), Date.parse('2026-12-12T18:03:00Z')]];
     return runDay({ flight: 'UA1872', route: 'IAH→MSP', status: 'Scheduled', ts }, { end: '2026-12-12T19:00:00Z' });
   }, (run) => {
-    asLiveWithItsRoute(NAMES.outage, run);
+    asLive(NAMES.outage, run, () => 'IAH→MSP');
     // A failed load is asked again on the live site's timing: every 15 s while the boards are down.
     expect(run.askTimes.filter((a) => a.slice(0, 8) >= '17:58:00' && a.slice(0, 8) <= '18:06:00')).toEqual(LIVE_OUTAGE_ASK_TIMES);
   });
