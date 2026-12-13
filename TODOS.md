@@ -86,7 +86,8 @@ Open work, checked against the code on 2026-11-10. Each entry names the file it 
   `api/cron/brief.ts`), counted across instances in `feature_spend_daily` (`sql/022`) and closed
   when it cannot be read; delay explain (`api/delay-explain.ts`, the rest of `AI_DAILY_USD_CAP`,
   checked against the call's worst case before each call), counted across instances in
-  `feature_spend_daily` and per instance when Supabase cannot be read; Enhanced Radar radio status
+  `feature_spend_daily` and per instance (at most $0.50 an instance a day) when Supabase cannot be
+  read; Enhanced Radar radio status
   (`ENHANCED_RADAR_DAILY_USD_CAP` / `ENHANCED_RADAR_MONTHLY_USD_CAP`, defaults $12 and $100,
   `api/_radio-status.ts`, booked in its ledger before each call); AeroDataBox
   (`AERODATABOX_DAILY_UNIT_BUDGET`, default 400 units, `api/_cost-state.ts`, across instances via

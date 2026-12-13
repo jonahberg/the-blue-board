@@ -1,9 +1,10 @@
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import { waitUntil } from '@vercel/functions';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { createRateLimiter } from './_rate-limit.js';
 import { CacheStore } from './_cache.js';
 import { withinBudget } from './_bounded.js';
+import { claudeApiKey, newClaudeClient } from './_claude-client.js';
 import {
   DELAY_EXPLAIN_FEATURE,
   delayExplainDailyCapUsd,
@@ -31,9 +32,9 @@ const isRateLimited = createRateLimiter('delay-explain', 20);
 let client: Anthropic | null = null;
 function getClient(): Anthropic {
   if (!client) {
-    // The Claude API with ANTHROPIC_API_KEY, the SDK's default retries. authToken: null keeps the
-    // SDK from also sending a Bearer header if ANTHROPIC_AUTH_TOKEN is ever set in the environment.
-    client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, authToken: null });
+    // The Claude API (api/_claude-client.ts), with the SDK's default retries: a visitor is waiting,
+    // so one transient failure is worth a second try inside the request's deadline.
+    client = newClaudeClient();
   }
   return client;
 }
@@ -91,9 +92,18 @@ export function __resetDelayExplainForTests(): void {
 //
 // When the shared count cannot be read (Supabase unconfigured, slow or failing), the explanation
 // keeps working against this instance's own count: the rule the AeroDataBox counter follows in
-// api/_cost-state.ts. The ceiling then holds per instance, not across instances.
+// api/_cost-state.ts. A count kept per instance cannot hold a ceiling across instances, so each
+// instance then gets a much smaller allowance (UNCOUNTED_INSTANCE_CAP_USD): far above a normal day
+// (the whole site spends cents), and it keeps a day without the database from multiplying the
+// ceiling by the number of instances.
 const SPEND_READ_BUDGET_MS = 1_000;
-const SPEND_WRITE_BUDGET_MS = 2_000;
+const SPEND_WRITE_BUDGET_MS = 1_500;
+const UNCOUNTED_INSTANCE_CAP_USD = 0.5;
+
+// One deadline for the model call, measured from the start of the request (vercel.json caps this
+// function at maxDuration: 15): the count read (at most 1 s), the call (until 12.5 s) and the
+// booking (at most 1.5 s) end by 14 s.
+const MODEL_DEADLINE_MS = 12_500;
 let localSpend = { day: '', usd: 0 };
 
 /** This instance's spend for `day` (UTC), reset when the day changes. */
@@ -106,8 +116,8 @@ type SpendCheck = { blocked: false } | { blocked: true; reason: string };
 
 /** Whether a call whose worst case is `worstCaseUsd` still fits under today's ceiling. */
 async function checkDailySpend(day: string, worstCaseUsd: number): Promise<SpendCheck> {
-  const capUsd = delayExplainDailyCapUsd();
-  if (capUsd <= 0) return { blocked: true, reason: 'daily model spend cap is $0' };
+  const shareUsd = delayExplainDailyCapUsd();
+  if (shareUsd <= 0) return { blocked: true, reason: 'daily model spend cap is $0' };
   const read = await withinBudget<SpendRead>(
     getFeatureSpendForDay(DELAY_EXPLAIN_FEATURE, day),
     SPEND_READ_BUDGET_MS,
@@ -116,6 +126,7 @@ async function checkDailySpend(day: string, worstCaseUsd: number): Promise<Spend
   const localUsd = localSpentUsd(day);
   // The shared count can trail this instance's own bookings (they land in the background).
   const spentUsd = read.ok ? Math.max(read.usd, localUsd) : localUsd;
+  const capUsd = read.ok ? shareUsd : Math.min(shareUsd, UNCOUNTED_INSTANCE_CAP_USD);
   if (spentUsd + worstCaseUsd <= capUsd) return { blocked: false };
   const count = read.ok ? 'shared count' : "this instance's count";
   return { blocked: true, reason: `daily model spend cap reached ($${spentUsd.toFixed(2)} of $${capUsd.toFixed(2)}, ${count})` };
@@ -317,7 +328,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).json({ error: 'Rate limited — try again shortly' });
   }
 
-  if (!process.env.ANTHROPIC_API_KEY) {
+  if (!claudeApiKey()) {
     return res.status(503).json({ error: 'AI analysis unavailable — no API key configured' });
   }
 
@@ -357,20 +368,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ explanation: AI_UNAVAILABLE_MSG, unavailable: true });
     }
 
-    // vercel.json caps this function at maxDuration: 15. Without a signal the SDK call would keep
+    // vercel.json caps this function at maxDuration: 15. Without a deadline the SDK call would keep
     // running past the Lambda kill, Anthropic keeps billing tokens, and the user sees a generic 5xx.
-    // One deadline from the start of the request: the call gets what is left of 13 s (at most 12 s,
-    // at least 1 s), so the spend count read above plus the call still fit, with about 2 s left for
-    // teardown and the response.
+    // The call gets what is left of MODEL_DEADLINE_MS (at most 12 s, at least 1 s). The handler
+    // races the call against that deadline itself, as well as aborting it: between retries the SDK
+    // waits out a `retry-after` without watching the signal, so the abort alone could leave this
+    // request waiting past the function's limit.
     const anthropicAbort = new AbortController();
-    const anthropicTimer = setTimeout(
-      () => anthropicAbort.abort(),
-      Math.max(1_000, Math.min(12_000, startedAt + 13_000 - Date.now())),
-    );
+    let anthropicTimer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      anthropicTimer = setTimeout(() => {
+        anthropicAbort.abort();
+        reject(Object.assign(new Error('Request was aborted: the model call passed its deadline.'), { name: 'AbortError' }));
+      }, Math.max(1_000, Math.min(12_000, startedAt + MODEL_DEADLINE_MS - Date.now())));
+    });
 
     let message;
     try {
-      message = await getClient().messages.create(
+      const call = getClient().messages.create(
         {
           model: DELAY_EXPLAIN_MODEL_ID,
           max_tokens: DELAY_EXPLAIN_MAX_TOKENS,
@@ -382,6 +397,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         },
         { signal: anthropicAbort.signal }
       );
+      // If the deadline wins the race, the call's own late rejection has nowhere else to go.
+      Promise.resolve(call).catch(() => {});
+      message = await Promise.race([call, deadline]);
     } catch (e: any) {
       // Only the model call's own failure is booked here (never a bad body or anything else the
       // handler throws), and only when the call may have run: the worst case.

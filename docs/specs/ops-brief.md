@@ -459,7 +459,7 @@ API's message on the detail line, and in production as that template reason.
 | `/api/nas`, `/api/metar`, the feed, the roster or the history | a brief without those facts (named in `collection.errors`) | — |
 | Supabase unconfigured / `sql/022` not applied | "no brief yet" | run `unconfigured`; one loud log line |
 | `BRIEF_GENERATION=off`, no key, cap reached, counter unreadable | template | `generation_disabled`, `no_api_key`, `spend_cap`, `spend_unreadable` |
-| billing (402, or a 400 naming the credit balance) or a reached spend limit (the monthly limit's 429 `enforced_spend_limit_reached`, or a 400 for a limit the owner set) / 401·403 / other 429 / other 4xx / 5xx / timeout | template | `provider_billing`, `provider_forbidden`, `model_rate_limited`, `model_rejected`, `model_error`, `model_timeout` (rows written before v1.38.0 carry `gateway_budget` / `gateway_forbidden`) |
+| billing (402, or a 400 naming the credit balance) or a reached spend limit (the monthly limit's 429 `enforced_spend_limit_reached`, or a 400 for a limit the owner set) / 401·403 or a key the SDK could not use / other 429 / other 4xx / 5xx / timeout | template | `provider_billing`, `provider_forbidden`, `model_rate_limited`, `model_rejected`, `model_error`, `model_timeout` (rows written before v1.38.0 carry `gateway_budget` / `gateway_forbidden`) |
 | refusal, truncated output, empty text, unparseable JSON, wrong shape | template | `model_refusal`, `model_truncated`, `model_empty`, `invalid_json`, `invalid_shape` |
 | every item fails verification | template | `no_items_survived` |
 | the template itself fails verification (a bug) | the template, published anyway | `verifier.templateCheck`, error logged |

@@ -57,7 +57,7 @@ const asJson = flags.has('--json');
 const showFacts = flags.has('--facts');
 const requestsOnly = flags.has('--requests');
 // The offline modes never call the model, even with a key in the environment (Bun loads .env).
-const useModel = Boolean(process.env.ANTHROPIC_API_KEY) && !flags.has('--templates') && !requestsOnly && !checkArgs;
+const useModel = Boolean(String(process.env.ANTHROPIC_API_KEY ?? '').trim()) && !flags.has('--templates') && !requestsOnly && !checkArgs;
 
 function loadFixtures() {
   const files = readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.json')).sort();

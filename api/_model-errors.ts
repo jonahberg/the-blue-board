@@ -79,13 +79,29 @@ export function isOwnSpendLimitError(e: unknown): boolean {
 }
 
 /**
+ * The SDK had no usable credential and refused to build the request ("Could not resolve
+ * authentication method"): nothing was sent, so nothing was billed, and trying again fails the same
+ * way until the key is fixed.
+ */
+export function isCredentialMissingError(e: unknown): boolean {
+  try {
+    const err = e as any;
+    return httpStatus(err) === null && /could not resolve authentication method/i.test(String(err?.message || ''));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Whether a failed call may still have been billed. An abort or a timeout may have run; an error with
  * an HTTP status means the API answered (a 4xx is refused before any work, and a 5xx is not booked
- * either); an error with no status (a dropped connection) may have run.
+ * either); an error with no status (a dropped connection) may have run, unless the SDK never sent
+ * the request at all (isCredentialMissingError).
  */
 export function mayHaveBeenBilled(e: unknown): boolean {
   try {
     const err = e as any;
+    if (isCredentialMissingError(err)) return false;
     if (err?.name === 'AbortError' || /abort|timed? ?out/i.test(String(err?.message || ''))) return true;
     return httpStatus(err) === null;
   } catch {

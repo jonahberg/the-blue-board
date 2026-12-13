@@ -15,10 +15,11 @@ import { radioFactsFromStatus } from '../src/lib/brief-radio.js';
 const ROOT = resolve(__dirname, '..');
 const DIR = resolve(ROOT, 'tests', 'fixtures', 'brief');
 const FIXTURES = readdirSync(DIR).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(readFileSync(resolve(DIR, f), 'utf8')));
-// A key that would make the default mode call the Claude API: the offline modes must ignore it. The
-// SDK reads ANTHROPIC_BASE_URL by default, so a stray call would hit a dead port, not the API. The
-// old gateway settings are removed so nothing can rely on them.
-const env = { ...process.env, ANTHROPIC_API_KEY: 'offline-test-key', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' };
+// A key that would make the default mode call the Claude API: the offline modes must ignore it. It
+// is not a real key, so a stray call could only ever be refused. The old gateway settings are
+// removed so nothing can rely on them.
+const env = { ...process.env, ANTHROPIC_API_KEY: 'offline-test-key' };
+delete env.ANTHROPIC_BASE_URL;
 delete env.AI_GATEWAY_API_KEY;
 delete env.AI_GATEWAY_BASE_URL;
 delete env.ANTHROPIC_AUTH_TOKEN;

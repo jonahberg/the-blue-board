@@ -4,7 +4,7 @@
 // never throws.
 import { describe, expect, it } from 'vitest';
 
-import { isBillingMessage, isCreditBalanceError, isOwnSpendLimitError, isSpendLimitError, mayHaveBeenBilled, modelErrorCode } from '../api/_model-errors.js';
+import { isBillingMessage, isCredentialMissingError, isCreditBalanceError, isOwnSpendLimitError, isSpendLimitError, mayHaveBeenBilled, modelErrorCode } from '../api/_model-errors.js';
 
 /** A thrown API error shaped like the SDK's: the message is the SDK's, the body is the API's. */
 function apiError(status, type, message, details) {
@@ -109,6 +109,24 @@ describe('isOwnSpendLimitError (a spend limit the account owner set: a 400)', ()
     expect(isOwnSpendLimitError({ ...OWN_LIMIT_400, status: 429, error: OWN_LIMIT_400.error, message: OWN_LIMIT_400.message })).toBe(false);
     expect(isOwnSpendLimitError(new Error('You have reached your specified API usage limits.'))).toBe(false);
     for (const value of ODD_VALUES) expect(isOwnSpendLimitError(value)).toBe(false);
+  });
+});
+
+describe('isCredentialMissingError (the SDK had no usable credential and sent nothing)', () => {
+  const NOT_RESOLVED = new Error('Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set.');
+
+  it("matches the SDK's own refusal, which has no HTTP status", () => {
+    expect(isCredentialMissingError(NOT_RESOLVED)).toBe(true);
+  });
+
+  it('is not an answer from the API, nor any other failure without a status', () => {
+    expect(isCredentialMissingError(Object.assign(new Error('Could not resolve authentication method'), { status: 401 }))).toBe(false);
+    expect(isCredentialMissingError(new TypeError('fetch failed'))).toBe(false);
+    for (const value of ODD_VALUES) expect(isCredentialMissingError(value)).toBe(false);
+  });
+
+  it('was never sent, so it cannot have been billed', () => {
+    expect(mayHaveBeenBilled(NOT_RESOLVED)).toBe(false);
   });
 });
 

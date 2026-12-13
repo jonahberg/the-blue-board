@@ -51,12 +51,13 @@ describe('what a delay explanation costs', () => {
     expect(delayExplainCostUsd(undefined)).toBe(0);
   });
 
-  it('the worst case is the prompt at four characters a token plus 50, and every output token allowed', () => {
+  it('the worst case is the prompt at two and a half characters a token plus 50, and every output token allowed', () => {
     // 4,396 characters → 1,099 + 50 = 1,149 input tokens; 260 output tokens.
     const system = 's'.repeat(4000);
     const user = 'u'.repeat(396);
-    expect(delayExplainWorstCaseCostUsd(system, user)).toBe(briefCostUsd({ input_tokens: 1149, output_tokens: DELAY_EXPLAIN_MAX_TOKENS }));
-    expect(delayExplainWorstCaseCostUsd(system, user)).toBe(0.000245);
+    // 4,396 characters at two and a half a token is 1,759 tokens, plus 50 for the message framing.
+    expect(delayExplainWorstCaseCostUsd(system, user)).toBe(briefCostUsd({ input_tokens: 1809, output_tokens: DELAY_EXPLAIN_MAX_TOKENS }));
+    expect(delayExplainWorstCaseCostUsd(system, user)).toBe(0.000311);
     // An empty prompt still books the output allowance.
     expect(delayExplainWorstCaseCostUsd('', '')).toBe(briefCostUsd({ input_tokens: 50, output_tokens: DELAY_EXPLAIN_MAX_TOKENS }));
   });
@@ -64,9 +65,18 @@ describe('what a delay explanation costs', () => {
   it('the worst case is never below what a real reply to the same prompt can cost', () => {
     const system = 'x'.repeat(3000);
     const user = 'y'.repeat(1200);
-    const inputTokens = Math.ceil((system.length + user.length) / 4);
+    // Three characters a token is what a real request measured (below); four undercounts it.
+    const inputTokens = Math.ceil((system.length + user.length) / 3);
     expect(delayExplainWorstCaseCostUsd(system, user))
       .toBeGreaterThanOrEqual(delayExplainCostUsd({ input_tokens: inputTokens, output_tokens: DELAY_EXPLAIN_MAX_TOKENS }));
+  });
+});
+
+describe('the worst case against a measured request', () => {
+  it('covers a real Dec 2026 request (7,281 characters were 2,406 input tokens) at the full output allowance', () => {
+    const worst = delayExplainWorstCaseCostUsd('s'.repeat(5583), 'u'.repeat(1698));
+    expect(worst).toBeGreaterThanOrEqual(delayExplainCostUsd({ input_tokens: 2406, output_tokens: DELAY_EXPLAIN_MAX_TOKENS }));
+    expect(worst).toBe(0.000426);
   });
 });
 

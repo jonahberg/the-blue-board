@@ -29,11 +29,11 @@ beforeEach(() => {
 afterEach(() => { delete process.env.ANTHROPIC_API_KEY; });
 
 describe('generateBriefWithModel', () => {
-  it('builds the Claude API client: ANTHROPIC_API_KEY only (no Bearer token), default host, SDK retries off', async () => {
+  it('builds the Claude API client: ANTHROPIC_API_KEY only (no Bearer token), the fixed host, SDK retries off', async () => {
     mockCreate.mockResolvedValue({ content: [{ type: 'text', text: JSON.stringify(BRIEF) }], stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 200 } });
     await generateBriefWithModel(FACTS, NOW);
     expect(MockAnthropic).toHaveBeenCalledTimes(1);
-    expect(MockAnthropic).toHaveBeenCalledWith({ apiKey: 'test value', authToken: null, maxRetries: 0 });
+    expect(MockAnthropic).toHaveBeenCalledWith({ apiKey: 'test value', authToken: null, baseURL: 'https://api.anthropic.com', maxRetries: 0 });
   });
 
   it('sends the Haiku 5.5 request: Claude API model id, structured output, explicit effort, no sampling params', async () => {
@@ -122,6 +122,9 @@ describe('classifyModelError', () => {
     expect(classifyModelError(apiError(401, 'authentication_error', 'invalid x-api-key'))).toEqual({ reason: 'provider_forbidden', maybeBilled: false });
     expect(classifyModelError({ status: 403 })).toEqual({ reason: 'provider_forbidden', maybeBilled: false });
     expect(classifyModelError(apiError(403, 'permission_error', 'Your API key does not have permission to use the specified resource.'))).toEqual({ reason: 'provider_forbidden', maybeBilled: false });
+    // The SDK refusing to send for want of a credential: nothing ran, and the next run would fail the
+    // same way, so it is not one of the reasons the cron retries.
+    expect(classifyModelError(new Error('Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set.'))).toEqual({ reason: 'provider_forbidden', maybeBilled: false });
   });
 
   it('a plain 429 is still a rate limit, and a plain 400 still a rejection', () => {

@@ -34,6 +34,7 @@ import type { VercelRequest, VercelResponse } from '../_types.js';
 import { isAuthorizedCronRequest } from '../_cron-auth.js';
 import { getSupabaseAdmin } from '../_schedule-snapshots.js';
 import { collectBriefSources, type CollectedSources } from '../_brief-collect.js';
+import { claudeApiKey } from '../_claude-client.js';
 import { cleanupOldBriefs, insertBrief, loadLatestBrief, touchBriefChecked, type BriefRow, type LatestBriefMeta } from '../_brief-store.js';
 import {
   BRIEF_DEFAULT_DAILY_CAP_USD,
@@ -98,7 +99,7 @@ export type BriefCronSummary = Record<string, unknown> & { status: string };
 /** Why the model may not be asked this run, or null when it may. */
 async function generationBlock(request: ReturnType<typeof buildBriefRequest>, nowMs: number): Promise<string | null> {
   if (!briefGenerationEnabled()) return 'generation_disabled';
-  if (!process.env.ANTHROPIC_API_KEY) return 'no_api_key';
+  if (!claudeApiKey()) return 'no_api_key';
   const cap = briefDailyCapUsd();
   if (cap <= 0) return 'spend_cap';
   const spent = await getFeatureSpendForDay(BRIEF_FEATURE, utcDay(nowMs));
@@ -142,7 +143,7 @@ export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronS
   if (prev && prev.facts_hash === hash) {
     const ageMs = nowMs - Date.parse(prev.generated_at);
     const retryTransient = prev.source === 'template' && TRANSIENT_FAILURES.has(String(prev.template_reason))
-      && briefGenerationEnabled() && Boolean(process.env.ANTHROPIC_API_KEY);
+      && briefGenerationEnabled() && Boolean(claudeApiKey());
     // The tone is a function of the material facts, so it differs on the same hash only after the
     // tone rule changed in a deploy: then the stored brief is not reused (step 3 above).
     const toneStale = typeof prev.tone === 'string' && prev.tone !== computeTone(facts);

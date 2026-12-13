@@ -9,8 +9,9 @@
 //
 // No Supabase import here: scripts/brief-eval.mjs imports this file to send the production request.
 
-import Anthropic from '@anthropic-ai/sdk';
-import { isCreditBalanceError, isOwnSpendLimitError, isSpendLimitError } from './_model-errors.js';
+import type Anthropic from '@anthropic-ai/sdk';
+import { newClaudeClient } from './_claude-client.js';
+import { isCredentialMissingError, isCreditBalanceError, isOwnSpendLimitError, isSpendLimitError } from './_model-errors.js';
 import { BRIEF_DEFAULT_MODEL_ID, briefCostUsd, briefWorstCaseCostUsd, buildBriefRequest, readBriefResponse } from '../src/lib/brief-prompt.js';
 
 /** Long enough for BRIEF_MAX_TOKENS at the speed measured in production (about 165 tokens a second). */
@@ -25,14 +26,8 @@ export function briefModelId(): string {
 let client: Anthropic | null = null;
 function getClient(): Anthropic {
   if (!client) {
-    client = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY,
-      // authToken: null keeps the SDK from also sending a Bearer header if ANTHROPIC_AUTH_TOKEN is
-      // ever set in the environment: one credential, one header. (The earlier gateway setup had the
-      // mirror-image rule, apiKey: null.)
-      authToken: null,
-      maxRetries: 0,
-    });
+    // No SDK retries: a failed run is retried by the next cron run, and one attempt is one booking.
+    client = newClaudeClient({ maxRetries: 0 });
   }
   return client;
 }
@@ -61,10 +56,12 @@ export type BriefModelResult = {
  * A 4xx is a refusal before any work (not billed); a timeout or dropped connection may have been.
  * `provider_billing`: a billing problem (402, or a 400 naming the credit balance) or a reached spend
  * limit (the monthly limit's 429, or a 400 for a limit the account owner set). Requests fail until
- * it is resolved. `provider_forbidden`: the key was refused (401) or lacks permission (403).
+ * it is resolved. `provider_forbidden`: the key was refused (401), lacks permission (403), or was
+ * unusable so the SDK sent nothing.
  */
 export function classifyModelError(e: any): { reason: string; maybeBilled: boolean } {
   const status = Number(e?.status);
+  if (isCredentialMissingError(e)) return { reason: 'provider_forbidden', maybeBilled: false };
   if (e?.name === 'AbortError' || /abort|timed? ?out/i.test(String(e?.message || ''))) return { reason: 'model_timeout', maybeBilled: true };
   if (status === 402) return { reason: 'provider_billing', maybeBilled: false };
   if (isCreditBalanceError(e) || isOwnSpendLimitError(e)) return { reason: 'provider_billing', maybeBilled: false };

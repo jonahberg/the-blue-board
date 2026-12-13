@@ -94,13 +94,32 @@ describe('delay-explain API', () => {
   // The SDK would also send an Authorization: Bearer header if ANTHROPIC_AUTH_TOKEN were set in the
   // environment; authToken: null keeps it to the one x-api-key credential.
 
-  it('builds the SDK client for the Claude API: ANTHROPIC_API_KEY only, no Bearer token, default host', async () => {
+  it('builds the SDK client for the Claude API: ANTHROPIC_API_KEY only, no Bearer token, the fixed host', async () => {
     const res = createRes();
     await handler(makeReq(), res);
     expect(res.statusCode).toBe(200);
     expect(MockAnthropic).toHaveBeenCalledTimes(1);
-    expect(MockAnthropic).toHaveBeenCalledWith({ apiKey: 'test-key', authToken: null });
-    expect(MockAnthropic.mock.calls[0][0]).not.toHaveProperty('baseURL');
+    expect(MockAnthropic).toHaveBeenCalledWith({ apiKey: 'test-key', authToken: null, baseURL: 'https://api.anthropic.com' });
+    // The SDK's default retries: no maxRetries is passed.
+    expect(MockAnthropic.mock.calls[0][0]).not.toHaveProperty('maxRetries');
+  });
+
+  it('trims the key, and treats a key that is only whitespace as no key (503, no client built)', async () => {
+    process.env.ANTHROPIC_API_KEY = '  test-key\n';
+    const res = createRes();
+    await handler(makeReq(), res);
+    expect(res.statusCode).toBe(200);
+    expect(MockAnthropic.mock.calls[0][0].apiKey).toBe('test-key');
+
+    __resetDelayExplainForTests();
+    MockAnthropic.mockClear();
+    mockCreate.mockClear();
+    process.env.ANTHROPIC_API_KEY = ' \n';
+    const blank = createRes();
+    await handler(makeReq(), blank);
+    expect(blank.statusCode).toBe(503);
+    expect(MockAnthropic).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 
   // --- Validation ---
@@ -441,6 +460,38 @@ describe('delay-explain API', () => {
     await handler(makeReq({ body: { flight: 'UAERR3' } }), res);
 
     expect(res.statusCode).toBe(502);
+  });
+
+  it('answers 504 at the deadline even when the SDK call has not settled (it can sit in a retry wait that ignores the abort)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      // A call that settles only long after the deadline, as the SDK does while it waits out a
+      // retry-after: the handler must not wait for it.
+      let rejectLate;
+      let signal;
+      mockCreate.mockImplementationOnce((_body, opts) => {
+        signal = opts.signal;
+        return new Promise((_, reject) => { rejectLate = reject; });
+      });
+      const res = createRes();
+      let settled = false;
+      const pending = handler(makeReq({ body: { flight: 'UADEADLINE' } }), res).then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(11_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(res.statusCode).toBe(504);
+      expect(res.body.error).toMatch(/timed out/i);
+      expect(signal.aborted).toBe(true);
+      // The call may have run: its worst case is booked.
+      expect(spendMocks.record).toHaveBeenCalledTimes(1);
+      // The SDK's own late rejection has nowhere to go and must not surface.
+      rejectLate(Object.assign(new Error('Request was aborted.'), { name: 'APIUserAbortError' }));
+      await vi.advanceTimersByTimeAsync(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('returns 504 when the AI call aborts on the 12s timeout, leaving the circuit closed', async () => {
@@ -1020,6 +1071,26 @@ describe('delay-explain API: daily spend ceiling', () => {
     expect((await post()).body).toEqual(CALM);
     expect(spendMocks.read).not.toHaveBeenCalled();
     expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('(7) with the shared count unreadable, one instance is allowed at most $0.50 a day, not the whole ceiling', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    spendMocks.read.mockResolvedValue({ ok: false, reason: 'read failed' });
+    // $0.20 a call, so the instance's own count passes $0.50 on the third.
+    mockCreate.mockResolvedValue({ content: [{ type: 'text', text: 'Low risk tonight.' }], stop_reason: 'end_turn', usage: { input_tokens: 2_000_000, output_tokens: 0 } });
+    const body = (i) => ({ flight: `UA80${i}`, route: 'ORD-LAX', status: 'delayed' });
+    for (const i of [1, 2, 3]) expect((await post(body(i))).body.explanation, `call ${i}`).toBe('Low risk tonight.');
+    const blocked = await post(body(4));
+    expect(blocked.body).toEqual(CALM);
+    expect(mockCreate).toHaveBeenCalledTimes(3);
+    expect(warned(warnSpy)).toMatch(/daily model spend cap reached \(\$0\.60 of \$0\.50, this instance's count\)/);
+  });
+
+  it('(7) the same spend on this instance is well inside the ceiling when the shared count can be read', async () => {
+    spendMocks.read.mockResolvedValue({ ok: true, usd: 0 });
+    mockCreate.mockResolvedValue({ content: [{ type: 'text', text: 'Low risk tonight.' }], stop_reason: 'end_turn', usage: { input_tokens: 2_000_000, output_tokens: 0 } });
+    const body = (i) => ({ flight: `UA70${i}`, route: 'ORD-LAX', status: 'delayed' });
+    for (const i of [1, 2, 3, 4]) expect((await post(body(i))).body.explanation, `call ${i}`).toBe('Low risk tonight.');
   });
 
   it('(7) with the shared count unreadable, one instance stops once its own count reaches the ceiling', async () => {

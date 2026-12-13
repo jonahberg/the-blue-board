@@ -5,14 +5,15 @@
 // daily ceiling of its own, so the ceiling lives here: AI_DAILY_USD_CAP (default $5 per UTC day) for
 // the whole site. The brief's share (BRIEF_DAILY_USD_CAP, never more than the site's) is set aside
 // first and the delay explanation gets what is left. Each feature therefore has its own ceiling, the
-// delay explanation can never starve the brief, and the two together cannot pass AI_DAILY_USD_CAP.
+// delay explanation can never starve the brief, and while this count can be read the two together
+// cannot pass AI_DAILY_USD_CAP (bar the last call in flight).
 // Each feature books its spend here under its own key and checks its own ceiling before every call.
 // The pattern is api/_cost-state.ts's AeroDataBox counter (sql/009), generalised by feature.
 //
 // FAIL CLOSED (the brief): unlike the AeroDataBox counter (which degrades to per-instance accounting
 // so boards keep loading), the brief does not spend when it cannot read its counter. It then
 // publishes its template; nothing a visitor needs is lost. The delay explanation instead falls back
-// to a per-instance count (see api/delay-explain.ts).
+// to a per-instance count with a smaller per-instance allowance (see api/delay-explain.ts).
 
 import { getSupabaseAdmin } from './_schedule-snapshots.js';
 

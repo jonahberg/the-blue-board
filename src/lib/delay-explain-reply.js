@@ -48,15 +48,16 @@ export function delayExplainCostUsd(usage) {
 /**
  * What to book against the daily ceiling when a call may have been billed without reporting usage
  * (a timeout, a dropped connection, a response with no usage), and the headroom checked before a
- * call: the input, estimated at four characters a token, plus every output token the request
- * allows (DELAY_EXPLAIN_MAX_TOKENS). Deliberately high, so the ceiling stays conservative.
+ * call: the input, estimated at two and a half characters a token, plus every output token the
+ * request allows (DELAY_EXPLAIN_MAX_TOKENS). Deliberately high, so the ceiling stays conservative: a
+ * real request in Dec 2026 measured three characters a token (7,281 characters, 2,406 input tokens).
  * @param {string} system      the system prompt sent
  * @param {string} userPrompt  the user message sent
  * @returns {number}
  */
 export function delayExplainWorstCaseCostUsd(system, userPrompt) {
   const chars = String(system ?? '').length + String(userPrompt ?? '').length;
-  return briefCostUsd({ input_tokens: Math.ceil(chars / 4) + 50, output_tokens: DELAY_EXPLAIN_MAX_TOKENS });
+  return briefCostUsd({ input_tokens: Math.ceil(chars / 2.5) + 50, output_tokens: DELAY_EXPLAIN_MAX_TOKENS });
 }
 
 /**

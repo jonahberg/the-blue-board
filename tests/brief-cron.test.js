@@ -195,6 +195,15 @@ describe('spend cap and kill switches', () => {
     expect(db.calls).toEqual([]);
   });
 
+  it('an ANTHROPIC_API_KEY that is only whitespace counts as no key: template, no model call', async () => {
+    process.env.ANTHROPIC_API_KEY = ' \n';
+    useDb();
+    const generate = modelOk();
+    const summary = await runBriefCron({ nowMs: NOW, collect: vi.fn(collected()), generate });
+    expect(generate).not.toHaveBeenCalled();
+    expect(summary).toEqual(expect.objectContaining({ source: 'template', templateReason: 'no_api_key' }));
+  });
+
   it('no ANTHROPIC_API_KEY: template, even with the old gateway key set', async () => {
     delete process.env.ANTHROPIC_API_KEY;
     process.env.AI_GATEWAY_API_KEY = 'old-gateway-key';
