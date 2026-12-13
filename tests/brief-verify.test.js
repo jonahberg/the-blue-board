@@ -960,3 +960,38 @@ describe('verifyBrief: "Far fewer" only beside a disrupted shortfall; no "fewer 
     expect(verifyBrief(brief([statementItem(halt, 'air.normal')], { tone: 'disrupted', headline: FEWER }), halt).report.headline.status).toBe('kept');
   });
 });
+
+// Dec 12 2026 review: the claim checker compares numbers and ignores units, so a long maximum delay is
+// kept in minutes only (a fact carrying "9 hours" as well let "up to 9 minutes" through). These are
+// the review's cases; the hours wording waits for a checker that reads durations with their units.
+describe('verifyBrief: a long maximum delay allows its own figure, not a figure in other units', () => {
+  const fx = JSON.parse(readFileSync(new URL('./fixtures/brief/calm-afternoon.json', import.meta.url), 'utf8'));
+  const gdpFact = (avgDelay, maxDelay) => {
+    const facts = buildBriefFacts({
+      ...fx.sources,
+      faa: [
+        ...fx.sources.faa.filter((a) => a.airportCode !== 'EWR'),
+        { airportCode: 'EWR', programs: [{ type: 'ground_delay', reason: 'other', avgDelay, maxDelay }], groundDelay: true, delays: [] },
+      ],
+    }, { nowMs: Date.parse(fx.nowIso) }).facts;
+    return { facts, gdp: facts.find((f) => f.id === 'faa.active.EWR.gdp') };
+  };
+  const dropped = ({ facts, gdp }, text) => verifyBrief(brief([item(text, [gdp.id])], { headline: 'Newark has a ground delay program; the other hubs are running normally.' }), facts).report.dropped;
+  const lead = 'A ground delay program is holding flights into Newark, with delays';
+
+  it('against a 132-minute maximum: "132 minutes" stands; 12, 2 and "two hours" are dropped', () => {
+    const f = gdpFact(62, 132);
+    expect(f.gdp.statement).toMatch(/up to 132 minutes\.$/);
+    expect(dropped(f, f.gdp.statement)).toEqual([]);
+    expect(dropped(f, `${lead} of up to 132 minutes.`)).toEqual([]);
+    for (const wrong of ['up to 12 minutes', 'up to 2 minutes', 'up to two hours']) {
+      expect(dropped(f, `${lead} of ${wrong}.`), wrong).toEqual([expect.objectContaining({ reasons: [expect.stringMatching(/^number_not_in_facts:/)] })]);
+    }
+  });
+
+  it('against a 540-minute maximum: "540 minutes" stands; "9 minutes" is dropped', () => {
+    const f = gdpFact(38, 540);
+    expect(dropped(f, `${lead} averaging 38 minutes and up to 540 minutes.`)).toEqual([]);
+    expect(dropped(f, `${lead} averaging 38 minutes and up to 9 minutes.`)).toEqual([expect.objectContaining({ reasons: ['number_not_in_facts:9'] })]);
+  });
+});

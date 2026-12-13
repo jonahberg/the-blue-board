@@ -29,6 +29,38 @@ export function parseVisibilitySM(rawMetar) {
   return { miles: Number(m[7]), text: m[7], qualifier };
 }
 
+/**
+ * Metres to the statute mile for a metric visibility group, at the US reporting table's steps (1600 m
+ * is 1 mile, 4800 m is 3, 8000 m is 5), so a metric report falls in the category of the US report of
+ * the same step. The exact 1609.344 would put 1600 m under 1 mile and 4800 m under 3.
+ */
+const METRES_PER_MILE = 1600;
+
+/**
+ * Prevailing visibility in statute miles from a raw METAR, in either form: the statute-mile group
+ * (parseVisibilitySM, which wins), else the four-digit metric group of reports outside the US
+ * ("0800" is 800 m; "9999" and CAVOK are 10 km or more). The metric group is read only where the code
+ * puts it, straight after the wind (and its variable-direction group), in the observation: never a
+ * time in the remarks ("WSHFT 1715") or a trend forecast ("TEMPO 0800 FG"). Until Dec 2026 a metric
+ * report had no visibility at all, so fog at Tokyo Narita with no low cloud read as VFR.
+ *
+ * The category and the brief's weather words read this; the hub card and its explainer print
+ * parseVisibilitySM's statute-mile figure as reported.
+ *
+ * @param {string|null|undefined} rawMetar
+ * @returns {number|null} null when there is no visibility group.
+ */
+export function visibilityMiles(rawMetar) {
+  const sm = parseVisibilitySM(rawMetar);
+  if (sm) return sm.miles;
+  const m = metarObservedPart(rawMetar).match(
+    /(?:^|\s)(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS|KMH)(?:\s\d{3}V\d{3})?\s(CAVOK|\d{4})(?:NDV)?(?=\s|$)/,
+  );
+  if (!m) return null;
+  const metres = m[1] === 'CAVOK' || m[1] === '9999' ? 10000 : Number(m[1]);
+  return metres / METRES_PER_MILE;
+}
+
 /** Sky-cover codes that constitute a ceiling (AIM): broken, overcast, vertical visibility. */
 export const CEILING_COVERS = new Set(['BKN', 'OVC', 'VV', 'OVX']);
 
@@ -46,8 +78,7 @@ export function parseCeiling(rawMetar) {
 // Compute flight category from raw METAR — strict AIM standard (ceiling + vis only)
 export function computeFlightCategory(rawMetar) {
   if (!rawMetar) return null;
-  const vis = parseVisibilitySM(rawMetar);
-  const visSM = vis ? vis.miles : 99;
+  const visSM = visibilityMiles(rawMetar) ?? 99;
   const ceil = parseCeiling(rawMetar);
   const ceiling = ceil ? ceil.feet : 99999;
   // Standard AIM flight category rules

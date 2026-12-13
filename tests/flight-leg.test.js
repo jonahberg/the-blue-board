@@ -2,7 +2,7 @@
 // data (tests/fixtures/ua564-2026-12-09.js).
 import { describe, expect, it } from 'vitest';
 
-import { archiveRowLeg, boardRowLeg, flightLegHref, flightLegPath, legDay, legMatches, legQuery, liveFlightIsLeg, parseLegPin } from '../src/lib/flight-leg.js';
+import { archiveRowLeg, boardRowLeg, flightLegHref, flightLegPath, legDay, legMatches, legQuery, liveFlightIsLeg, parseLegPin, watchedLegHref } from '../src/lib/flight-leg.js';
 import { liveFlightMatchesLeg } from '../src/lib/my-flights.js';
 import { flightPageMeta } from '../src/lib/flight-page-seo.js';
 import { flightPageView, otherLegsView } from '../src/lib/flight-page-view.js';
@@ -33,6 +33,33 @@ describe('a board row carries its leg', () => {
     const noRoute = { ...ORD_IAH_DEC10_BOARD_ROW, airport: { origin: { code: { iata: 'ORD' } }, destination: { code: { iata: '' } } } };
     expect(boardRowLeg(noRoute, { hub: 'ORD', dir: 'departures' })).toBeNull();
     expect(flightLegPath('UA564', null)).toBe('/flight/UA564');
+  });
+});
+
+describe('the page a flight alert opens (a watch, as the alerts cron stores it)', () => {
+  const watch = (extra = {}) => ({ flight: 'UA1', legDep: '2026-10-03T18:00:00.000Z', legOrigin: 'ORD', legDest: 'SFO', ...extra });
+
+  it('opens the watched leg\'s flight page', () => {
+    expect(watchedLegHref(watch())).toBe('/flight/UA1?from=ORD&to=SFO&date=2026-10-03');
+  });
+
+  it('dates the leg on the origin\'s clock, not UTC and not the stored legDate', () => {
+    // 6:30 PM in San Francisco on Dec 10 is already Dec 11 in UTC.
+    const w = watch({ legDep: '2026-12-11T02:30:00.000Z', legOrigin: 'SFO', legDest: 'EWR', legDate: '2026-12-11' });
+    expect(watchedLegHref(w)).toBe('/flight/UA1?from=SFO&to=EWR&date=2026-12-10');
+  });
+
+  it('opens the flight\'s page when the leg cannot be named: no destination, an unknown zone, not pinned', () => {
+    expect(watchedLegHref(watch({ legDest: undefined }))).toBe('/flight/UA1');
+    expect(watchedLegHref(watch({ legOrigin: 'QQQ' }))).toBe('/flight/UA1');
+    expect(watchedLegHref({ flight: 'UA1' })).toBe('/flight/UA1');
+    expect(watchedLegHref(watch({ legDep: 'not a date' }))).toBe('/flight/UA1');
+  });
+
+  it('uses the canonical number, and is null for a number with no page', () => {
+    expect(watchedLegHref(watch({ flight: 'UA0929' }))).toBe('/flight/UA929?from=ORD&to=SFO&date=2026-10-03');
+    expect(watchedLegHref(watch({ flight: 'DL1' }))).toBeNull();
+    expect(watchedLegHref(null)).toBeNull();
   });
 });
 

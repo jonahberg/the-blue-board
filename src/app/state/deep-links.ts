@@ -80,9 +80,11 @@ function fleetDeepLinksFrom(params: URLSearchParams): FleetDeepLinks {
  * filtering the map to nothing. The Live view seeds its hub filter with this and centres on
  * the hub: a pure read of the address that the owning view does itself.
  */
-export function readLiveHubDeepLink(knownHubs: readonly string[]): string | null {
-  if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
+export function readLiveHubDeepLink(knownHubs: readonly string[], search?: string): string | null {
+  // `search`: the query the dashboard landed on (`arrivalSearch` in the UI store), which the Live
+  // view passes because a tab picked before its file loaded has taken `?hub=` out of the address.
+  if (search === undefined && typeof window === 'undefined') return null;
+  const params = new URLSearchParams(search ?? window.location.search);
   const hub = params.get('hub')?.trim().toUpperCase();
   if (!hub || !knownHubs.includes(hub)) return null;
   const tab = resolveTabParam(params.get('tab'));
@@ -228,6 +230,8 @@ export function useDeepLinks(deps: DeepLinkDeps) {
     const aircraft = params.get('aircraft');
     if (aircraft) depsRef.current.openAircraft(aircraft.toUpperCase());
 
+    // It stays in the address until the visitor closes the dialog (WaitlistDialog.tsx), so a reload
+    // before then (the dialog's file failed to load, say) still opens it.
     if (params.get('waitlist') === '1') depsRef.current.setWaitlistOpen(true);
 
     // ?watch=UA929 — last, so it decides the tab. The parameters leave the address bar either
@@ -272,6 +276,8 @@ export function useDeepLinks(deps: DeepLinkDeps) {
         f.reg.toUpperCase() === ident
       );
     });
+    // The link stays in the address until the visitor closes what it opens: the flight sheet
+    // (FlightSheet.tsx) or the lookup (Fr24LookupDialog.tsx) each take `?flight=` and `?q=` out.
     if (match) depsRef.current.select({ kind: 'flight', flight: match });
     // Not airborne. Say so rather than opening a lookup that cannot answer yet.
     else if (FR24_LOOKUP_AVAILABLE) depsRef.current.openFr24(ident);

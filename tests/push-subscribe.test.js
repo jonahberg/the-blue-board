@@ -40,9 +40,14 @@ function makeRes() {
   return res;
 }
 
+// Keys as a browser's PushSubscription.toJSON() gives them (base64url, no padding): p256dh an
+// uncompressed P-256 public key (65 bytes, 0x04 first), auth a 16-byte secret.
 const VALID_SUB = {
   endpoint: 'https://fcm.googleapis.com/fcm/send/abc123',
-  keys: { p256dh: 'p256dh-key', auth: 'auth-key' },
+  keys: {
+    p256dh: 'BMWcF7k1arE71wezaMtqjheBnFOxQ_YiCDyt9CqZRUFH16079LpZceZAugI4hCnUg3obKMyDKR3GshIlBecZL44',
+    auth: 'GprpD0yhqVknedteClnKOA',
+  },
 };
 
 function setVapid() {
@@ -133,6 +138,23 @@ describe('push-subscribe API', () => {
     expect(ua5.date).toBeUndefined();
   });
 
+  it('POST drops flight numbers that cannot exist (UA1 to UA9999 only)', async () => {
+    const res = makeRes();
+    await handler(makeReq({
+      body: { subscription: VALID_SUB, watches: [{ flight: 'UA0000' }, { flight: 'UA0' }, { flight: '0' }, { flight: 'UA1' }, { flight: 'UA9999' }] },
+    }), res);
+    expect(res._status).toBe(200);
+    const [row] = mockUpsert.mock.calls[0];
+    expect(row.watches.map((w) => w.flight)).toEqual(['UA1', 'UA9999']);
+  });
+
+  it('POST reads a leading zero as the same flight (UA0929 is UA929), so a list saved that way keeps working', async () => {
+    const res = makeRes();
+    await handler(makeReq({ body: { subscription: VALID_SUB, watches: [{ flight: 'UA0929' }, { flight: '0012' }, { flight: 'UAL0007' }] } }), res);
+    const [row] = mockUpsert.mock.calls[0];
+    expect(row.watches.map((w) => w.flight)).toEqual(['UA929', 'UA12', 'UA7']);
+  });
+
   it('POST rejects an invalid (non-https) endpoint', async () => {
     const res = makeRes();
     await handler(makeReq({
@@ -184,6 +206,32 @@ describe('push-subscribe API', () => {
       expect(res._status).toBe(200);
       expect(deleteEq).toHaveBeenCalledWith('endpoint', endpoint);
       expect(mockUpsert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('subscription key input checks', () => {
+    const subscribeWith = (keys, watches = [{ flight: 'UA1' }]) =>
+      makeReq({ body: { subscription: { endpoint: VALID_SUB.endpoint, keys }, watches } });
+
+    it.each([
+      ['p256dh that is not base64', { p256dh: 'p256dh-key', auth: VALID_SUB.keys.auth }],
+      ['p256dh of the wrong length', { p256dh: VALID_SUB.keys.p256dh.slice(0, 80), auth: VALID_SUB.keys.auth }],
+      ['p256dh that is not an uncompressed key', { p256dh: `A${VALID_SUB.keys.p256dh.slice(1)}`, auth: VALID_SUB.keys.auth }],
+      ['auth under 16 bytes', { p256dh: VALID_SUB.keys.p256dh, auth: VALID_SUB.keys.auth.slice(0, 18) }],
+    ])('refuses %s (400, no write)', async (_name, keys) => {
+      const res = makeRes();
+      await handler(subscribeWith(keys), res);
+      expect(res._status).toBe(400);
+      expect(res._json.error).toBe('Invalid subscription keys');
+      expect(mockUpsert).not.toHaveBeenCalled();
+    });
+
+    it('still removes the row for an empty list, which stores nothing', async () => {
+      const res = makeRes();
+      await handler(subscribeWith({ p256dh: 'p256dh-key', auth: 'auth-key' }, []), res);
+      expect(res._status).toBe(200);
+      expect(res._json.removed).toBe(true);
+      expect(deleteEq).toHaveBeenCalledWith('endpoint', VALID_SUB.endpoint);
     });
   });
 

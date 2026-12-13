@@ -32,7 +32,7 @@
  */
 
 import { Eye, RotateCw, Share2, Star, Zap } from 'lucide-react';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -203,6 +203,29 @@ export default function AircraftDetailDialog() {
     const result = await shareUrl(url.toString());
     announce(result === 'copied' ? `Link to ${reg} copied` : `Link to ${reg} ready to copy`);
   }, [reg, announce]);
+
+  // `?aircraft=` (a shared link, or what Share wrote) names the dialog while it shows. Once it closes,
+  // by any route (close, "View on map", a followed link), the parameter leaves the address (the rest
+  // stays), so a reload or a copied link does not reopen it. Only after it was open: never on mount,
+  // where it would remove a link that is about to open the dialog. Keyed on the store's value, not
+  // `open`, which the onboarding dialog can hide for a while.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (aircraftReg) {
+      wasOpen.current = true;
+      return;
+    }
+    if (!wasOpen.current || typeof window === 'undefined') return;
+    wasOpen.current = false;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('aircraft')) return;
+    url.searchParams.delete('aircraft');
+    try {
+      window.history.replaceState(null, '', url);
+    } catch {
+      // A browser that refuses the history call (Safari past its rate limit) keeps the old address.
+    }
+  }, [aircraftReg]);
 
   const onClose = useCallback(() => openAircraft(null), [openAircraft]);
 

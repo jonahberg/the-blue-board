@@ -12,11 +12,12 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildBriefFacts, computeTone, impairedHubs, materialKey } from '../src/lib/brief-facts.js';
-import { buildBriefUserMessage } from '../src/lib/brief-prompt.js';
+import { BRIEF_SYSTEM_PROMPT, buildBriefUserMessage } from '../src/lib/brief-prompt.js';
 import { buildTemplateBrief, templateHeadline } from '../src/lib/brief-template.js';
 import { impairedHubLeadReason, verifyBrief } from '../src/lib/brief-verify.js';
 import { buildFaaIndex } from '../src/lib/faa-context.js';
-import { HUB_ORDER, networkInputs, networkLabel } from '../src/lib/hub-health.js';
+import { HUB_ORDER, boardDayOffsetAt, networkInputs, networkLabel } from '../src/lib/hub-health.js';
+import { HUB_DISPLAY_NAMES } from '../src/lib/brief-claims.js';
 import { networkChipRepeatsBrief } from '../src/lib/network-chip.js';
 import {
   HUB_IMPAIRING_FAA_DELAY_MIN, NETWORK_WATCH_INDEX_WITH_ONE_HUB, deriveOpsHealth, faaItemImpairsHub, hubImpairments,
@@ -405,16 +406,39 @@ describe('review scenarios: one level on both sides, words that match the items'
     expect(w.template.items.slice(0, 2).map((i) => i.fact_ids[0])).toEqual(['faa.active.EWR.dep', 'net.index']);
   });
 
-  it('a whole bad yesterday does not make tonight "Some Delays" through the average (review item 3); under 50% still disrupts', () => {
+  it('a whole bad yesterday does not make tonight "Some Delays" through the average (review item 3), nor "Disrupted" under 50%', () => {
     const night = '2026-11-11T08:00:00Z'; // 3 AM ET: every US board is yesterday's
     const bad = { ORD: 60, DEN: 66, IAH: 68, EWR: 62, SFO: 65, IAD: 70, LAX: 69 };
     const r = both(at({ nowIso: night, otp: bad }));
     agree(r, 'calm', []);
     expect(r.side.status.todayAvg).toBeNull();
     expect(r.side.status.avg).toBe(66);
+    // Until Dec 2026 a finished day under 50% made the night "Disrupted" in the present tense.
     const worse = both(at({ nowIso: night, otp: { ...bad, ORD: 48 } }));
-    expect(worse.tone).toBe('disrupted');
-    expect(worse.side.chip.level).toBe('significant');
+    agree(worse, 'calm', []);
+    expect(worse.side.ops).toEqual({ level: 'normal', text: '' });
+    expect(worse.template.headline).toBe('Several United hubs ran behind yesterday.');
+    const ord = worse.facts.find((f) => f.id === 'otp.ORD');
+    expect(ord.statement).toMatch(/48% of departures yesterday/);
+    expect(ord.toneFloor).toBe('calm');
+    expect(worse.template.traveler_note).toBeNull();
+  });
+
+  it('Newark’s finished day at 45% read at 2:30 AM ET: calm, Smooth Ops, and said as yesterday’s', () => {
+    const r = both(at({ nowIso: '2026-11-11T07:30:00Z', otp: { EWR: 45 } }));
+    agree(r, 'calm', []);
+    expect(r.side.chip.label).toBe('Smooth Ops');
+    expect(r.side.ops).toEqual({ level: 'normal', text: '' });
+    expect(r.template.headline).toBe("Newark ran behind yesterday; today's figures are not in yet.");
+    expect(r.template.items.some((i) => i.fact_ids.includes('otp.EWR') && /yesterday/.test(i.text))).toBe(true);
+  });
+
+  it('a hub under 50% on yesterday’s board ranks with yesterday’s other soft readings, below today’s FAA delays', () => {
+    const r = both(at({ nowIso: '2026-11-11T11:10:00Z', score: 20, otp: { DEN: 66, SFO: 62, LAX: 63, ORD: 48 }, faa: { EWR: [program('departure_delay', { minDelay: 46, maxDelay: 60 })] } }));
+    agree(r, 'calm', ['EWR']);
+    expect(r.template.headline).toBe('FAA delays are slowing Newark.');
+    expect(r.template.items[0].fact_ids).toEqual(['faa.active.EWR.dep']);
+    expect(r.facts.find((f) => f.id === 'otp.ORD').severity).toBe(r.facts.find((f) => f.id === 'otp.DEN').severity);
   });
 
   it('a thin hub under 50% no longer reads "Disrupted" on the chip: the brief never counted it either', () => {
@@ -426,5 +450,108 @@ describe('review scenarios: one level on both sides, words that match the items'
     const key = (otp) => factsOf(scenario({ otp: { EWR: otp } })).find((f) => f.id === 'net.status').material;
     expect(key(68)).toBe('status:normal:EWR');
     expect(key(72)).toBe('status:normal');
+  });
+});
+
+// Dec 2026 review: at 2:30 AM ET the facts the model reads said "One of the seven United hubs
+// reporting is under 70% on time: Newark (45%)." and "Newark (EWR) is lowest at 45% on time." about
+// Newark's finished day; fed through the checker, a model's "Delays are heavy at Newark." stood under
+// a calm tone. Every on-time figure from yesterday's board is now said as yesterday's, in the past
+// tense; figures from today's boards keep their words.
+describe('a reading from yesterday’s board is said as yesterday’s in every fact the model reads', () => {
+  const NIGHT = '2026-11-11T07:30:00Z'; // 2:30 AM ET: the eastern and central boards are yesterday's, the Pacific ones today's
+  const PRESENT = /\b(?:is|are)\s+(?:under|lowest|the lowest|at \d+%)|so far today/;
+
+  /** The model's own input: the facts as buildBriefUserMessage hands them over. */
+  const modelFacts = (p) => {
+    const message = buildBriefUserMessage(factsOf(p), Date.parse(p.nowIso));
+    return JSON.parse(message.slice(message.indexOf('FACTS:') + 'FACTS:'.length));
+  };
+  /** Each clause of every fact that names a hub whose board is yesterday's. */
+  const clausesAboutYesterday = (p) => {
+    const nowMs = Date.parse(p.nowIso);
+    const names = Object.entries(p.sources.irops.hubMetrics)
+      .filter(([hub, m]) => boardDayOffsetAt(m, hub, nowMs) === -1)
+      .map(([hub]) => HUB_DISPLAY_NAMES[hub]);
+    return modelFacts(p).flatMap((f) => f.statement.split(/[.;](?:\s+|$)|,\s+and\s+/))
+      .filter((clause) => names.some((name) => clause.includes(name)));
+  };
+  const statementOf = (p, id) => modelFacts(p).find((f) => f.id === id)?.statement;
+
+  const CASES_AT_NIGHT = {
+    'Newark at 45% alone': { otp: { EWR: 45 } },
+    'Newark at 75%, the lowest, nothing soft': { otp: { EWR: 75 } },
+    'Newark at 45% yesterday beside San Francisco at 65% today': { otp: { EWR: 45, SFO: 65 } },
+    'Newark at 80% trailing healthy hubs': { otp: { EWR: 80, ORD: 92, DEN: 93, IAH: 94, SFO: 95, IAD: 92, LAX: 96 } },
+  };
+  for (const [what, input] of Object.entries(CASES_AT_NIGHT)) {
+    it(`${what}: no clause about a hub on yesterday's board is in the present tense`, () => {
+      const clauses = clausesAboutYesterday(scenario({ nowIso: NIGHT, ...input }));
+      expect(clauses.length).toBeGreaterThan(0);
+      for (const clause of clauses) {
+        expect(clause, clause).toMatch(/yesterday/);
+        expect(clause, clause).not.toMatch(PRESENT);
+      }
+    });
+  }
+
+  it('the words, case by case; a figure from today’s board keeps its own', () => {
+    const at = (otp) => scenario({ nowIso: NIGHT, otp });
+    expect(statementOf(at({ EWR: 45 }), 'otp.soft')).toBe('One of the seven United hubs reporting was under 70% on time yesterday: Newark (45%).');
+    expect(statementOf(at({ EWR: 45 }), 'otp.min')).toBe('Of the seven United hubs reporting, Newark (EWR) had the lowest figure: 45% on time yesterday.');
+    expect(statementOf(at({ EWR: 75 }), 'otp.floor')).toBe("The latest figures of all seven United hubs reporting, some of them yesterday's, are 75% on time or better; Newark, yesterday, was the lowest.");
+    expect(statementOf(at({ EWR: 45, SFO: 65 }), 'otp.soft')).toBe('Of the seven United hubs reporting, San Francisco (65%) is under 70% on time so far today, and Newark (45%) was yesterday.');
+    const trailing = at({ EWR: 80, ORD: 92, DEN: 93, IAH: 94, SFO: 95, IAD: 92, LAX: 96 });
+    expect(statementOf(trailing, 'otp.EWR')).toBe("Newark (EWR) was at 80% on time yesterday (250 departed), behind the other hubs, whose latest figures, some of them yesterday's, are 92% or better.");
+    expect(statementOf(trailing, 'otp.floor')).toBe("The latest figures of the other six United hubs reporting, some of them yesterday's, are 92% on time or better.");
+    // San Francisco's own figures are today's: their words are as before.
+    const sfo = at({ SFO: 75 });
+    expect(statementOf(sfo, 'otp.min')).toBe('Of the seven United hubs reporting, San Francisco (SFO) is lowest at 75% on time.');
+    expect(statementOf(sfo, 'otp.floor')).toBe("The latest figures of all seven United hubs reporting, some of them yesterday's, are 75% on time or better; San Francisco is the lowest.");
+    expect(statementOf(at({ SFO: 80, ORD: 92, DEN: 93, IAH: 94, EWR: 95, IAD: 92, LAX: 96 }), 'otp.SFO'))
+      .toMatch(/^San Francisco \(SFO\) is at 80% on time so far today \(150 departed\), behind the other hubs, /);
+  });
+
+  // The template's headline said "Newark trails the other hubs, which are running normally." about a
+  // figure from yesterday's board. It now says it in the facts' words: past tense with "yesterday" for
+  // a figure from yesterday's board, the others' "latest figures" when they span both days, and today's
+  // words unchanged for a figure from today's board.
+  it('the template headline says a trailing figure from yesterday’s board as yesterday’s', () => {
+    const healthy = { ORD: 92, DEN: 93, IAH: 94, SFO: 95, IAD: 92, LAX: 96 };
+    const headline = (nowIso, otp) => {
+      const facts = factsOf(scenario({ nowIso, otp }));
+      const template = buildTemplateBrief(facts);
+      const check = verifyBrief({ headline: template.headline, tone: template.tone, items: template.items, traveler_note: template.traveler_note }, facts);
+      expect(computeTone(facts)).toBe('calm');
+      expect(check.report.headline.status).toBe('kept');
+      expect(check.report.dropped).toEqual([]);
+      expect(template.headline.split(/\s+/).length).toBeLessThanOrEqual(12);
+      return template.headline;
+    };
+    // 2:30 AM ET: Newark's board is yesterday's, the others' boards span both days.
+    expect(headline(NIGHT, { ...healthy, EWR: 80 })).toBe('Yesterday Newark trailed the other hubs; their latest figures are normal.');
+    expect(headline(NIGHT, { EWR: 75 })).toBe('Yesterday Newark trailed the other hubs; their latest figures are normal.');
+    // 1 AM PT: every board is yesterday's.
+    expect(headline('2026-11-11T09:00:00Z', { ...healthy, EWR: 80 })).toBe('Yesterday Newark trailed the other hubs, which ran normally.');
+    // 5:30 AM PT: San Francisco's and Los Angeles' boards are still yesterday's, every other one today's.
+    expect(headline('2026-11-11T13:30:00Z', { ...healthy, SFO: 80 })).toBe('Yesterday San Francisco trailed the other hubs; their latest figures are normal.');
+    // The others all on today's board (no hub's clock allows it alone, so the fact is written out).
+    const trailing = { id: 'otp.SFO', kind: 'otp', hub: 'SFO', statement: '', values: ['80%', 'SFO', 'San Francisco'], severity: 15, toneFloor: 'calm', material: null, outlier: true, yesterday: true, othersDay: 'today' };
+    expect(templateHeadline([trailing], 'calm').headline).toBe('Yesterday San Francisco trailed the other hubs, which are running normally.');
+    // With another hub to name, "is running behind the other hubs" in the same way.
+    const facts = [
+      { id: 'otp.min', kind: 'otp', hub: 'EWR', statement: '', values: ['75%', 'EWR', 'Newark'], severity: 6, toneFloor: 'calm', material: 'min:EWR:75' },
+      { id: 'otp.EWR', kind: 'otp', hub: 'EWR', statement: '', values: ['75%', 'EWR', 'Newark'], severity: 20, toneFloor: 'calm', material: 'otp:75', yesterday: true, othersDay: 'mixed' },
+      { id: 'wx.ORD', kind: 'weather', hub: 'ORD', statement: '', values: ['ORD'], severity: 35, toneFloor: 'calm', material: 'wx:warning:' },
+    ];
+    expect(templateHeadline(facts, 'calm').headline).toBe('Yesterday Newark ran behind the other hubs.');
+    expect(templateHeadline(facts.map((f) => ({ ...f, yesterday: undefined })), 'calm').headline).toBe('Newark is running behind the other hubs.');
+    // A figure from today's board keeps today's words, whatever day the others are on.
+    expect(headline(NIGHT, { ...healthy, SFO: 80, EWR: 95 })).toBe('San Francisco trails the other hubs, which are running normally.');
+    expect(headline('2026-11-11T20:00:00Z', { ...healthy, EWR: 80 })).toBe('Newark trails the other hubs, which are running normally.');
+  });
+
+  it('the prompt says the under-50% rule is about today’s board, and yesterday’s is past', () => {
+    expect(BRIEF_SYSTEM_PROMPT).toContain("a hub under 50% on time on today's board (a reading from yesterday's board is past, never the present state)");
   });
 });

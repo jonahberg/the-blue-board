@@ -100,6 +100,27 @@ describe('support click tracking', () => {
     expect(send).toHaveBeenNthCalledWith(1, SUPPORT_CLICK_EVENT, { from: 'landed-toast' });
     expect(send).toHaveBeenNthCalledWith(2, SUPPORT_CLICK_EVENT, { from: 'about-membership' });
   });
+
+  it('counts a middle-click on a support link (a new tab), never a right-click (a menu)', () => {
+    // A document of its own: the install above marked the shared one, so a second install on it
+    // would be a no-op and this test would see nothing for the wrong reason.
+    const doc = document.implementation.createHTMLDocument('support');
+    doc.body.innerHTML = `<a id="donate" href="${supportUrl('footer')}" data-support="footer"><span id="inner">Donate</span></a>`;
+    const send = vi.fn();
+    installSupportClickTracking(doc, send);
+    const inner = doc.getElementById('inner');
+
+    inner.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 2 }));
+    expect(send).not.toHaveBeenCalled();
+
+    inner.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenLastCalledWith(SUPPORT_CLICK_EVENT, { from: 'footer' });
+
+    // A left click counts as before.
+    inner.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    expect(send).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('trackSupportOpen — opening the phone\'s "Cover a day" sheet (Nov 22 2026)', () => {

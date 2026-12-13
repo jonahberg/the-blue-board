@@ -302,6 +302,17 @@ describe('buildBriefFacts: the catalogue', () => {
     expect(mist.facts.every((f) => !/weather that can slow|rates the effect/.test(f.statement))).toBe(true);
   });
 
+  it('reads visibility in metres at Tokyo Narita: fog with no low cloud is very low visibility', () => {
+    const fx = fixture('overnight-low-traffic');
+    const at = (raw) => build(fx, { metar: fx.sources.metar.map((m) => (m.icaoId === 'RJAA' ? { ...m, rawOb: raw } : m)) });
+    // Until Dec 2026 the 400 m went unread: "fog, which can cause minor delays".
+    expect(byId(at('METAR RJAA 110830Z 00000KT 0400 FG 06/06 Q1024').facts)['wx.NRT'].statement)
+      .toBe('Tokyo Narita (NRT) weather: very low visibility and fog, enough to slow arrivals and departures significantly.');
+    expect(byId(at('METAR RJAA 110830Z 33003KT 2400 BR FEW030 06/04 Q1024').facts)['wx.NRT'].statement)
+      .toBe('Tokyo Narita (NRT) weather: low visibility, enough to slow arrivals and departures.');
+    expect(byId(at('METAR RJAA 110830Z 33003KT 9999 FEW030 06/04 Q1024 NOSIG').facts)['wx.NRT']).toBeUndefined();
+  });
+
   it('compares the airborne count with the median for this time of day', () => {
     const storm = byId(build(fixture('storm-day')).facts)['air.normal'];
     expect(storm.statement).toBe('The 702 United flights in the air are 11% fewer than usual for this time of day: over the past 7 days, the median at this hour was 790.');
@@ -390,6 +401,35 @@ describe('materialKey (change detection)', () => {
     const fact = (id, material) => ({ id, material });
     expect(materialKey([fact('otp.SFO', null), fact('net.status', 'status:minor')])).toBe(materialKey([fact('net.status', 'status:minor')]));
     expect(materialKey([fact('x', '')])).not.toBe(materialKey([]));
+  });
+
+  // Dec 2026: Newark's ground stop listed until 8:30 PM ET. Once that time passed the fact's text lost
+  // "until 8:30 PM ET" but the key did not move, so the cron kept the old brief, still saying it, for
+  // up to an hour under "Facts unchanged".
+  it('moves once when a program’s listed end time passes, and holds still before and after', () => {
+    const fx = fixture('hub-ground-stop');
+    const base = Date.parse(fx.nowIso);
+    const end = Date.parse('2026-07-15T00:30:00Z'); // the EWR ground stop's endTime, 8:30 PM ET
+    // The same payload re-read at each run: boards, as-of times and observations move with the clock.
+    const run = (minutes) => {
+      const nowMs = end + minutes * 60_000;
+      const shiftS = Math.round((nowMs - base) / 1000);
+      const s = structuredClone(fx.sources);
+      for (const m of Object.values(s.irops.hubMetrics)) m.generatedAt += shiftS;
+      for (const k of Object.keys(s.asOf)) s.asOf[k] += nowMs - base;
+      for (const r of s.metar || []) if (r.obsTime) r.obsTime += shiftS;
+      const { facts } = buildBriefFacts(s, { nowMs });
+      return { key: materialKey(facts), gs: facts.find((f) => f.id === 'faa.active.EWR.gs') };
+    };
+    const [m10, m1, p5, p20, p45] = [-10, -1, 5, 20, 45].map(run);
+    expect(m10.gs.statement).toMatch(/until 8:30 PM ET/);
+    expect(p5.gs.statement).not.toMatch(/until/);
+    expect(m1.key).toBe(m10.key);
+    expect(p5.key).not.toBe(m1.key);
+    expect(p20.key).toBe(p5.key);
+    expect(p45.key).toBe(p5.key);
+    // Only the true/false "end passed" joins the key: no clock value, so it is still stable run to run.
+    expect(p5.gs.material).toBe(`${m1.gs.material}:ended`);
   });
 
   // The ten briefs of Nov 11 2026 were all rewritten for noise. Each case below is one of the
