@@ -17,9 +17,12 @@ import { legQuery } from './flight-leg.js';
 import { SITE_URL } from './site.js';
 
 /**
- * Head copy for one flight page. Built from the ident alone, on purpose: the HTML function never
- * waits on a database, so a page always renders, and the live status reaches a link preview
- * through the card image (/flight/:ident/card.png), which is built from the data.
+ * Head copy for one flight page. Built from the ident alone, on purpose: the head never depends on
+ * the data, so a page always renders, and the live status reaches a link preview through the card
+ * image (/flight/:ident/card.png), which is built from the data. (The HTML function asks the
+ * archive three things, whether the number has any row at all, whether the archive is still being
+ * written and whether it covers the page's window, and only to choose the robots value:
+ * src/lib/flight-known.js.)
  *
  * @param {string} ident  canonical, e.g. "UA929".
  * @param {{from: string, to: string, date: string} | null} [leg]  the leg the address names: its
@@ -122,6 +125,8 @@ export function renderFlightShell(html, ident, leg = null) {
 /**
  * The shell for an address that is not a flight number (/flight/hello): the lookup page, kept out
  * of search. Only the robots value changes; the page script reads the path and says what is wrong.
+ * api/flight-page.ts also passes a rendered flight page through it for a number the archive has no
+ * row of: the same page, `noindex`.
  *
  * @param {string} html
  * @returns {string}
