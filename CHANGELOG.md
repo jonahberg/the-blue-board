@@ -4,6 +4,15 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.6] - 2026-12-12
+
+**The "Cover a day" amounts no longer move after they appear, so a tap lands on the amount it was aimed at.**
+
+### Fixed
+- **The amounts in the phone's "Cover a day" sheet and the desktop panel hold their place.** A moment after the sheet opened, the line about today arrived and pushed every amount up by a row; a tap in that moment could land on a different amount. The sheet now reserves that row from the first frame, and the $17 button holds the width of its longest label, so nothing shifts when the status arrives. Measured at phone widths upright and sideways, at 150% text size and on the desktop panel: no movement in any state.
+
+Known limits: on the desktop panel a supporter's name of about 29 characters or more still wraps the line about today and moves the amounts down one line, as before. The $17 button is a little wider than it was while the status loads.
+
 ## [1.38.5] - 2026-12-12
 
 **A flight page for a number the site has no record of asks search engines not to index it.**
