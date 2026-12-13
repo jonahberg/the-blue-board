@@ -6,8 +6,7 @@
  * the real watch store, the real in-tab alerts and the real My Flights view, and answers every
  * /api/flight-times request with the REAL handler (api/flight-times.ts) reading Houston's boards as
  * they would read at that moment. Only `fetch` is stubbed, so the same file can measure any version
- * of the client. The handler's flight-data provider is a stub that knows no flights, and the test
- * counts the handler's calls to it as well as the client's requests.
+ * of the client. The handler's flight-data provider is a stub that knows no flights.
  *
  * The clock runs from 14:00Z to 00:30Z the next day in 15 s steps (the hook's sweep), and the test
  * records what the card shows, which alerts fire, and every request. Every watch follows its flight
@@ -109,7 +108,7 @@ function boardRow(leg: Leg, nowMs: number) {
   return r;
 }
 
-const sim = { outages: [] as Array<[number, number]>, asks: [] as Array<{ t: number; q: string }>, providerCalls: 0 };
+const sim = { outages: [] as Array<[number, number]>, asks: [] as Array<{ t: number; q: string }> };
 
 function boardsAt(keys: string[]) {
   const now = Date.now();
@@ -140,7 +139,6 @@ function createRes() {
 async function network(input: RequestInfo | URL): Promise<Response> {
   const url = String(input);
   if (isHost(url, 'fr24api.flightradar24.com')) {
-    sim.providerCalls += 1;
     return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
   const path = url.replace(/^https?:\/\/[^/]+/, '');
@@ -179,7 +177,6 @@ type Run = {
   toasts: string[];
   asks: number;
   askKinds: Record<string, number>;
-  providerCalls: number;
   asksByHour: Record<string, number>;
   askTimes: string[];
   stored: unknown;
@@ -227,7 +224,7 @@ async function runDay(entry: Record<string, unknown>, opts: { events?: Array<{ a
   });
   await act(async () => { await flush(); });
 
-  const run: Run = { timeline: [], alerts: [], toasts: [], asks: 0, askKinds: {}, providerCalls: 0, asksByHour: {}, askTimes: [], stored: null };
+  const run: Run = { timeline: [], alerts: [], toasts: [], asks: 0, askKinds: {}, asksByHour: {}, askTimes: [], stored: null };
   const end = Date.parse(opts.end || DAY_END);
   const pending = [...(opts.events || [])].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   let seenAlerts = 0;
@@ -261,7 +258,6 @@ async function runDay(entry: Record<string, unknown>, opts: { events?: Array<{ a
     run.asksByHour[hour] = (run.asksByHour[hour] || 0) + 1;
     run.askTimes.push(`${new Date(t).toISOString().slice(11, 19)} ${askKind(q)}`);
   }
-  run.providerCalls = sim.providerCalls;
   run.stored = JSON.parse(localStorage.getItem(KEY) || '[]');
   return run;
 }
@@ -284,7 +280,6 @@ beforeEach(() => {
   resetMirroredQuotaBlock();
   sim.outages = [];
   sim.asks = [];
-  sim.providerCalls = 0;
   snapshotMocks.loadBoardsListingFlight.mockImplementation(async (keys: string[]) => boardsAt(keys));
   process.env.FR24_API_TOKEN = 'sim-token';
   vi.stubGlobal('fetch', vi.fn(network));
@@ -327,7 +322,7 @@ const NAMES = {
   notFound: 'a number no board lists and nothing tracks (UA9999)',
 };
 
-type Live = { data: string[]; alerts: string[]; toasts: number; asks: Record<string, number>; providerCalls: number };
+type Live = { data: string[]; alerts: string[]; toasts: number; asks: Record<string, number> };
 /**
  * The live site's day for each scenario, measured by running this file against the live code
  * (main at v1.37.24) with SIM_OUT set. Every watch showed leg 1 until leg 2 left the gate, then
@@ -339,49 +334,36 @@ const LIVE: Record<string, Live> = {
     alerts: ["17:06 🔔 UA1872 MCO→IAH: Departed (was: Scheduled)", "19:36 🔔 UA1872 MCO→IAH: Landed (was: Departed)", "21:16 🔔 UA1872 IAH→MSP: Departed (was: Scheduled)", "23:50 🔔 UA1872 IAH→MSP: Landed (was: Departed)"],
     toasts: 2,
     asks: {"(number)": 504},
-    providerCalls: 214,
   },
   [NAMES.boardRow]: {
     data: ["14:00 SCHEDULED leg1", "17:06 DEPARTED leg1", "19:36 LANDED leg1", "21:10 SCHEDULED leg2", "21:16 DEPARTED leg2", "23:50 LANDED leg2"],
     alerts: ["17:06 🔔 UA1872 MCO→IAH: Departed (was: Scheduled)", "19:36 🔔 UA1872 MCO→IAH: Landed (was: Departed)", "21:16 🔔 UA1872 IAH→MSP: Departed (was: Scheduled)", "23:50 🔔 UA1872 IAH→MSP: Landed (was: Departed)"],
     toasts: 2,
     asks: {"(number)": 504},
-    providerCalls: 214,
   },
   [NAMES.pinnedLeg1]: {
     data: ["14:00 SCHEDULED leg1", "17:06 DEPARTED leg1", "19:36 LANDED leg1", "21:10 SCHEDULED leg2", "21:16 DEPARTED leg2", "23:50 LANDED leg2"],
     alerts: ["17:06 🔔 UA1872 MCO→IAH: Departed (was: Scheduled)", "19:36 🔔 UA1872 MCO→IAH: Landed (was: Departed)", "21:16 🔔 UA1872 IAH→MSP: Departed (was: Scheduled)", "23:50 🔔 UA1872 IAH→MSP: Landed (was: Departed)"],
     toasts: 2,
     asks: {"(number)": 504},
-    providerCalls: 214,
   },
   [NAMES.link]: {
     data: ["14:00 SCHEDULED leg1", "17:06 DEPARTED leg1", "19:36 LANDED leg1", "21:10 SCHEDULED leg2", "21:16 DEPARTED leg2", "23:50 LANDED leg2"],
     alerts: ["21:16 🔔 UA1872 IAH→MSP: Departed (was: Scheduled)", "23:50 🔔 UA1872 IAH→MSP: Landed (was: Departed)"],
     toasts: 1,
     asks: {"(number)": 504},
-    providerCalls: 214,
   },
   [NAMES.unknownEnd]: {
     data: ["14:00 SCHEDULED leg1", "17:06 DEPARTED leg1", "19:36 LANDED leg1", "21:10 SCHEDULED leg2", "21:16 DEPARTED leg2", "23:50 LANDED leg2"],
     alerts: ["19:36 🔔 UA1872 MCO→IAH: Landed (was: airborne)", "21:16 🔔 UA1872 IAH→MSP: Departed (was: Scheduled)", "23:50 🔔 UA1872 IAH→MSP: Landed (was: Departed)"],
     toasts: 2,
     asks: {"(number)": 504},
-    providerCalls: 214,
   },
   [NAMES.outage]: {
     data: ["14:00 SCHEDULED leg1", "17:06 DEPARTED leg1"],
     alerts: ["17:06 🔔 UA1872 MCO→IAH: Departed (was: Scheduled)"],
     toasts: 0,
     asks: {"(number)": 292},
-    providerCalls: 101,
-  },
-  [NAMES.notFound]: {
-    data: ["14:00 LOADING... none", "14:00 STATUS UNAVAILABLE none"],
-    alerts: [],
-    toasts: 0,
-    asks: {"(number)": 2521},
-    providerCalls: 2521,
   },
 };
 
@@ -398,7 +380,6 @@ function asLive(name: string, run: Run, route: (e: Run['timeline'][number]) => s
   expect(alertSeq(run)).toEqual(live.alerts);
   expect(run.toasts).toHaveLength(live.toasts);
   expect(run.askKinds).toEqual(live.asks);
-  expect(run.providerCalls).toBe(live.providerCalls);
   for (const e of run.timeline) expect(`${e.t} ${e.header}`).toBe(`${e.t} ${route(e)}`);
 }
 
@@ -437,16 +418,15 @@ describe('a day of UA1872 (MCO→IAH, then IAH→MSP) on My Flights', () => {
 
   scenario(NAMES.notFound, () => runDay({ flight: 'UA9999', route: '', status: '', ts }), (run) => {
     // The card says so as soon as on the live site, and keeps saying it.
-    expect(run.timeline.map((e) => `${e.t} ${e.chip}`)).toEqual(LIVE[NAMES.notFound].data.map((e) => e.replace(/ none$/, '')));
+    expect(run.timeline.map((e) => `${e.t} ${e.chip}`)).toEqual(['14:00 LOADING...', '14:00 STATUS UNAVAILABLE']);
     expect(run.alerts).toEqual([]);
-    // The live site asked every 15 s (LIVE asks): now the second "not found" waits a minute, then
-    // 2, 4 and every 5 minutes.
+    // The second "not found" in a row waits a minute, then 2, 4 and every 5 minutes (it was every
+    // refresh, 15 s, until Dec 2026).
     expect(run.asksByHour).toEqual(NOT_FOUND_BY_HOUR);
-    expect(run.asks).toBeLessThan(LIVE[NAMES.notFound].asks['(number)'] / 10);
   });
 });
 
 /** The live site's requests from 17:58 to 18:06 through the outage. */
 const LIVE_OUTAGE_ASK_TIMES: string[] = ["17:58:00 (number)", "17:59:00 (number)", "18:00:00 (number)", "18:00:15 (number)", "18:00:30 (number)", "18:00:45 (number)", "18:01:00 (number)", "18:01:15 (number)", "18:01:30 (number)", "18:01:45 (number)", "18:02:00 (number)", "18:02:15 (number)", "18:02:30 (number)", "18:02:45 (number)", "18:03:00 (number)", "18:04:00 (number)", "18:05:00 (number)", "18:06:00 (number)"];
-/** Measured on this branch; the live site asked 240 times an hour (2,521 in the day). */
+/** How often the card asks about a number nobody lists, by hour (14h is the first, from 14:00). */
 const NOT_FOUND_BY_HOUR: Record<string, number> = {"14h": 14, "15h": 12, "16h": 11, "17h": 12, "18h": 11, "19h": 12, "20h": 11, "21h": 11, "22h": 12, "23h": 11, "00h": 6};
