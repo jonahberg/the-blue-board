@@ -86,6 +86,20 @@ describe('privacy page', () => {
     expect(text).toContain("Clearing this site's data in your browser removes all of it");
   });
 
+  // Dec 2026: after the last flight is removed, the browser keeps the record's address until the
+  // request to delete it is settled, and sends it again on later visits (src/lib/push-delete.js).
+  it('says the browser keeps the record\'s address after the last flight is removed, and for how long', async () => {
+    const { OWED_DELETE_MAX_MS } = await import('../src/lib/push-delete.js');
+    expect(OWED_DELETE_MAX_MS).toBe(30 * 24 * 3600e3);
+    expect(text).toContain(
+      'After you remove your last watched flight, it also keeps the address of your flight-alert record until the site confirms it has deleted the record or you watch a flight again; otherwise your browser drops it on your first visit after 30 days.',
+    );
+    expect(text).not.toMatch(/flight-alert record[^.]*days at most/);
+    expect(text).toContain(
+      'sends a request to delete the record; if that request does not get through, your browser sends it again each time you open the site or come back to its tab, for up to 30 days.',
+    );
+  });
+
   it('says when it was last updated, beside when it took effect', () => {
     expect(text).toContain('Effective November 10, 2026');
     expect(text).toContain('Last updated December 12, 2026');
@@ -213,7 +227,7 @@ describe('privacy page: the code it describes', () => {
     // If a key is added, the page's "In your browser" paragraph has to say what it holds.
     expect(Object.values(STORAGE_KEYS).sort()).toEqual([
       'bb-bmac-dismissed', 'bb-bmac-tapped', 'bb-onboarded', 'bb-visited', 'bb_donate_prompt', 'bb_email_prompt',
-      'bb_home_airport', 'bb_onboarding_dismissed', 'bb_push_prompted', 'bb_reg_ledger_v1',
+      'bb_home_airport', 'bb_onboarding_dismissed', 'bb_push_delete_owed', 'bb_push_prompted', 'bb_reg_ledger_v1',
       'bb_sched_preload_ts', 'bb_tips_dismissed', 'bb_waitlist_dismissed', 'bb_waitlist_submitted',
       'bb_watched_flights', 'news_dismissed_slug', 'watchedFlights',
     ]);
