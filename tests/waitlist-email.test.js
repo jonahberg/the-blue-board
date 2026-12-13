@@ -89,6 +89,12 @@ describe('waitlistEmailVerdict: the list\'s limit, or a typing slip', () => {
     }
   });
 
+  it('"unsupported" for a real address typed with a phone\'s curly apostrophe', () => {
+    expect(waitlistEmailVerdict('pat.o’neil@example.com')).toBe('unsupported');
+    // Only in the part before the @: a curly apostrophe in the domain is still a slip.
+    expect(waitlistEmailVerdict('pat@o’neil.example')).toBe('invalid');
+  });
+
   it('"invalid" for an obvious typing slip, which is not the list\'s limit', () => {
     for (const email of [
       'name@example.com,',

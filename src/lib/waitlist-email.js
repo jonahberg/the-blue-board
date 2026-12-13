@@ -34,7 +34,7 @@ export function waitlistCanStore(email) {
  * or numbered ending, a doubled or trailing dot: none of those passes, and those are typing slips.
  */
 const WELL_FORMED_EMAIL =
-  /^[\p{L}\p{M}\p{N}!#$%&'*+\/=?^_`{|}~-]+(?:\.[\p{L}\p{M}\p{N}!#$%&'*+\/=?^_`{|}~-]+)*@(?:[\p{L}\p{M}\p{N}_](?:[\p{L}\p{M}\p{N}_-]*[\p{L}\p{M}\p{N}_])?\.)+(?:\p{L}[\p{L}\p{M}]+|xn--[a-z0-9-]+)$/u;
+  /^[\p{L}\p{M}\p{N}!#$%&'\u2019*+\/=?^_`{|}~-]+(?:\.[\p{L}\p{M}\p{N}!#$%&'\u2019*+\/=?^_`{|}~-]+)*@(?:[\p{L}\p{M}\p{N}_](?:[\p{L}\p{M}\p{N}_-]*[\p{L}\p{M}\p{N}_])?\.)+(?:\p{L}[\p{L}\p{M}]+|xn--[a-z0-9-]+)$/u;
 
 /**
  * What to tell the visitor about an address (as it will be written): `ok` when the list can store
