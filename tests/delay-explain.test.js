@@ -12,10 +12,41 @@ const { mockCreate, MockAnthropic } = vi.hoisted(() => {
 
 vi.mock('@anthropic-ai/sdk', () => ({ default: MockAnthropic }));
 
+// The daily spend ceiling's two database calls are stubbed for the whole file (the real ceiling
+// functions are kept), so no test here can reach a database whatever the environment holds. By
+// default the shared count is "unconfigured", as it is with no Supabase: the handler then counts
+// per instance. waitUntil is stubbed so a test can see the booking handed to it.
+const spendMocks = vi.hoisted(() => ({ read: vi.fn(), record: vi.fn(), waitUntil: vi.fn() }));
+vi.mock('../api/_feature-spend.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getFeatureSpendForDay: spendMocks.read,
+  recordFeatureSpend: spendMocks.record,
+}));
+vi.mock('@vercel/functions', async (importOriginal) => ({ ...(await importOriginal()), waitUntil: spendMocks.waitUntil }));
+
 import handler, { __resetDelayExplainForTests } from '../api/delay-explain.js';
 import { __resetRateLimitersForTests } from '../api/_rate-limit.js';
+import { utcDay } from '../api/_feature-spend.js';
 import { DELAY_EXPLAIN_SYSTEM_PROMPT } from '../src/lib/delay-explain-prompt.js';
-import { DELAY_EXPLAIN_MODEL_ID } from '../src/lib/delay-explain-reply.js';
+import { DELAY_EXPLAIN_MODEL_ID, delayExplainWorstCaseCostUsd } from '../src/lib/delay-explain-reply.js';
+
+/** Re-arm the spend stubs: the shared count unconfigured, the booking a no-op. */
+function armSpendMocks() {
+  spendMocks.read.mockReset();
+  spendMocks.read.mockResolvedValue({ ok: false, reason: 'unconfigured' });
+  spendMocks.record.mockReset();
+  spendMocks.record.mockResolvedValue(null);
+  spendMocks.waitUntil.mockReset();
+}
+
+/** The model settings and credentials every test starts from. */
+function resetEnv() {
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  delete process.env.AI_GATEWAY_API_KEY;
+  delete process.env.AI_GATEWAY_BASE_URL;
+  delete process.env.AI_DAILY_USD_CAP;
+  delete process.env.BRIEF_DAILY_USD_CAP;
+}
 
 function createRes() {
   return {
@@ -49,36 +80,27 @@ describe('delay-explain API', () => {
     // seam existed, any test that tripped the circuit poisoned every later test in the file, which
     // is why the circuit cases had to be declared last and re-import the module to be meaningful.
     __resetDelayExplainForTests();
-    process.env.AI_GATEWAY_API_KEY = 'test-key';
-    delete process.env.AI_GATEWAY_BASE_URL;
+    armSpendMocks();
+    resetEnv();
     MockAnthropic.mockClear();
     mockCreate.mockResolvedValue({
       content: [{ type: 'text', text: 'This flight is delayed due to weather.' }],
     });
   });
 
-  // --- SDK configuration (F114) ---
-  // The SDK sends BOTH x-api-key and Authorization: Bearer unless apiKey is null; the gateway
-  // wants Bearer only. Until this test, only a code comment guarded that.
+  afterEach(resetEnv);
 
-  it('builds the SDK client for the AI Gateway: Bearer-only auth, gateway base URL', async () => {
+  // --- SDK configuration ---
+  // The SDK would also send an Authorization: Bearer header if ANTHROPIC_AUTH_TOKEN were set in the
+  // environment; authToken: null keeps it to the one x-api-key credential.
+
+  it('builds the SDK client for the Claude API: ANTHROPIC_API_KEY only, no Bearer token, default host', async () => {
     const res = createRes();
     await handler(makeReq(), res);
     expect(res.statusCode).toBe(200);
     expect(MockAnthropic).toHaveBeenCalledTimes(1);
-    expect(MockAnthropic).toHaveBeenCalledWith(expect.objectContaining({
-      apiKey: null,
-      authToken: 'test-key',
-      baseURL: 'https://ai-gateway.vercel.sh',
-    }));
-  });
-
-  it('honours AI_GATEWAY_BASE_URL as the override host', async () => {
-    process.env.AI_GATEWAY_BASE_URL = 'https://example.test';
-    const res = createRes();
-    await handler(makeReq(), res);
-    expect(MockAnthropic).toHaveBeenCalledWith(expect.objectContaining({ baseURL: 'https://example.test', apiKey: null }));
-    delete process.env.AI_GATEWAY_BASE_URL;
+    expect(MockAnthropic).toHaveBeenCalledWith({ apiKey: 'test-key', authToken: null });
+    expect(MockAnthropic.mock.calls[0][0]).not.toHaveProperty('baseURL');
   });
 
   // --- Validation ---
@@ -103,12 +125,15 @@ describe('delay-explain API', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  it('returns 503 when AI_GATEWAY_API_KEY is missing', async () => {
-    delete process.env.AI_GATEWAY_API_KEY;
+  it('returns 503 when ANTHROPIC_API_KEY is missing, even with the old gateway key set', async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    process.env.AI_GATEWAY_API_KEY = 'old-gateway-key';
     const res = createRes();
     await handler(makeReq(), res);
     expect(res.statusCode).toBe(503);
     expect(res.body.error).toMatch(/no API key/);
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(spendMocks.read).not.toHaveBeenCalled();
   });
 
   it('returns 400 when flight context is missing', async () => {
@@ -156,6 +181,8 @@ describe('delay-explain API', () => {
       input_tokens: 812,
       output_tokens: 41,
       stop_reason: 'end_turn',
+      // 812 input tokens at $0.10/M plus 41 output tokens at $0.50/M.
+      cost_usd: 0.000102,
     });
     expect(JSON.stringify(logSpy.mock.calls)).not.toContain('delayed due to weather');
   });
@@ -254,10 +281,10 @@ describe('delay-explain API', () => {
     const res = createRes();
     await handler(makeReq({ body: { flight: 'UA1677', route: 'ORD→LGA', riskLabel: 'LOW', riskScore: 9, factors: ['Evening - cascade risk', 'ORD volume baseline'] } }), res);
     const call = mockCreate.mock.calls[0][0];
-    // The model (Claude Haiku 5.5 since Dec 2026, by its gateway catalog id) with thinking off:
+    // The model (Claude Haiku 5.5 since Dec 2026, by its Claude API id) with thinking off:
     // Haiku 5.5 thinks by default and thinking counts against max_tokens, so with it on the cap
     // below could be spent before a word is written.
-    expect(call.model).toBe('anthropic/claude-haiku-5.5');
+    expect(call.model).toBe('claude-haiku-5-5');
     expect(call.thinking).toEqual({ type: 'disabled' });
     expect(call.output_config).toEqual({ effort: 'low' });
     // Haiku 5.5 rejects sampling parameters and a prefilled assistant turn with a 400.
@@ -507,8 +534,9 @@ describe('delay-explain API', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  // Gateway budget/credit failure (402) trips the same circuit breaker as the billing-400 case.
-  it('returns a graceful 200 for a gateway 402 and opens the circuit', async () => {
+  // The Claude API answers a billing problem with 402 billing_error: the same circuit as the
+  // billing-400 case.
+  it('returns a graceful 200 for a billing 402 and opens the circuit', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockCreate.mockRejectedValueOnce(Object.assign(new Error('Payment Required'), { status: 402 }));
     const res = createRes();
@@ -517,9 +545,9 @@ describe('delay-explain API', () => {
     expect(res.body.unavailable).toBe(true);
     expect(res.body.explanation).toMatch(/temporarily unavailable/i);
     expect(warnSpy.mock.calls.map((c) => String(c[0])).join('\n'))
-      .toMatch(/budget\/credit error \(402\) — AI-unavailable circuit open 300s/);
+      .toMatch(/Anthropic billing error \(402\) — AI-unavailable circuit open 300s/);
 
-    // Circuit now open: a subsequent click serves the graceful message WITHOUT calling the gateway.
+    // Circuit now open: a subsequent click serves the graceful message WITHOUT calling the API.
     mockCreate.mockClear();
     const res2 = createRes();
     await handler(makeReq({ body: { flight: 'UAGW402B' } }), res2);
@@ -528,11 +556,11 @@ describe('delay-explain API', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  // Jul 28 – Aug 2 2026: the gateway's credits dipped to free tier and every call came back 403
-  // PermissionDenied ("Free tier users do not have access to …"). That fell through to the generic
-  // 502 branch, so each click re-hit the gateway and logged a fresh error for the whole outage.
-  // A tier/permission rejection is account-wide, so it belongs on the same circuit as the 402.
-  it('returns a graceful 200 for an ACCOUNT-level gateway 403 and opens the circuit', async () => {
+  // Jul 28 – Aug 2 2026, on the earlier AI Gateway route: every call came back 403 PermissionDenied
+  // ("Free tier users do not have access to …"). That fell through to the generic 502 branch, so
+  // each click re-hit the API and logged a fresh error for the whole outage. A tier/permission
+  // rejection is account-wide, so it belongs on the same circuit as the 402.
+  it('returns a graceful 200 for an ACCOUNT-level 403 and opens the circuit', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockCreate.mockRejectedValueOnce(
       Object.assign(new Error('Free tier users do not have access to this model'), { status: 403 }),
@@ -544,9 +572,9 @@ describe('delay-explain API', () => {
     expect(res.body.explanation).toMatch(/temporarily unavailable/i);
     expect(mockCreate).toHaveBeenCalledTimes(1);
     expect(warnSpy.mock.calls.map((c) => String(c[0])).join('\n'))
-      .toMatch(/permission error \(403\) — AI-unavailable circuit open 300s/);
+      .toMatch(/Anthropic permission error \(403\) — AI-unavailable circuit open 300s/);
 
-    // Circuit now open: the next click never reaches the gateway (no re-hit, no fresh error log).
+    // Circuit now open: the next click never reaches the API (no re-hit, no fresh error log).
     mockCreate.mockClear();
     const res2 = createRes();
     await handler(makeReq({ body: { flight: 'UAGW403B' } }), res2);
@@ -555,7 +583,7 @@ describe('delay-explain API', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it('keeps the circuit CLOSED for a request-specific gateway 403 (flight words are not account words)', async () => {
+  it('keeps the circuit CLOSED for a request-specific 403 (flight words are not account words)', async () => {
     // Not every 403 is account-wide: a rejected model route or a per-request policy denial is one
     // request's problem. Disabling "Explain Delay Risk" for every visitor for five minutes over it
     // would be a self-inflicted outage, so only the account-level wording above trips the circuit.
@@ -579,12 +607,52 @@ describe('delay-explain API', () => {
       expect(warnSpy.mock.calls.map((c) => String(c[0])).join('\n'), message).not.toMatch(/circuit open/);
     }
 
-    // ...and the next click still reaches the gateway.
+    // ...and the next click still reaches the API.
     mockCreate.mockResolvedValueOnce({ content: [{ type: 'text', text: 'fresh after 403' }] });
     const res2 = createRes();
     await handler(makeReq({ body: { flight: 'UA403REQB' } }), res2);
     expect(res2.statusCode).toBe(200);
     expect(res2.body.explanation).toBe('fresh after 403');
+  });
+
+  // A spend limit the account owner set (for the organization or one workspace) comes back as a 400
+  // whose wording the billing matcher does not know. Requests fail until access resumes, so it is
+  // account-wide: the same circuit.
+  for (const message of [
+    'You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.',
+    'You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.',
+  ]) {
+    it(`returns a graceful 200 and opens the circuit for a 400 "${message.slice(0, 50)}…"`, async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const body = { type: 'error', error: { type: 'invalid_request_error', message } };
+      mockCreate.mockRejectedValueOnce(Object.assign(new Error(`400 ${JSON.stringify(body)}`), { status: 400, error: body }));
+      const res = createRes();
+      await handler(makeReq(), res);
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual({ explanation: expect.stringMatching(/temporarily unavailable/i), unavailable: true });
+      expect(warnSpy.mock.calls.map((c) => String(c[0])).join('\n'))
+        .toMatch(/Anthropic spend limit reached \(400\) — AI-unavailable circuit open 300s/);
+
+      mockCreate.mockClear();
+      const res2 = createRes();
+      await handler(makeReq(), res2);
+      expect(res2.body.unavailable).toBe(true);
+      expect(mockCreate).not.toHaveBeenCalled();
+    });
+  }
+
+  it('keeps the circuit CLOSED for a 400 with unrelated wording', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const body = { type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens: must be greater than or equal to 1' } };
+    mockCreate.mockRejectedValueOnce(Object.assign(new Error(`400 ${JSON.stringify(body)}`), { status: 400, error: body }));
+    const res = createRes();
+    await handler(makeReq(), res);
+    expect(res.body.unavailable).toBe(true);
+    expect(warnSpy.mock.calls.map((c) => String(c[0])).join('\n')).not.toMatch(/circuit open/);
+    mockCreate.mockResolvedValueOnce({ content: [{ type: 'text', text: 'fresh after a plain 400' }] });
+    const res2 = createRes();
+    await handler(makeReq(), res2);
+    expect(res2.body.explanation).toBe('fresh after a plain 400');
   });
 });
 
@@ -625,7 +693,8 @@ describe('delay-explain API: the fact-sheet path', () => {
     mockCreate.mockReset();
     __resetRateLimitersForTests();
     __resetDelayExplainForTests();
-    process.env.AI_GATEWAY_API_KEY = 'test-key';
+    armSpendMocks();
+    resetEnv();
     mockCreate.mockResolvedValue({ content: [{ type: 'text', text: 'A fair chance of leaving late.' }] });
     // The sheet reads the clock (times until departure, today vs tomorrow): pin Date to the
     // fixtures' moment, leaving timers real.
@@ -635,6 +704,7 @@ describe('delay-explain API: the fact-sheet path', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    resetEnv();
   });
 
   it('sends the new system prompt and the rendered sheet as the user message', async () => {
@@ -765,5 +835,247 @@ describe('delay-explain API: the fact-sheet path', () => {
     mockCreate.mockResolvedValueOnce({ stop_reason: 'max_tokens', content: [{ type: 'text', text: 'A fair chance of leaving late. Phoenix is' }] });
     const res = await post(factsBody(R1));
     expect(res.body.explanation).toBe('A fair chance of leaving late.');
+  });
+});
+
+// ── The daily spend ceiling ─────────────────────────────────────────────────────────────────
+// The Claude API has no daily ceiling of its own. Before each model call the handler checks the
+// delay explanation's share of AI_DAILY_USD_CAP (api/_feature-spend.ts) against the count shared by
+// every instance, or this instance's own count when the shared one cannot be read, leaving room for
+// the call's worst case. Each call's cost is booked to both, in the background.
+
+describe('delay-explain API: daily spend ceiling', () => {
+  const CALM = { explanation: expect.stringMatching(/temporarily unavailable/i), unavailable: true };
+  const SDK_429_SPEND_LIMIT = () => {
+    const body = { type: 'error', error: { type: 'rate_limit_error', message: 'Monthly spend limit reached.', details: { error_code: 'enforced_spend_limit_reached' } } };
+    return Object.assign(new Error(`429 ${JSON.stringify(body)}`), { status: 429, error: body });
+  };
+
+  const post = async (body) => {
+    const res = createRes();
+    await handler(makeReq(body === undefined ? {} : { body }), res);
+    return res;
+  };
+  /** The worst case of the request the model was last sent. */
+  const worstCaseOfLastCall = () => {
+    const call = mockCreate.mock.calls[mockCreate.mock.calls.length - 1][0];
+    return delayExplainWorstCaseCostUsd(call.system, call.messages[0].content);
+  };
+  const warned = (warnSpy) => warnSpy.mock.calls.map((c) => String(c[0])).join('\n');
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    mockCreate.mockReset();
+    __resetRateLimitersForTests();
+    __resetDelayExplainForTests();
+    armSpendMocks();
+    resetEnv();
+    mockCreate.mockResolvedValue({
+      content: [{ type: 'text', text: 'Low risk tonight.' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 1000, output_tokens: 200 },
+    });
+  });
+
+  afterEach(resetEnv);
+
+  it('(1) the shared count at the ceiling: the calm 200, no model call, and no second read for five minutes', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    spendMocks.read.mockResolvedValue({ ok: true, usd: 4.5 });
+    const res = await post();
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(CALM);
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(spendMocks.read).toHaveBeenCalledTimes(1);
+    expect(spendMocks.read).toHaveBeenCalledWith('delay-explain', utcDay());
+    expect(warned(warnSpy)).toMatch(/daily model spend cap reached \(\$4\.50 of \$4\.50, shared count\) — AI-unavailable circuit open 300s/);
+    // Nothing was spent, so nothing is booked.
+    expect(spendMocks.record).not.toHaveBeenCalled();
+
+    // The circuit is open: the next click is answered without reading the count or calling the model.
+    const res2 = await post();
+    expect(res2.body).toEqual(CALM);
+    expect(spendMocks.read).toHaveBeenCalledTimes(1);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('a count under the ceiling with room for the worst case is allowed', async () => {
+    spendMocks.read.mockResolvedValue({ ok: true, usd: 4.49 });
+    const res = await post();
+    expect(res.body).toEqual({ explanation: 'Low risk tonight.', cached: false });
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('(2) a shared count that cannot be read does not stop the explanation', async () => {
+    spendMocks.read.mockResolvedValue({ ok: false, reason: 'read failed' });
+    const res = await post();
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ explanation: 'Low risk tonight.', cached: false });
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('(2) a read that hangs is abandoned after a second, and the explanation is still served', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      spendMocks.read.mockReturnValue(new Promise(() => {}));
+      let settled = false;
+      const pending = post().then((res) => { settled = true; return res; });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(settled).toBe(false);
+      expect(mockCreate).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      const res = await pending;
+      expect(res.body).toEqual({ explanation: 'Low risk tonight.', cached: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('(3) a successful call books its cost under delay-explain, with one call and its tokens, in the background', async () => {
+    const res = await post();
+    expect(res.statusCode).toBe(200);
+    expect(spendMocks.record).toHaveBeenCalledTimes(1);
+    // 1,000 input tokens at $0.10/M plus 200 output tokens at $0.50/M.
+    expect(spendMocks.record).toHaveBeenCalledWith('delay-explain', { usd: 0.0002, calls: 1, inputTokens: 1000, outputTokens: 200 }, utcDay());
+    expect(spendMocks.waitUntil).toHaveBeenCalledTimes(1);
+    expect(typeof spendMocks.waitUntil.mock.calls[0][0]?.then).toBe('function');
+  });
+
+  it('(3) the booking never delays or breaks the response', async () => {
+    // A write that never settles: the response does not wait for it.
+    spendMocks.record.mockReturnValue(new Promise(() => {}));
+    expect((await post()).body.explanation).toBe('Low risk tonight.');
+    // A write that throws, and no request context for waitUntil: still served.
+    spendMocks.record.mockImplementation(() => { throw new Error('boom'); });
+    spendMocks.waitUntil.mockImplementation(() => { throw new Error('no context'); });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await post();
+    expect(res.statusCode).toBe(200);
+    expect(res.body.explanation).toBe('Low risk tonight.');
+  });
+
+  it('(4) a response without usage books the worst case', async () => {
+    mockCreate.mockResolvedValue({ content: [{ type: 'text', text: 'Low risk tonight.' }], stop_reason: 'end_turn' });
+    await post();
+    const worst = worstCaseOfLastCall();
+    expect(worst).toBeGreaterThan(0);
+    expect(spendMocks.record).toHaveBeenCalledWith('delay-explain', { usd: worst, calls: 1, inputTokens: 0, outputTokens: 0 }, utcDay());
+  });
+
+  it('(4) a refusal is still booked from its usage', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockCreate.mockResolvedValue({ content: [], stop_reason: 'refusal', usage: { input_tokens: 1000, output_tokens: 10 } });
+    const res = await post();
+    expect(res.body).toEqual(CALM);
+    expect(spendMocks.record).toHaveBeenCalledWith('delay-explain', { usd: 0.000105, calls: 1, inputTokens: 1000, outputTokens: 10 }, utcDay());
+  });
+
+  it('(5) an aborted call books the worst case; a 400 books nothing; a malformed request body books nothing', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockCreate.mockRejectedValueOnce(Object.assign(new Error('Request was aborted.'), { name: 'AbortError' }));
+    const aborted = await post();
+    expect(aborted.statusCode).toBe(504);
+    expect(spendMocks.record).toHaveBeenCalledTimes(1);
+    expect(spendMocks.record).toHaveBeenCalledWith('delay-explain', { usd: worstCaseOfLastCall(), calls: 1, inputTokens: 0, outputTokens: 0 }, utcDay());
+
+    spendMocks.record.mockClear();
+    mockCreate.mockRejectedValueOnce(Object.assign(new Error('invalid request: bad field'), { status: 400 }));
+    expect((await post()).body).toEqual(CALM);
+    expect(spendMocks.record).not.toHaveBeenCalled();
+
+    // A body that is not JSON fails before any model call: no status, but nothing to book.
+    mockCreate.mockClear();
+    const malformed = await post('{"flight": "UA1", ');
+    expect(malformed.statusCode).toBe(502);
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(spendMocks.record).not.toHaveBeenCalled();
+  });
+
+  it('(5) a dropped connection (no status) books the worst case; a 5xx books nothing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockCreate.mockRejectedValueOnce(new TypeError('fetch failed'));
+    expect((await post()).statusCode).toBe(502);
+    expect(spendMocks.record).toHaveBeenCalledWith('delay-explain', { usd: worstCaseOfLastCall(), calls: 1, inputTokens: 0, outputTokens: 0 }, utcDay());
+    spendMocks.record.mockClear();
+    mockCreate.mockRejectedValueOnce(Object.assign(new Error('Overloaded'), { status: 529 }));
+    expect((await post()).statusCode).toBe(502);
+    expect(spendMocks.record).not.toHaveBeenCalled();
+  });
+
+  it('(6) AI_DAILY_USD_CAP=0: the calm 200, no count read, no model call', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.AI_DAILY_USD_CAP = '0';
+    const res = await post();
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(CALM);
+    expect(spendMocks.read).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('(6) a brief that takes the whole site ceiling leaves the explanation none', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.AI_DAILY_USD_CAP = '0.5';
+    process.env.BRIEF_DAILY_USD_CAP = '0.5';
+    expect((await post()).body).toEqual(CALM);
+    expect(spendMocks.read).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('(7) with the shared count unreadable, one instance stops once its own count reaches the ceiling', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    spendMocks.read.mockResolvedValue({ ok: false, reason: 'unconfigured' });
+    // The whole site ceiling goes to the explanation, so the cap is exactly AI_DAILY_USD_CAP.
+    process.env.BRIEF_DAILY_USD_CAP = '0';
+    // Same-length flight numbers: every request has the same worst case.
+    const body = (i) => ({ flight: `UA90${i}`, route: 'ORD-LAX', status: 'delayed' });
+
+    expect((await post(body(1))).body.explanation).toBe('Low risk tonight.');
+    const worst = worstCaseOfLastCall();
+    const perCall = 0.0002; // 1,000 in + 200 out, booked from usage
+    // Room for three more calls after the first (this instance at 0.0002, 0.0004, 0.0006), not a fourth (0.0008).
+    process.env.AI_DAILY_USD_CAP = String(perCall * 3.5 + worst);
+
+    for (const i of [2, 3, 4]) expect((await post(body(i))).body.explanation, `call ${i}`).toBe('Low risk tonight.');
+    const blocked = await post(body(5));
+    expect(blocked.body).toEqual(CALM);
+    expect(mockCreate).toHaveBeenCalledTimes(4);
+    expect(spendMocks.record).toHaveBeenCalledTimes(4);
+    expect(spendMocks.read).toHaveBeenCalledTimes(5);
+    expect(warned(warnSpy)).toMatch(/daily model spend cap reached \(\$0\.00 of \$0\.00, this instance's count\) — AI-unavailable circuit open 300s/);
+  });
+
+  it('(7) this instance’s count also wins when the shared count is lower (the booking has not landed yet)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.BRIEF_DAILY_USD_CAP = '0';
+    spendMocks.read.mockResolvedValue({ ok: true, usd: 0 });
+    expect((await post({ flight: 'UA801', route: 'ORD-LAX' })).body.explanation).toBe('Low risk tonight.');
+    // The ceiling now leaves room for the worst case only with this instance's 0.0002 not counted.
+    process.env.AI_DAILY_USD_CAP = String(worstCaseOfLastCall() + 0.0001);
+    expect((await post({ flight: 'UA802', route: 'ORD-LAX' })).body).toEqual(CALM);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('(8) a 429 carrying enforced_spend_limit_reached opens the circuit and answers the calm 200', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockCreate.mockRejectedValueOnce(SDK_429_SPEND_LIMIT());
+    const res = await post();
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(CALM);
+    expect(warned(warnSpy)).toMatch(/Anthropic monthly spend limit reached \(429\) — AI-unavailable circuit open 300s/);
+    expect(spendMocks.record).not.toHaveBeenCalled();
+    mockCreate.mockClear();
+    expect((await post()).body).toEqual(CALM);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('(8) a plain 429 is still a 429, and leaves the circuit closed', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockCreate.mockRejectedValueOnce(Object.assign(new Error('rate limited'), { status: 429 }));
+    expect((await post()).statusCode).toBe(429);
+    expect(warned(warnSpy)).not.toMatch(/circuit open/);
+    expect((await post()).body.explanation).toBe('Low risk tonight.');
   });
 });

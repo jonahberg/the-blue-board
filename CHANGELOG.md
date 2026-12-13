@@ -4,6 +4,23 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.0] - 2026-12-12
+
+**The ops brief and the delay explanation call the Claude API directly, and the site now has its own daily ceiling on model spend, which the delay explanation counts against too.**
+
+### Changed
+- **The brief and the delay explanation call the Claude API directly** with `ANTHROPIC_API_KEY`, instead of going through the Vercel AI Gateway. The model is the same, Claude Haiku 5.5, now named by its Claude API id `claude-haiku-5-5`, and the requests are otherwise unchanged. `BRIEF_MODEL_ID`, when set, must be a Claude API model id.
+- **`AI_GATEWAY_API_KEY` and `AI_GATEWAY_BASE_URL` are no longer read.** Without `ANTHROPIC_API_KEY` the delay explanation answers 503 and the brief publishes its template, as they did without the gateway key.
+- **The brief's fallback reasons are renamed.** A billing problem or a reached Claude API spend limit is now `provider_billing` (it was `gateway_budget`), and a refused key or a missing permission is `provider_forbidden` (it was `gateway_forbidden`). Briefs stored before this release keep the old names.
+- **The delay explanation pauses for five minutes on an account-wide refusal from the Claude API:** a 402 billing error, the monthly spend limit (a 429 that is not a rate limit), a spend limit the account owner set (a 400), and, as before, a credit or billing 400 and an account-level 403. Visitors get the calm "temporarily unavailable" message meanwhile.
+- **`BRIEF_DAILY_USD_CAP` is never more than `AI_DAILY_USD_CAP`.**
+
+### Added
+- **A site-wide daily ceiling on model spend:** `AI_DAILY_USD_CAP`, default $5 a UTC day for the brief and the delay explanation together. The brief's share (`BRIEF_DAILY_USD_CAP`, default $0.50) is set aside first and the delay explanation gets the rest, so it can never use up the brief's share. `0` stops every model call. The gateway's daily budget does not apply to direct calls, so the site keeps its own.
+- **The delay explanation counts its spend.** Each call's cost is booked under `delay-explain` in `feature_spend_daily` (from the response's usage, or the most the call could have cost when the response did not say), and before each call the explanation checks that the day's spend plus the call's worst case stays under its share. Over it, visitors get the calm "temporarily unavailable" message and no model call is made.
+
+Known limits: the ceiling is counted per UTC day. When the database cannot be read, the delay explanation's ceiling holds per server instance, not across instances. The Claude API is a single provider: if it is down, the brief publishes templates and the delay explanation cannot answer until it recovers.
+
 ## [1.37.24] - 2026-12-12
 
 **The Live map, Fleet and Starlink tabs stop saying "live" for data that is not: a stale feed is labelled stale, older counts carry their date, and the selected flight keeps its marker.**

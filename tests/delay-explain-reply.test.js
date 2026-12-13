@@ -1,20 +1,26 @@
 import { describe, it, expect } from 'vitest';
 
-import { BRIEF_DEFAULT_MODEL_ID } from '../src/lib/brief-prompt.js';
+import { BRIEF_DEFAULT_MODEL_ID, BRIEF_PRICE_PER_MTOK, briefCostUsd } from '../src/lib/brief-prompt.js';
 import {
   DELAY_EXPLAIN_MAX_TOKENS,
   DELAY_EXPLAIN_MODEL_EFFORT,
   DELAY_EXPLAIN_MODEL_ID,
   DELAY_EXPLAIN_THINKING,
+  delayExplainCostUsd,
+  delayExplainWorstCaseCostUsd,
   numbersNotInSource,
   readDelayExplainReply,
   trimToLastSentence,
 } from '../src/lib/delay-explain-reply.js';
 
 describe('delay-explain model settings', () => {
-  it('asks the same model as the brief: Claude Haiku 5.5 by its gateway catalog id', () => {
-    expect(DELAY_EXPLAIN_MODEL_ID).toBe('anthropic/claude-haiku-5.5');
+  it('asks the same model as the brief: Claude Haiku 5.5 by its Claude API id', () => {
+    expect(DELAY_EXPLAIN_MODEL_ID).toBe('claude-haiku-5-5');
     expect(DELAY_EXPLAIN_MODEL_ID).toBe(BRIEF_DEFAULT_MODEL_ID);
+  });
+
+  it('prices Claude Haiku 5.5 at the list price for prompts up to 100K tokens (unchanged)', () => {
+    expect(BRIEF_PRICE_PER_MTOK).toEqual({ input: 0.10, output: 0.50, cacheRead: 0.01, cacheWrite: 0.125 });
   });
 
   it('keeps thinking off at an effort level that allows it', () => {
@@ -33,6 +39,34 @@ describe('delay-explain model settings', () => {
   it('leaves room above the longest reply measured on the fact sheet (184 tokens, Dec 2 2026)', () => {
     expect(DELAY_EXPLAIN_MAX_TOKENS).toBe(260);
     expect(DELAY_EXPLAIN_MAX_TOKENS).toBeGreaterThan(184);
+  });
+});
+
+describe('what a delay explanation costs', () => {
+  it('prices a response from its usage, at the brief’s rates (one model, one price table)', () => {
+    expect(delayExplainCostUsd({ input_tokens: 812, output_tokens: 41 })).toBe(0.000102);
+    const usage = { input_tokens: 900, output_tokens: 120, cache_read_input_tokens: 50, cache_creation_input_tokens: 10 };
+    expect(delayExplainCostUsd(usage)).toBe(briefCostUsd(usage));
+    expect(delayExplainCostUsd(null)).toBe(0);
+    expect(delayExplainCostUsd(undefined)).toBe(0);
+  });
+
+  it('the worst case is the prompt at four characters a token plus 50, and every output token allowed', () => {
+    // 4,396 characters → 1,099 + 50 = 1,149 input tokens; 260 output tokens.
+    const system = 's'.repeat(4000);
+    const user = 'u'.repeat(396);
+    expect(delayExplainWorstCaseCostUsd(system, user)).toBe(briefCostUsd({ input_tokens: 1149, output_tokens: DELAY_EXPLAIN_MAX_TOKENS }));
+    expect(delayExplainWorstCaseCostUsd(system, user)).toBe(0.000245);
+    // An empty prompt still books the output allowance.
+    expect(delayExplainWorstCaseCostUsd('', '')).toBe(briefCostUsd({ input_tokens: 50, output_tokens: DELAY_EXPLAIN_MAX_TOKENS }));
+  });
+
+  it('the worst case is never below what a real reply to the same prompt can cost', () => {
+    const system = 'x'.repeat(3000);
+    const user = 'y'.repeat(1200);
+    const inputTokens = Math.ceil((system.length + user.length) / 4);
+    expect(delayExplainWorstCaseCostUsd(system, user))
+      .toBeGreaterThanOrEqual(delayExplainCostUsd({ input_tokens: inputTokens, output_tokens: DELAY_EXPLAIN_MAX_TOKENS }));
   });
 });
 

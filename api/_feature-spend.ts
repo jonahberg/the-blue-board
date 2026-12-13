@@ -1,18 +1,33 @@
-// Cross-instance daily spend per metered feature (sql/022 feature_spend_daily + increment_feature_spend).
+// Cross-instance daily spend per metered feature (sql/022 feature_spend_daily + increment_feature_spend),
+// and the site's daily ceiling on model spend.
 //
-// The AI Gateway has ONE $3/day ceiling for the whole project. A feature that loops or misfires
-// must hit its OWN cap long before it can starve delay-explain or anything else, so each metered
-// feature books its spend here under its own key and checks its own cap before every call. The
-// pattern is api/_cost-state.ts's AeroDataBox counter (sql/009), generalised by feature.
+// Model calls (the brief and the delay explanation) go straight to the Claude API, which has no
+// daily ceiling of its own, so the ceiling lives here: AI_DAILY_USD_CAP (default $5 per UTC day) for
+// the whole site. The brief's share (BRIEF_DAILY_USD_CAP, never more than the site's) is set aside
+// first and the delay explanation gets what is left. Each feature therefore has its own ceiling, the
+// delay explanation can never starve the brief, and the two together cannot pass AI_DAILY_USD_CAP.
+// Each feature books its spend here under its own key and checks its own ceiling before every call.
+// The pattern is api/_cost-state.ts's AeroDataBox counter (sql/009), generalised by feature.
 //
-// FAIL CLOSED: unlike the AeroDataBox counter (which degrades to per-instance accounting so boards
-// keep loading), a feature that cannot read its counter does not spend. The brief then publishes its
-// template; nothing a visitor needs is lost.
+// FAIL CLOSED (the brief): unlike the AeroDataBox counter (which degrades to per-instance accounting
+// so boards keep loading), the brief does not spend when it cannot read its counter. It then
+// publishes its template; nothing a visitor needs is lost. The delay explanation instead falls back
+// to a per-instance count (see api/delay-explain.ts).
 
 import { getSupabaseAdmin } from './_schedule-snapshots.js';
 
 export const FEATURE_SPEND_TABLE = 'feature_spend_daily';
 export const FEATURE_SPEND_RPC = 'increment_feature_spend';
+
+/** The env var holding the whole site's model spend ceiling for one UTC day (USD). */
+export const MODEL_DAILY_CAP_ENV = 'AI_DAILY_USD_CAP';
+export const MODEL_DEFAULT_DAILY_CAP_USD = 5;
+/** The env var holding the brief's own share of that ceiling (USD). */
+export const BRIEF_DAILY_CAP_ENV = 'BRIEF_DAILY_USD_CAP';
+export const BRIEF_DEFAULT_DAILY_CAP_USD = 0.5;
+/** The `feature` keys in feature_spend_daily. */
+export const BRIEF_FEATURE = 'brief';
+export const DELAY_EXPLAIN_FEATURE = 'delay-explain';
 
 export function utcDay(ms: number = Date.now()): string {
   return new Date(ms).toISOString().slice(0, 10);
@@ -33,7 +48,7 @@ function logSpendError(op: string, error: any): void {
   if (isMissingSpendSchema(error)) {
     if (!warnedSchemaMissing) {
       warnedSchemaMissing = true;
-      console.error('sql/022_ops_brief.sql is NOT applied — feature_spend_daily is missing, so metered features stay switched off (fail closed). Apply it via the Supabase SQL editor.');
+      console.error('sql/022_ops_brief.sql is NOT applied — feature_spend_daily is missing, so the brief stays switched off (fail closed) and the delay explanation counts its spend per instance only. Apply it via the Supabase SQL editor.');
     }
     return;
   }
@@ -51,9 +66,30 @@ export function readUsdCap(envName: string, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
+/** The whole site's model spend ceiling for one UTC day (USD). An explicit 0 stops every model call. */
+export function modelDailyCapUsd(): number {
+  return readUsdCap(MODEL_DAILY_CAP_ENV, MODEL_DEFAULT_DAILY_CAP_USD);
+}
+
+/** The brief's own ceiling, never more than the site's. */
+export function briefDailyCapUsd(): number {
+  return Math.min(readUsdCap(BRIEF_DAILY_CAP_ENV, BRIEF_DEFAULT_DAILY_CAP_USD), modelDailyCapUsd());
+}
+
+/**
+ * What is left of the site's ceiling once the brief's share is set aside: the delay explanation's
+ * ceiling. It can never take the brief's share, and the two together never pass the site's.
+ */
+export function delayExplainDailyCapUsd(): number {
+  return Math.max(0, modelDailyCapUsd() - briefDailyCapUsd());
+}
+
 export type SpendRead = { ok: true; usd: number } | { ok: false; reason: string };
 
-/** Today's (UTC) spend for one feature. Never throws; `ok: false` means "could not read — do not spend". */
+/**
+ * Today's (UTC) spend for one feature. Never throws; `ok: false` means "could not read": the brief
+ * then does not spend, and the delay explanation falls back to its per-instance count.
+ */
 export async function getFeatureSpendForDay(feature: string, day: string = utcDay()): Promise<SpendRead> {
   try {
     const supabase = await getSupabaseAdmin();

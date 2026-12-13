@@ -1,7 +1,18 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { waitUntil } from '@vercel/functions';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { createRateLimiter } from './_rate-limit.js';
 import { CacheStore } from './_cache.js';
+import { withinBudget } from './_bounded.js';
+import {
+  DELAY_EXPLAIN_FEATURE,
+  delayExplainDailyCapUsd,
+  getFeatureSpendForDay,
+  recordFeatureSpend,
+  utcDay,
+  type SpendRead,
+} from './_feature-spend.js';
+import { isBillingMessage, isOwnSpendLimitError, isSpendLimitError, mayHaveBeenBilled } from './_model-errors.js';
 import { DELAY_EXPLAIN_FACTS_VERSION, renderDelayExplainSheet } from '../src/lib/delay-explain-facts.js';
 import { DELAY_EXPLAIN_SYSTEM_PROMPT } from '../src/lib/delay-explain-prompt.js';
 import {
@@ -9,6 +20,8 @@ import {
   DELAY_EXPLAIN_MODEL_EFFORT,
   DELAY_EXPLAIN_MODEL_ID,
   DELAY_EXPLAIN_THINKING,
+  delayExplainCostUsd,
+  delayExplainWorstCaseCostUsd,
   numbersNotInSource,
   readDelayExplainReply,
 } from '../src/lib/delay-explain-reply.js';
@@ -18,21 +31,9 @@ const isRateLimited = createRateLimiter('delay-explain', 20);
 let client: Anthropic | null = null;
 function getClient(): Anthropic {
   if (!client) {
-    // Route through Vercel AI Gateway's Anthropic-compatible endpoint so spend
-    // lands in the shared AI Gateway dashboard (unified with Plaincast) at zero
-    // markup. The @anthropic-ai/sdk speaks the gateway's /v1/messages contract
-    // 1:1, so the call below is unchanged; auth is the gateway key sent as a
-    // Bearer token (authToken), not Anthropic's x-api-key. Override the host
-    // with AI_GATEWAY_BASE_URL if needed (e.g. to fall back to Anthropic-direct).
-    client = new Anthropic({
-      baseURL: process.env.AI_GATEWAY_BASE_URL || 'https://ai-gateway.vercel.sh',
-      // apiKey: null suppresses @anthropic-ai/sdk's default ANTHROPIC_API_KEY env
-      // read. Without it the SDK sends BOTH x-api-key (the old, now-unused
-      // Anthropic key still in Vercel env for rollback) AND Authorization: Bearer
-      // (the gateway key) on every request. Bearer-only is what the gateway wants.
-      apiKey: null,
-      authToken: process.env.AI_GATEWAY_API_KEY,
-    });
+    // The Claude API with ANTHROPIC_API_KEY, the SDK's default retries. authToken: null keeps the
+    // SDK from also sending a Bearer header if ANTHROPIC_AUTH_TOKEN is ever set in the environment.
+    client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, authToken: null });
   }
   return client;
 }
@@ -49,17 +50,19 @@ const factsCache = new CacheStore<string>('delay-explain-facts', { maxSize: 200,
 const AI_UNAVAILABLE_MSG =
   'AI delay analysis is temporarily unavailable. The risk score and contributing factors shown above still reflect current conditions.';
 
-// Circuit breaker for billing/credit outages. When Anthropic rejects with a credit/billing 400 it
-// bills no tokens, but without this every "Explain Delay Risk" click would re-hit the API and log a
-// fresh 5xx — a daily error-feed flood for zero benefit. One billing error opens the circuit for a
-// cooldown; while open we short-circuit to the graceful 200 without calling Anthropic. Per-instance
-// (matches the rest of this codebase's serverless state model); a cold instance simply tries once.
+// Circuit breaker for account-level outages (a billing problem, a reached spend limit, a lost
+// permission, this route's own daily ceiling). Such a rejection bills no tokens, but without this
+// every "Explain Delay Risk" click would re-hit the API and log a fresh error — a daily error-feed
+// flood for zero benefit. One such failure opens the circuit for a cooldown; while open we
+// short-circuit to the graceful 200 without calling Anthropic. Per-instance (matches the rest of
+// this codebase's serverless state model); a cold instance simply tries once.
 const AI_UNAVAILABLE_COOLDOWN_MS = 5 * 60 * 1000;
 let aiUnavailableUntil = 0;
 
-// One place to open the circuit, so the three ACCOUNT-level failure modes that share it (gateway 402
-// budget ceiling, gateway 403 tier/permission loss, Anthropic billing-400) cannot drift apart in
-// cooldown length or in what they log. `reason` is the only thing that varies.
+// One place to open the circuit, so the ACCOUNT-level failures that share it (a 402 billing error, a
+// monthly spend limit's 429, a 400 for billing or for a spend limit the owner set, an account-level
+// 403, the daily ceiling below) cannot drift apart in cooldown length or in what they log. `reason`
+// is the only thing that varies.
 function openAiCircuit(reason: string): void {
   aiUnavailableUntil = Date.now() + AI_UNAVAILABLE_COOLDOWN_MS;
   console.warn(`Delay explain: ${reason} — AI-unavailable circuit open ${AI_UNAVAILABLE_COOLDOWN_MS / 1000}s`);
@@ -77,6 +80,68 @@ export function __resetDelayExplainForTests(): void {
   factsCache.clear();
   // The SDK client is a lazy singleton; drop it so a test can observe how it is constructed.
   client = null;
+  localSpend = { day: '', usd: 0 };
+}
+
+// ── The daily spend ceiling ──
+// The Claude API has no daily ceiling of its own, so before every model call this route checks its
+// share of the site's (delayExplainDailyCapUsd() in api/_feature-spend.ts: AI_DAILY_USD_CAP less the
+// brief's share) against the count every instance shares (feature_spend_daily, key 'delay-explain'),
+// leaving room for the call's worst case, and books each call's cost afterwards.
+//
+// When the shared count cannot be read (Supabase unconfigured, slow or failing), the explanation
+// keeps working against this instance's own count: the rule the AeroDataBox counter follows in
+// api/_cost-state.ts. The ceiling then holds per instance, not across instances.
+const SPEND_READ_BUDGET_MS = 1_000;
+const SPEND_WRITE_BUDGET_MS = 2_000;
+let localSpend = { day: '', usd: 0 };
+
+/** This instance's spend for `day` (UTC), reset when the day changes. */
+function localSpentUsd(day: string): number {
+  if (localSpend.day !== day) localSpend = { day, usd: 0 };
+  return localSpend.usd;
+}
+
+type SpendCheck = { blocked: false } | { blocked: true; reason: string };
+
+/** Whether a call whose worst case is `worstCaseUsd` still fits under today's ceiling. */
+async function checkDailySpend(day: string, worstCaseUsd: number): Promise<SpendCheck> {
+  const capUsd = delayExplainDailyCapUsd();
+  if (capUsd <= 0) return { blocked: true, reason: 'daily model spend cap is $0' };
+  const read = await withinBudget<SpendRead>(
+    getFeatureSpendForDay(DELAY_EXPLAIN_FEATURE, day),
+    SPEND_READ_BUDGET_MS,
+    { ok: false, reason: 'timeout' },
+  );
+  const localUsd = localSpentUsd(day);
+  // The shared count can trail this instance's own bookings (they land in the background).
+  const spentUsd = read.ok ? Math.max(read.usd, localUsd) : localUsd;
+  if (spentUsd + worstCaseUsd <= capUsd) return { blocked: false };
+  const count = read.ok ? 'shared count' : "this instance's count";
+  return { blocked: true, reason: `daily model spend cap reached ($${spentUsd.toFixed(2)} of $${capUsd.toFixed(2)}, ${count})` };
+}
+
+/**
+ * Book one call's cost: to this instance's count at once, and to the shared count in the background
+ * (bounded, and handed to waitUntil so the response does not wait for it). Never throws.
+ */
+function bookSpend(day: string, usd: number, inputTokens: number, outputTokens: number): void {
+  if (!(usd > 0)) return;
+  try {
+    localSpend = { day, usd: localSpentUsd(day) + usd };
+    const task = withinBudget<number | null>(
+      recordFeatureSpend(DELAY_EXPLAIN_FEATURE, { usd, calls: 1, inputTokens, outputTokens }, day).catch(() => null),
+      SPEND_WRITE_BUDGET_MS,
+      null,
+    );
+    try {
+      waitUntil(task);
+    } catch {
+      /* no request context */
+    }
+  } catch (e: any) {
+    console.warn(`Delay explain: spend not booked (${String(e?.message || e).slice(0, 200)})`);
+  }
 }
 
 // Per-request input spend cap. Output is already bounded by DELAY_EXPLAIN_MAX_TOKENS; this bounds
@@ -233,6 +298,8 @@ function factSheet(facts: unknown, status: unknown, nowMs: number): { text: stri
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  // The one deadline everything below is measured from (see the model call's timer).
+  const startedAt = Date.now();
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -250,7 +317,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).json({ error: 'Rate limited — try again shortly' });
   }
 
-  if (!process.env.AI_GATEWAY_API_KEY) {
+  if (!process.env.ANTHROPIC_API_KEY) {
     return res.status(503).json({ error: 'AI analysis unavailable — no API key configured' });
   }
 
@@ -280,12 +347,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const system = sheet ? DELAY_EXPLAIN_SYSTEM_PROMPT : LEGACY_DELAY_EXPLAIN_SYSTEM_PROMPT;
     const userPrompt = sheet ? sheet.text : legacyUserPrompt(ctx);
 
-    // vercel.json caps this function at maxDuration: 15. Without a signal the
-    // SDK call would keep running past the Lambda kill, Anthropic keeps
-    // billing tokens, and the user sees a generic 5xx. 12s leaves a 3s
-    // budget for handler teardown and response formatting.
+    // The daily spend ceiling, last before the call (see checkDailySpend). Over it: the calm 200,
+    // no model call, nothing cached, and the circuit open so the next clicks do not read the count.
+    const day = utcDay();
+    const worstCaseUsd = delayExplainWorstCaseCostUsd(system, userPrompt);
+    const spend = await checkDailySpend(day, worstCaseUsd);
+    if (spend.blocked) {
+      openAiCircuit(spend.reason);
+      return res.status(200).json({ explanation: AI_UNAVAILABLE_MSG, unavailable: true });
+    }
+
+    // vercel.json caps this function at maxDuration: 15. Without a signal the SDK call would keep
+    // running past the Lambda kill, Anthropic keeps billing tokens, and the user sees a generic 5xx.
+    // One deadline from the start of the request: the call gets what is left of 13 s (at most 12 s,
+    // at least 1 s), so the spend count read above plus the call still fit, with about 2 s left for
+    // teardown and the response.
     const anthropicAbort = new AbortController();
-    const anthropicTimer = setTimeout(() => anthropicAbort.abort(), 12_000);
+    const anthropicTimer = setTimeout(
+      () => anthropicAbort.abort(),
+      Math.max(1_000, Math.min(12_000, startedAt + 13_000 - Date.now())),
+    );
 
     let message;
     try {
@@ -301,9 +382,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         },
         { signal: anthropicAbort.signal }
       );
+    } catch (e: any) {
+      // Only the model call's own failure is booked here (never a bad body or anything else the
+      // handler throws), and only when the call may have run: the worst case.
+      if (mayHaveBeenBilled(e)) bookSpend(day, worstCaseUsd, 0, 0);
+      throw e;
     } finally {
       clearTimeout(anthropicTimer);
     }
+
+    // What this call cost: its usage, or the worst case when a response came back without usage.
+    const costUsd = message?.usage ? delayExplainCostUsd(message.usage) : worstCaseUsd;
+    bookSpend(day, costUsd, Number(message?.usage?.input_tokens) || 0, Number(message?.usage?.output_tokens) || 0);
 
     // Counts only, as api/_brief-model.ts records them, so this route's
     // tokens and stop reasons can be read from the function logs. Never the sheet or the reply.
@@ -313,6 +403,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       input_tokens: message?.usage?.input_tokens ?? null,
       output_tokens: message?.usage?.output_tokens ?? null,
       stop_reason: message?.stop_reason ?? null,
+      cost_usd: costUsd,
     });
 
     // A refusal or an empty reply is not an explanation. Serve the calm message, and neither cache
@@ -347,49 +438,50 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(504).json({ error: 'AI analysis timed out' });
     }
     if (e.status === 401) return res.status(503).json({ error: 'Invalid API key' });
-    if (e.status === 429) return res.status(429).json({ error: 'AI rate limited — try again shortly' });
-    // Vercel AI Gateway returns 402 (Payment Required) when its budget/credit ceiling is hit — the
-    // gateway analog of Anthropic's billing-400 below. Trip the same circuit so we stop hammering it
-    // and serve the calm 200 the modal renders as plain text.
+    if (e.status === 429) {
+      // A 429 carrying enforced_spend_limit_reached is the account's monthly spend limit, not a rate
+      // limit: requests fail until access resumes, so it is account-wide. Same circuit as the 402.
+      if (isSpendLimitError(e)) {
+        openAiCircuit('Anthropic monthly spend limit reached (429)');
+        return res.status(200).json({ explanation: AI_UNAVAILABLE_MSG, unavailable: true });
+      }
+      return res.status(429).json({ error: 'AI rate limited — try again shortly' });
+    }
+    // The Claude API answers a billing problem with 402 billing_error, the analog of the billing 400
+    // below. Trip the same circuit so we stop calling it and serve the calm 200 the modal renders as
+    // plain text.
     if (e.status === 402) {
-      openAiCircuit('AI Gateway budget/credit error (402)');
+      openAiCircuit('Anthropic billing error (402)');
       return res.status(200).json({ explanation: AI_UNAVAILABLE_MSG, unavailable: true });
     }
-    // The gateway rejects with 403 PermissionDenied when the ACCOUNT tier loses access to the
-    // model — observed Jul 28–Aug 2 2026 as "Free tier users do not have access to …" after the
-    // gateway's credits dipped to free tier. Without special handling that fell to the generic 502
-    // and every click re-hit the gateway for the whole outage window. (The handler's own
-    // origin-check 403 is a plain return before the try, so a THROWN 403 here is always from the
-    // gateway/SDK call.)
-    //
-    // Every 403 still gets the graceful 200 — it is never retryable for this request — but only an
-    // ACCOUNT-level one opens the SHARED circuit, mirroring the billing-400 branch below. A
-    // request-specific gateway 403 (a rejected model route, a per-request policy denial) must not
-    // disable "Explain Delay Risk" for every visitor for the next five minutes.
-    //
-    // The matcher is deliberately narrow on WHOLE phrases: bare `tier`/`plan`/`account` are
-    // substrings of 'frontier', 'plane'/'flight plan' and 'accounted', all flight-context words that
-    // can echo back inside an upstream error message and open a shared five-minute circuit on a
-    // request-specific rejection. `permission` stays in with eyes open — an Anthropic-shaped 403 body
-    // carries "type":"permission_error", so a per-request policy denial can match it — because in
-    // this stack gateway 403s are near-always account-level, the cost of a false positive is one
-    // self-healing 5-minute window of the calm 200, and the cost of a false NEGATIVE is missing the
-    // real outage signature and re-hitting the gateway on every click for hours (Jul 28–Aug 2).
+    // On the Claude API a 403 is permission_error: the key's organization or workspace lacks
+    // permission for the model or the request. (The handler's own origin-check 403 is a plain return
+    // before the try, so a THROWN 403 here is always from the SDK call.) Every 403 gets the graceful
+    // 200, since it is never retryable for this request, but only an ACCOUNT-level one opens the
+    // shared circuit, so a request-specific denial cannot disable "Explain Delay Risk" for every
+    // visitor for five minutes. The matcher is deliberately narrow, on whole phrases: bare
+    // `tier`/`plan`/`account` are substrings of 'frontier', 'plane'/'flight plan' and 'accounted',
+    // flight-context words that can echo back inside an error message. It was written for the
+    // Jul 28–Aug 2 2026 outage on the earlier AI Gateway route ("Free tier users do not have access
+    // to …"); `permission` matches the Claude API's own wording.
     if (e.status === 403) {
       const msg = String(e?.error?.error?.message || e?.message || '').toLowerCase();
       const isAccountLevel = /free tier|do not have access|permission/i.test(msg);
-      if (isAccountLevel) openAiCircuit('AI Gateway permission error (403)');
+      if (isAccountLevel) openAiCircuit('Anthropic permission error (403)');
       return res.status(200).json({ explanation: AI_UNAVAILABLE_MSG, unavailable: true });
     }
-    // Anthropic rejects a credit/billing problem as a 400 (no tokens billed). Don't surface it as a
-    // 5xx on every click: trip the circuit so we stop calling the API, and return a calm 200 the
-    // modal renders as plain text. Other client 400s (malformed request) are also non-retryable, so
-    // serve the same graceful message rather than a 502 error-feed entry — but don't open the
-    // circuit for those, since they're request-specific, not an account-wide outage.
+    // A 400 bills no tokens. Two are account-wide and trip the circuit: a credit/billing problem, and
+    // a spend limit the account owner set for the organization or a workspace ("You have reached your
+    // specified API usage limits"), which lasts until access resumes. Other client 400s (malformed
+    // request) are also non-retryable, so they get the same graceful message rather than a 502
+    // error-feed entry, but leave the circuit closed: they are request-specific.
     if (e.status === 400) {
-      const msg = String(e?.error?.error?.message || e?.message || '').toLowerCase();
-      const isBilling = /credit balance|too low|billing|payment|insufficient|quota|upgrade|plan/.test(msg);
-      if (isBilling) openAiCircuit('Anthropic billing/credit error');
+      const label = isOwnSpendLimitError(e)
+        ? 'Anthropic spend limit reached (400)'
+        : isBillingMessage(e)
+          ? 'Anthropic billing/credit error'
+          : null;
+      if (label) openAiCircuit(label);
       return res.status(200).json({ explanation: AI_UNAVAILABLE_MSG, unavailable: true });
     }
     return res.status(502).json({ error: 'AI analysis temporarily unavailable' });
