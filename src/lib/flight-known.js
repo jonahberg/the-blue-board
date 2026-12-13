@@ -6,28 +6,35 @@
 // board right now." A crawler never sees that answer (robots.txt disallows /api/), so
 // api/flight-page.ts asks the same question itself and sends that page `noindex`.
 //
-// The question is the page's own first read narrowed to one row: does flight_history hold a row
-// for this number from UTC today minus HISTORY_WINDOW_DAYS + 2 days on (api/flight.ts
-// readHistory)? The answer is one of
-//   'known'   at least one row: the page is served exactly as before;
-//   'unknown' the read succeeded and found none: the page goes `noindex`;
-//   'doubt'   anything else (no client, an error, a throw, a timeout, an answer of the wrong
-//             shape): the page is served exactly as before, and nothing is remembered.
-// Only a clean, empty answer is 'unknown'. An error never is.
+// Two reads of our own archive, started together, under one time limit:
+//   1. the number's own: the page's first read narrowed to one row — does flight_history hold a
+//      row for this number from UTC today minus HISTORY_WINDOW_DAYS + 2 days on (api/flight.ts
+//      readHistory)?
+//   2. the archive's pulse: does it hold a row since UTC today minus ARCHIVE_ALIVE_DAYS for any of
+//      ARCHIVE_WITNESS_FLIGHTS? If the archive stopped being written, every number would slowly
+//      look unknown; this keeps that from ever reaching search.
+// The answer is one of
+//   'known'   the number has a row: the page is served exactly as before, without waiting on (2);
+//   'unknown' (1) answered cleanly with no row AND (2) answered cleanly with a row: `noindex`;
+//   'doubt'   anything else (no client, an error, a throw, a timeout, an answer of the wrong shape,
+//             or an archive that is not alive): the page is served exactly as before.
+// Only clean answers count. An error never makes a page `noindex`.
 //
-// Remembered per number, per instance, in one bounded memo, so the same number asked under
-// different query strings reads once: 'known' for an hour (it can only go stale toward indexable,
-// which is how every flight page is served today), 'unknown' for five minutes (a number that starts
-// flying must become indexable soon). Concurrent asks for one number share one read.
+// Remembered per instance. (1) per number, in one bounded memo, so the same number under different
+// query strings reads once: 'known' for an hour (it can only go stale toward indexable, which is
+// how every flight page is served today), 'unknown' for five minutes (a number that starts flying
+// must become indexable soon); doubt never. (2) once for all numbers: 'alive' for ten minutes;
+// 'not alive' for one minute, which caps the reads a stale archive costs at one a minute while
+// noticing a recovery within a minute; doubt never, as for (1). Concurrent asks share one read.
 //
-// No I/O here: the read, the clock and the limits are passed in (api/flight-page.ts).
+// No I/O here: the reads, the clock, the logger and the limits are passed in (api/flight-page.ts).
 
 import { HISTORY_WINDOW_DAYS, addDays } from './flight-page.js';
 
 /**
- * The longest the check may take. A one-row primary-key read normally answers in tens of
- * milliseconds; this leaves room for a cold instance's first connection and caps what a slow
- * database can add to a page the CDN does not have.
+ * The longest the check may take, both reads together. A one-row primary-key read normally
+ * answers in tens of milliseconds; this leaves room for a cold instance's first connection and caps
+ * what a slow database can add to a page the CDN does not have.
  */
 export const FLIGHT_KNOWN_TIMEOUT_MS = 800;
 /** How long a 'known' answer is remembered. */
@@ -38,6 +45,30 @@ export const UNKNOWN_MEMO_MS = 5 * 60_000;
 export const FLIGHT_KNOWN_MEMO_MAX = 1000;
 
 /**
+ * Long-running daily flight numbers, used only to tell whether the flight archive is still being
+ * written: if none of them has a recent row, the archive is treated as stale and no flight page is
+ * marked `noindex`. The guard needs only ONE of them to have a recent row. If every one of them
+ * were retired, the guard would read "not alive" for good: flight pages would all stay indexable
+ * (as they were before this check existed), and the log would say the archive looks stale.
+ */
+export const ARCHIVE_WITNESS_FLIGHTS = Object.freeze([
+  'UA1', 'UA2', 'UA3', 'UA4', 'UA5', 'UA6', 'UA7', 'UA12', 'UA15', 'UA16',
+  'UA17', 'UA18', 'UA19', 'UA20', 'UA21', 'UA22', 'UA23', 'UA26', 'UA27', 'UA28',
+  'UA29', 'UA30', 'UA31', 'UA32', 'UA33', 'UA34', 'UA35', 'UA36', 'UA37', 'UA38',
+  'UA39', 'UA40', 'UA41', 'UA42', 'UA43', 'UA46', 'UA47', 'UA50', 'UA51', 'UA52',
+]);
+/** "Recent" for the archive-alive read: on or after UTC today minus this many days. */
+export const ARCHIVE_ALIVE_DAYS = 2;
+/** How long an 'alive' answer is remembered. */
+export const ALIVE_MEMO_MS = 10 * 60_000;
+/** How long a 'not alive' answer is remembered (never more than a minute). */
+export const NOT_ALIVE_MEMO_MS = 60_000;
+/** The stale-archive line is logged at most this often per instance. */
+export const STALE_LOG_EVERY_MS = 10 * 60_000;
+export const STALE_ARCHIVE_MESSAGE =
+  'flight-page: the flight archive looks stale (no recent row for any of its long-running daily flights); flight pages are being served indexable';
+
+/**
  * The first service day the page's own archive read covers (api/flight.ts readHistory).
  *
  * @param {number} nowMs
@@ -45,6 +76,16 @@ export const FLIGHT_KNOWN_MEMO_MAX = 1000;
  */
 export function archiveWindowStart(nowMs) {
   return addDays(new Date(nowMs).toISOString().slice(0, 10), -(HISTORY_WINDOW_DAYS + 2));
+}
+
+/**
+ * The first service day that counts as recent for the archive-alive read.
+ *
+ * @param {number} nowMs
+ * @returns {string} 'YYYY-MM-DD'
+ */
+export function archiveAliveSince(nowMs) {
+  return addDays(new Date(nowMs).toISOString().slice(0, 10), -ARCHIVE_ALIVE_DAYS);
 }
 
 /**
@@ -61,71 +102,146 @@ export function classifyArchiveAnswer(answer) {
 }
 
 /**
- * @typedef {'known' | 'unknown' | 'doubt'} FlightKnown
- * @typedef {(ident: string, nowMs: number) => unknown} ArchiveRead  resolves to `{ data, error }`
- *   (or null when there is no client); may throw or reject.
+ * The archive-alive answer: a row is 'alive', a clean empty answer 'not-alive', anything else doubt.
+ *
+ * @param {unknown} answer
+ * @returns {'alive' | 'not-alive' | 'doubt'}
  */
+export function classifyAliveAnswer(answer) {
+  const verdict = classifyArchiveAnswer(answer);
+  return verdict === 'known' ? 'alive' : verdict === 'unknown' ? 'not-alive' : 'doubt';
+}
 
 /**
- * The check, with its memo.
+ * @typedef {'known' | 'unknown' | 'doubt'} FlightKnown
+ * @typedef {'alive' | 'not-alive' | 'doubt'} ArchiveAlive
+ * @typedef {(ident: string, nowMs: number) => unknown} ArchiveRead  resolves to `{ data, error }`
+ *   (or null when there is no client); may throw or reject.
+ * @typedef {(nowMs: number) => unknown} ArchiveAliveRead  the same, for the archive-alive read.
+ */
+
+const LATE = Symbol('late');
+
+/**
+ * The check, with its memos.
  *
- * @param {{ read: ArchiveRead, now?: () => number, timeoutMs?: number, knownMs?: number,
- *   unknownMs?: number, max?: number }} options
+ * @param {{ read: ArchiveRead, readAlive?: ArchiveAliveRead, now?: () => number, timeoutMs?: number,
+ *   knownMs?: number, unknownMs?: number, max?: number, aliveMs?: number, notAliveMs?: number,
+ *   staleLogEveryMs?: number, warn?: (message: string) => void }} options
  * @returns {{ check: (ident: string) => Promise<FlightKnown>, size: () => number, reset: () => void }}
  */
 export function createFlightKnownCheck({
   read,
+  readAlive,
   now = () => Date.now(),
   timeoutMs = FLIGHT_KNOWN_TIMEOUT_MS,
   knownMs = KNOWN_MEMO_MS,
   unknownMs = UNKNOWN_MEMO_MS,
   max = FLIGHT_KNOWN_MEMO_MAX,
+  aliveMs = ALIVE_MEMO_MS,
+  notAliveMs = NOT_ALIVE_MEMO_MS,
+  staleLogEveryMs = STALE_LOG_EVERY_MS,
+  warn = () => {},
 }) {
   /** @type {Map<string, { verdict: FlightKnown, until: number }>} */
   const memo = new Map();
   /** @type {Map<string, Promise<FlightKnown>>} */
   const inFlight = new Map();
+  /** @type {{ verdict: ArchiveAlive, until: number } | null} */
+  let alive = null;
+  /** @type {Promise<ArchiveAlive> | null} */
+  let aliveInFlight = null;
+  let staleLoggedAt = -Infinity;
 
-  /** @param {string} ident @returns {Promise<FlightKnown>} */
-  async function ask(ident) {
+  /**
+   * One read under the time limit, counted from its own start. A late answer loses the race and is
+   * dropped: a timeout is doubt, never remembered.
+   *
+   * @template T
+   * @param {() => unknown} run
+   * @param {(answer: unknown) => T} classify
+   * @returns {Promise<T | 'doubt'>}
+   */
+  async function bounded(run, classify) {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
     const late = new Promise((resolve) => {
-      timer = setTimeout(() => resolve(null), timeoutMs);
+      timer = setTimeout(() => resolve(LATE), timeoutMs);
     });
-    /** @type {FlightKnown} */
-    let verdict;
     try {
-      // A late answer loses the race and is dropped: a timeout is doubt, never remembered.
-      verdict = classifyArchiveAnswer(await Promise.race([Promise.resolve().then(() => read(ident, now())), late]));
+      const answer = await Promise.race([Promise.resolve().then(run), late]);
+      return answer === LATE ? 'doubt' : classify(answer);
     } catch {
-      verdict = 'doubt';
+      return 'doubt';
     } finally {
       clearTimeout(timer);
     }
-    if (verdict !== 'doubt') {
-      memo.delete(ident);
-      if (memo.size >= max) memo.delete(/** @type {string} */ (memo.keys().next().value));
-      memo.set(ident, { verdict, until: now() + (verdict === 'known' ? knownMs : unknownMs) });
-    }
-    return verdict;
+  }
+
+  /** @param {string} ident @returns {Promise<FlightKnown>} */
+  function askNumber(ident) {
+    const pending = inFlight.get(ident);
+    if (pending) return pending;
+    const asked = bounded(() => read(ident, now()), classifyArchiveAnswer)
+      .then((verdict) => {
+        if (verdict !== 'doubt') {
+          memo.delete(ident);
+          if (memo.size >= max) memo.delete(/** @type {string} */ (memo.keys().next().value));
+          memo.set(ident, { verdict, until: now() + (verdict === 'known' ? knownMs : unknownMs) });
+        }
+        return verdict;
+      })
+      .finally(() => {
+        if (inFlight.get(ident) === asked) inFlight.delete(ident);
+      });
+    inFlight.set(ident, asked);
+    return asked;
+  }
+
+  /** @returns {Promise<ArchiveAlive>} */
+  function askAlive() {
+    if (alive && now() < alive.until) return Promise.resolve(alive.verdict);
+    if (aliveInFlight) return aliveInFlight;
+    if (typeof readAlive !== 'function') return Promise.resolve('doubt');
+    const asked = bounded(() => readAlive(now()), classifyAliveAnswer)
+      .then((verdict) => {
+        if (verdict === 'alive') alive = { verdict, until: now() + aliveMs };
+        else if (verdict === 'not-alive') {
+          alive = { verdict, until: now() + notAliveMs };
+          if (now() - staleLoggedAt >= staleLogEveryMs) {
+            staleLoggedAt = now();
+            warn(STALE_ARCHIVE_MESSAGE);
+          }
+        } else alive = null;
+        return verdict;
+      })
+      .finally(() => {
+        if (aliveInFlight === asked) aliveInFlight = null;
+      });
+    aliveInFlight = asked;
+    return asked;
   }
 
   return {
-    check(ident) {
+    async check(ident) {
       const key = String(ident);
       const hit = memo.get(key);
-      if (hit && now() < hit.until) return Promise.resolve(hit.verdict);
-      const pending = inFlight.get(key);
-      if (pending) return pending;
-      const asked = ask(key).finally(() => inFlight.delete(key));
-      inFlight.set(key, asked);
-      return asked;
+      const remembered = hit && now() < hit.until ? hit.verdict : null;
+      if (remembered === 'known') return 'known';
+      // Both reads start now, each bounded from its start, so together they take no longer than
+      // one time limit; a read already under way (another request's) finishes sooner.
+      const archiveAlive = askAlive();
+      const own = remembered || (await askNumber(key));
+      if (own !== 'unknown') return own; // known, or doubt: never waits on the archive-alive read
+      return (await archiveAlive) === 'alive' ? 'unknown' : 'doubt';
     },
     size: () => memo.size,
     reset() {
       memo.clear();
       inFlight.clear();
+      alive = null;
+      aliveInFlight = null;
+      staleLoggedAt = -Infinity;
     },
   };
 }

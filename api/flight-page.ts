@@ -9,11 +9,13 @@
 // It calls no provider: the head is built from the ident alone, and the live content is filled in
 // the browser from /api/flight. So a page always renders, and the CDN can keep it for an hour.
 //
-// One read, of our own database: whether the archive has any row of the number in the page's window
-// (src/lib/flight-known.js). With none, the page can only say "we don't have this flight", so it is
-// sent as the same page with `noindex, follow` and kept briefly. Any doubt (no client, an error, a
-// slow answer) serves the page as before. A page for one leg (?from=…&to=…&date=…) is served as
-// before without the read: /api/flight also looks for a named leg on the boards.
+// Two one-row reads of our own database, together (src/lib/flight-known.js): whether the archive has
+// any row of the number in the page's window, and whether the archive is still being written. With
+// no row and a live archive, the page can only say "we don't have this flight", so it is sent as
+// the same page with `noindex, follow` and kept briefly. Any doubt (no client, an error, a slow
+// answer, an archive that looks stale) serves the page as before. A page for one leg
+// (?from=…&to=…&date=…) is served as before without either read: /api/flight also looks for a named
+// leg on the boards.
 //
 // The shell is found in three tiers:
 //   1. dist/flight.html from this function's own bundle (vercel.json `includeFiles`; the static
@@ -37,7 +39,13 @@ import { boundedQuery } from './_bounded.js';
 import { getSupabaseAdmin } from './_schedule-snapshots.js';
 import { flightPagePath, parseFlightIdent } from '../src/lib/flight-page.js';
 import { legQuery, parseLegPin } from '../src/lib/flight-leg.js';
-import { FLIGHT_KNOWN_TIMEOUT_MS, archiveWindowStart, createFlightKnownCheck } from '../src/lib/flight-known.js';
+import {
+  ARCHIVE_WITNESS_FLIGHTS,
+  FLIGHT_KNOWN_TIMEOUT_MS,
+  archiveAliveSince,
+  archiveWindowStart,
+  createFlightKnownCheck,
+} from '../src/lib/flight-known.js';
 import { renderFlightShell, renderMissingFlightShell } from '../src/lib/flight-page-seo.js';
 import { SITE_URL } from '../src/lib/site.js';
 
@@ -76,7 +84,32 @@ async function readArchiveRow(ident: string, nowMs: number) {
   return answer;
 }
 
-const flightKnown = createFlightKnownCheck({ read: readArchiveRow });
+/**
+ * Whether the archive is still being written: one recent row for any of a fixed list of
+ * long-running daily flights (src/lib/flight-known.js). The primary key serves it: one short range
+ * per listed number, stopping at the first row. Null without settings.
+ */
+async function readArchiveAlive(nowMs: number) {
+  const supabase = await getSupabaseAdmin();
+  if (!supabase) return null;
+  const answer = await boundedQuery<any>(
+    supabase
+      .from('flight_history')
+      .select('service_date')
+      .in('flight_no', ARCHIVE_WITNESS_FLIGHTS)
+      .gte('service_date', archiveAliveSince(nowMs))
+      .limit(1),
+    FLIGHT_KNOWN_TIMEOUT_MS,
+  );
+  if (answer?.error) console.error(`flight-page: archive-alive check failed (${answer.error.message}); served indexable`);
+  return answer;
+}
+
+const flightKnown = createFlightKnownCheck({
+  read: readArchiveRow,
+  readAlive: readArchiveAlive,
+  warn: (message) => console.warn(message),
+});
 
 /** Test seams. */
 export function __resetFlightPageForTests(): void {
@@ -186,7 +219,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).send(shell);
   }
   // A number the page has nothing for: the same page, kept out of search, briefly. Only a clean
-  // "no row" answer does this; a page for one leg never asks.
+  // "no row" answer with a live archive does this; a page for one leg never asks.
   if (!leg && (await flightKnown.check(parsed.ident)) === 'unknown') {
     const noindex = renderMissingFlightShell(rendered.html);
     if (noindex !== rendered.html) {

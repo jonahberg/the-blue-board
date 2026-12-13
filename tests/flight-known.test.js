@@ -1,19 +1,29 @@
 // src/lib/flight-known.js — whether a flight number is one the flight page has anything for. The
-// contract: only a clean, empty archive answer is "unknown"; every other answer (an error, a throw,
-// a timeout, no client, a wrong shape) is "doubt" and is never remembered; "known" and "unknown"
-// are remembered per number for a bounded while, in a bounded memo, and concurrent asks share one read.
+// contract: a number is "unknown" only when its own archive read is clean and empty AND the archive
+// is alive (a recent row for one of a fixed list of long-running daily flights); every other answer
+// (an error, a throw, a timeout, no client, a wrong shape) is "doubt" and is never remembered;
+// "known" and "unknown" are remembered per number for a bounded while, in a bounded memo, concurrent
+// asks share one read, and the two reads share one time limit.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ALIVE_MEMO_MS,
+  ARCHIVE_ALIVE_DAYS,
+  ARCHIVE_WITNESS_FLIGHTS,
   FLIGHT_KNOWN_MEMO_MAX,
   FLIGHT_KNOWN_TIMEOUT_MS,
   KNOWN_MEMO_MS,
+  NOT_ALIVE_MEMO_MS,
+  STALE_ARCHIVE_MESSAGE,
+  STALE_LOG_EVERY_MS,
   UNKNOWN_MEMO_MS,
+  archiveAliveSince,
   archiveWindowStart,
+  classifyAliveAnswer,
   classifyArchiveAnswer,
   createFlightKnownCheck,
 } from '../src/lib/flight-known.js';
-import { HISTORY_WINDOW_DAYS, addDays } from '../src/lib/flight-page.js';
+import { FLIGHT_IDENT_RE, HISTORY_WINDOW_DAYS, addDays, parseFlightIdent } from '../src/lib/flight-page.js';
 
 const NOW = Date.parse('2026-11-11T23:45:00Z');
 
@@ -45,6 +55,16 @@ describe('classifyArchiveAnswer', () => {
   });
 });
 
+describe('classifyAliveAnswer', () => {
+  it('a row is alive, a clean empty answer is not alive, anything else is doubt', () => {
+    expect(classifyAliveAnswer({ data: [{ service_date: '2026-11-10' }], error: null })).toBe('alive');
+    expect(classifyAliveAnswer({ data: [], error: null })).toBe('not-alive');
+    for (const answer of [null, undefined, {}, { data: null, error: null }, { data: {}, error: null }, { data: [], error: { message: 'x' } }]) {
+      expect(classifyAliveAnswer(answer), JSON.stringify(answer)).toBe('doubt');
+    }
+  });
+});
+
 describe('archiveWindowStart', () => {
   it('is the first day the page\'s own archive read covers: UTC today minus the window minus two', () => {
     expect(archiveWindowStart(NOW)).toBe('2026-10-10');
@@ -55,11 +75,36 @@ describe('archiveWindowStart', () => {
   });
 });
 
+describe('the archive-alive guard\'s list and day', () => {
+  it('is 40 long-running flight numbers, each in the form the page accepts, none twice, frozen', () => {
+    expect(ARCHIVE_WITNESS_FLIGHTS).toHaveLength(40);
+    expect(new Set(ARCHIVE_WITNESS_FLIGHTS).size).toBe(40);
+    for (const ident of ARCHIVE_WITNESS_FLIGHTS) {
+      expect(ident, ident).toMatch(FLIGHT_IDENT_RE);
+      expect(parseFlightIdent(ident), ident).toEqual(expect.objectContaining({ ident, canonical: true }));
+    }
+    expect(Object.isFrozen(ARCHIVE_WITNESS_FLIGHTS)).toBe(true);
+  });
+
+  it('a recent row means on or after UTC today minus two days', () => {
+    expect(ARCHIVE_ALIVE_DAYS).toBe(2);
+    expect(archiveAliveSince(NOW)).toBe('2026-11-09');
+    expect(archiveAliveSince(Date.parse('2026-11-12T00:00:00Z'))).toBe('2026-11-10');
+  });
+});
+
 describe('createFlightKnownCheck', () => {
   let clock;
   const now = () => clock;
   const empty = () => Promise.resolve({ data: [], error: null });
   const oneRow = () => Promise.resolve({ data: [{ service_date: '2026-11-10' }], error: null });
+  /** The archive-alive read, answering "alive". */
+  const alive = () => Promise.resolve({ data: [{ service_date: '2026-11-11' }], error: null });
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => { resolve = r; });
+    return { promise, resolve };
+  };
 
   beforeEach(() => {
     clock = NOW;
@@ -70,16 +115,18 @@ describe('createFlightKnownCheck', () => {
 
   it('asks the reader with the number and the time, and says what it found', async () => {
     const read = vi.fn(empty);
-    const check = createFlightKnownCheck({ read, now });
+    const readAlive = vi.fn(alive);
+    const check = createFlightKnownCheck({ read, readAlive, now });
     expect(await check.check('UA9999')).toBe('unknown');
     expect(read).toHaveBeenCalledWith('UA9999', NOW);
-    const known = createFlightKnownCheck({ read: oneRow, now });
+    expect(readAlive).toHaveBeenCalledWith(NOW);
+    const known = createFlightKnownCheck({ read: oneRow, readAlive: alive, now });
     expect(await known.check('UA929')).toBe('known');
   });
 
   it('remembers "unknown" for UNKNOWN_MEMO_MS, then asks again', async () => {
     const read = vi.fn(empty);
-    const check = createFlightKnownCheck({ read, now });
+    const check = createFlightKnownCheck({ read, readAlive: alive, now });
     expect(await check.check('UA9999')).toBe('unknown');
     clock += UNKNOWN_MEMO_MS - 1;
     expect(await check.check('UA9999')).toBe('unknown');
@@ -92,7 +139,7 @@ describe('createFlightKnownCheck', () => {
 
   it('remembers "known" for KNOWN_MEMO_MS, then asks again', async () => {
     const read = vi.fn(oneRow);
-    const check = createFlightKnownCheck({ read, now });
+    const check = createFlightKnownCheck({ read, readAlive: alive, now });
     expect(await check.check('UA929')).toBe('known');
     clock += KNOWN_MEMO_MS - 1;
     expect(await check.check('UA929')).toBe('known');
@@ -107,6 +154,9 @@ describe('createFlightKnownCheck', () => {
     expect(KNOWN_MEMO_MS).toBe(60 * 60_000);
     expect(FLIGHT_KNOWN_TIMEOUT_MS).toBe(800);
     expect(FLIGHT_KNOWN_MEMO_MAX).toBe(1000);
+    expect(ALIVE_MEMO_MS).toBe(10 * 60_000);
+    expect(NOT_ALIVE_MEMO_MS).toBe(60_000);
+    expect(STALE_LOG_EVERY_MS).toBe(10 * 60_000);
   });
 
   it('never remembers doubt: an error, a throw, a rejected read, no client, a wrong shape — the next ask reads again', async () => {
@@ -119,7 +169,7 @@ describe('createFlightKnownCheck', () => {
     ];
     for (const answer of answers) {
       const read = vi.fn(answer);
-      const check = createFlightKnownCheck({ read, now });
+      const check = createFlightKnownCheck({ read, readAlive: alive, now });
       expect(await check.check('UA9999')).toBe('doubt');
       expect(await check.check('UA9999')).toBe('doubt');
       expect(read).toHaveBeenCalledTimes(2);
@@ -132,10 +182,9 @@ describe('createFlightKnownCheck', () => {
 
   it('a read past the time limit is doubt, and its late answer is not remembered', async () => {
     vi.useFakeTimers();
-    let finish;
-    const answer = new Promise((resolve) => { finish = resolve; });
-    const read = vi.fn(() => answer);
-    const check = createFlightKnownCheck({ read, now, timeoutMs: FLIGHT_KNOWN_TIMEOUT_MS });
+    const slow = deferred();
+    const read = vi.fn(() => slow.promise);
+    const check = createFlightKnownCheck({ read, readAlive: alive, now, timeoutMs: FLIGHT_KNOWN_TIMEOUT_MS });
     const pending = check.check('UA9999');
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
     let settled = false;
@@ -144,7 +193,7 @@ describe('createFlightKnownCheck', () => {
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(await pending).toBe('doubt');
-    finish({ data: [], error: null }); // the slow read comes back clean, too late
+    slow.resolve({ data: [], error: null }); // the slow read comes back clean, too late
     await vi.advanceTimersByTimeAsync(0);
     read.mockImplementation(oneRow);
     expect(await check.check('UA9999')).toBe('known');
@@ -153,25 +202,24 @@ describe('createFlightKnownCheck', () => {
 
   it('a read inside the time limit leaves no timer behind', async () => {
     vi.useFakeTimers();
-    const check = createFlightKnownCheck({ read: empty, now });
+    const check = createFlightKnownCheck({ read: empty, readAlive: alive, now });
     expect(await check.check('UA9999')).toBe('unknown');
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('concurrent asks for one number share one read', async () => {
-    let finish;
-    const answer = new Promise((resolve) => { finish = resolve; });
-    const read = vi.fn(() => answer);
-    const check = createFlightKnownCheck({ read, now });
+    const answer = deferred();
+    const read = vi.fn(() => answer.promise);
+    const check = createFlightKnownCheck({ read, readAlive: alive, now });
     const asks = [check.check('UA9999'), check.check('UA9999'), check.check('UA9999')];
-    finish({ data: [], error: null });
+    answer.resolve({ data: [], error: null });
     expect(await Promise.all(asks)).toEqual(['unknown', 'unknown', 'unknown']);
     expect(read).toHaveBeenCalledTimes(1);
   });
 
   it('is bounded: past `max` numbers the oldest is forgotten and read again', async () => {
     const read = vi.fn(empty);
-    const check = createFlightKnownCheck({ read, now, max: 3 });
+    const check = createFlightKnownCheck({ read, readAlive: alive, now, max: 3 });
     for (const ident of ['UA1', 'UA2', 'UA3']) await check.check(ident);
     expect(check.size()).toBe(3);
     await check.check('UA4');
@@ -186,11 +234,115 @@ describe('createFlightKnownCheck', () => {
 
   it('reset() forgets everything', async () => {
     const read = vi.fn(empty);
-    const check = createFlightKnownCheck({ read, now });
+    const readAlive = vi.fn(alive);
+    const check = createFlightKnownCheck({ read, readAlive, now });
     await check.check('UA9999');
     check.reset();
     expect(check.size()).toBe(0);
     await check.check('UA9999');
     expect(read).toHaveBeenCalledTimes(2);
+    expect(readAlive).toHaveBeenCalledTimes(2);
+  });
+
+  describe('the archive must be alive for "unknown"', () => {
+    it('an empty number with the archive alive is unknown; with it not alive, doubt', async () => {
+      expect(await createFlightKnownCheck({ read: empty, readAlive: alive, now }).check('UA9999')).toBe('unknown');
+      expect(await createFlightKnownCheck({ read: empty, readAlive: empty, now }).check('UA9999')).toBe('doubt');
+    });
+
+    it('a guard that errors, throws, rejects, has no client, answers the wrong shape or is missing is doubt', async () => {
+      const guards = [
+        () => Promise.resolve({ data: null, error: { message: 'boom' } }),
+        () => { throw new Error('client threw'); },
+        () => Promise.reject(new Error('rejected')),
+        () => Promise.resolve(null),
+        () => Promise.resolve({ data: { rows: [] }, error: null }),
+        undefined,
+      ];
+      for (const readAlive of guards) {
+        expect(await createFlightKnownCheck({ read: empty, readAlive, now }).check('UA9999'), String(readAlive)).toBe('doubt');
+      }
+    });
+
+    it('a known number never waits on the guard, which is still asked at the same time', async () => {
+      vi.useFakeTimers();
+      const readAlive = vi.fn(() => new Promise(() => {})); // never answers
+      const check = createFlightKnownCheck({ read: oneRow, readAlive, now });
+      // No timer advanced: the answer comes from the number's own read alone.
+      expect(await check.check('UA929')).toBe('known');
+      expect(readAlive).toHaveBeenCalledTimes(1);
+      // A number its memo already knows asks neither.
+      expect(await check.check('UA929')).toBe('known');
+      expect(readAlive).toHaveBeenCalledTimes(1);
+    });
+
+    it('both reads start together and share one time limit: a slow guard cannot add to a slow number', async () => {
+      vi.useFakeTimers();
+      const readAlive = vi.fn(() => new Promise(() => {})); // never answers
+      const read = vi.fn(() => new Promise((resolve) => setTimeout(() => resolve({ data: [], error: null }), 700)));
+      const check = createFlightKnownCheck({ read, readAlive, now });
+      let verdict = null;
+      check.check('UA9999').then((v) => { verdict = v; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(readAlive).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
+      expect(verdict).toBe(null);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(verdict).toBe('doubt');
+    });
+
+    it('"alive" is remembered for ALIVE_MEMO_MS across numbers, then asked again', async () => {
+      const readAlive = vi.fn(alive);
+      const check = createFlightKnownCheck({ read: empty, readAlive, now });
+      expect(await check.check('UA9001')).toBe('unknown');
+      clock += ALIVE_MEMO_MS - 1;
+      expect(await check.check('UA9002')).toBe('unknown');
+      expect(readAlive).toHaveBeenCalledTimes(1);
+      clock += 1;
+      expect(await check.check('UA9003')).toBe('unknown');
+      expect(readAlive).toHaveBeenCalledTimes(2);
+    });
+
+    it('"not alive" is remembered for NOT_ALIVE_MEMO_MS only; doubt not at all', async () => {
+      const readAlive = vi.fn(empty);
+      const check = createFlightKnownCheck({ read: empty, readAlive, now });
+      expect(await check.check('UA9001')).toBe('doubt');
+      clock += NOT_ALIVE_MEMO_MS - 1;
+      expect(await check.check('UA9002')).toBe('doubt');
+      expect(readAlive).toHaveBeenCalledTimes(1);
+      clock += 1;
+      readAlive.mockImplementation(alive); // the archive is written again
+      expect(await check.check('UA9003')).toBe('unknown');
+      expect(readAlive).toHaveBeenCalledTimes(2);
+
+      const failing = vi.fn(() => Promise.resolve({ data: null, error: { message: 'boom' } }));
+      const other = createFlightKnownCheck({ read: empty, readAlive: failing, now });
+      expect(await other.check('UA9001')).toBe('doubt');
+      expect(await other.check('UA9002')).toBe('doubt');
+      expect(failing).toHaveBeenCalledTimes(2);
+    });
+
+    it('says the archive looks stale at most once per STALE_LOG_EVERY_MS, naming no flight', async () => {
+      const warn = vi.fn();
+      const check = createFlightKnownCheck({ read: empty, readAlive: empty, now, warn });
+      for (let i = 0; i < 5; i++) {
+        await check.check(`UA${9000 + i}`);
+        clock += NOT_ALIVE_MEMO_MS; // each check asks the guard again
+      }
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(STALE_ARCHIVE_MESSAGE);
+      expect(STALE_ARCHIVE_MESSAGE).toMatch(/stale/);
+      expect(STALE_ARCHIVE_MESSAGE).toMatch(/indexable/);
+      expect(STALE_ARCHIVE_MESSAGE).not.toMatch(/UA\d/);
+      clock = NOW + STALE_LOG_EVERY_MS;
+      await check.check('UA9100');
+      expect(warn).toHaveBeenCalledTimes(2);
+      // An error is not "stale": it says nothing here (the reader logs its own failure).
+      const quiet = vi.fn();
+      const erroring = createFlightKnownCheck({ read: empty, readAlive: () => Promise.resolve({ data: null, error: { message: 'x' } }), now, warn: quiet });
+      await erroring.check('UA9001');
+      expect(quiet).not.toHaveBeenCalled();
+    });
   });
 });
