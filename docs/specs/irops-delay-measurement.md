@@ -134,7 +134,7 @@ It now divides by the departures due so far on each board's own clock (plus any 
 scored, such as one canceled hours ahead). At the end of a day the two are the same, so the bands,
 set on whole-day scores, still apply.
 
-This had been tried and refused in July 2026 ("the ratcheting denominator"), for two reasons. A
+This had been tried and refused earlier ("the ratcheting denominator"), for two reasons. A
 due-flights divisor read 100.0 when only three flights were due, and it read SIGNIFICANT on a
 previous evening, at a time when the numerator was still inflated (held flights inferred without
 limit, unconfirmed cancellations weighted ×3). The inflation has since been fixed (F073b, the
