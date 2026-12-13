@@ -3,7 +3,7 @@
 // tests each number, time and name in the sentence against that pool on its own. So a sentence can
 // give one airport's figures under another airport's name and pass, as long as it cites both facts.
 // This pass reads a sentence airport by airport, for a brief that already passed today's check, and
-// says which sentences it would also drop, each with a short stable code:
+// says which sentences it flags, each with a short stable code:
 //
 //   figure_wrong_airport  a number, time or percentage next to an airport's name that a cited fact
 //                         about ANOTHER airport allows and no cited fact of this airport's own does
@@ -173,7 +173,7 @@ function factAllowance(fact, into) {
 }
 
 /**
- * Why the stricter check would drop this sentence: the codes of the rules it fails, each once, in
+ * Why the stricter check flags this sentence: the codes of the rules it fails, each once, in
  * the order above. Empty when it passes. Only for a sentence today's check passed with these facts.
  * @param {string} text
  * @param {string[]} factIds
@@ -280,7 +280,8 @@ function figureWrongAirport(segment, cited) {
 /**
  * The stricter check over a brief that today's check passed (as it will be published): the headline
  * against every fact the brief cites (as today's headline check reads it), each item and the traveler
- * note against their own facts.
+ * note against their own facts. `wouldDrop` is how many sentences it flags (the name the stored
+ * record keeps); nothing is dropped.
  * @param {{headline?: string, headline_fact_ids?: string[], items?: Array<{text: string, fact_ids: string[]}>,
  *   traveler_note?: {text: string, fact_ids: string[]}|null}} brief
  * @param {Array<any>} facts
