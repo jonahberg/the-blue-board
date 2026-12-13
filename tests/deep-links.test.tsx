@@ -2,8 +2,9 @@
 /**
  * F152 — the published deep-link surface (src/app/state/deep-links.ts, inventory §16).
  *
- * Push notifications link to `/?flight=` (api/cron/watch-alerts.ts, public/sw.js), hub pages
- * link to `?tab=irops` / `?tab=schedule&hub=`, and none of that was tested. The hook is
+ * `/?flight=` is the live-map link (the fleet strip on content pages, and the service worker's
+ * fallback in public/sw.js; flight alerts now open the flight page instead), hub pages link to
+ * `?tab=irops` / `?tab=schedule&hub=`, and none of that was tested. The hook is
  * driven here exactly as Dashboard.tsx drives it: real URL, spy callbacks, and a `flights`
  * prop that starts empty (cold load, feed not answered) and then fills.
  */

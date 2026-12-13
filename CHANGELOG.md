@@ -4,6 +4,57 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.20] - 2026-12-12
+
+**The feed, sitemaps and llms files load for any client, the privacy page says what the site really stores, and a hub page's departed count matches its board.**
+
+### Fixed
+- **The feed, the sitemaps and the llms files are served whatever the `Accept` header.** A client that asked for `/feed.xml` as RSS, a sitemap as XML or `/llms.txt` as plain text got a 406 naming only HTML and Markdown. A request for a known file now goes straight to the static file (`isStaticAssetPath`); only page routes can answer 406, and pages negotiate as before.
+- **The privacy page says what flight alerts store and how to delete it.** It names the push address and keys, the watched flights and what was last seen of them, the push services that deliver alerts, and how the record is removed. It also lists the map and radar tile hosts the dashboard loads from, adds an "In your browser" section for what is kept on the device, says how long an IP address is held for rate limits, notes that a donation emails the site's owner its amount and optional display name, drops a service the site no longer loads, and carries a "Last updated" date. Tests tie the sentences to the code (stored columns, allowed hosts, storage keys, limiter windows).
+- **A hub page's departed count no longer reads lower than its own board.** A flight shown as departed with no departure time recorded yet was left out of "N departed", so the line could count fewer departures than the rows under it. The board data now carries a whole-board `untimed` count and the line adds it. Known limit: the figure is each answer's own, so in two rare cases (an answer built without the live overlay; a sighting that moves to a flight number's second leg) it can step down until the next answer.
+- **"N canceled" says it counts confirmed cancellations only**, in words from tablet width up and in the tooltip at every width, using the Schedule tab's wording.
+- **The documents written for AI agents say what is true.** The Markdown version of `/news` points to the feed and the sitemap for the full story list; the llms files name the four pages that have a Markdown version and say what an address under `/flight/` answers.
+
+## [1.37.19] - 2026-12-12
+
+**A flight alert that fails to send is sent on the next run instead of being lost, and a busy push service can no longer cost a subscription.**
+
+### Fixed
+- **A failed alert send is retried.** The alert job stored a flight's new state before it knew the send had worked, so one busy answer from the push service lost that alert for good. A failed send is now sorted into one of three kinds (`pushFailureKind`): the address is gone (the subscription is removed at once, as before); the send can never work (not retried, counted, and the subscription is removed at three); or the failure is passing, such as no answer or a busy push service (the old state is kept so the alert goes out on a later run, and the subscription is never removed for it). Subscriptions with a recent failure are served after every healthy one.
+- **Each send has a 10-second limit**, so one push service that never answers cannot hold up a run. Known limit, unchanged: the sends are made one after another and the limit bounds each send, not the run.
+- **A second alert for the same flight sounds again** instead of replacing the first one silently.
+- **Alert times name their zone honestly.** Seven airports are added to the zone table (BNE, NAN, BLR, AMM, GYE, MAN, YAP). An airport still missing prints its time as UTC and says so; "local" appears only when the zone is known.
+- **Tapping an alert opens the flight page for the watched leg** (flight, route and departure day) instead of a dashboard search by flight number, which could land on another leg or on nothing.
+- **The alerts sign-up uses the site's own flight-number rule.** A leading zero is the same flight (`UA0929` is `UA929`), numbers that cannot exist (`UA0`) are dropped, and a subscription whose keys are not the shape browsers send is refused.
+
+## [1.37.18] - 2026-12-12
+
+**The Schedule tab says when its board was really built, equipment swaps compare a board only with the same day, and a hub's on-time chip no longer mixes days.**
+
+### Fixed
+- **"Data as of" is the board's build time.** The stamp was worked out from when the browser received the board, which missed time spent in the network cache or the offline copy, so it could read up to about an hour too fresh, and an offline copy opened hours later showed no age at all. The stamp now reads the board's own build time (`boardAsOfMs`), the age is the board's real age and never less than the age the server reported (`boardAgeSec`), and a board built on another day carries its date ("data as of Dec 11, 5:20 PM CST"). Dates and times are the hub's own.
+- **The warning banner on an old or partial board is settled once per board.** It is an alert region, so its age and tone are worked out when the board is first shown (`boardConditionAt`) and stay as they are while it is on screen.
+- **Equipment-swap warnings compare a board only with an earlier load of the same day.** Today's aircraft were compared with whichever board the browser saved last, which could be another day's flights. Snapshots are now kept per hub, direction and day (yesterday, today and tomorrow); older ones, including those saved before this change, are removed, so a returning visitor's first load reports no swaps, once.
+- **A hub's on-time chip, when worked out in the browser, uses today's departures board only.** Yesterday's flights and arrivals could be counted into "today's departures". With only another day's or an arrivals board loaded and no server figure yet, the chip shows a dash.
+
+## [1.37.17] - 2026-12-12
+
+**Wording that was no longer true is corrected: the radio story, a few fleet and hub dates, and the hub pages' FAQ search data.**
+
+### Fixed
+- **The Ground Stop Radio story no longer promises a tape that is gone.** The companion page removed its transcripts and audio on December 12, 2026, as its data provider's terms require, and now keeps a written summary. The story's headline, summary, search description and body say so, and the story is marked as updated. The dashboard's news banner prints the new headline.
+- **Fleet and hub pages no longer describe past dates as still to come.** The A321XLR's first transatlantic flights (December 1, 2026), Dulles Concourse E's opening (November 10, 2026) and O'Hare Concourse E's groundbreaking (November 17, 2026) are written in the past tense. Dates that could not be confirmed as having happened are written as what was scheduled.
+- **Each hub page's FAQ search data is now exactly the FAQ the page shows.** The two had drifted: seven pages published a question the page never showed, and all nine worded questions or answers differently from the page. The search data is now built from the visible FAQ (`hubFaqEntries` in `src/lib/hub-content.js`), and a test compares the two on every built hub page.
+- **Narita and Guam: the "Is United delayed today?" answer points to the departures board on the page,** instead of a dashboard tab under a name the tab does not have.
+
+## [1.37.16] - 2026-12-12
+
+**A donor's name now shows on the day their gift covers.**
+
+### Fixed
+- **A gift that covers a full day is shown under its donor's name.** The support page says a name added at checkout shows on the day you cover. Each day used to be paid from the oldest money first, so once an earlier gift had left a few dollars over, the next full-day gift read "2 supporters" instead of its donor's name, and so did every full-day gift after it. A gift's own money now pays for its own days first. Older leftover money waits until leftovers add up to a day, and that day still reads "N supporters".
+- **Which days are covered does not change.** For any history of gifts the same dates are covered, the same number of them, with the same amount left over. Only whose name is on a day can differ (`allocateDays` in `src/lib/cover-a-day.js`).
+
 ## [1.37.13] - 2026-12-10
 
 **The email pop-up no longer opens by itself. It is now a one-line strip under the board.**

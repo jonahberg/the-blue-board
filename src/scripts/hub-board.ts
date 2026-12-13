@@ -15,7 +15,7 @@
  * reserved height; a failed refresh keeps the board it already has, re-cut to this clock.
  */
 
-import { hubBoardRows, hubBoardStamp, hubBoardTruth } from '../lib/hub-board-view.js';
+import { HUB_BOARD_CANCELED_NOTE, hubBoardRows, hubBoardStamp, hubBoardTruth } from '../lib/hub-board-view.js';
 import { replaceChildrenKeepingFocus } from './flight-link';
 
 type ViewRow = ReturnType<typeof hubBoardRows>[number];
@@ -82,12 +82,28 @@ if (root) {
 
   const renderTruth = (p: Payload) => {
     if (!truth) return;
+    // The line is the newest answer's alone, departed figure included. That figure can be lower than
+    // the one before it in two rare cases: an answer built without the live feed's sightings (a cold
+    // instance whose read ran out of time), or a flight number whose sighting has moved on to its
+    // second leg. No hold is applied on purpose: holding the highest figure printed (tried, Dec 2026)
+    // printed lines the answers never say, such as "11 scheduled · 13 departed" after a thinner board
+    // was written, a flight counted both departed and presumed, and a flight kept as departed after
+    // the provider moved it back to delayed.
     const t = hubBoardTruth(p);
     truth.replaceChildren();
     if (!t) {
       truth.hidden = true;
       return;
     }
+    // Confirmed cancellations only, said where the count is printed (src/lib/hub-board-view.js). The
+    // words show from md: on a phone they took a partly loaded board's line to three lines and moved
+    // the page, so there the count's tooltip (set below, at every width) carries it. display:none
+    // also keeps them out of a screen reader below md, so they are never read twice.
+    const canceled = [
+      figure(t.canceled),
+      document.createTextNode(' canceled'),
+      el('span', 'hidden md:inline', ` (${HUB_BOARD_CANCELED_NOTE.text})`),
+    ];
     const parts: Node[][] = [
       [el('span', 'text-foreground', 'Today'), document.createTextNode(': '), figure(t.scheduled), document.createTextNode(' scheduled')],
       t.presumed > 0
@@ -96,17 +112,18 @@ if (root) {
       t.otp === null
         ? [document.createTextNode('no on-time share yet')]
         : [figure(`${t.otp}%`), document.createTextNode(' on time')],
-      [figure(t.canceled), document.createTextNode(' canceled')],
+      canceled,
     ];
     if (t.partialPct !== null) parts.push([document.createTextNode(`board ${t.partialPct}% loaded`)]);
     parts.forEach((nodes, i) => {
       if (i > 0) truth.append(el('span', 'text-muted-foreground/60', ' · '));
       const group = el('span', 'whitespace-nowrap');
+      if (nodes === canceled) group.title = HUB_BOARD_CANCELED_NOTE.title;
       group.append(...nodes);
       truth.append(group);
     });
     truth.title =
-      'Departed: flights with a recorded departure time. Presumed: the scheduled time passed over an hour ago without a live update. On time = within 30 minutes of schedule, of departures with a recorded time. Canceled = confirmed by the schedule provider.';
+      'Departed: flights with a recorded departure time, and flights shown as departed that have none yet (the live flight feed saw them leave, or the schedule provider said so). Presumed: the scheduled time passed over an hour ago without a live update. On time = within 30 minutes of schedule, of departures with a recorded time. Canceled = confirmed by the schedule provider.';
     truth.hidden = false;
   };
 

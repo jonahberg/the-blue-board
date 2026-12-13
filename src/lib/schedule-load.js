@@ -13,6 +13,7 @@
 // "all good" when it is the frozen-board failure mode.
 
 import { dataAgeSeverity, formatDataAge } from './data-age.js';
+import { boardAsOfMs as generatedAtMs } from './hub-health.js';
 
 /** Retries per load (the first attempt plus two more). Legacy `MAX_RETRIES`. */
 export const MAX_SCHEDULE_RETRIES = 3;
@@ -89,12 +90,68 @@ export function aggCacheSet(cache, key, value, max = AGG_CACHE_MAX_BOARDS) {
 
 /**
  * localStorage key for the equipment-swap snapshot (storage contract, inventory §29).
- * `bb_sched_<hub>_<dir>_<day>` holding `{flightNumber: icaoAircraftCode}` — underscores,
- * not the hyphens of `boardKey()`, because that is what shipped and what returning
- * visitors already have on disk.
+ * `bb_sched_<hub>_<dir>_<dayStartSec>` holding `{flightNumber: icaoAircraftCode}` — underscores,
+ * not the hyphens of `boardKey()`, because that is what shipped.
+ *
+ * The last part is the board's start of hub-local day (Unix seconds, `getStartOfHubDay`), so a
+ * board is only ever compared with an earlier load of the same day. It used to be the day
+ * OFFSET (0 for Today): Saturday's first Today was compared with Friday's, and every flight
+ * number that simply flies a different type on Saturday was reported as a swap.
+ *
+ * @param {string} hub
+ * @param {string} dir
+ * @param {number} dayStartSec  start of the board's hub-local day, SECONDS.
  */
-export function swapStorageKey(hub, dir, day) {
-  return `bb_sched_${hub}_${dir}_${day}`;
+export function swapStorageKey(hub, dir, dayStartSec) {
+  return `bb_sched_${hub}_${dir}_${dayStartSec}`;
+}
+
+/** A snapshot suffix below this (Sep 2001) is not a day start: the old offsets 0, -1 and 1. */
+const MIN_DAY_START_SEC = 1e9;
+
+/**
+ * How far from the start of the hub's current day a snapshot's day may start and be kept: 36 h,
+ * so yesterday and tomorrow stay even when a clock change makes a day 23 or 25 hours long, and
+ * the day before yesterday goes.
+ */
+export const SWAP_SNAPSHOT_WINDOW_SEC = 36 * 3600;
+
+/**
+ * Keep the swap snapshots bounded. For this hub and direction, remove the old undated keys
+ * (`bb_sched_ORD_departures_0`, `_-1`, `_1`: any suffix that is not an epoch-seconds day start)
+ * and every snapshot whose day starts more than SWAP_SNAPSHOT_WINDOW_SEC before, or after, the
+ * start of the hub's CURRENT local day. Yesterday, today and tomorrow stay, so viewing Tomorrow
+ * never costs Today's baseline. (A key dated far ahead can only come from a device clock that
+ * ran ahead; it goes too, so each hub and direction holds at most three.) Storage errors are
+ * swallowed, as the snapshot's own are: it is an enhancement, never a reason to fail a board.
+ *
+ * @param {Storage|null|undefined} storage
+ * @param {string} hub
+ * @param {string} dir
+ * @param {number} todayStartSec  start of the hub's current local day, SECONDS
+ *   (`getStartOfHubDay(hub, 0)`), not the day being written. Unknown: only undated keys go.
+ */
+export function pruneSwapSnapshots(storage, hub, dir, todayStartSec) {
+  try {
+    if (!storage) return;
+    const prefix = `bb_sched_${hub}_${dir}_`;
+    const today = Number(todayStartSec);
+    // Collect first: removing while indexing shifts the keys under the loop.
+    const stale = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (!key || !key.startsWith(prefix)) continue;
+      const suffix = key.slice(prefix.length);
+      const dayStart = /^\d+$/.test(suffix) ? Number(suffix) : NaN;
+      const undated = !(dayStart >= MIN_DAY_START_SEC);
+      const outside =
+        dayStart < today - SWAP_SNAPSHOT_WINDOW_SEC || dayStart > today + SWAP_SNAPSHOT_WINDOW_SEC;
+      if (undated || outside) stale.push(key);
+    }
+    for (const key of stale) storage.removeItem(key);
+  } catch {
+    /* storage unavailable or full: nothing to bound */
+  }
 }
 
 /**
@@ -168,15 +225,15 @@ export function serverClockOffsetSec(dateHeaderMs, ageSec, nowMs = Date.now()) {
 /**
  * The absolute instant (ms) a board's statuses are valid "as of".
  *
- * `meta.generatedAt` when the API stamped one, else fetch time minus `meta.dataAge`, else
- * the fetch time itself. Every field is defensive: a board restored from an older cache
- * shape may carry none of them.
+ * `meta.generatedAt` when the API stamped one (Unix SECONDS as /api/schedule sends it; epoch ms
+ * or an ISO string are accepted too), else fetch time minus `meta.dataAge`, else the fetch time
+ * itself. Every field is defensive: a board restored from an older cache shape may carry none
+ * of them. The fallback is a last resort: `dataAge` is the age when the server answered, so it
+ * misses any time the answer then spent in the network cache or the offline copy.
  */
 export function boardAsOfMs(meta, fetchedAtMs, nowMs = Date.now()) {
-  if (meta && meta.generatedAt) {
-    const parsed = Date.parse(meta.generatedAt);
-    if (!Number.isNaN(parsed)) return parsed;
-  }
+  const built = generatedAtMs(meta?.generatedAt);
+  if (built !== null) return built;
   const base = Number(fetchedAtMs) || nowMs;
   const age = Number(meta?.dataAge);
   if (meta && meta.dataAge != null && Number.isFinite(age)) return base - age * 1000;
@@ -184,10 +241,43 @@ export function boardAsOfMs(meta, fetchedAtMs, nowMs = Date.now()) {
 }
 
 /**
- * "7:12 PM CDT" in the board's hub timezone — the absolute stamp the staleness banner and
- * the "Scheduled (as of …)" rows show. A relative age alone made viewers do clock maths.
+ * How old the board is now, in whole seconds: the later of the server's clock for the answer
+ * (`serverNowMs`, the `Date` header plus `Age`) and the device clock, minus `meta.generatedAt`.
+ * `meta.dataAge` is the age when the server answered, so a board that then sat in the network
+ * cache or the offline copy is older than it says. The later clock errs towards calling the
+ * board older, the safe side for a label that warns about age. And it is never less than
+ * `meta.dataAge` when the server gave one: with no server clock, a device clock running slow
+ * would otherwise call a board the server knew to be two hours old "just now".
+ *
+ * @param {{generatedAt?: unknown, dataAge?: unknown}|null|undefined} meta
+ * @param {number|null|undefined} serverNowMs
+ * @param {number} [nowMs]  the device clock.
+ * @returns {number|null}  null without a usable `generatedAt`: the caller keeps `meta.dataAge`.
  */
-export function formatBoardAsOf(ms, timeZone) {
+export function boardAgeSec(meta, serverNowMs, nowMs = Date.now()) {
+  const built = generatedAtMs(meta?.generatedAt);
+  if (built === null) return null;
+  const server = Number(serverNowMs);
+  const latest = Number.isFinite(server) && server > 0 ? Math.max(server, nowMs) : nowMs;
+  const served = meta?.dataAge == null || meta.dataAge === '' ? NaN : Number(meta.dataAge);
+  const atLeast = Number.isFinite(served) && served > 0 ? Math.floor(served) : 0;
+  return Math.max(atLeast, Math.floor((latest - built) / 1000));
+}
+
+/**
+ * "7:12 PM CDT" in the board's hub timezone — the absolute stamp the staleness banner, the quiet
+ * "data as of" label and the "Scheduled (as of …)" rows show. A relative age alone made viewers
+ * do clock maths.
+ *
+ * A board built on another hub-local date than `nowMs`'s gets the site's short date in front,
+ * "Dec 11, 3:10 PM CST", so a copy from another day (the offline copy can be served hours or days
+ * later) never reads as today's. The dates are the HUB's, never the device's.
+ *
+ * @param {number} ms  when the board was built (boardAsOfMs).
+ * @param {string} timeZone  the hub's zone.
+ * @param {number} [nowMs]  the device clock.
+ */
+export function formatBoardAsOf(ms, timeZone, nowMs = Date.now()) {
   const date = new Date(ms);
   try {
     const text = date.toLocaleTimeString('en-US', {
@@ -197,10 +287,19 @@ export function formatBoardAsOf(ms, timeZone) {
       timeZoneName: 'short',
     });
     const named = ZONE_NAMES[timeZone];
-    return named ? text.replace(/GMT[+-]\d+(:\d+)?$/, named) : text;
+    const time = named ? text.replace(/GMT[+-]\d+(:\d+)?$/, named) : text;
+    if (!Number.isFinite(nowMs) || hubDate(ms, timeZone) === hubDate(nowMs, timeZone)) return time;
+    return `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone })}, ${time}`;
   } catch {
     return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   }
+}
+
+/** "2026-12-11": the calendar date at `ms` in `timeZone`. Throws on a bad zone, as the caller expects. */
+function hubDate(ms, timeZone) {
+  return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).format(
+    new Date(ms),
+  );
 }
 
 /**
@@ -243,18 +342,20 @@ export function completenessSuffix({ partial, degraded, meta }) {
  * The staleness / degradation ladder (inventory §20).
  *
  * @param {{partial?:boolean, degraded?:boolean, stale?:boolean, meta?:object}} result
- * @param {{asOf: string}} ctx  the hub-local "as of" stamp, already formatted.
+ * @param {{asOf?: string, ageSec?: number|null}} ctx  `asOf`: the hub-local "as of" stamp,
+ *   already formatted. `ageSec`: the board's true age (boardAgeSec); when it is null or absent
+ *   the age is `meta.dataAge`, the age when the server answered.
  * @returns {{kind:'banner'|'age-chip'|'none', message:string, suffix:string,
  *            tone:'stale'|'aging'|'degraded'|'partial'|'muted', icon:string, asOf:string}}
  *   `tone` is a NAME, never a colour: the TSX maps it to token classes and always pairs it
  *   with `icon` + words, because status is never colour-alone (DESIGN.md).
  */
-export function describeBoardCondition(result, { asOf } = {}) {
+export function describeBoardCondition(result, { asOf, ageSec } = {}) {
   const meta = result?.meta || {};
   const partial = Boolean(result?.partial);
   const degraded = Boolean(result?.degraded);
   const stale = Boolean(result?.stale);
-  const dataAge = meta.dataAge;
+  const dataAge = ageSec != null && Number.isFinite(Number(ageSec)) ? Number(ageSec) : meta.dataAge;
   const hasAge = dataAge != null && Number.isFinite(Number(dataAge));
 
   if (!partial && !degraded && !stale) {
@@ -314,6 +415,38 @@ export function describeBoardCondition(result, { asOf } = {}) {
     icon,
     asOf: asOf || '',
   };
+}
+
+/**
+ * The board's condition as the Schedule tab shows it (describeBoardCondition), with the banner
+ * settled once per board.
+ *
+ * A banner (a partial, degraded or stale board) is an alert region: a screen reader re-reads it
+ * whenever its text changes, and the view re-renders every second. So its age, tone and "as of"
+ * stamp are judged at `shownAtMs`, the moment this board object was first shown, and stay
+ * byte-identical for as long as it is on screen. The quiet "data as of" label is not an alert and
+ * carries no relative age, so it follows `nowMs`: it can appear, or gain its date, while the board
+ * is on screen. Whether there is a banner at all depends only on the board's flags, so a board that
+ * is clean when shown never turns into one.
+ *
+ * @param {{partial?: boolean, degraded?: boolean, stale?: boolean, meta?: object|null,
+ *   serverNowMs?: number|null}} board
+ * @param {{asOfMs: number, timeZone: string, shownAtMs: number, nowMs?: number}} clocks
+ *   `asOfMs`: boardAsOfMs(). `shownAtMs`: when this board object was first shown.
+ */
+export function boardConditionAt(board, { asOfMs, timeZone, shownAtMs, nowMs = Date.now() }) {
+  const result = {
+    partial: Boolean(board?.partial),
+    degraded: Boolean(board?.degraded),
+    stale: Boolean(board?.stale),
+    meta: board?.meta ?? {},
+  };
+  const at = (ms) => ({
+    asOf: formatBoardAsOf(asOfMs, timeZone, ms),
+    ageSec: boardAgeSec(board?.meta, board?.serverNowMs, ms),
+  });
+  const settled = describeBoardCondition(result, at(shownAtMs));
+  return settled.kind === 'banner' ? settled : describeBoardCondition(result, at(nowMs));
 }
 
 /**

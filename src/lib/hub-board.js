@@ -155,8 +155,8 @@ export function selectUpcomingDepartures(flights, nowSec, limit = HUB_BOARD_ROWS
  *
  * @param {Array<object>} flights  the day's departures, after the serve-time pipeline.
  * @param {number} nowSec
- * @returns {{scheduled:number, departed:number, onTime:number, late:number, otp:number|null,
- *   canceled:number, upcoming:number, presumed:number}}
+ * @returns {{scheduled:number, departed:number, untimed:number, onTime:number, late:number,
+ *   otp:number|null, canceled:number, upcoming:number, presumed:number}}
  */
 export function hubBoardTotals(flights, nowSec) {
   const counts = computeScheduleStatCounts(flights, { dir: HUB_BOARD_DIR, nowSec });
@@ -164,6 +164,10 @@ export function hubBoardTotals(flights, nowSec) {
     scheduled: counts.total,
     // "Operated" on the dashboard: a recorded departure time, never an estimate (hub-health.js).
     departed: counts.operated,
+    // Rows the board prints as Departed with no time reported yet: the live feed saw them leave, or
+    // the provider said so without one (the Schedule tab's "Departed · not timed"). The hub page adds
+    // them to `departed`, so its figure never sits under rows saying Departed (Dec 2026).
+    untimed: counts.untimed,
     onTime: counts.onTime,
     late: counts.late,
     otp: counts.otp,
