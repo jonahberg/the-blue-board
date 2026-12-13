@@ -101,3 +101,60 @@ describe('in-tab watch alerts from the My Flights polling path', () => {
     expect((JSON.parse(localStorage.getItem(KEY) || '[]') as WatchedFlight[])[0].status).toBe('Landed');
   });
 });
+
+describe('a hidden tab and a push subscription', () => {
+  // The server's push does not cover every event the tab sees: it follows at most 10 flights, its
+  // watch ends with the leg while the tab moves on to the next day's, and a row can be removed. So
+  // the tab never leaves its own notification to the push.
+  let shown: { title: string; options: NotificationOptions }[];
+  const subscription = { endpoint: 'https://push.example/x' };
+
+  beforeEach(() => {
+    shown = [];
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    vi.stubGlobal(
+      'Notification',
+      class {
+        static permission = 'granted';
+        onclick: (() => void) | null = null;
+        constructor(title: string, options: NotificationOptions) {
+          shown.push({ title, options });
+        }
+      },
+    );
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration: async () => ({ pushManager: { getSubscription: async () => subscription } }) },
+    });
+  });
+  afterEach(() => {
+    delete (document as { hidden?: boolean }).hidden;
+    delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+    vi.unstubAllGlobals();
+  });
+
+  async function mount() {
+    const handle: { current: WatchAlertsValue | null } = { current: null };
+    await act(async () => {
+      render(
+        <WatchProvider>
+          <WatchAlertsProvider>
+            <Probe into={handle} />
+          </WatchAlertsProvider>
+        </WatchProvider>,
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return handle;
+  }
+
+  it('still shows its own notification while this browser holds a push subscription', async () => {
+    const handle = await mount();
+    expect(shown).toHaveLength(1);
+    expect(shown[0].options.body).toBe('UA2059: Landed (was: En Route)');
+    expect(shown[0].options.tag).toBe('bb-watch-UA2059');
+    expect(handle.current?.alert).toBeNull();
+  });
+});

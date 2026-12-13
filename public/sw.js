@@ -207,10 +207,15 @@ self.addEventListener('push', (event) => {
   }
   const title = payload.title || 'The Blue Board';
   const url = payload.url || '/';
+  const tag = payload.tag || undefined;
   event.waitUntil(
     self.registration.showNotification(title, {
       body: payload.body || '',
-      tag: payload.tag || undefined,
+      tag: tag,
+      // Every alert for one leg shares its tag, so "canceled" replaces "delayed 30 min". renotify
+      // makes the replacement sound and show again instead of swapping in silently. Only with a
+      // tag: renotify without one makes showNotification throw.
+      renotify: Boolean(tag),
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
       data: { url: url },

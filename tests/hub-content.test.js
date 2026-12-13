@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { hubs } from '../src/data/hubs/index.js';
-import { demoteHubCtaRow, linkKeyRoutesHubs, splitCompactLiveBar, stripLeadingEmoji } from '../src/lib/hub-content.js';
+import { demoteHubCtaRow, htmlText, linkKeyRoutesHubs, splitCompactLiveBar, stripLeadingEmoji } from '../src/lib/hub-content.js';
 
 const EMOJI = /\p{Extended_Pictographic}/u;
 const anchors = (html) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => ({ href: m[1], text: m[2] }));
@@ -183,16 +183,16 @@ describe('linkKeyRoutesHubs', () => {
 // live map updates every 30 seconds, so hub copy may promise that rate for the map and nothing else.
 describe('hub copy promises no refresh rate the page does not have', () => {
   for (const [key, data] of Object.entries(hubs)) {
-    it(`${key}: share copy, subtitle and FAQ`, () => {
+    it(`${key}: share copy, subtitle and page copy (the FAQ and its search data included)`, () => {
       for (const field of ['description', 'ogDescription', 'twitterDescription', 'subtitle']) {
         expect(data[field] ?? '', `${key}.${field}`).not.toMatch(/every 30|30s\b|30 seconds/i);
       }
       expect(data.contentHtml).not.toMatch(/Updated every 30|live status panel/i);
-      for (const { answer } of data.faqSchema) {
-        expect(answer).not.toMatch(/live status panel/i);
-        for (const m of answer.matchAll(/[^.]*\b30 seconds\b[^.]*\./g)) {
-          expect(m[0], `${key}: ${m[0]}`).toMatch(/live map/);
-        }
+      // The page's own words, the visible FAQ among them (its FAQPage search data is read from it):
+      // a sentence that names 30 seconds must be about the live map.
+      const text = htmlText(data.contentHtml);
+      for (const m of text.matchAll(/[^.]*\b30 seconds\b[^.]*\./g)) {
+        expect(m[0], `${key}: ${m[0]}`).toMatch(/live map/);
       }
     });
   }
@@ -208,7 +208,7 @@ describe('/hubs/iad Concourse E callout', () => {
   it('is the informational callout, with no emoji, and keeps its #construction anchor', () => {
     expect(box, 'the #construction callout').toBeTruthy();
     expect(box[1]).toBe('highlight-box');
-    expect(box[2]).toMatch(/^<strong>Concourse E Opens November 10, 2026:<\/strong> United and MWAA unveiled/);
+    expect(box[2]).toMatch(/^<strong>Concourse E Opened November 10, 2026:<\/strong> United and MWAA unveiled/);
     expect(EMOJI.test(box[2])).toBe(false);
   });
 });
