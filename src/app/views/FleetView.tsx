@@ -718,7 +718,7 @@ export default function FleetView() {
           </TabsContent>
 
           <TabsContent value="special" className="scroll-mt-2">
-            <SpecialPanel rows={specialRows} loading={loading} onTypeFollowed={scrollToControls} />
+            <SpecialPanel rows={specialRows} loading={loading} onTypeFollowed={scrollToControls} feedStale={feedStale} />
           </TabsContent>
 
           <TabsContent value="express" className="scroll-mt-2">

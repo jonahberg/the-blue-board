@@ -211,9 +211,10 @@ export default function StarlinkView() {
   const airborneCount = Object.keys(airborneByTail).length;
   const hasLive = feed.flights.length > 0;
   // The header chip's rule (src/lib/feed-stale.js): while it reads STALE, the airborne chip, the
-  // board's subtitle and the source line stop saying "now" / "live" and give the feed's own time.
-  // Two primitives, so the memoised hero and the memos below change only when the feed's state does.
-  const { stale: feedStale, asOf: feedAsOf } = feedStaleness({
+  // board's subtitle and the source line stop saying "now" / "live" and give the feed's own time;
+  // while it reads LOADING or NO DATA (`none`) the last two say nothing about airborne marks.
+  // Primitives, so the memoised hero and the memos below change only when the feed's state does.
+  const { stale: feedStale, asOf: feedAsOf, none: feedNone } = feedStaleness({
     flightCount: feed.flights.length,
     freshness: feed.freshness,
     lastGoodTs: feed.lastGoodTs,
@@ -350,9 +351,9 @@ export default function StarlinkView() {
         syncedAt: boardSyncedAt,
         servedFrom: boardServedFrom,
         nowMs,
-        airborne: { stale: feedStale, asOf: feedAsOf },
+        airborne: { stale: feedStale, asOf: feedAsOf, none: feedNone },
       }) as string,
-    [boardSyncedAt, boardServedFrom, nowMs, feedStale, feedAsOf],
+    [boardSyncedAt, boardServedFrom, nowMs, feedStale, feedAsOf, feedNone],
   );
   const boardFooter = useMemo(
     () => starlinkBoardFooter({ syncedAt: boardSyncedAt, servedFrom: boardServedFrom, nowMs }) as string,
@@ -509,9 +510,9 @@ export default function StarlinkView() {
         syncedAt: starlink.syncedAt,
         servedFrom: starlink.servedFrom,
         nowMs,
-        airborne: { stale: feedStale, asOf: feedAsOf },
+        airborne: { stale: feedStale, asOf: feedAsOf, none: feedNone },
       }) as string | null,
-    [starlink.syncedAt, starlink.servedFrom, nowMs, feedStale, feedAsOf],
+    [starlink.syncedAt, starlink.servedFrom, nowMs, feedStale, feedAsOf, feedNone],
   );
 
   const canFilterMap = starlink.tails.size > 0 && !starlink.degraded;

@@ -53,9 +53,12 @@ export function SpecialPanel({
   rows,
   loading,
   onTypeFollowed,
+  feedStale = false,
 }: {
   rows: SpecialRow[];
   loading: boolean;
+  /** `feedStaleness().stale`: the AIRBORNE badge's dot stops pulsing. */
+  feedStale?: boolean;
   /** A card's type link was followed in place: bring the filtered list into view. */
   onTypeFollowed?: () => void;
 }) {
@@ -119,9 +122,10 @@ export function SpecialPanel({
               {row.airborne ? (
                 <>
                   <span className="inline-flex items-center gap-1 rounded border border-bb-ok/30 bg-bb-ok/10 px-1.5 py-0.5 text-[9px] font-medium text-bb-ok">
+                    {/* No pulse while the header's feed chip reads STALE: the mark is not live then. */}
                     <span
                       aria-hidden="true"
-                      className="inline-block size-1.5 animate-pulse rounded-full bg-bb-ok"
+                      className={`inline-block size-1.5 rounded-full bg-bb-ok ${feedStale ? '' : 'animate-pulse'}`}
                     />
                     AIRBORNE
                   </span>

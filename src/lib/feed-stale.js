@@ -9,16 +9,18 @@
  * Whether a panel that reports from the live feed should read stale, and the newest data's time.
  *
  * The rule is the header chip's: flights on screen and a feed that is not live. With no flights
- * there is nothing airborne to label (the chip reads LOADING or NO DATA), so nothing changes then.
+ * (the chip reads LOADING or NO DATA) it is neither: `none` is true, and a label that would say
+ * "live" about airborne data says nothing about it instead.
  * `asOf` is the newest data's time as "HH:MMZ" (UTC, the dashboard's clock): it comes from the
  * data, never from the clock, so a label built from it changes only when the feed does.
  *
  * @param {{flightCount: number, freshness?: string, lastGoodTs?: number|null}} feed
  *   `flightCount` is `useFeed().flights.length`; `freshness` and `lastGoodTs` are the provider's.
- * @returns {{stale: boolean, asOf: string|null}}
+ * @returns {{stale: boolean, asOf: string|null, none: boolean}}
  */
 export function feedStaleness({ flightCount, freshness, lastGoodTs }) {
-  if (!(flightCount > 0) || freshness === 'live') return { stale: false, asOf: null };
+  if (!(flightCount > 0)) return { stale: false, asOf: null, none: true };
+  if (freshness === 'live') return { stale: false, asOf: null, none: false };
   const asOf = Number.isFinite(lastGoodTs) ? `${new Date(lastGoodTs).toISOString().slice(11, 16)}Z` : null;
-  return { stale: true, asOf };
+  return { stale: true, asOf, none: false };
 }

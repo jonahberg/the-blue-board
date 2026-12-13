@@ -11,7 +11,7 @@
  * the words change only when the feed does (`feedStaleness`).
  */
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FeedValue } from '../src/app/state/feed';
@@ -138,15 +138,16 @@ afterEach(() => {
 
 describe('feedStaleness: the header chip rule, with the data time', () => {
   it('a live feed is not stale and carries no time', () => {
-    expect(feedStaleness({ flightCount: 3, freshness: 'live', lastGoodTs: LAST_GOOD })).toEqual({ stale: false, asOf: null });
+    expect(feedStaleness({ flightCount: 3, freshness: 'live', lastGoodTs: LAST_GOOD })).toEqual({ stale: false, asOf: null, none: false });
   });
 
   it('a stale feed with flights on screen is stale, as of the newest data (HH:MMZ, UTC)', () => {
-    expect(feedStaleness({ flightCount: 3, freshness: 'stale', lastGoodTs: LAST_GOOD })).toEqual({ stale: true, asOf: '19:51Z' });
+    expect(feedStaleness({ flightCount: 3, freshness: 'stale', lastGoodTs: LAST_GOOD })).toEqual({ stale: true, asOf: '19:51Z', none: false });
   });
 
-  it('with no flights there is nothing to label (the header reads LOADING or NO DATA)', () => {
-    expect(feedStaleness({ flightCount: 0, freshness: 'stale', lastGoodTs: null })).toEqual({ stale: false, asOf: null });
+  it('with no flights there is no airborne data (the header reads LOADING or NO DATA): neither live nor stale', () => {
+    expect(feedStaleness({ flightCount: 0, freshness: 'stale', lastGoodTs: null })).toEqual({ stale: false, asOf: null, none: true });
+    expect(feedStaleness({ flightCount: 0, freshness: 'live', lastGoodTs: LAST_GOOD })).toEqual({ stale: false, asOf: null, none: true });
   });
 });
 
@@ -168,6 +169,12 @@ describe('starlinkScheduleFreshness: "airborne live" only while the feed is live
 
   it('a stale feed with no time to give drops the airborne part rather than say "live"', () => {
     expect(starlinkScheduleFreshness({ ...base, airborne: { stale: true, asOf: null } })).toBe('schedule synced 2h ago');
+  });
+
+  it('a feed that has never answered: only the schedule part, no "airborne live"', () => {
+    const none = { stale: false, asOf: null, none: true };
+    expect(starlinkScheduleFreshness({ ...base, airborne: none })).toBe('schedule synced 2h ago');
+    expect(starlinkSourceFreshness({ ...base, airborne: none })).toBe('schedule synced 2h ago');
   });
 
   it('an offline tracker says nothing about airborne marks either way, as before', () => {
@@ -235,5 +242,37 @@ describe('Starlink tab', () => {
     expect(subtitle()).toBe('schedule synced 2h ago · airborne as of 19:51Z');
     expect(sourceLine()).toContain('· schedule synced 2h ago · airborne as of 19:51Z ·');
     expect(document.body.textContent).not.toMatch(/airborne live|Airborne now/i);
+  });
+
+  it('never answered (the header reads LOADING or NO DATA): the board and the source line drop "airborne live"', () => {
+    ctl.feed = { flights: [], lastGoodTs: null, freshness: 'stale' };
+    render(<StarlinkView />);
+    expect(subtitle()).toBe('schedule synced 2h ago');
+    expect(sourceLine()).toContain('· schedule synced 2h ago · 1 aircraft');
+    expect(document.body.textContent).not.toMatch(/airborne live/i);
+  });
+});
+
+describe('Fleet tab: the Special cards\' AIRBORNE badge', () => {
+  /** N12345 is a named special aircraft, and it is the one in the air. */
+  async function specialBadge(): Promise<HTMLElement> {
+    ctl.fleet = { ...fleetValue(), special: new Map([['N12345', { name: 'Test Name', type: 'named' }]]) };
+    render(<FleetView />);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Special/ }), { button: 0 });
+    return (await screen.findByText('AIRBORNE')) as HTMLElement;
+  }
+
+  it('live: pulses, as before', async () => {
+    feed('live');
+    const badge = await specialBadge();
+    expect(badge.querySelector('.animate-pulse')).not.toBeNull();
+  });
+
+  it('stale: keeps its words and its dot, and stops pulsing', async () => {
+    feed('stale');
+    const badge = await specialBadge();
+    expect(badge.textContent).toBe('AIRBORNE');
+    expect(badge.querySelector('.bg-bb-ok')).not.toBeNull();
+    expect(badge.querySelector('.animate-pulse')).toBeNull();
   });
 });
