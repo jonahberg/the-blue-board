@@ -4,6 +4,16 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.5] - 2026-12-12
+
+**The disruption index counts the flights that were due to leave, not the whole day.**
+
+### Changed
+- **The network disruption index counts a flight once its scheduled departure time has come.** It used to divide by every flight on the day's boards, so it started near zero each morning and crept up all day whatever was happening; a bad morning could read "Normal operations" until the afternoon. A cancellation announced early shows in the Canceled figure at once and enters the index when that flight was due to leave. The weights and the two thresholds (20 and 40) are unchanged, and the end-of-day figure equals the old formula's.
+- **A floor under the divisor.** While fewer than 200 flights are due, the index is per 200 (or per every flight on the counted boards if they hold fewer), so a handful of early departures cannot swing the label.
+- **A hub still showing its previous day's board is left out of the index** once another hub's day began more than 12 hours later. The card says which hubs are left out.
+- **A band change is announced once.** A move up is spoken at once; a move down only when the index is 4 points under the line. The card's label and the left-out line are no longer re-read by screen readers on every refresh.
+
 ## [1.38.4] - 2026-12-12
 
 **The ops brief records what a stricter second check would flag. No published brief changes.**
