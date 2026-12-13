@@ -4,6 +4,17 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.21] - 2026-12-12
+
+**The backup reader for FAA airport status reads the FAA's real XML, fog reported in metres is read, and yesterday's bad day no longer reads as "Disrupted" now.**
+
+### Fixed
+- **The FAA backup reader reads the real document.** When the FAA's JSON source is down the site falls back to the XML one, and the reader was written against a hand-made sample: on the real document it found nothing and answered "no programs", so a ground delay program in force disappeared from the site. It is now tested against a saved copy of the FAA's own feed. A document it cannot read in full is never served or stored as "no programs": the last good answer is served marked stale, or the existing error. A closure counts as a whole-airport closure only in its plain form; anything narrower, or one that states a purpose, is listed as a notice. A ground stop's end time is kept only when it is an absolute time.
+- **During an outage the FAA is asked at most once per 30 seconds per server instance**, and the failure is logged once per window. The last good answer is still looked up and served on every request. Known limit: an instance with nothing to serve can take up to 30 seconds longer to show the FAA's recovery.
+- **Visibility reported in metres is read** (`visibilityMiles`), so fog at Tokyo Narita or Guam is no longer scored as clear weather. The statute-mile group wins when present.
+- **A figure from yesterday's board is yesterday's.** Before a hub's first flights of the day its on-time figure still comes from yesterday's board; under 50% there set the network status and the brief's tone to "Disrupted", and the brief's facts called it "so far today". The network status now takes its worst hub from today's readings only, and the brief, its prompt and the fallback template state such figures in the past tense with "yesterday". "Yesterday" is the hub's local day.
+- **The brief is rewritten when an FAA program's listed end time passes**, instead of describing it until something else changes.
+
 ## [1.37.20] - 2026-12-12
 
 **The feed, sitemaps and llms files load for any client, the privacy page says what the site really stores, and a hub page's departed count matches its board.**

@@ -12,7 +12,8 @@
 // ordinary bad afternoon):
 //
 //   significant  Disrupted    any of: a ground stop or closure at a United hub (hubProgramMarker red),
-//                             any hub under 50% on time, the IROPS index at 40 or more
+//                             any hub under 50% on time TODAY (a reading from yesterday's board never
+//                             counts, Dec 2026), the IROPS index at 40 or more
 //   minor        Some Delays  any of: two or more hubs IMPAIRED NOW; exactly one impaired hub while
 //                             the IROPS index is NETWORK_WATCH_INDEX_WITH_ONE_HUB (30) or more; the
 //                             average of the hubs' on-time readings for TODAY at 70% or less
@@ -301,12 +302,13 @@ const LEVEL_PRESENTATION = {
  *   color:string, avg:number|null, todayAvg:number|null, worstHub:string|null, worstOtp:number|null,
  *   programs:Array<{hub:string, kind:'GS'|'GDP', avgDelay:number|null}>, iropsScore:number|null,
  *   impaired: Record<string, Array<'gdp'|'dep'|'arr'|'otp'|'cxl'>>, impairedHubs: string[]}}
+ *   `avg` reads every reading; `todayAvg`, `worstHub` and `worstOtp` today's only.
  */
 export function networkStatus({ hubOtps = {}, faaIndex = {}, hubCodes = [], iropsScore = null, hubDayOffsets = {}, hubCancelRates = {} } = {}) {
   let level = 'normal';
   const raise = (to) => { if (LEVEL_RANK[to] > LEVEL_RANK[level]) level = to; };
 
-  // On-time: every hub with a numeric reading.
+  // On-time: every hub with a numeric reading for `avg`; the worst hub from today's readings only.
   let worstHub = null;
   let worstOtp = Infinity;
   const otps = [];
@@ -314,17 +316,20 @@ export function networkStatus({ hubOtps = {}, faaIndex = {}, hubCodes = [], irop
     const v = Number(raw);
     if (raw === null || raw === undefined || !Number.isFinite(v)) continue;
     otps.push(v);
+    if (Number(hubDayOffsets?.[hub]) === -1) continue;
     if (v < worstOtp) { worstOtp = v; worstHub = hub; }
   }
   const avg = otps.length ? Math.round(otps.reduce((a, b) => a + b, 0) / otps.length) : null;
   // The average-on-time rule reads today's readings only (Nov 22 2026): yesterday's board never sets
-  // "Some Delays", through the average or a hub. The under-50% test below still reads every reading.
+  // "Some Delays", through the average or a hub. Nor "Disrupted" (Dec 2026): the under-50% test reads
+  // the worst of today's readings, so Newark's finished Friday at 45% no longer read as "Disrupted"
+  // at 2:30 AM ET.
   const todayOtps = Object.entries(hubOtps || {})
     .filter(([hub, raw]) => raw !== null && raw !== undefined && raw !== '' && Number.isFinite(Number(raw)) && Number(hubDayOffsets?.[hub]) !== -1)
     .map(([, raw]) => Number(raw));
   const todayAvg = todayOtps.length ? Math.round(todayOtps.reduce((a, b) => a + b, 0) / todayOtps.length) : null;
 
-  // ── Disrupted (unchanged): a hub under 50%, a red chip (ground stop / closure), index 40+ ──
+  // ── Disrupted: a hub under 50% today, a red chip (ground stop / closure), index 40+ ──
   if (worstHub !== null && worstOtp < 50) raise('significant');
   for (const hub of hubCodes) {
     if (hubProgramMarker(faaIndex, hub)?.severity === 'red') raise('significant');
