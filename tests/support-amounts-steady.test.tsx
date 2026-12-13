@@ -12,16 +12,22 @@
  *
  * Both rows now hold their place from the moment the surface opens, in every state: the status on
  * its way, arrived with the About link, arrived without it (unknown, or the read failed), never
- * arriving, and already in the five-minute memory. jsdom draws nothing, so these tests check what
- * decides the layout: the same rows, with the same classes (their reserved heights among them), are
- * there before and after the status. They cannot see a line of text wrapping to a second line, or a
- * wider "$17" label reflowing the ladder; those were measured in a real browser (see the commit).
+ * arriving, and already in the five-minute memory. The $17 also changes its words when the status
+ * arrives ("$17 · one day" becomes "Cover tomorrow · $17", 54 px wider), which moved the amounts
+ * after it (a phone on its side) and could wrap the ladder onto another row; it now holds the width
+ * of its widest label from the first frame, those labels laid invisibly in the same place and hidden
+ * from assistive technology.
  *
- * Every payment link's address is checked against the helpers the live site builds them with, in
- * every state, and nothing the visitor reads changed.
+ * jsdom draws nothing, so these tests check what decides the layout: the same rows, with the same
+ * classes (their reserved heights among them), before and after the status, and the $17's held
+ * labels in every state; and that a person hears exactly the label that is shown. They cannot see a
+ * line wrapping or a width; those were measured in a real browser (see the commits).
+ *
+ * Every payment link's address, target and rel are checked against the live site's in every state,
+ * and nothing the visitor reads changed.
  */
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -41,7 +47,7 @@ const { UiProvider } = await import('../src/app/state/ui');
 const { PrefsProvider } = await import('../src/app/state/prefs');
 const { resetSupportSheet } = await import('../src/app/state/support-sheet');
 const { loadSupportStatus, resetSupportStatus } = await import('../src/app/state/support-status');
-const { HELP_COVER_LABEL, supportStatusFromRows } = await import('../src/lib/cover-a-day.js');
+const { HELP_COVER_LABEL, sheetDayLabels, supportStatusFromRows } = await import('../src/lib/cover-a-day.js');
 const { SUPPORT_AMOUNTS, supportAmountUrl, supportUrl } = await import('../src/lib/support-link.js');
 
 // Nov 10 2026, noon Central.
@@ -61,11 +67,14 @@ const row = (days: number, extra: Record<string, unknown> = {}) => ({
 /** How /api/support-status answers, per state. */
 type Answer = { ok: boolean; status: number; json: () => Promise<unknown> };
 const ok = (body: unknown): Answer => ({ ok: true, status: 200, json: async () => body });
-const ARRIVALS: Array<{ name: string; answer: () => Answer; about: boolean }> = [
-  { name: 'today open: the About link arrives', answer: () => ok(supportStatusFromRows([], NOW)), about: true },
-  { name: 'today covered: the About link arrives', answer: () => ok(supportStatusFromRows([row(1)], NOW)), about: true },
-  { name: 'status unknown: no About link', answer: () => ok({ configured: false }), about: false },
-  { name: 'the read fails: no About link', answer: () => ({ ok: false, status: 503, json: async () => ({}) }), about: false },
+/** The $17's words before the status is known, and whenever it names no day. */
+const PLAIN_17 = '$17 · one day';
+const ARRIVALS: Array<{ name: string; answer: () => Answer; about: boolean; day: string }> = [
+  { name: 'today open: the About link arrives', answer: () => ok(supportStatusFromRows([], NOW)), about: true, day: 'Cover today · $17' },
+  { name: 'today covered: the About link arrives', answer: () => ok(supportStatusFromRows([row(1)], NOW)), about: true, day: 'Cover tomorrow · $17' },
+  { name: 'covered days ahead: the About link arrives', answer: () => ok(supportStatusFromRows([row(3)], NOW)), about: true, day: 'Cover Nov 13 · $17' },
+  { name: 'status unknown: no About link', answer: () => ok({ configured: false }), about: false, day: PLAIN_17 },
+  { name: 'the read fails: no About link', answer: () => ({ ok: false, status: 503, json: async () => ({}) }), about: false, day: PLAIN_17 },
 ];
 
 /** Each status request waits here until the test answers it (or never does). */
@@ -158,13 +167,45 @@ async function openPanel() {
  * becomes "Cover today · $17") within the same row.
  */
 function rows(body: HTMLElement): string[] {
+  const held = (a: Element) => [...a.querySelectorAll('[aria-hidden="true"]')].map((el) => el.textContent).join('/');
   return [...body.children].map((el) => {
     const ladder = el.matches('[data-support-ladder]')
-      ? ` [${[...el.querySelectorAll('a')].map((a) => a.className).join(' | ')}]`
+      ? ` [${[...el.querySelectorAll('a')].map((a) => `${a.className} {${held(a)}}`).join(' | ')}]`
       : '';
     return `${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}${ladder}`;
   });
 }
+
+/** What is shown and heard: the text without anything hidden from assistive technology. */
+function visibleText(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  return copy.textContent ?? '';
+}
+
+/**
+ * The $17 holds every label it can carry, laid invisibly in its own place, so its width never
+ * changes; none of them can be heard, selected or reached, and its name is the label it shows.
+ */
+function expectDayButton(body: HTMLElement, placement: string, shown: string) {
+  const link = body.querySelector<HTMLAnchorElement>(`a[data-support="${placement}-17"]`)!;
+  const held = [...link.querySelectorAll('[aria-hidden="true"]')];
+  expect(held.map((el) => el.textContent)).toEqual(sheetDayLabels());
+  for (const el of held) {
+    expect(el.classList.contains('invisible'), 'not drawn').toBe(true);
+    expect(el.classList.contains('select-none'), 'not selectable').toBe(true);
+    expect(el.querySelector('a, button, [tabindex]')).toBeNull();
+    expect(el.hasAttribute('tabindex')).toBe(false);
+  }
+  expect(visibleText(link)).toBe(shown);
+  // Its accessible name is exactly the label shown, nothing held.
+  expect(within(body).getByRole('link', { name: shown })).toBe(link);
+  expect(link.getAttribute('target')).toBe('_blank');
+  expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+}
+
+/** The About link's classes as on the live site (v1.37.25): unchanged. */
+const ABOUT_CLASSES = 'inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-2';
 
 /** The rows above the amounts (title, core line, the line about today). */
 function rowsAbove(body: HTMLElement): string[] {
@@ -192,14 +233,21 @@ describe('the phone\'s "Cover a day" sheet: nothing moves once it is open', () =
       expect(pending).toHaveLength(1);
       const before = rows(body);
       expectLiveAddresses(body, 'mobile-header');
+      expectDayButton(body, 'mobile-header', PLAIN_17);
       expect(aboutButton(body)).toBeNull();
 
       answerStatus(arrival.answer());
       await flush();
       expect(rows(body)).toEqual(before);
       expectLiveAddresses(body, 'mobile-header');
-      // The About link is shown in the same states as before, in the row kept for it.
+      expectDayButton(body, 'mobile-header', arrival.day);
+      // The About link is shown in the same states as before, in the row kept for it, as it was.
       expect(aboutButton(body) !== null).toBe(arrival.about);
+      if (arrival.about) {
+        expect(aboutButton(body)!.className).toBe(ABOUT_CLASSES);
+        // In the sheet the row lets the link keep its own width, as it had there.
+        expect(aboutButton(body)!.parentElement!.classList.contains('flex-col')).toBe(false);
+      }
     });
   }
 
@@ -213,6 +261,7 @@ describe('the phone\'s "Cover a day" sheet: nothing moves once it is open', () =
     expect(rows(body)).toEqual(before);
     expect(aboutButton(body)).toBeNull();
     expectLiveAddresses(body, 'mobile-header');
+    expectDayButton(body, 'mobile-header', PLAIN_17);
   });
 
   it('the status already in the five-minute memory: the same rows as a cold open, from the first frame', async () => {
@@ -237,6 +286,7 @@ describe('the phone\'s "Cover a day" sheet: nothing moves once it is open', () =
     expect(rows(body)).toEqual(first);
     expect(first).toEqual(cold);
     expectLiveAddresses(body, 'mobile-header');
+    expectDayButton(body, 'mobile-header', 'Cover today · $17');
   });
 });
 
@@ -245,15 +295,23 @@ describe('the desktop header\'s "Cover a day" panel keeps its amounts where they
     it(`${arrival.name}: the same rows above the amounts before and after, and the same addresses`, async () => {
       mount();
       const body = await openPanel();
-      const before = rowsAbove(body);
-      expect(before).toHaveLength(3);
+      const before = rows(body);
+      expect(rowsAbove(body)).toHaveLength(3);
       expectLiveAddresses(body, 'desktop-header');
+      expectDayButton(body, 'desktop-header', PLAIN_17);
 
       answerStatus(arrival.answer());
       await flush();
-      expect(rowsAbove(body)).toEqual(before);
+      expect(rows(body)).toEqual(before);
       expectLiveAddresses(body, 'desktop-header');
+      expectDayButton(body, 'desktop-header', arrival.day);
       expect(aboutButton(body) !== null).toBe(arrival.about);
+      if (arrival.about) {
+        expect(aboutButton(body)!.className).toBe(ABOUT_CLASSES);
+        // The panel is a column whose rows span its width; the About link's row keeps that, so the
+        // link spans it too, as it did when it was the panel's own row (320 px wide at 1280).
+        expect(aboutButton(body)!.parentElement!.classList.contains('flex-col')).toBe(true);
+      }
     });
   }
 
@@ -262,7 +320,7 @@ describe('the desktop header\'s "Cover a day" panel keeps its amounts where they
     const body = await openPanel();
     answerStatus(ok(supportStatusFromRows([], NOW)));
     await flush();
-    const text = [...body.children].map((el) => el.textContent);
+    const text = [...body.children].map(visibleText);
     expect(text).toEqual([
       'Cover a day',
       'The Blue Board is free because flyers cover it, one day at a time.',

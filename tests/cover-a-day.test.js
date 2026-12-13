@@ -42,6 +42,7 @@ import {
   parseSupportStatus,
   supportStatusFromRows,
   supportLadder,
+  sheetDayLabels,
   supportSheetCopy,
   supportStripCopy,
   todayLine,
@@ -655,6 +656,40 @@ describe('supportSheetCopy — the phone\'s "Cover a day" sheet (Nov 22 2026)', 
     const links = { ...SUPPORT_AMOUNT_LINKS, 17: null };
     const copy = supportSheetCopy(status([]), 'mobile-header', { links });
     expect(copy.ladder.amounts.map((a) => a.text)).toEqual(['$5', '$10', '$100 · nearly six days']);
+  });
+});
+
+// Dec 12 2026: the $17 in the "Cover a day" amounts is drawn as wide as its widest label from the
+// first frame, so the status arriving (and relabelling it) widens nothing and moves nothing.
+describe('the "Cover a day" $17 holds the width of every label it can carry', () => {
+  it('sheetDayLabels: the plain $17 label and the day button\'s words for today and tomorrow, from the functions that make them', () => {
+    expect(sheetDayLabels()).toEqual([amountLabel(DAILY_COST_USD), coverButtonLabel(status([])), coverButtonLabel(status([pay(17, at(10))]))]);
+    expect(sheetDayLabels()).toEqual(['$17 · one day', 'Cover today · $17', 'Cover tomorrow · $17']);
+  });
+
+  it('no date label is longer than "Cover tomorrow · $17", the longest it holds', () => {
+    // Characters stand in for width here; in the site's font (Geist, 14 px, medium) the widest of the
+    // 372 month-and-day labels, "Cover May 20 · $17", measured 122.9 px against tomorrow's 137.0 px.
+    const longest = sheetDayLabels()[2];
+    let dates = 0;
+    for (let k = 2; k <= 366; k += 1) {
+      const label = coverButtonLabel(status([pay(17 * k, at(10))]));
+      expect(label).toMatch(/^Cover [A-Z][a-z]{2} \d{1,2} · \$17$/);
+      expect(label.length).toBeLessThan(longest.length);
+      dates += 1;
+    }
+    expect(dates).toBe(365);
+  });
+
+  it('the $17 step carries those labels in every state, whatever it shows; no other step carries any', () => {
+    const states = [UNCONFIGURED_STATUS, null, status([]), status([pay(17, at(10))]), status([pay(17 * 5, at(10))]), status([pay(17 * 400, at(10))])];
+    for (const s of states) {
+      for (const placement of ['mobile-header', 'mobile-more', 'desktop-header']) {
+        const { amounts } = supportSheetCopy(s, placement).ladder;
+        expect(amounts.find((a) => a.amount === DAILY_COST_USD).reserve).toEqual(sheetDayLabels());
+        expect(amounts.filter((a) => a.amount !== DAILY_COST_USD).map((a) => a.reserve)).toEqual([undefined, undefined, undefined]);
+      }
+    }
   });
 });
 

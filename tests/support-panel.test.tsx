@@ -135,11 +135,17 @@ const phoneIcon = () => screen.getByRole('button', { name: 'Cover a day of The B
 const panel = () => document.querySelector<HTMLElement>('[data-slot="popover-content"]');
 const phoneSheet = () => document.querySelector<HTMLElement>('[data-slot="sheet-content"]');
 const opens = () => track.mock.calls.filter(([name]) => name === 'support_open').map(([, data]) => data);
+/** A link's words as shown and heard: the $17 also holds its other labels, hidden from both. */
+const shown = (a: Element) => {
+  const copy = a.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  return copy.textContent;
+};
 /** [words, data-support, href] for every link in the panel, in order. */
 const links = () =>
   within(panel()!)
     .getAllByRole('link')
-    .map((a) => [a.textContent, a.getAttribute('data-support'), a.getAttribute('href')]);
+    .map((a) => [shown(a), a.getAttribute('data-support'), a.getAttribute('href')]);
 
 async function openPanel() {
   fireEvent.click(control());

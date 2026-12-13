@@ -87,11 +87,17 @@ function mount() {
 const icon = () => screen.getByRole('button', { name: 'Cover a day of The Blue Board' });
 const sheet = () => screen.queryByRole('dialog', { name: 'Cover a day' });
 const opens = () => track.mock.calls.filter(([name]) => name === 'support_open').map(([, data]) => data);
+/** A link's words as shown and heard: the $17 also holds its other labels, hidden from both. */
+const shown = (a: Element) => {
+  const copy = a.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  return copy.textContent;
+};
 /** [words, data-support, href] for every link in the sheet, in order. */
 const links = () =>
   within(sheet()!)
     .getAllByRole('link')
-    .map((a) => [a.textContent, a.getAttribute('data-support'), a.getAttribute('href')]);
+    .map((a) => [shown(a), a.getAttribute('data-support'), a.getAttribute('href')]);
 
 /** Escape, then the zero timeout on which Radix's FocusScope hands focus back. */
 async function escape() {
