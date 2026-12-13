@@ -5,9 +5,11 @@
  * restated here: a resolved flight re-asks in five minutes, and a flight about to leave
  * every 45 s — each plus a per-flight jitter so twenty watched flights do not all re-poll
  * on the same tick. A failure caches nothing, so it is asked again on the next sweep;
- * a definite "not found" (a 404) waits instead, once it has happened twice in a row
- * (`flightTimesNotFoundWaitMs`: a minute, doubling to five). Before Dec 2026 a number the
- * server does not know went back to it on every sweep for as long as a tab was open.
+ * a definite "not found" (a 404) for the number waits instead, once it has happened twice in
+ * a row (`flightTimesNotFoundWaitMs`: a minute, doubling to five). Only the number-only ask
+ * waits, and only its own answers count: the live-leg retry below is never held, and its
+ * "not found" counts for nothing. Before Dec 2026 a number the server does not know went back
+ * to it on every sweep for as long as a tab was open.
  * Removing a card forgets its misses, so a card added again asks at once.
  *
  * The cache and the failure counters are MODULE-level, not component state, because
@@ -97,10 +99,14 @@ async function fetchOne(flight: string, from?: string): Promise<void> {
     // more use than a blank card.
     if (error instanceof ApiError || error instanceof Error) {
       failures.set(flight, (failures.get(flight) ?? 0) + 1);
-      if (error instanceof ApiError && error.status === 404) {
-        notFound.set(flight, { count: (notFound.get(flight)?.count ?? 0) + 1, at: Date.now() });
-      } else {
-        notFound.delete(flight);
+      // Only the number's own answer counts: a "not found" for one leg (the live-leg retry's
+      // `from=`) says nothing about the flight, and must never hold it up.
+      if (!from) {
+        if (error instanceof ApiError && error.status === 404) {
+          notFound.set(flight, { count: (notFound.get(flight)?.count ?? 0) + 1, at: Date.now() });
+        } else {
+          notFound.delete(flight);
+        }
       }
     }
   } finally {
@@ -173,9 +179,6 @@ export function useFlightTimes(flights: string[], live?: Flight[]): {
     function sweep() {
       const now = Date.now();
       for (const flight of list) {
-        // A "not found" waits before it is asked again (only a definite one; a failure does not).
-        const miss = notFound.get(flight);
-        if (miss && now - miss.at < flightTimesNotFoundWaitMs(miss.count, flight)) continue;
         const entry = cache.get(flight);
         // The live aircraft is flying another leg of this number: ask for that one.
         const legFrom = entry ? (liveLegOrigin(entry.data, findLiveFlight(liveRef.current ?? [], flight)) as string) : '';
@@ -186,7 +189,14 @@ export function useFlightTimes(flights: string[], live?: Flight[]): {
           continue;
         }
         const ttl = flightTimesCacheTtl(entry?.data ?? null, flight, now);
-        if (!entry || now - entry.ts >= ttl) void fetchOne(flight, entry?.from);
+        if (!entry || now - entry.ts >= ttl) {
+          // A number the server answered "not found" for waits before it is asked by number again
+          // (only a definite one; a failure does not). An ask for a leg (`from`) never waits, and nor
+          // does the live-leg retry above, so a leg that exists is asked about on time.
+          const miss = entry?.from ? undefined : notFound.get(flight);
+          if (miss && now - miss.at < flightTimesNotFoundWaitMs(miss.count, flight)) continue;
+          void fetchOne(flight, entry?.from);
+        }
       }
     }
 
