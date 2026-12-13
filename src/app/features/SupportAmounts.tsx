@@ -6,11 +6,19 @@
  * for the placement that opened it.
  *
  * In order: the title; the core line; the line of truth about today when /api/support-status can
- * vouch for it (its height held while the status loads, so the ladder does not jump when it
- * arrives); the amount ladder ($5, $10, $17, $100, Other amount), whose $17 names the day it would
- * cover when that can be said; or, when no amount has a fixed link, one "Help cover a day"; the
- * name line; and, when the status is known, "See this month's days in About", which closes the
+ * vouch for it; the amount ladder ($5, $10, $17, $100, Other amount), whose $17 names the day it
+ * would cover when that can be said; or, when no amount has a fixed link, one "Help cover a day";
+ * the name line; and, when the status is known, "See this month's days in About", which closes the
  * surface and opens About.
+ *
+ * Nothing moves once the surface is open (Dec 12 2026). The amounts show at once and the status
+ * arrives a moment later, or never; so the line about today and the About link's row each keep
+ * their place from the first frame, empty until there is something to put in them, whatever the
+ * status turns out to be. The phone's sheet sits on the bottom of the screen and is as tall as what
+ * is in it, so the About row appearing under the amounts lifted them 44 px under a finger about to
+ * tap (a tap meant for $5, $10 or $17 could land on $100), and the line about today closing (status
+ * unknown, or the read failed) dropped the title 28 px. The desktop panel hangs from the top, so
+ * there that line closing lifted its amounts 28 px.
  *
  * Every link is labelled `<placement>-<amount>` or `<placement>-other` (`data-support`, counted as
  * a `support_click` by the delegated listener and stored by Stripe as the payment's placement) and
@@ -60,7 +68,8 @@ export function SupportAmounts({
     <>
       <Title>{SUPPORT_SHEET_TITLE}</Title>
       <Core>{copy.core}</Core>
-      {loaded === null || copy.today ? <p className="mt-2 min-h-5 font-semibold">{copy.today}</p> : null}
+      {/* Always there, empty until the status vouches for a line: closing it moved the surface. */}
+      <p className="mt-2 min-h-5 font-semibold">{copy.today}</p>
 
       {copy.ladder ? (
         <div className="mt-3 flex flex-wrap items-center gap-2" data-support-ladder>
@@ -90,15 +99,19 @@ export function SupportAmounts({
       ) : null}
 
       <p className="mt-3 text-xs text-muted-foreground">{NAME_LINE}</p>
-      {copy.about ? (
-        <button
-          type="button"
-          onClick={openAbout}
-          className="inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-2"
-        >
-          {copy.about}
-        </button>
-      ) : null}
+      {/* The About link's row is kept from the first frame, with or without the link: arriving
+          under the amounts, it lifted them in the phone's bottom sheet. */}
+      <div className="flex min-h-11 items-center">
+        {copy.about ? (
+          <button
+            type="button"
+            onClick={openAbout}
+            className="inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-2"
+          >
+            {copy.about}
+          </button>
+        ) : null}
+      </div>
     </>
   );
 }
