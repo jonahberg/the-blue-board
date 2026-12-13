@@ -226,18 +226,29 @@ export function freshnessAgo(lastUpdated, now = Date.now()) {
 export const STARLINK_SCHEDULE_STALE_MS = 6 * 60 * 60 * 1000;
 
 /**
- * Whether a roster `/api/starlink-data` answered with is the degraded tier: `'static'` is the
+ * Whether a roster `/api/starlink-data` answered with is the older saved file: `'static'` is the
  * roster file committed in the repository, served when the tracker and the stored snapshot both
- * failed. It is the same file the page's own fallback loads when the endpoint fails outright
- * (state/fleet.tsx), carries no sync time and no schedules, and may be weeks old, so the page
- * treats it the same way: the tab says it is an older saved roster, and nothing claims it is live.
- * A "-stale" tier is our own recent sync and is not degraded.
+ * failed. It is the same file the page's own fallback loads when the endpoint cannot be read at
+ * all (state/fleet.tsx), carries no sync time, and may be weeks old. A "-stale" tier is our own
+ * recent sync and is not the saved file.
+ *
+ * A label only: the tab shows `STARLINK_SAVED_ROSTER_NOTE` with the roster and changes nothing
+ * else. It is not `degraded`, which switches the schedules request, the board, the map's Starlink
+ * toggle and the hero's map shortcut off: the edge caches a `static` roster answer for five minutes
+ * and the schedules separately for up to an hour, so beside an old roster they often still work.
  * @param {string|null|undefined} servedFrom
  * @returns {boolean}
  */
-export function starlinkRosterDegraded(servedFrom) {
+export function starlinkRosterIsSavedCopy(servedFrom) {
   return servedFrom === 'static';
 }
+
+/**
+ * The note shown under the "Starlink Roster" heading while the roster is the older saved file
+ * (`starlinkRosterIsSavedCopy`, or the page's own fallback load). It gives no date: the file
+ * carries none.
+ */
+export const STARLINK_SAVED_ROSTER_NOTE = 'Showing an older saved copy of the Starlink roster, which may be out of date.';
 
 /**
  * Whether the served schedule is stale, and how old it is in words.

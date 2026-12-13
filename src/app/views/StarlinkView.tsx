@@ -51,6 +51,7 @@ import {
   sortRoster,
   starlinkBoardEmptyText,
   starlinkBoardFooter,
+  STARLINK_SAVED_ROSTER_NOTE,
   starlinkScheduleFreshness,
   starlinkSourceFreshness,
 } from '@/lib/starlink-roster.js';
@@ -74,7 +75,7 @@ import { useFleet } from '../state/fleet';
 import { useNow } from '../state/hooks';
 import { usePrefs } from '../state/prefs';
 import { useUi } from '../state/ui';
-import { DeparturesBoard, BOARD_DEGRADED_NOTE, BOARD_UNAVAILABLE_NOTE } from './starlink/DeparturesBoard';
+import { DeparturesBoard, BOARD_UNAVAILABLE_NOTE } from './starlink/DeparturesBoard';
 import type { WindowHours } from './starlink/DeparturesBoard';
 import { makeIsStarlinkFlight } from './live/starlink-match';
 import { IndustryStrip } from './starlink/IndustryStrip';
@@ -562,11 +563,7 @@ export default function StarlinkView() {
         />
       ) : (
         <p className="text-xs text-muted-foreground" id="sl-board-note" aria-live="polite">
-          {flightsLoading
-            ? 'Loading the hub departures board…'
-            : starlink.degraded
-              ? BOARD_DEGRADED_NOTE
-              : BOARD_UNAVAILABLE_NOTE}
+          {flightsLoading ? 'Loading the hub departures board…' : BOARD_UNAVAILABLE_NOTE}
         </p>
       )}
 
@@ -574,6 +571,13 @@ export default function StarlinkView() {
         <h3 id="sl-roster-title" className="text-sm font-semibold">
           Starlink Roster
         </h3>
+        {/* The roster is the older saved file (the endpoint's `static` answer, or the page's own
+            fallback load). A plain note with fixed words, not a live region; it switches nothing off. */}
+        {starlink.savedCopy && aircraft.length > 0 ? (
+          <p className="text-xs text-muted-foreground" id="sl-roster-saved">
+            {STARLINK_SAVED_ROSTER_NOTE}
+          </p>
+        ) : null}
         <RosterControls
           search={search}
           onSearch={onSearch}

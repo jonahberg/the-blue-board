@@ -39,13 +39,6 @@ export type WindowHours = 12 | 48;
 export const BOARD_UNAVAILABLE_NOTE =
   'Live departures board unavailable — Starlink schedule feed is offline (showing the fleet roster only).';
 
-/**
- * The same line in the degraded tier, where the roster below is the older saved file
- * (`starlinkRosterDegraded`, or the page's own fallback). It carries no date, so none is given.
- */
-export const BOARD_DEGRADED_NOTE =
-  'Live departures board unavailable — Starlink schedule feed is offline (showing an older saved roster that may be out of date).';
-
 function Row({
   row,
   tzAbbrev,
