@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   flightAwareIdent,
+  UNITED_EXPRESS_CARRIERS,
+  UNITED_OPERATOR_CALLSIGNS,
   UNITED_OPERATORS,
   isExpressFlight,
   operatedByLine,
@@ -92,5 +94,18 @@ describe('flightAwareIdent', () => {
     expect(flightAwareIdent('UA123', 'UAL123')).toBe('UAL123');
     expect(flightAwareIdent('UAL123', undefined)).toBe('UAL123');
     expect(flightAwareIdent('UA1', null)).toBe('UAL1');
+  });
+});
+
+// The schedule ingest's two partner sets live here so other code (the flight lookup's input check,
+// src/lib/flight-lookup-checks.js) can build from them; api/_schedule-aerodatabox.ts imports them.
+describe('the schedule ingest partner sets', () => {
+  it('UNITED_OPERATOR_CALLSIGNS: the operators above plus the two retired carriers', () => {
+    expect([...UNITED_OPERATOR_CALLSIGNS]).toEqual(['UAL', 'SKW', 'RPA', 'GJS', 'ASH', 'UCA', 'AWI', 'ASQ', 'LOF']);
+    for (const code of Object.keys(UNITED_OPERATORS)) expect(UNITED_OPERATOR_CALLSIGNS.has(code), code).toBe(true);
+  });
+
+  it('UNITED_EXPRESS_CARRIERS: the IATA codes a United Express board row may be listed under', () => {
+    expect([...UNITED_EXPRESS_CARRIERS]).toEqual(['OO', 'YV', 'YX', 'ZW', 'G7', 'C5', 'AX', 'EV']);
   });
 });

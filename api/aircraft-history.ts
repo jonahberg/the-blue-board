@@ -6,11 +6,23 @@
 
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
-import { createRateLimiter } from './_rate-limit.js';
+import { createRateLimiter, getClientIp } from './_rate-limit.js';
 import { isOfficialFr24Enabled, isOfficialApiQuotaBlocked, recordOfficialApi402, fr24Datetime } from './_official-fr24.js';
 import { icaoToIata } from '../src/lib/airport-metadata.js';
+import { isBroadRegistrationShape, isUsRegistration } from '../src/lib/flight-lookup-checks.js';
+import { getFr24SummaryLimitMode, reserveFr24SummaryCall } from './_cost-state.js';
+import { createCountTally } from '../src/lib/count-tally.js';
 
 const isRateLimited = createRateLimiter('aircraft-history', 15);
+
+// Count mode (FR24_SUMMARY_LIMIT_MODE unset): what enforce mode would have done differently, counted
+// and logged at most once a minute (src/lib/count-tally.js).
+let countTally = createCountTally('aircraft-history');
+
+/** Test seam: start the count-mode tally afresh. Production never calls it. */
+export function __resetAircraftHistoryCountTallyForTests(): void {
+  countTally = createCountTally('aircraft-history');
+}
 
 const FR24_BASE = 'https://fr24api.flightradar24.com';
 const SUMMARY_PATH = '/api/flight-summary/light';
@@ -118,6 +130,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(503).json({ success: false, error: 'Aircraft history temporarily unavailable' });
   }
 
+  // The input check: the dashboard only ever asks about a US registration
+  // (src/lib/flight-lookup-checks.js). With the limits enforced (FR24_SUMMARY_LIMIT_MODE=enforce) it
+  // runs here, before any outside call (the quota read below included). In count mode (the default)
+  // the value is not read until after the quota read, as before, and the function answers by the
+  // check it applied before, counting only the registrations enforce mode would refuse.
+  const readReg = () => ((getQuery(req).reg as string) || '').trim().toUpperCase().replace(/-/g, '');
+  const enforce = getFr24SummaryLimitMode() === 'enforce';
+  if (enforce) {
+    const early = readReg();
+    if (!early || !isUsRegistration(early)) {
+      return res.status(400).json({ success: false, error: 'Invalid registration format' });
+    }
+  }
+
   // F038: honour the shared cross-instance 402 quota block — this endpoint used to gate solely on
   // the kill switch and kept hitting the paid official API even after another lambda recorded a
   // credit-exhaustion 402. This is the endpoint's only official-API tier.
@@ -126,9 +152,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(503).json({ success: false, error: 'Aircraft history temporarily unavailable' });
   }
 
-  const reg = ((getQuery(req).reg as string) || '').trim().toUpperCase().replace(/-/g, '');
-  if (!reg || !/^[A-Z0-9]{4,8}$/.test(reg)) {
-    return res.status(400).json({ success: false, error: 'Invalid registration format' });
+  // Count mode: the earlier check alone decides, exactly as before (it also refuses the shortest US
+  // registrations, which the US check accepts).
+  const reg = readReg();
+  if (!enforce) {
+    if (!reg || !isBroadRegistrationShape(reg)) {
+      return res.status(400).json({ success: false, error: 'Invalid registration format' });
+    }
+    if (!isUsRegistration(reg)) countTally.add('refused a registration');
   }
 
   // Check cache
@@ -141,6 +172,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (isRateLimited(req)) {
     return res.status(429).json({ success: false, error: 'Rate limited — try again shortly' });
+  }
+
+  // The limits on flight-summary calls (api/_cost-state.ts): the shared daily ceiling and the
+  // per-address limit (the same address as the rate limit above). With them enforced
+  // (FR24_SUMMARY_LIMIT_MODE=enforce), when either is reached this answers like the kill switch;
+  // My Flights already shows that as "history unavailable". In count mode (the default) the call
+  // is only counted.
+  const booking = await reserveFr24SummaryCall(getClientIp(req));
+  if (!booking) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(503).json({ success: false, error: 'Aircraft history temporarily unavailable' });
   }
 
   try {
@@ -166,6 +208,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       },
     });
     clearTimeout(timeout);
+    booking.settle(resp.status); // counted once FR24 answers; a 5xx gives the place back
 
     if (!resp.ok) {
       const text = await resp.text().catch(() => '');
@@ -193,6 +236,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
     return res.status(200).json(result);
   } catch (e: any) {
+    booking.release(); // no answer (network error, timeout): not counted; no effect once counted
     console.error('Aircraft history error:', e);
     if (e.name === 'AbortError') return res.status(504).json({ success: false, error: 'FR24 API timeout' });
     return res.status(502).json({ success: false, error: 'FR24 API unavailable' });

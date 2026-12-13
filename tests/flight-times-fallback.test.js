@@ -280,6 +280,276 @@ describe('flight-times fallback chain (#1)', () => {
   });
 });
 
+// A flight no board lists and FR24 cannot place is answered 404. That answer is remembered like a
+// found one: for a minute, under the same key (official-tier flag included), and the network cache
+// may hold it for the same minute.
+describe('enforce mode: flight-times remembers "not found" for 60 seconds', () => {
+  const NOT_FOUND = {
+    success: false,
+    error: 'No flight data available',
+    reason: 'schedule-cache and fr24 tiers unavailable',
+  };
+  let fr24Body;
+  let fr24Calls;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    __resetFlightTimesCache();
+    snapshotMocks.loadScheduleSnapshot.mockReset();
+    snapshotMocks.loadScheduleSnapshot.mockResolvedValue(null);
+    resetMirroredQuotaBlock();
+    process.env.FR24_API_TOKEN = 'test-token';
+    process.env.FR24_SUMMARY_LIMIT_MODE = 'enforce';
+    fr24Body = { data: [] };
+    fr24Calls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (isHost(url, 'fr24api.flightradar24.com')) {
+        fr24Calls++;
+        return { ok: true, status: 200, json: async () => fr24Body };
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete process.env.FR24_API_TOKEN;
+    delete process.env.FR24_SUMMARY_LIMIT_MODE;
+  });
+
+  it('answers a repeat from memory with the same 404 and a 60-second network cache', async () => {
+    const first = createRes();
+    await handler(createReq('UA9101'), first);
+    expect(first.statusCode).toBe(404);
+    expect(first.body).toEqual(NOT_FOUND);
+    expect(first.headers['Cache-Control']).toBe('s-maxage=60');
+    expect(fr24Calls).toBe(1);
+
+    const again = createRes();
+    await handler(createReq('UA9101'), again);
+    expect(again.statusCode).toBe(404);
+    expect(again.body).toEqual(NOT_FOUND);
+    expect(again.headers['Cache-Control']).toBe('s-maxage=60');
+    expect(fr24Calls).toBe(1);
+  });
+
+  it('a flight that appears a minute later is found a minute later', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const first = createRes();
+    await handler(createReq('UA9102'), first);
+    expect(first.statusCode).toBe(404);
+
+    fr24Body = { data: [{ ...FR24_SUMMARY.data[0], flight: 'UA9102', callsign: 'UAL9102' }] };
+    vi.setSystemTime(Date.now() + 30_000);
+    const within = createRes();
+    await handler(createReq('UA9102'), within);
+    expect(within.statusCode).toBe(404);
+    expect(fr24Calls).toBe(1);
+
+    vi.setSystemTime(Date.now() + 31_000);
+    const later = createRes();
+    await handler(createReq('UA9102'), later);
+    expect(later.statusCode).toBe(200);
+    expect(later.body.source).toBe('fr24');
+    expect(fr24Calls).toBe(2);
+  });
+
+  it('a failed FR24 call is not remembered: the same 404, kept by no cache, and the next request finds the flight', async () => {
+    let fail = true;
+    globalThis.fetch.mockImplementation(async (url) => {
+      if (!isHost(url, 'fr24api.flightradar24.com')) throw new Error(`unexpected fetch: ${url}`);
+      fr24Calls++;
+      if (fail) return { ok: false, status: 500, json: async () => ({}), text: async () => 'upstream error' };
+      return { ok: true, status: 200, json: async () => ({ data: [{ ...FR24_SUMMARY.data[0], flight: 'UA9104', callsign: 'UAL9104' }] }) };
+    });
+    const first = createRes();
+    await handler(createReq('UA9104'), first);
+    expect(first.statusCode).toBe(404);
+    expect(first.body).toEqual(NOT_FOUND);
+    expect(first.headers['Cache-Control']).toBe('no-store');
+
+    fail = false;
+    const next = createRes();
+    await handler(createReq('UA9104'), next);
+    expect(next.statusCode).toBe(200);
+    expect(next.body.source).toBe('fr24');
+    expect(fr24Calls).toBe(2);
+  });
+
+  it('an FR24 call that never answered (network error) is not remembered either', async () => {
+    let fail = true;
+    globalThis.fetch.mockImplementation(async (url) => {
+      if (!isHost(url, 'fr24api.flightradar24.com')) throw new Error(`unexpected fetch: ${url}`);
+      fr24Calls++;
+      if (fail) throw new TypeError('fetch failed');
+      return { ok: true, status: 200, json: async () => ({ data: [{ ...FR24_SUMMARY.data[0], flight: 'UA9105', callsign: 'UAL9105' }] }) };
+    });
+    const first = createRes();
+    await handler(createReq('UA9105'), first);
+    expect(first.statusCode).toBe(404);
+    expect(first.body).toEqual(NOT_FOUND);
+    expect(first.headers['Cache-Control']).toBe('no-store');
+
+    fail = false;
+    const next = createRes();
+    await handler(createReq('UA9105'), next);
+    expect(next.statusCode).toBe(200);
+    expect(fr24Calls).toBe(2);
+  });
+
+  it('a "not found" with FR24 correctly not asked (switched off) is still remembered', async () => {
+    process.env.SCHEDULE_OFFICIAL_FALLBACK_ENABLED = 'false';
+    try {
+      const first = createRes();
+      await handler(createReq('UA9106'), first);
+      expect(first.statusCode).toBe(404);
+      expect(first.headers['Cache-Control']).toBe('s-maxage=60');
+      const boardReads = snapshotMocks.loadBoardsListingFlight.mock.calls.length;
+      const again = createRes();
+      await handler(createReq('UA9106'), again);
+      expect(again.statusCode).toBe(404);
+      expect(snapshotMocks.loadBoardsListingFlight.mock.calls.length).toBe(boardReads); // answered from memory
+      expect(fr24Calls).toBe(0);
+    } finally {
+      delete process.env.SCHEDULE_OFFICIAL_FALLBACK_ENABLED;
+    }
+  });
+
+  it('keeps the official-tier flag in the key: a board-only "not found" is not served to a caller that allows FR24', async () => {
+    const boardOnly = createReq('UA9103');
+    boardOnly.query.officialFallback = '0';
+    const first = createRes();
+    await handler(boardOnly, first);
+    expect(first.statusCode).toBe(404);
+    expect(fr24Calls).toBe(0);
+
+    fr24Body = { data: [{ ...FR24_SUMMARY.data[0], flight: 'UA9103', callsign: 'UAL9103' }] };
+    const withFr24 = createRes();
+    await handler(createReq('UA9103'), withFr24);
+    expect(withFr24.statusCode).toBe(200);
+    expect(fr24Calls).toBe(1);
+  });
+});
+
+// Count mode (FR24_SUMMARY_LIMIT_MODE unset, the default): a "not found" answer is not remembered.
+// The function answers as before the memory existed, and only counts each not-found answer enforce
+// mode would have remembered.
+describe('count mode: flight-times answers "not found" as before, and counts what it would have remembered', () => {
+  const NOT_FOUND = {
+    success: false,
+    error: 'No flight data available',
+    reason: 'schedule-cache and fr24 tiers unavailable',
+  };
+  let fr24Calls;
+  let fail;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    __resetFlightTimesCache();
+    snapshotMocks.loadScheduleSnapshot.mockReset();
+    snapshotMocks.loadScheduleSnapshot.mockResolvedValue(null);
+    resetMirroredQuotaBlock();
+    process.env.FR24_API_TOKEN = 'test-token';
+    delete process.env.FR24_SUMMARY_LIMIT_MODE;
+    fr24Calls = 0;
+    fail = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (!isHost(url, 'fr24api.flightradar24.com')) throw new Error(`unexpected fetch: ${url}`);
+      fr24Calls++;
+      if (fail) return { ok: false, status: 500, json: async () => ({}), text: async () => 'upstream error' };
+      return { ok: true, status: 200, json: async () => ({ data: [] }) };
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete process.env.FR24_API_TOKEN;
+  });
+
+  it('answers a repeat with the same 404 and no cache header, asking FR24 again', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < 2; i++) {
+      const res = createRes();
+      await handler(createReq('UA9121'), res);
+      expect(res.statusCode).toBe(404);
+      expect(res.body).toEqual(NOT_FOUND);
+      expect(res.headers['Cache-Control']).toBeUndefined();
+    }
+    expect(fr24Calls).toBe(2);
+  });
+
+  it('answers a flight FR24 finds as before: the same 60-second network cache, then from memory', async () => {
+    globalThis.fetch.mockImplementation(async (url) => {
+      if (!isHost(url, 'fr24api.flightradar24.com')) throw new Error(`unexpected fetch: ${url}`);
+      fr24Calls++;
+      return { ok: true, status: 200, json: async () => ({ data: [{ ...FR24_SUMMARY.data[0], flight: 'UA9125', callsign: 'UAL9125' }] }) };
+    });
+    const first = createRes();
+    await handler(createReq('UA9125'), first);
+    expect(first.statusCode).toBe(200);
+    expect(first.body.source).toBe('fr24');
+    expect(first.headers['Cache-Control']).toBe('s-maxage=60, stale-while-revalidate=300');
+    const again = createRes();
+    await handler(createReq('UA9125'), again);
+    expect(again.statusCode).toBe(200);
+    expect(again.body.cached).toBe(true);
+    expect(again.headers['Cache-Control']).toBe('s-maxage=60, stale-while-revalidate=300');
+    expect(fr24Calls).toBe(1);
+  });
+
+  it('answers its own input check as before: a five-digit number is looked up, a non-United number and a missing one get 400', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const five = createRes();
+    await handler(createReq('UA12345'), five);
+    expect(five.statusCode).toBe(404);
+    expect(five.body).toEqual(NOT_FOUND);
+    const other = createRes();
+    await handler(createReq('DL100'), other);
+    expect(other.statusCode).toBe(400);
+    expect(other.body).toEqual({ success: false, error: 'Invalid flight number' });
+    const missing = createRes();
+    await handler({ method: 'GET', headers: { 'x-real-ip': '10.9.9.9' }, query: {} }, missing);
+    expect(missing.statusCode).toBe(400);
+    expect(missing.body).toEqual({ success: false, error: 'Missing flight parameter' });
+  });
+
+  it('answers a failed FR24 call with the same 404 and no cache header', async () => {
+    fail = true;
+    const res = createRes();
+    await handler(createReq('UA9122'), res);
+    expect(res.statusCode).toBe(404);
+    expect(res.body).toEqual(NOT_FOUND);
+    expect(res.headers['Cache-Control']).toBeUndefined();
+  });
+
+  it('counts each not-found answer enforce mode would have remembered, in at most one line a minute, with no address or flight number', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-12-12T18:00:00Z'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const tallyLines = () => warn.mock.calls.map((args) => String(args[0])).filter((line) => /in count mode would have/.test(line));
+    const ask = async (seconds, flight = 'UA9123') => {
+      vi.setSystemTime(Date.parse('2026-12-12T18:00:00Z') + seconds * 1000);
+      const req = createReq(flight);
+      await handler(req, createRes());
+      return req.headers['x-real-ip'];
+    };
+    const ip = await ask(0);
+    await ask(10);
+    await ask(20);
+    fail = true;
+    await ask(30, 'UA9124'); // a failed call: enforce mode would not have remembered it either
+    fail = false;
+    expect(tallyLines()).toEqual(['flight-times in count mode would have remembered a not-found answer for a minute 1 time since 2026-12-12T18:00:00.000Z']);
+    await ask(61);
+    expect(tallyLines()).toHaveLength(2);
+    expect(tallyLines()[1]).toBe('flight-times in count mode would have remembered a not-found answer for a minute 3 times since 2026-12-12T18:00:10.000Z');
+    for (const line of tallyLines()) {
+      expect(line).not.toContain(ip);
+      expect(line).not.toContain('UA9123');
+    }
+  });
+});
+
 // v1.11.3: the watch-alerts cron resolves flights through this schedule-cache tier, straight from
 // the persisted board snapshot — /api/schedule's serve path never sees these rows. A row that says
 // "arrived" at a time still ahead of the clock is exactly what would push a false "Landed".
