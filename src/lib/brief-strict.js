@@ -14,6 +14,14 @@
 //                         ground stop", "neither … nor") is not a claim of one. The kind a fact holds
 //                         is in its statement's own words: a possible program "a ground stop or ground
 //                         delay program" holds both.
+//   program_state         words that say a program is over (OVER_WORDS: "lifted", "ended", "no
+//                         longer", "cleared", "resumed", "moving again") next to an airport whose
+//                         cited ground stop or ground delay program is in effect. Every such fact
+//                         says "in effect": past its listed end at a hub the FAA still lists it, and
+//                         the fact keeps it without its "until" time (brief-facts.js faaActiveFact;
+//                         ":ended" in `material` only moves the change key). No fact says a program
+//                         has ended, so the opposite (a program said to be in effect when its fact
+//                         says it has ended) has nothing to be checked against.
 //
 // How a sentence is read (airportSegments): it is cut into stretches, one per airport named, at the
 // last clause break (",", ";", ":", ".", " and ", " but ", " while ") before the next airport's
@@ -40,6 +48,10 @@ const PROGRAM_KIND_WORDS = Object.freeze({
   ground_stop: /\bground[-\s]+stops?\b/gi,
   ground_delay_program: /\b(?:ground\s+)?delay\s+programs?\b/gi,
 });
+/** Words that say a program is over. */
+const OVER_WORDS_RE = /\b(?:lifted|ended|no\s+longer|cleared|resumed|moving\s+again)\b/gi;
+/** A ground stop or ground delay program in effect at the airport in its id (every such fact is in effect). */
+const PROGRAM_IN_EFFECT_ID_RE = /^faa\.active\.([A-Z]{3})\.(?:gs|gdp)$/;
 /** Words that say something is not there: a program word after one, in its clause, is not a claim. */
 const NEGATION_RE = /\b(?:no|not|none|neither|nor|without)\b|n't\b/i;
 /** The airport code in the id of a fact about one airport. */
@@ -135,6 +147,7 @@ export function strictSentenceReasons(text, factIds, factIndex) {
     const about = cited.filter((f) => isAbout(f, segment));
     if (figureWrongAirport(segment, cited)) codes.add('figure_wrong_airport');
     if (programKindUnsupported(segment, about)) codes.add('program_kind');
+    if (programSaidOver(segment, cited)) codes.add('program_state');
   }
   return [...codes];
 }
@@ -152,6 +165,12 @@ function programKindsOf(fact) {
   if (fact.kind !== 'faa' && fact.kind !== 'faa_planned') return [];
   const statement = normalizeText(fact.statement || '');
   return Object.entries(PROGRAM_KIND_WORDS).filter(([, re]) => new RegExp(re.source, 'i').test(statement)).map(([kind]) => kind);
+}
+
+/** Words saying a program is over (not denied) in a stretch whose airport has a cited program in effect. */
+function programSaidOver(segment, cited) {
+  const inEffect = cited.some((f) => segment.codes.includes(String(f.id).match(PROGRAM_IN_EFFECT_ID_RE)?.[1] ?? ''));
+  return inEffect && [...segment.text.matchAll(OVER_WORDS_RE)].some((m) => !NEGATION_RE.test(clauseBefore(segment.text, m.index ?? 0)));
 }
 
 /** A program kind said (not denied) in this stretch that no cited fact about its airport holds. */

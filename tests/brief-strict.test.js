@@ -155,9 +155,63 @@ describe('program_kind: a ground stop and a ground delay program are not interch
     expect(reasons('A ground stop is possible for flights into San Francisco after 4:00 PM PT.', ['faa.planned.SFO'], PLANNED_INDEX)).toEqual(['program_kind']);
   });
 
+  it('a kind said not to be in effect is not a claim of one (kind)', () => {
+    expect(reasons('A ground stop holds flights into Newark; it is not a ground delay program.', ['faa.active.EWR.gs'])).toEqual([]);
+  });
+
   it('a kind said not to be in effect is not a claim of one', () => {
     expect(reasons('Newark has no ground delay program; a ground stop holds flights there.', ['faa.active.EWR.gs'])).toEqual([]);
     expect(reasons('No FAA ground stop or ground delay program is in effect at a United hub, but the FAA has a ground delay program for flights into LaGuardia.', ['faa.active.count', 'faa.active.LGA.gdp'])).toEqual([]);
+  });
+});
+
+describe('program_state: a program in effect is not said to be over', () => {
+  const CASE_1 = {
+    headline: "Newark's ground stop has been lifted; flights are moving again.",
+    headline_fact_ids: [],
+    tone: 'disrupted',
+    items: [{ text: 'The FAA has lifted the ground stop for flights into Newark that ran until 8:30 PM ET.', fact_ids: ['faa.active.EWR.gs'] }],
+    traveler_note: null,
+  };
+
+  it('case 1: "lifted", "moving again" while the fact says the stop is in effect, in the headline and the item', () => {
+    expect(reasons(CASE_1.headline, ['faa.active.EWR.gs'])).toEqual(['program_state']);
+    expect(reasons(CASE_1.items[0].text, ['faa.active.EWR.gs'])).toEqual(['program_state']);
+    expect(strictCheckBrief(CASE_1, STOP)).toEqual({ wouldDrop: 2, reasons: [{ where: 'headline', code: 'program_state' }, { where: 'items[0]', code: 'program_state' }] });
+    // Today's verifier publishes both, headline included, at the disrupted tone.
+    const { headline_fact_ids, ...model } = CASE_1;
+    const out = verifyBrief({ ...model, tone: 'calm' }, STOP);
+    expect(out.report.dropped).toEqual([]);
+    expect(out.brief.headline).toBe(CASE_1.headline);
+  });
+
+  it('every word that says a program is over', () => {
+    for (const text of [
+      'The ground stop at Newark has ended.',
+      'The ground stop for flights into Newark ended at 8:30 PM ET.',
+      'Newark is no longer under a ground stop.',
+      'The ground stop at Newark has cleared.',
+      'Flights into Newark have resumed.',
+      'Flights into Newark are moving again.',
+    ]) expect(reasons(text, ['faa.active.EWR.gs']), text).toEqual(['program_state']);
+    expect(reasons('Delays into LaGuardia have cleared.', ['faa.active.LGA.gdp'])).toEqual(['program_state']);
+  });
+
+  it('in effect, said so, or a program that is over said not to be, is not flagged', () => {
+    expect(reasons('A ground stop is holding flights into Newark until 8:30 PM ET because of thunderstorms.', ['faa.active.EWR.gs'])).toEqual([]);
+    expect(reasons('The ground stop at Newark has not been lifted.', ['faa.active.EWR.gs'])).toEqual([]);
+    // Each airport's own program: Newark's stop holds, nothing is said to be over at LaGuardia.
+    expect(reasons('Flights into Denver are moving again, while a ground stop holds flights into Newark.', ['otp.DEN', 'faa.active.EWR.gs'])).toEqual([]);
+  });
+
+  it('past its listed end the FAA still lists the stop "in effect", so the fact does too: "lifted" is still flagged', () => {
+    const fx = fixtureOf('hub-ground-stop');
+    const after = buildBriefFacts(fx.sources, { nowMs: Date.parse('2026-07-15T00:35:00Z') }).facts;
+    const gs = after.find((f) => f.id === 'faa.active.EWR.gs');
+    expect(gs.material).toMatch(/:ended$/);
+    expect(gs.statement).toMatch(/^The FAA has a ground stop in effect for flights heading to Newark \(EWR\), because/);
+    expect(reasons('The ground stop at Newark has been lifted.', ['faa.active.EWR.gs'], indexOf(after))).toEqual(['program_state']);
+    expect(reasons(gs.statement, ['faa.active.EWR.gs'], indexOf(after))).toEqual([]);
   });
 });
 
