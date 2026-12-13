@@ -107,6 +107,13 @@ const feed = { rows: {} };
 
 async function fakeFetch(input) {
   const url = String(input);
+  // The host is compared exactly: a substring test would also match a look-alike address.
+  let host = '';
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    host = '';
+  }
   if (url.includes('/api/schedule?')) {
     // /api/irops reading /api/schedule, answered in-process by the same warm instance.
     const res = createRes();
@@ -118,9 +125,9 @@ async function fakeFetch(input) {
     calls.provider += 1;
     return { ok: false, status: 500, text: async () => 'provider down', json: async () => ({}), headers: { get: () => null } };
   }
-  if (url.includes('fr24api.flightradar24.com')) calls.official += 1;
+  if (host === 'fr24api.flightradar24.com') calls.official += 1;
   if (url.includes('common/v1/airport.json')) free.scrape += 1;
-  if (url.includes('data-cloud.flightradar24.com')) {
+  if (host === 'data-cloud.flightradar24.com') {
     free.liveFeed += 1;
     return { ok: true, json: async () => ({ full_count: Object.keys(feed.rows).length, version: 4, ...feed.rows }) };
   }
