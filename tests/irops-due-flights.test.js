@@ -2,7 +2,7 @@
 // boards. Dividing by the whole day put only the flights already due on top and the whole day
 // underneath, so the index started each morning near zero and crept up all day whatever was
 // happening. Every board here is invented.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const sightingsMock = vi.hoisted(() => ({ map: new Map() }));
 vi.mock(process.cwd() + '/api/_reg-sightings.ts', () => ({
@@ -192,10 +192,13 @@ describe('the disruption index divides by the flights due so far', () => {
 describe('/api/irops answer', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.useRealTimers();
     __resetRateLimitersForTests();
     __resetIropsForTests();
+    // 18:00 ET: every hub on its current day's board, so none is left out of the index.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T23:00:00Z'));
   });
+  afterEach(() => { vi.useRealTimers(); });
 
   it('carries totalFlights (every row) and dueFlights', async () => {
     const nowSec = Math.floor(Date.now() / 1000);
@@ -217,5 +220,6 @@ describe('/api/irops answer', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body.totalFlights).toBe(18);
     expect(res.body.dueFlights).toBe(9);
+    expect(res.body.indexHubs).toEqual(['ORD', 'DEN', 'IAH', 'EWR', 'SFO', 'IAD', 'LAX', 'NRT', 'GUM']);
   });
 });

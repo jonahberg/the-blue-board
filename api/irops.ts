@@ -10,7 +10,7 @@ import {
   HUB_READING_STALE_MS, boardAsOfMs, boardCoverageGapSec, boardLacksActualTimes, hubBoardCoverage, operatedOutcome,
 } from '../src/lib/hub-health.js';
 import { cancellationKind, isCanceledUncertainStatus } from '../src/lib/cancellation.js';
-import { iropsDivisor } from '../src/lib/irops-score.js';
+import { iropsDivisor, iropsHubsLeftOut } from '../src/lib/irops-score.js';
 import { applySightingsToBoard } from '../src/lib/reg-overlay.js';
 import { awaitRegSightings, type SightingRecord } from './_reg-sightings.js';
 
@@ -259,7 +259,7 @@ export function computeMetrics(
   boardDayByHub: Record<string, HubBoardDay | null> = {},
 ) {
   // Every row with the overdue clock of the board it came from (see overdueClockSec).
-  const allRows: Array<{ fl: any; clockSec: number; holdsInferred: boolean }> = [];
+  const allRows: Array<{ hub: string; fl: any; clockSec: number; holdsInferred: boolean }> = [];
   const hubMetrics: Record<string, HubMetric> = {};
   let oldestHubAgeSec: number | null = null;
 
@@ -271,7 +271,7 @@ export function computeMetrics(
     // leave "scheduled" read as held for up to 4 hours a day.
     const timeCounts = boardTimeCounts(flights, clockSec);
     const holdsInferred = !boardLacksActualTimes(timeCounts);
-    for (const fl of flights) allRows.push({ fl, clockSec, holdsInferred });
+    for (const fl of flights) allRows.push({ hub, fl, clockSec, holdsInferred });
     const dataAgeSec = generatedAt === null ? null : Math.max(0, nowSec - generatedAt);
     if (dataAgeSec !== null && (oldestHubAgeSec === null || dataAgeSec > oldestHubAgeSec)) oldestHubAgeSec = dataAgeSec;
     const day = boardDayByHub[hub] ?? null;
@@ -320,22 +320,33 @@ export function computeMetrics(
     }
   }
 
+  // Previous-day boards (Dec 2026, src/lib/irops-score.js iropsHubsLeftOut): a hub still on its
+  // previous local day's board is left out of the network index once another hub's board began more
+  // than 12 h after its own. Its hubMetrics and the all-board counts below keep it.
+  const boardDays: Record<string, HubBoardDay | null> = {};
+  for (const [hub, flights] of Object.entries(flightsByHub)) if (flights.length > 0) boardDays[hub] = boardDayByHub[hub] ?? null;
+  const leftOut = new Set(iropsHubsLeftOut(boardDays, nowSec));
+  const indexHubs = Object.keys(boardDays).filter((hub) => !leftOut.has(hub));
+
+  // Every board: the counts the answer has always carried.
   let cancellations = 0, delayed30 = 0, delayed60 = 0, diversions = 0;
-  // The divisor (Dec 2026, src/lib/irops-score.js iropsDivisor): rows whose scheduled departure has
-  // come on their own board's clock, plus any row scored in the top whatever its time (a flight
-  // canceled hours ahead). A row with no scheduled time counts, as every row did before.
-  let dueFlights = 0;
+  // The network index's own: the boards in indexHubs only. Its divisor (Dec 2026, iropsDivisor) is the
+  // rows whose scheduled departure has come on their own board's clock, plus any row scored in the top
+  // whatever its time (a flight canceled hours ahead); a row with no scheduled time counts.
+  const index = { rows: 0, due: 0, cancellations: 0, delayed30: 0, delayed60: 0, diversions: 0 };
   const worstDelays: WorstDelay[] = [];
 
-  for (const { fl, clockSec, holdsInferred } of allRows) {
+  for (const { hub, fl, clockSec, holdsInferred } of allRows) {
+    const inIndex = !leftOut.has(hub);
+    if (inIndex) index.rows++;
     const status = fl.status?.generic?.status?.text?.toLowerCase() || '';
     const cancelled = cancellationKind(fl);
-    if (cancelled) cancellations++;
+    if (cancelled) { cancellations++; if (inIndex) index.cancellations++; }
     // F017: a diverted flight is weighted once, as a diversion. It normally has a (late) real
     // departure, so without this early-out it would also fall into the delay buckets below and
     // score diversions*2 + delayed60*2 = 4 points — more than a cancellation (×3).
-    if (status === 'diverted') { diversions++; dueFlights++; continue; }
-    const delayed30Before = delayed30;
+    if (status === 'diverted') { diversions++; if (inIndex) { index.diversions++; index.due++; } continue; }
+    const delayed30Before = delayed30, delayed60Before = delayed60;
 
     const schedT = fl.time?.scheduled?.departure || 0;
     const actT = fl.time?.real?.departure || 0;
@@ -367,7 +378,11 @@ export function computeMetrics(
         worstDelays.push({ ident, route: `${orig}→${dest}`, delay: overdueMin });
       }
     }
-    if (!schedT || schedT <= clockSec || cancelled || delayed30 > delayed30Before) dueFlights++;
+    if (inIndex) {
+      index.delayed30 += delayed30 - delayed30Before;
+      index.delayed60 += delayed60 - delayed60Before;
+      if (!schedT || schedT <= clockSec || cancelled || delayed30 > delayed30Before) index.due++;
+    }
   }
 
   worstDelays.sort((a, b) => b.delay - a.delay);
@@ -378,24 +393,27 @@ export function computeMetrics(
   // must weight each flight once: a 61-min delay is a single 2-point event, not 1+2=3
   // (which had equalled a cancellation). Split into an exclusive 30–60m bucket (×1) and
   // the 60m+ bucket (×2).
-  const delayed30to60 = Math.max(0, delayed30 - delayed60);
-  // Dec 2026: per 100 flights due so far (never fewer than IROPS_DIVISOR_FLOOR), not per 100 of
-  // the whole day's rows; at the end of the day the two are the same.
-  const divisor = iropsDivisor(dueFlights, totalFlights);
+  const delayed30to60 = Math.max(0, index.delayed30 - index.delayed60);
+  // Dec 2026: per 100 flights due so far on the boards in the index (never fewer than
+  // IROPS_DIVISOR_FLOOR, nor than those boards' rows), not per 100 of the whole day's rows; at the
+  // end of a day the two are the same.
+  const divisor = iropsDivisor(index.due, index.rows);
   const score = divisor > 0
-    ? ((cancellations * 3 + delayed60 * 2 + delayed30to60 + diversions * 2) / divisor * 100)
+    ? ((index.cancellations * 3 + index.delayed60 * 2 + delayed30to60 + index.diversions * 2) / divisor * 100)
     : 0;
 
-  // Disclosure (Nov 2026): how many of the boards behind the score are current — the same
-  // definition the IROPS card's line (iropsCoverageNote) and the brief use. Nothing is excluded.
+  // Disclosure (Nov 2026): how many of the hub boards are current — the same definition the IROPS
+  // card's line (iropsCoverageNote) and the brief use. Counted over every board, in the index or not.
   const coverage = hubBoardCoverage(hubMetrics);
 
   return {
     score: parseFloat(score.toFixed(1)),
-    /** Every row on the hub boards, due or not. */
+    /** Every row on the hub boards, due or not, left out of the index or not. */
     totalFlights,
-    /** The flights the score could count by now (before the floor): see iropsDivisor. */
-    dueFlights,
+    /** The flights the score could count by now on the boards in indexHubs (before the floor): see iropsDivisor. */
+    dueFlights: index.due,
+    /** The hubs whose boards the score counts (Dec 2026): every hub with rows but those left out (iropsHubsLeftOut). */
+    indexHubs,
     cancellations,
     delayed30,
     delayed60,
@@ -406,7 +424,7 @@ export function computeMetrics(
     oldestHubAgeSec,
     /** Hub boards whose day is no more than 3 h unseen (HUB_BOARD_CURRENT_MAX_SEC). */
     hubsCurrent: coverage.current.length,
-    /** Hub boards behind the score, current or not. */
+    /** Hub boards in the answer, current or not (indexHubs says which the score counts). */
     hubsTotal: coverage.total,
     generatedAt: new Date().toISOString()
   };

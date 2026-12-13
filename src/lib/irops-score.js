@@ -87,6 +87,37 @@ export function iropsDivisor(dueFlights, totalFlights) {
   return Math.max(dueFlights, Math.min(totalFlights, IROPS_DIVISOR_FLOOR));
 }
 
+// ── Previous-day boards (Dec 2026) ──
+// /api/irops reads a hub's previous local day's board from its local midnight until its 6 AM rollover
+// (hubTz.js BOARD_ROLLOVER_HOUR). Every flight on a finished day is due, so once another hub has begun
+// a new day, a finished board would outweigh the few flights due so far on the new one, and the index
+// would read the previous evening at a hub that has not opened yet. Such a board is left out of the
+// network index once another hub's board began more than this long after it. Tokyo and Guam begin
+// their day at most 11 hours after a US hub begins its own (Newark in summer), so their current
+// boards never push a US hub out; a US hub's new day begins 13 or more hours after their previous
+// day began, so it does push theirs out.
+export const IROPS_PREVIOUS_DAY_GAP_SEC = 12 * 60 * 60;
+
+/**
+ * The hubs whose boards the network index leaves out: the board's own day is over (`nowSec` at or past
+ * its end) and another hub's board began more than IROPS_PREVIOUS_DAY_GAP_SEC after it began. A hub on
+ * its current day's board is never left out, and neither is the board that began last, so at least
+ * one board always stays in.
+ * @param {Record<string, {startSec: number, endSec: number}|null|undefined>} boardDays  each hub's
+ *   board day (api/irops.ts getHubBoardDay), for the hubs whose boards have rows; null when unknown.
+ * @param {number} nowSec
+ * @returns {string[]} sorted
+ */
+export function iropsHubsLeftOut(boardDays, nowSec) {
+  const known = Object.entries(boardDays || {}).filter(([, d]) => d && Number.isFinite(d.startSec) && Number.isFinite(d.endSec));
+  if (known.length === 0) return [];
+  const latestStart = Math.max(...known.map(([, d]) => d.startSec));
+  return known
+    .filter(([, d]) => nowSec >= d.endSec && latestStart - d.startSec > IROPS_PREVIOUS_DAY_GAP_SEC)
+    .map(([hub]) => hub)
+    .sort();
+}
+
 /** The bands in words, for the explainer tooltips — built from the constants so copy cannot drift. */
 export const IROPS_BANDS_TEXT =
   `Normal under ${IROPS_MINOR_AT} · Minor ${IROPS_MINOR_AT}–${IROPS_SIGNIFICANT_AT} · Significant ${IROPS_SIGNIFICANT_AT}+`;

@@ -237,21 +237,26 @@ export type IropsHubMetrics = Record<
 
 export type IropsData = {
   score: number;
-  /** Confirmed cancellations; the number the score weights ×3. */
+  /** Confirmed cancellations on every hub board (the score weights them ×3 on the boards in `indexHubs`). */
   cancellations: number;
   delayed30: number;
   delayed60: number;
   diversions: number;
-  /** Every row on the hub boards, due or not. */
+  /** Every row on the hub boards, due or not, in the index or not. */
   totalFlights: number;
   /** The flights the score divides by before its floor (Dec 2026). Absent from older answers. */
   dueFlights?: number;
+  /**
+   * The hubs whose boards the score counts (Dec 2026): a hub still on its previous day's board is left
+   * out once another hub's day has begun. Absent from older answers, which counted every hub.
+   */
+  indexHubs?: string[];
   hubMetrics: IropsHubMetrics;
   /** Age of the oldest hub board behind these metrics, seconds (F91). */
   oldestHubAgeSec?: number | null;
   /** Hub boards whose day is no more than 3 h unseen. Absent before Nov 2026. */
   hubsCurrent?: number;
-  /** Hub boards behind the score. Absent before Nov 2026. */
+  /** Hub boards in the answer, in the index or not. Absent before Nov 2026. */
   hubsTotal?: number;
 };
 
