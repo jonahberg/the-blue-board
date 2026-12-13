@@ -3,8 +3,8 @@
  * made (its US Central date) or, if that day is taken, the next open day after it, never a day
  * before it; leftovers pool across payments and carry across month ends. A payment pays for its
  * own days while it has a full $17 of its own; a day it cannot pay alone takes oldest money first.
- * These pin the allocation, the time-zone edges, refunds, and every sentence and button label the
- * strip, the About section and the menu can show.
+ * These pin the allocation, the time-zone edges, refunds, the record's lines, and how the asks are
+ * built (their words are pinned in tests/support-voice.test.js).
  */
 
 import { describe, expect, it } from 'vitest';
@@ -14,10 +14,11 @@ import {
   COVER_TIME_ZONE,
   DAILY_COST_CENTS,
   DAILY_COST_USD,
-  CORE_LINE_FLYERS,
-  STRIP_COVERED_HORIZON_DAYS,
+  ASK_LINE,
+  DONATE_DAY_LABEL,
+  DONATE_LABEL,
+  OTHER_AMOUNT_LABEL,
   SUPPORT_SHEET_ABOUT_LABEL,
-  SUPPORT_SHEET_TITLE,
   UNCONFIGURED_STATUS,
   addDays,
   allocateDays,
@@ -25,12 +26,9 @@ import {
   compareArrival,
   aboutCoverLines,
   aboutLadder,
-  amountDaysPhrase,
   amountLabel,
   coverButtonHref,
   coverButtonLabel,
-  coverSentence,
-  coverTarget,
   coverageRuns,
   coveredByLabel,
   daysInMonth,
@@ -42,7 +40,6 @@ import {
   parseSupportStatus,
   supportStatusFromRows,
   supportLadder,
-  sheetDayLabels,
   supportSheetCopy,
   supportStripCopy,
   todayLine,
@@ -50,7 +47,8 @@ import {
   zonedDateKey,
   zonedMidnightUtcMs,
 } from '../src/lib/cover-a-day.js';
-import { SUPPORT_AMOUNT_LINKS, supportAmountUrl, supportUrl } from '../src/lib/support-link.js';
+import { SUPPORT_AMOUNTS, SUPPORT_AMOUNT_LINKS, supportAmountUrl, supportUrl } from '../src/lib/support-link.js';
+import { personalCountLine } from '../src/lib/usage-count.js';
 
 let nextId = 1;
 /** A stored payment row as sql/023 returns it. */
@@ -376,129 +374,35 @@ describe('the sentences and the button', () => {
     expect(monthLine(UNCONFIGURED_STATUS)).toBeNull();
   });
 
-  it('the button names the day $17 would cover right now, or says "Help cover a day"', () => {
-    expect(coverButtonLabel(UNCONFIGURED_STATUS)).toBe('Help cover a day');
-    expect(coverButtonLabel(null)).toBe('Help cover a day');
-    expect(coverButtonLabel(status([]))).toBe('Cover today · $17');
-    expect(coverButtonLabel(status([pay(17, at(10))]))).toBe('Cover tomorrow · $17');
-    expect(coverButtonLabel(status([pay(34, at(10))]))).toBe('Cover Nov 12 · $17');
-    expect(coverButtonLabel(status([pay(17 * 5, at(10))]))).toBe('Cover Nov 15 · $17');
-    // Into next month and next year.
-    expect(coverButtonLabel(status([pay(17 * 25, at(10))]))).toBe('Cover Dec 5 · $17');
-    expect(coverButtonLabel(status([pay(17 * 3, at(30, 12))], Date.parse('2026-12-30T18:00:00Z')))).toBe('Cover Jan 2 · $17');
-    // Nothing open within the search window: the old fallback, in the new words.
-    expect(coverButtonLabel(status([pay(17 * 400, at(10))]))).toBe('Help cover a day');
-  });
-
-  it('the button goes to the $17 link when it names a day, otherwise to the any-amount link', () => {
-    const day = new URL(coverButtonHref(status([]), 'about'));
+  // Dec 12 2026: one ask, the same in every state; the words themselves are pinned in
+  // tests/support-voice.test.js, so these use the constants.
+  it('the day button: "Donate $17" on the fixed $17 link, labelled with its placement, in every state', () => {
+    expect(coverButtonLabel()).toBe(DONATE_DAY_LABEL);
+    const day = new URL(coverButtonHref('about'));
     expect(day.origin + day.pathname).toBe(SUPPORT_AMOUNT_LINKS[17]);
     expect(day.searchParams.get('utm_content')).toBe('about');
     expect(day.searchParams.get('client_reference_id')).toBe('about');
-    expect(coverButtonHref(status([]), 'about')).toBe(supportAmountUrl(17, 'about'));
-    expect(coverButtonHref(status([pay(17 * 5, at(10))]), 'deep-use-prompt')).toBe(supportAmountUrl(17, 'deep-use-prompt'));
-    expect(coverButtonHref(UNCONFIGURED_STATUS, 'about')).toBe(supportUrl('about'));
-    expect(coverButtonHref(null, 'landed-toast')).toBe(supportUrl('landed-toast'));
-    expect(coverButtonHref(status([pay(17 * 400, at(10))]), 'about')).toBe(supportUrl('about'));
-    // No $17 link: a day button falls back to the any-amount link.
-    expect(coverButtonHref(status([]), 'about', { links: { ...SUPPORT_AMOUNT_LINKS, 17: null } })).toBe(supportUrl('about'));
+    expect(coverButtonHref('about')).toBe(supportAmountUrl(17, 'about'));
+    expect(coverButtonHref('deep-use-prompt')).toBe(supportAmountUrl(17, 'deep-use-prompt'));
   });
 
-  it('coverTarget and the menu sentence agree with the button', () => {
-    expect(coverTarget(UNCONFIGURED_STATUS)).toBeNull();
-    expect(coverTarget(status([]))).toEqual({ kind: 'today', date: '2026-11-10' });
-    expect(coverSentence(status([]))).toBe('$17 covers today.');
-    expect(coverSentence(status([pay(17, at(10))]))).toBe('$17 covers tomorrow.');
-    expect(coverSentence(status([pay(17 * 6, at(10))]))).toBe('$17 covers the next open day, Nov 16.');
-    expect(coverSentence(UNCONFIGURED_STATUS)).toBeNull();
+  it('only if the $17 link were unset: "Donate", on the any-amount link', () => {
+    const links = { ...SUPPORT_AMOUNT_LINKS, 17: null };
+    expect(coverButtonLabel({ links })).toBe(DONATE_LABEL);
+    expect(coverButtonHref('about', { links })).toBe(supportUrl('about'));
   });
 
-  it('strip, not configured: the core line and "Help cover a day", no coverage claim', () => {
-    expect(supportStripCopy(UNCONFIGURED_STATUS)).toEqual({
-      lead: null,
-      text: 'The Blue Board is free because flyers cover it, one day at a time. $17 covers a full day.',
-      short: 'Free because flyers cover it, a day at a time.',
-      button: 'Help cover a day',
-    });
+  it('strip: the sentence and the day button, the same whatever is covered', () => {
+    expect(supportStripCopy()).toEqual({ lead: null, text: ASK_LINE, button: DONATE_DAY_LABEL });
   });
 
-  it('strip, today not covered (even with earlier days covered): "Cover today"', () => {
-    expect(supportStripCopy(status([pay(17, at(2))]))).toEqual({
-      lead: null,
-      text: 'The Blue Board is free because flyers cover it, one day at a time. No one has covered today yet.',
-      short: 'No one has covered today yet.',
-      button: 'Cover today · $17',
-    });
+  it("strip: leads with the visitor's own count only from five flights up", () => {
+    expect(supportStripCopy({ flightsThisMonth: 4 }).lead).toBeNull();
+    expect(supportStripCopy({ flightsThisMonth: 23 }).lead).toBe(personalCountLine(23));
   });
 
-  it('strip, today covered and tomorrow open: a thank-you, then tomorrow', () => {
-    expect(supportStripCopy(status([pay(17, at(10), { display_name: 'Dana R.' })]))).toEqual({
-      lead: null,
-      text: 'Today is covered, thanks to Dana R. Tomorrow is still open.',
-      short: 'Today is covered. Tomorrow is still open.',
-      button: 'Cover tomorrow · $17',
-    });
-  });
-
-  it('strip, a pooled today: thanks the number of supporters', () => {
-    const copy = supportStripCopy(status([pay(5, at(10)), pay(5, at(10)), pay(7, at(10))]));
-    expect(copy.text).toBe('Today is covered, thanks to 3 supporters. Tomorrow is still open.');
-  });
-
-  it('strip, covered past tomorrow: never says "tomorrow", names the next open day', () => {
-    expect(supportStripCopy(status([pay(17 * 5, at(10), { display_name: 'Dana R.' })]))).toEqual({
-      lead: null,
-      text: 'Today is covered, thanks to Dana R. The next open day is Nov 15.',
-      short: 'Covered through Nov 14.',
-      button: 'Cover Nov 15 · $17',
-    });
-    expect(supportStripCopy(status([pay(17 * 6, at(10))])).text).toBe('Today is covered, thanks to a supporter. The next open day is Nov 16.');
-  });
-
-  it(`strip stays down while today and the next ${STRIP_COVERED_HORIZON_DAYS} days are covered`, () => {
-    expect(STRIP_COVERED_HORIZON_DAYS).toBe(14);
-    // Today + 14 more days covered → the next open day is 15 days out → no strip.
-    expect(supportStripCopy(status([pay(17 * 15, at(10))]))).toBeNull();
-    // Today + 13 covered → the next open day is the 14th day out → still asks.
-    expect(supportStripCopy(status([pay(17 * 14, at(10))])).text).toContain('The next open day is Nov 24.');
-    // Nothing open within a year: no strip.
-    expect(supportStripCopy(status([pay(17 * 400, at(10))]))).toBeNull();
-  });
-
-  it('crosses the month end in its words', () => {
-    const nov30 = Date.parse('2026-11-30T18:00:00Z');
-    expect(supportStripCopy(status([pay(34, at(30))], nov30), {}).short).toBe('Covered through Dec 1.');
-    expect(supportStripCopy(status([pay(34, at(30))], nov30), {}).button).toBe('Cover Dec 2 · $17');
-    expect(supportStripCopy(status([pay(17, at(30))], nov30), {}).button).toBe('Cover tomorrow · $17');
-  });
-
-  it('leads with the personal count only from five flights up', () => {
-    const open = status([]);
-    expect(supportStripCopy(open, { flightsThisMonth: 4 }).lead).toBeNull();
-    expect(supportStripCopy(open, { flightsThisMonth: 23 }).lead).toBe("You've looked up 23 flights here this month.");
-    expect(supportStripCopy(UNCONFIGURED_STATUS, { flightsThisMonth: 5 }).lead).toBe("You've looked up 5 flights here this month.");
-  });
-
-  it('flight page: words for every state', () => {
-    const plain = { text: 'This page is free because flyers cover The Blue Board, one day at a time.', link: 'Help cover a day' };
-    expect(flightPageSupportCopy(UNCONFIGURED_STATUS)).toEqual(plain);
-    expect(flightPageSupportCopy(parseSupportStatus(null, NOV10))).toEqual(plain);
-    expect(flightPageSupportCopy(null)).toEqual(plain);
-    const open = { text: "No one has covered today yet. $17 pays for the day's flight data and servers.", link: 'Cover today · $17' };
-    expect(flightPageSupportCopy(status([]))).toEqual(open);
-    expect(flightPageSupportCopy(status([pay(17, at(2))]))).toEqual(open);
-    expect(flightPageSupportCopy(status([pay(17, at(10), { display_name: 'Dana R.' })]))).toEqual({
-      text: 'Today is covered, thanks to Dana R.',
-      link: 'Cover tomorrow · $17',
-    });
-    expect(flightPageSupportCopy(status([pay(17 * 5, at(10), { display_name: 'Dana R.' })]))).toEqual({
-      text: 'Today is covered, thanks to Dana R.',
-      link: 'Cover Nov 15 · $17',
-    });
-    expect(flightPageSupportCopy(status([pay(17 * 400, at(10))]))).toEqual({
-      text: 'Today is covered, thanks to a supporter.',
-      link: 'Help cover a day',
-    });
+  it('flight page: the sentence and the day button', () => {
+    expect(flightPageSupportCopy()).toEqual({ text: ASK_LINE, link: DONATE_DAY_LABEL });
   });
 
   it('About: the month line alone takes the bold slot while no day this month is covered', () => {
@@ -516,26 +420,13 @@ describe('the sentences and the button', () => {
 });
 
 describe('the amount ladder', () => {
-  it('words each amount from the daily cost', () => {
-    expect(amountLabel(5)).toBe('$5');
-    expect(amountLabel(10)).toBe('$10');
-    expect(amountLabel(DAILY_COST_USD)).toBe('$17 · one day');
-    expect(amountLabel(DAILY_COST_USD * 2)).toBe('$34 · two days');
-    expect(amountLabel(100)).toBe('$100 · nearly six days');
-    expect(amountLabel(50)).toBe('$50 · nearly three days');
-    // Nowhere near a whole number of days: just the price.
-    expect(amountLabel(40)).toBe('$40');
-    expect(amountDaysPhrase(16)).toBe('');
+  it('words each amount as its plain sum', () => {
+    expect(SUPPORT_AMOUNTS.map(amountLabel)).toEqual(SUPPORT_AMOUNTS.map((a) => `$${a}`));
   });
 
   it('lists every amount that has a link, smallest first, each with its own label, then "Other amount"', () => {
     const ladder = supportLadder('fleet-end', { other: 'fleet-end' });
-    expect(ladder.amounts.map((a) => [a.text, a.placement])).toEqual([
-      ['$5', 'fleet-end-5'],
-      ['$10', 'fleet-end-10'],
-      ['$17 · one day', 'fleet-end-17'],
-      ['$100 · nearly six days', 'fleet-end-100'],
-    ]);
+    expect(ladder.amounts.map((a) => [a.text, a.placement])).toEqual(SUPPORT_AMOUNTS.map((a) => [amountLabel(a), `fleet-end-${a}`]));
     for (const step of ladder.amounts) {
       expect(step.href).toBe(supportAmountUrl(step.amount, step.placement));
       const url = new URL(step.href);
@@ -543,87 +434,50 @@ describe('the amount ladder', () => {
       expect(url.searchParams.get('utm_content')).toBe(step.placement);
       expect(url.searchParams.get('client_reference_id')).toBe(step.placement);
     }
-    expect(ladder.other).toEqual({ text: 'Other amount', placement: 'fleet-end', href: supportUrl('fleet-end') });
+    expect(ladder.other).toEqual({ text: OTHER_AMOUNT_LABEL, placement: 'fleet-end', href: supportUrl('fleet-end') });
     expect(supportLadder('about').other.placement).toBe('about-other');
   });
 
   it('marks the day amount primary, and leaves out what it is told to', () => {
     const ladder = supportLadder('fleet-end', { other: 'fleet-end' });
     expect(ladder.amounts.filter((a) => a.primary).map((a) => a.amount)).toEqual([DAILY_COST_USD]);
-    expect(supportLadder('about', { without: [17] }).amounts.map((a) => a.text)).toEqual(['$5', '$10', '$100 · nearly six days']);
+    expect(supportLadder('about', { without: [17] }).amounts.map((a) => a.amount)).toEqual([5, 10, 100]);
   });
 
-  it('About: drops the $17 under a button that names a day at $17, keeps all four under "Help cover a day"', () => {
-    const texts = (s) => aboutLadder(s).amounts.map((a) => a.text);
-    expect(texts(UNCONFIGURED_STATUS)).toEqual(['$5', '$10', '$17 · one day', '$100 · nearly six days']);
-    expect(texts(status([pay(17 * 400, at(10))]))).toEqual(['$5', '$10', '$17 · one day', '$100 · nearly six days']);
-    for (const s of [status([]), status([pay(17, at(10))]), status([pay(17 * 5, at(10))])]) {
-      expect(texts(s)).toEqual(['$5', '$10', '$100 · nearly six days']);
-    }
-    expect(aboutLadder(status([])).other.placement).toBe('about-other');
-    expect(aboutLadder(status([]), { links: { 5: null, 10: null, 17: 'https://buy.stripe.com/x', 100: null } })).toBeNull();
+  it('About: the $17 is its "Donate $17" button, so the ladder under it leaves the $17 out, in every state', () => {
+    expect(aboutLadder().amounts.map((a) => [a.text, a.placement])).toEqual([5, 10, 100].map((a) => [amountLabel(a), `about-${a}`]));
+    expect(aboutLadder().other.placement).toBe('about-other');
+    expect(aboutLadder({ links: { 5: null, 10: null, 17: 'https://buy.stripe.com/x', 100: null } })).toBeNull();
   });
 
   it('leaves out an amount with no link, and is null when none has one', () => {
     const some = supportLadder('about', { links: { 5: null, 10: null, 17: 'https://buy.stripe.com/test17', 100: '' } });
-    expect(some.amounts.map((a) => a.text)).toEqual(['$17 · one day']);
+    expect(some.amounts.map((a) => a.amount)).toEqual([17]);
     expect(supportLadder('about', { links: { 5: null, 10: null, 17: null, 100: null } })).toBeNull();
     expect(supportLadder('about', { links: {} })).toBeNull();
   });
 });
 
-describe('supportSheetCopy — the phone\'s "Cover a day" sheet (Nov 22 2026)', () => {
-  const rows = (copy) => copy.ladder.amounts.map((a) => [a.text, a.placement, a.href, a.primary]);
+describe('supportSheetCopy: the amounts, on a phone and on a computer', () => {
+  const STATES = () => [UNCONFIGURED_STATUS, null, status([]), status([pay(17, at(10))]), status([pay(17 * 5, at(10))]), status([pay(17 * 400, at(10))])];
 
-  it('takes the About heading as its title and an About link only in the lib', () => {
-    expect(SUPPORT_SHEET_TITLE).toBe('Cover a day');
-    expect(SUPPORT_SHEET_ABOUT_LABEL).toBe("See this month's days in About");
-  });
-
-  it('status unknown: the core line, nothing claimed, the full ladder labelled by amount, no About link', () => {
-    const copy = supportSheetCopy(UNCONFIGURED_STATUS, 'mobile-header');
-    expect(copy.core).toBe(CORE_LINE_FLYERS);
-    expect(copy.today).toBeNull();
-    expect(copy.about).toBeNull();
-    expect(copy.help).toBeNull();
-    expect(rows(copy)).toEqual([
-      ['$5', 'mobile-header-5', supportAmountUrl(5, 'mobile-header-5'), false],
-      ['$10', 'mobile-header-10', supportAmountUrl(10, 'mobile-header-10'), false],
-      ['$17 · one day', 'mobile-header-17', supportAmountUrl(17, 'mobile-header-17'), true],
-      ['$100 · nearly six days', 'mobile-header-100', supportAmountUrl(100, 'mobile-header-100'), false],
-    ]);
-    expect(copy.ladder.other).toEqual({ text: 'Other amount', placement: 'mobile-header-other', href: supportUrl('mobile-header-other') });
-    // Nothing for "loading": a null status reads as unknown.
-    expect(supportSheetCopy(null, 'mobile-header')).toEqual(copy);
-  });
-
-  it('today open: the line of truth, and the $17 names today on the same fixed $17 link', () => {
-    const copy = supportSheetCopy(status([pay(17, at(2))]), 'mobile-header');
-    expect(copy.today).toBe('No one has covered today yet.');
-    expect(copy.about).toBe(SUPPORT_SHEET_ABOUT_LABEL);
-    expect(rows(copy)).toEqual([
-      ['$5', 'mobile-header-5', supportAmountUrl(5, 'mobile-header-5'), false],
-      ['$10', 'mobile-header-10', supportAmountUrl(10, 'mobile-header-10'), false],
-      ['Cover today · $17', 'mobile-header-17', supportAmountUrl(17, 'mobile-header-17'), true],
-      ['$100 · nearly six days', 'mobile-header-100', supportAmountUrl(100, 'mobile-header-100'), false],
-    ]);
-  });
-
-  it('today covered: the thank-you and the next day $17 covers; and still shown when the strip would stay down', () => {
-    const tomorrow = supportSheetCopy(status([pay(17, at(10), { display_name: 'Dana R.' })]), 'mobile-header');
-    expect(tomorrow.today).toBe('Today is covered by Dana R.');
-    expect(tomorrow.ladder.amounts.find((a) => a.amount === 17).text).toBe('Cover tomorrow · $17');
-    // Today and the next 14 days covered: the strip says nothing, the sheet still offers every amount.
-    const far = status([pay(17 * (STRIP_COVERED_HORIZON_DAYS + 1), at(10))]);
-    expect(supportStripCopy(far)).toBeNull();
-    const copy = supportSheetCopy(far, 'mobile-header');
-    expect(copy.today).toBe('Today is covered by a supporter.');
-    expect(copy.ladder.amounts.map((a) => a.text)).toEqual(['$5', '$10', 'Cover Nov 25 · $17', '$100 · nearly six days']);
+  it('says the sentence and offers every amount the same way in every state; only the way to About waits for the status', () => {
+    for (const s of STATES()) {
+      const copy = supportSheetCopy(s, 'mobile-header');
+      expect(copy.core).toBe(ASK_LINE);
+      expect(copy.help).toBeNull();
+      expect(copy.ladder.amounts.map((a) => [a.text, a.placement, a.href, a.primary])).toEqual(
+        SUPPORT_AMOUNTS.map((a) => [amountLabel(a), `mobile-header-${a}`, supportAmountUrl(a, `mobile-header-${a}`), a === DAILY_COST_USD]),
+      );
+      expect(copy.ladder.other).toEqual({ text: OTHER_AMOUNT_LABEL, placement: 'mobile-header-other', href: supportUrl('mobile-header-other') });
+      expect(copy.about).toBe(s?.configured ? SUPPORT_SHEET_ABOUT_LABEL : null);
+      expect(Object.keys(copy).sort()).toEqual(['about', 'core', 'help', 'ladder']);
+    }
   });
 
   it('never two $17 links, never the bare placement, and every label Stripe keeps', () => {
-    for (const s of [UNCONFIGURED_STATUS, status([]), status([pay(17, at(10))]), status([pay(17 * 400, at(10))])]) {
-      for (const placement of ['mobile-header', 'mobile-more']) {
+    for (const s of STATES()) {
+      for (const placement of ['mobile-header', 'mobile-more', 'desktop-header']) {
         const copy = supportSheetCopy(s, placement);
         const labels = [...copy.ladder.amounts.map((a) => a.placement), copy.ladder.other.placement];
         expect(labels).not.toContain(placement);
@@ -634,7 +488,7 @@ describe('supportSheetCopy — the phone\'s "Cover a day" sheet (Nov 22 2026)', 
     }
   });
 
-  it('the More row\'s sheet is labelled mobile-more', () => {
+  it("the More row's sheet is labelled mobile-more", () => {
     const copy = supportSheetCopy(status([]), 'mobile-more');
     expect([...copy.ladder.amounts.map((a) => a.placement), copy.ladder.other.placement]).toEqual([
       'mobile-more-5',
@@ -645,51 +499,11 @@ describe('supportSheetCopy — the phone\'s "Cover a day" sheet (Nov 22 2026)', 
     ]);
   });
 
-  it('with no fixed link at all: one "Help cover a day" on the any-amount link, labelled <placement>-other', () => {
+  it('with no fixed link at all: one "Donate" on the any-amount link, labelled <placement>-other', () => {
     const links = { 5: null, 10: null, 17: null, 100: null };
     const copy = supportSheetCopy(status([]), 'mobile-header', { links });
     expect(copy.ladder).toBeNull();
-    expect(copy.help).toEqual({ text: 'Help cover a day', placement: 'mobile-header-other', href: supportUrl('mobile-header-other') });
-  });
-
-  it('without the $17 link, no amount is relabelled with a day', () => {
-    const links = { ...SUPPORT_AMOUNT_LINKS, 17: null };
-    const copy = supportSheetCopy(status([]), 'mobile-header', { links });
-    expect(copy.ladder.amounts.map((a) => a.text)).toEqual(['$5', '$10', '$100 · nearly six days']);
-  });
-});
-
-// Dec 12 2026: the $17 in the "Cover a day" amounts is drawn as wide as its widest label from the
-// first frame, so the status arriving (and relabelling it) widens nothing and moves nothing.
-describe('the "Cover a day" $17 holds the width of every label it can carry', () => {
-  it('sheetDayLabels: the plain $17 label and the day button\'s words for today and tomorrow, from the functions that make them', () => {
-    expect(sheetDayLabels()).toEqual([amountLabel(DAILY_COST_USD), coverButtonLabel(status([])), coverButtonLabel(status([pay(17, at(10))]))]);
-    expect(sheetDayLabels()).toEqual(['$17 · one day', 'Cover today · $17', 'Cover tomorrow · $17']);
-  });
-
-  it('no date label is longer than "Cover tomorrow · $17", the longest it holds', () => {
-    // Characters stand in for width here; in the site's font (Geist, 14 px, medium) the widest of the
-    // 372 month-and-day labels, "Cover May 20 · $17", measured 122.9 px against tomorrow's 137.0 px.
-    const longest = sheetDayLabels()[2];
-    let dates = 0;
-    for (let k = 2; k <= 366; k += 1) {
-      const label = coverButtonLabel(status([pay(17 * k, at(10))]));
-      expect(label).toMatch(/^Cover [A-Z][a-z]{2} \d{1,2} · \$17$/);
-      expect(label.length).toBeLessThan(longest.length);
-      dates += 1;
-    }
-    expect(dates).toBe(365);
-  });
-
-  it('the $17 step carries those labels in every state, whatever it shows; no other step carries any', () => {
-    const states = [UNCONFIGURED_STATUS, null, status([]), status([pay(17, at(10))]), status([pay(17 * 5, at(10))]), status([pay(17 * 400, at(10))])];
-    for (const s of states) {
-      for (const placement of ['mobile-header', 'mobile-more', 'desktop-header']) {
-        const { amounts } = supportSheetCopy(s, placement).ladder;
-        expect(amounts.find((a) => a.amount === DAILY_COST_USD).reserve).toEqual(sheetDayLabels());
-        expect(amounts.filter((a) => a.amount !== DAILY_COST_USD).map((a) => a.reserve)).toEqual([undefined, undefined, undefined]);
-      }
-    }
+    expect(copy.help).toEqual({ text: DONATE_LABEL, placement: 'mobile-header-other', href: supportUrl('mobile-header-other') });
   });
 });
 
@@ -735,7 +549,6 @@ describe("a payment's own money pays for its own day first (Dec 2026)", () => {
     const s = status([ten, dana], NOV12);
     expect(s.days).toEqual([{ day: 12, by: 'Dana R.' }]);
     expect(todayLine(s)).toBe('Today is covered by Dana R.');
-    expect(coverButtonLabel(s)).toBe('Cover tomorrow · $17');
   });
 
   it('two named $17 gifts the same day after a leftover each read by their own name: today, then the next open day', () => {

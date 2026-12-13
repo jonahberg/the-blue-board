@@ -17,14 +17,14 @@
  * misspelling one in a rewrite is not a cosmetic bug.
  *
  * Since Nov 2026 the support section is "cover a day" (`CoverADay.tsx`): this month's calendar
- * of covered days, the truth about today, and a button naming the day $17 would cover
- * ("Cover today · $17", "Cover tomorrow · $17", …). Once
- * `STRIPE_MONTHLY_URL` is set it offers "Cover a day every month" and the Buy Me a Coffee
+ * of covered days and the truth about today (the record), and the ask every placement makes,
+ * "Donate $17" (Dec 12 2026). Once
+ * `STRIPE_MONTHLY_URL` is set it offers "Donate every month" and the Buy Me a Coffee
  * membership link here steps aside.
  *
  * The wall is a static list from before Stripe, so its caption says so and promises no place on
- * it: "These readers backed The Blue Board before days were counted." Its link offers the day
- * instead (src/lib/cover-a-day.js WALL_CAPTION_LINE / WALL_LINK_LABEL).
+ * it: "These readers backed The Blue Board before days were counted." Its link says "Donate", as
+ * every link to the any-amount page does (src/lib/cover-a-day.js WALL_CAPTION_LINE, DONATE_LABEL).
  */
 
 import { Button } from '@/components/ui/button';
@@ -35,7 +35,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { SUPPORTERS } from '@/data/supporters.js';
-import { WALL_CAPTION_LINE, WALL_LINK_LABEL } from '@/lib/cover-a-day.js';
+import { DONATE_LABEL, WALL_CAPTION_LINE } from '@/lib/cover-a-day.js';
 import { hasMonthlySupport, supportUrl } from '@/lib/support-link.js';
 import { useUi } from '../state/ui';
 import { CoverADay } from './CoverADay';
@@ -177,7 +177,7 @@ export default function DisclaimerDialog() {
             </ul>
             <p className="mt-2.5 text-[10px] text-muted-foreground">
               {WALL_CAPTION_LINE}{' '}
-              <Ext href={supportUrl('about-wall')} support="about-wall">{WALL_LINK_LABEL}</Ext>
+              <Ext href={supportUrl('about-wall')} support="about-wall">{DONATE_LABEL}</Ext>
             </p>
           </div>
         </div>

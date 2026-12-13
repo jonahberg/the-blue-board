@@ -11,7 +11,7 @@
 import Breadcrumbs from '../components/site/Breadcrumbs.astro';
 import BaseLayout from '../components/site/BaseLayout.astro';
 import { HUB_LINE_LONG } from '../data/facts.js';
-import { ABOUT_PAGE_ASK_LINE, ABOUT_PAGE_COST_LINE } from '../lib/cover-a-day.js';
+import { ABOUT_INTRO_LINE } from '../lib/cover-a-day.js';
 import { CONTACT_EMAIL, TRUST_PAGES, trustPageJsonLd } from '../lib/trust-pages.js';
 
 const page = TRUST_PAGES.about;
@@ -78,7 +78,9 @@ const sections = [
       </p>
 
       <h2 class="pt-4 text-base font-bold text-foreground">How it is paid for</h2>
-      <p>{ABOUT_PAGE_COST_LINE} {ABOUT_PAGE_ASK_LINE}</p>
+      <!-- The one sentence every ask says, then what the site costs (Dec 12 2026); the footer's
+           "Donate" serves the page. -->
+      <p>{ABOUT_INTRO_LINE}</p>
 
       <h2 class="pt-4 text-base font-bold text-foreground">Contact and privacy</h2>
       <p>

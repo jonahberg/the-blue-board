@@ -6,8 +6,8 @@
  *      as asked once it has arrived; the money strip does not: nothing is stored when it appears,
  *      30 days after a dismiss, 90 after a tap), the `donate_prompt` events (`shown` when it
  *      appears, a flight panel open or not) and the `deep-use-prompt` label; a quiet outline button;
- *   2. its words are true or absent: not covered / covered / unknown, and no strip at all when
- *      every day of the month is covered;
+ *   2. its words are the one ask, the same in every state, and it is never held back because days
+ *      are covered; it reads no support status (Dec 12 2026);
  *   3. the personal count: counted from flight-panel opens, deduped per page load, shown only
  *      from five up, never sent to analytics;
  *   4. quiet: inline, no live region, a plain "Dismiss", buttons outside the click counter;
@@ -32,7 +32,7 @@ import { resetSupportStatus } from '../src/app/state/support-status';
 import { UiProvider, useUi } from '../src/app/state/ui';
 import type { Selection } from '../src/app/state/ui';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../src/components/ui/sheet';
-import { supportStatusFromRows } from '../src/lib/cover-a-day.js';
+import { ASK_LINE, DAILY_COST_USD, DONATE_DAY_LABEL, supportStatusFromRows } from '../src/lib/cover-a-day.js';
 import {
   DONATE_LATER_COOLDOWN_MS,
   DONATE_PROMPT_STORAGE_KEY,
@@ -42,7 +42,7 @@ import {
   parseDonatePromptRecord,
 } from '../src/lib/donate-prompt.js';
 import { TRIGGER_TIME_MS } from '../src/lib/engagement.js';
-import { supportAmountUrl, supportUrl } from '../src/lib/support-link.js';
+import { supportAmountUrl } from '../src/lib/support-link.js';
 import { POST_TRIGGER_TIME_MS } from '../src/lib/support-moment.js';
 import { FLIGHT_COUNT_STORAGE_KEY, localMonthKey } from '../src/lib/usage-count.js';
 
@@ -165,10 +165,11 @@ describe('SupportStrip — the moment and the manners it kept', () => {
     // Nothing is fetched on page load: only once the ask is due.
     expect(statusFetches()).toBe(0);
     await reachDeepUse();
-    expect(statusFetches()).toBe(1);
+    // It reads no support status: its words and its link are the same in every state.
+    expect(statusFetches()).toBe(0);
     const link = ask()!;
     expect(link).not.toBeNull();
-    expect(link.getAttribute('href')).toBe(supportUrl('deep-use-prompt'));
+    expect(link.getAttribute('href')).toBe(supportAmountUrl(DAILY_COST_USD, 'deep-use-prompt'));
     expect(link.getAttribute('data-support')).toBe('deep-use-prompt');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
@@ -289,64 +290,31 @@ describe('SupportStrip — the moment and the manners it kept', () => {
   });
 });
 
-describe('SupportStrip — the words are true or absent', () => {
-  it('unknown status (no webhook yet, or the request fails): the core line, "Help cover a day", no coverage claim', async () => {
-    statusOk = false;
-    render(tree());
-    await reachDeepUse();
-    expect(wideText()).toBe('The Blue Board is free because flyers cover it, one day at a time. $17 covers a full day.');
-    expect(phoneText()).toBe('Free because flyers cover it, a day at a time.');
-    expect(stripText()).not.toMatch(/covered/);
-    expect(ask()!.textContent).toBe('Help cover a day');
-    expect(ask()!.getAttribute('href')).toBe(supportUrl('deep-use-prompt'));
-  });
-
-  it('today not covered (an earlier day covered is not today): "Cover today"', async () => {
-    statusBody = supportStatusFromRows([pay(17)], NOW);
-    render(tree());
-    await reachDeepUse();
-    expect(wideText()).toBe('The Blue Board is free because flyers cover it, one day at a time. No one has covered today yet.');
-    expect(phoneText()).toBe('No one has covered today yet.');
-    expect(ask()!.textContent).toBe('Cover today · $17');
-    expect(ask()!.getAttribute('href')).toBe(supportAmountUrl(17, 'deep-use-prompt'));
-    expect(ask()!.getAttribute('data-support')).toBe('deep-use-prompt');
-  });
-
-  it('today covered: a thank-you and "Cover tomorrow"', async () => {
-    statusBody = supportStatusFromRows([pay(17, { display_name: 'Dana R.', paid_at: '2026-11-10T15:00:00Z' })], NOW);
-    render(tree());
-    await reachDeepUse();
-    expect(wideText()).toBe('Today is covered, thanks to Dana R. Tomorrow is still open.');
-    expect(phoneText()).toBe('Today is covered. Tomorrow is still open.');
-    expect(ask()!.textContent).toBe('Cover tomorrow · $17');
-    expect(ask()!.getAttribute('href')).toBe(supportAmountUrl(17, 'deep-use-prompt'));
-  });
-
-  it('today and tomorrow covered: names the next open day, "Cover Nov 13"', async () => {
-    statusBody = supportStatusFromRows([pay(17 * 3, { paid_at: '2026-11-10T15:00:00Z' })], NOW);
-    render(tree());
-    await reachDeepUse();
-    expect(wideText()).toBe('Today is covered, thanks to a supporter. The next open day is Nov 13.');
-    expect(phoneText()).toBe('Covered through Nov 12.');
-    expect(ask()!.textContent).toBe('Cover Nov 13 · $17');
-    expect(ask()!.getAttribute('href')).toBe(supportAmountUrl(17, 'deep-use-prompt'));
-  });
-
-  it('today and the next 14 days covered: no strip, and no `shown`', async () => {
-    statusBody = supportStatusFromRows([pay(17 * 15, { paid_at: '2026-11-10T15:00:00Z' })], NOW);
-    render(tree());
-    await reachDeepUse();
-    expect(ask()).toBeNull();
-    expect(donateEvents()).toEqual([]);
-  });
-
-  it('a cached answer for another Central date is not believed', async () => {
-    statusBody = supportStatusFromRows([pay(17 * 10)], NOW - DAY);
-    render(tree());
-    await reachDeepUse();
-    expect(stripText()).toContain('$17 covers a full day.');
-    expect(stripText()).not.toMatch(/covered/);
-  });
+describe('SupportStrip — one ask, the same in every state', () => {
+  const ANSWERS: Array<[string, () => void]> = [
+    ['the read fails', () => { statusOk = false; }],
+    ['status unknown', () => { statusBody = { configured: false }; }],
+    ['today open (an earlier day covered)', () => { statusBody = supportStatusFromRows([pay(17)], NOW); }],
+    ['today covered', () => { statusBody = supportStatusFromRows([pay(17, { display_name: 'Dana R.', paid_at: '2026-11-10T15:00:00Z' })], NOW); }],
+    ['today and tomorrow covered', () => { statusBody = supportStatusFromRows([pay(17 * 3, { paid_at: '2026-11-10T15:00:00Z' })], NOW); }],
+    // The strip stayed down here until Dec 12 2026: the next open day 15 days out, and none in a year.
+    ['today and the next 14 days covered', () => { statusBody = supportStatusFromRows([pay(17 * 15, { paid_at: '2026-11-10T15:00:00Z' })], NOW); }],
+    ['nothing open within a year', () => { statusBody = supportStatusFromRows([pay(17 * 400, { paid_at: '2026-11-10T15:00:00Z' })], NOW); }],
+    ['a cached answer for another Central date', () => { statusBody = supportStatusFromRows([pay(17 * 10)], NOW - DAY); }],
+  ];
+  for (const [name, arrange] of ANSWERS) {
+    it(`${name}: the sentence and "Donate $17" on the fixed $17 link, shown and counted`, async () => {
+      arrange();
+      render(tree());
+      await reachDeepUse();
+      expect(wideText()).toBe(ASK_LINE);
+      expect(phoneText()).toBe(ASK_LINE);
+      expect(ask()!.textContent).toBe(DONATE_DAY_LABEL);
+      expect(ask()!.getAttribute('href')).toBe(supportAmountUrl(DAILY_COST_USD, 'deep-use-prompt'));
+      expect(ask()!.getAttribute('data-support')).toBe('deep-use-prompt');
+      expect(donateEvents()).toEqual(['shown']);
+    });
+  }
 });
 
 describe('SupportStrip — the personal count', () => {
@@ -412,7 +380,7 @@ describe('SupportStrip — the early moments (Nov 22 2026)', () => {
     expect(ask()).not.toBeNull();
     // Same strip, same label, same link as at five minutes.
     expect(ask()!.getAttribute('data-support')).toBe('deep-use-prompt');
-    expect(ask()!.getAttribute('href')).toBe(supportUrl('deep-use-prompt'));
+    expect(ask()!.getAttribute('href')).toBe(supportAmountUrl(DAILY_COST_USD, 'deep-use-prompt'));
     expect(donateData()).toEqual([{ action: 'shown', trigger: 'post' }]);
   });
 

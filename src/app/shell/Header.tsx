@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { HELP_COVER_LABEL } from '@/lib/cover-a-day.js';
+import { DONATE_LABEL } from '@/lib/cover-a-day.js';
 import { cn } from '@/lib/utils';
 import { QUIET_FOCUS_ATTR, SupportPanelContent } from '../features/SupportPanel';
 import { useFeed } from '../state/feed';
@@ -231,11 +231,11 @@ export function Header({
                   )}
                 >
                   <HandHeart aria-hidden="true" />
-                  <span className="max-[1081px]:sr-only">{HELP_COVER_LABEL}</span>
+                  <span className="max-[1081px]:sr-only">{DONATE_LABEL}</span>
                 </Button>
               </PopoverTrigger>
             </TooltipTrigger>
-            <TooltipContent side="bottom">{HELP_COVER_LABEL}</TooltipContent>
+            <TooltipContent side="bottom">{DONATE_LABEL}</TooltipContent>
           </Tooltip>
           <SupportPanelContent />
         </Popover>
@@ -254,8 +254,8 @@ export function Header({
           className={cn(CONTROL, 'p-0 text-muted-foreground md:hidden')}
           onClick={(event) => openSupportSheet('mobile-header', event.currentTarget)}
           aria-haspopup="dialog"
-          aria-label="Cover a day of The Blue Board"
-          title="Cover a day of The Blue Board"
+          aria-label={DONATE_LABEL}
+          title={DONATE_LABEL}
         >
           <HandHeart aria-hidden="true" />
         </Button>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * "Cover a day" on a computer (Dec 2 2026). The desktop header's "Help cover a day" was a link to
+ * The amounts on a computer (Dec 2 2026), titled "Donate". The desktop header's control was a link to
  * the any-amount Stripe page (`desktop-header`): about 8 tracked clicks from Nov 22 to Dec 2 2026,
  * no payment, while the phone's amounts sheet took a payment on Nov 30. From `md` it now opens the
  * same amounts in a panel under it. With the real header, More sheet, phone sheet, About dialog,
@@ -46,8 +46,8 @@ const { resetSupportSheet, useSupportSheet } = await import('../src/app/state/su
 const { resetSupportStatus } = await import('../src/app/state/support-status');
 const { T2_SETTLE_MS, deepUseAskThisVisit, resetDeepUseAsk } = await import('../src/app/state/deep-use');
 const { resetEngagement } = await import('../src/app/state/engagement');
-const { HELP_COVER_LABEL, supportStatusFromRows } = await import('../src/lib/cover-a-day.js');
-const { supportAmountUrl, supportUrl } = await import('../src/lib/support-link.js');
+const { ASK_LINE, DONATE_LABEL, OTHER_AMOUNT_LABEL, SUPPORT_SHEET_ABOUT_LABEL, SUPPORT_SHEET_TITLE, amountLabel, supportStatusFromRows } = await import('../src/lib/cover-a-day.js');
+const { SUPPORT_AMOUNTS, supportAmountUrl, supportUrl } = await import('../src/lib/support-link.js');
 const { SUPPORT_CLICK_EVENT, installSupportClickTracking } = await import('../src/lib/support-tracking.js');
 const { DONATE_PROMPT_STORAGE_KEY, DONATE_QUIET_MS, donatePromptRecord } = await import('../src/lib/donate-prompt.js');
 const { EMAIL_PROMPT_STORAGE_KEY } = await import('../src/lib/email-prompt.js');
@@ -129,9 +129,15 @@ function mount() {
   );
 }
 
-const control = () => screen.getByRole('button', { name: HELP_COVER_LABEL });
-const phoneIcon = () => screen.getByRole('button', { name: 'Cover a day of The Blue Board' });
-/** The panel is the popover's content; the phone sheet is the sheet's. Both are a "Cover a day" dialog. */
+/**
+ * The desktop control and the phone icon are both named "Donate": a browser shows one at a time
+ * (`hidden md:inline-flex` / `md:hidden`); jsdom applies no CSS and shows both, so each is found by
+ * its breakpoint.
+ */
+const supportControls = (opts: { hidden?: boolean } = {}) => screen.getAllByRole('button', { name: DONATE_LABEL, ...opts });
+const control = () => supportControls().find((b) => !b.className.split(/\s+/).includes('md:hidden'))!;
+const phoneIcon = () => supportControls().find((b) => b.className.split(/\s+/).includes('md:hidden'))!;
+/** The panel is the popover's content; the phone sheet is the sheet's. Both are a "Donate" dialog. */
 const panel = () => document.querySelector<HTMLElement>('[data-slot="popover-content"]');
 const phoneSheet = () => document.querySelector<HTMLElement>('[data-slot="sheet-content"]');
 const opens = () => track.mock.calls.filter(([name]) => name === 'support_open').map(([, data]) => data);
@@ -195,7 +201,7 @@ describe('SupportPanel — the desktop header opens the amounts', () => {
     resetSupportStatus();
   });
 
-  it('opens on a click, titled "Cover a day", reports support_open once, and reads the status only then', async () => {
+  it('opens on a click, titled "Donate", reports support_open once, and reads the status only then', async () => {
     mount();
     expect(panel()).toBeNull();
     expect(statusFetches()).toBe(0);
@@ -203,11 +209,9 @@ describe('SupportPanel — the desktop header opens the amounts', () => {
     const dialog = await openPanel();
     expect(dialog).not.toBeNull();
     expect(dialog.getAttribute('role')).toBe('dialog');
-    expect(screen.getByRole('dialog', { name: 'Cover a day' })).toBe(dialog);
+    expect(screen.getByRole('dialog', { name: SUPPORT_SHEET_TITLE })).toBe(dialog);
     expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
-    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toBe(
-      'The Blue Board is free because flyers cover it, one day at a time.',
-    );
+    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toBe(ASK_LINE);
     expect(control().getAttribute('aria-expanded')).toBe('true');
     expect(statusFetches()).toBe(1);
     expect(opens()).toEqual([{ from: 'desktop-header' }]);
@@ -222,11 +226,8 @@ describe('SupportPanel — the desktop header opens the amounts', () => {
     mount();
     const dialog = await openPanel();
     expect(links()).toEqual([
-      ['$5', 'desktop-header-5', supportAmountUrl(5, 'desktop-header-5')],
-      ['$10', 'desktop-header-10', supportAmountUrl(10, 'desktop-header-10')],
-      ['$17 · one day', 'desktop-header-17', supportAmountUrl(17, 'desktop-header-17')],
-      ['$100 · nearly six days', 'desktop-header-100', supportAmountUrl(100, 'desktop-header-100')],
-      ['Other amount', 'desktop-header-other', supportUrl('desktop-header-other')],
+      ...SUPPORT_AMOUNTS.map((a) => [amountLabel(a), `desktop-header-${a}`, supportAmountUrl(a, `desktop-header-${a}`)]),
+      [OTHER_AMOUNT_LABEL, 'desktop-header-other', supportUrl('desktop-header-other')],
     ]);
     for (const a of within(dialog).getAllByRole('link')) {
       const params = new URL(a.getAttribute('href')!).searchParams;
@@ -242,36 +243,18 @@ describe('SupportPanel — the desktop header opens the amounts', () => {
     expect(within(dialog).queryByRole('button', { name: /About/ })).toBeNull();
   });
 
-  it('holds today\'s line\'s height while the status loads', async () => {
-    type Answer = Awaited<ReturnType<typeof fetchMock>>;
-    let answer: (value: Answer) => void = () => {};
-    fetchMock.mockImplementationOnce(
-      () =>
-        new Promise<Answer>((resolve) => {
-          answer = resolve;
-        }),
-    );
-    mount();
-    fireEvent.click(control());
-    await flush();
-    const held = panel()!.querySelector('p.min-h-5');
-    expect(held).not.toBeNull();
-    expect(held!.textContent).toBe('');
-    statusBody = supportStatusFromRows([pay(17)], NOW);
-    answer({ ok: true, status: 200, json: async () => statusBody });
-    await flush();
-    expect(within(panel()!).getByText('No one has covered today yet.')).toBeTruthy();
-  });
-
-  it('today open: the line of truth, "Cover today · $17" on the one $17 link, and the way to About', async () => {
+  // Dec 12 2026: nothing in the panel depends on the status but the way to About; the amounts and
+  // their words are the same in every state (tests/support-amounts-steady.test.tsx holds its row).
+  it('today open: the same sentence and amounts, and the way to About', async () => {
     statusBody = supportStatusFromRows([pay(17)], NOW);
     mount();
     const dialog = await openPanel();
-    expect(within(dialog).getByText('No one has covered today yet.')).toBeTruthy();
+    expect(dialog.textContent).toContain(ASK_LINE);
+    expect(dialog.textContent).not.toMatch(/covered/);
     expect(links().filter(([, label]) => label === 'desktop-header-17')).toEqual([
-      ['Cover today · $17', 'desktop-header-17', supportAmountUrl(17, 'desktop-header-17')],
+      [amountLabel(17), 'desktop-header-17', supportAmountUrl(17, 'desktop-header-17')],
     ]);
-    expect(within(dialog).getByRole('button', { name: "See this month's days in About" })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: SUPPORT_SHEET_ABOUT_LABEL })).toBeTruthy();
   });
 
   it('a click on an amount is a support_click with its amount\'s label', async () => {
@@ -359,7 +342,7 @@ describe('SupportPanel — the desktop header opens the amounts', () => {
     // The visitor's own focus still opens it, as before.
     act(() => control().blur());
     act(() => control().focus());
-    expect((await screen.findByRole('tooltip')).textContent).toBe(HELP_COVER_LABEL);
+    expect((await screen.findByRole('tooltip')).textContent).toBe(DONATE_LABEL);
   });
 
   it('closes when the window narrows below md, where its control is hidden', async () => {
@@ -402,7 +385,7 @@ describe('SupportPanel — the desktop header opens the amounts', () => {
         .map((a) => a.getAttribute('data-support')),
     ).toEqual(['mobile-header-5', 'mobile-header-10', 'mobile-header-17', 'mobile-header-100', 'mobile-header-other']);
     // The modal sheet hides the rest of the page from assistive tech while it is open.
-    expect(screen.getByRole('button', { name: HELP_COVER_LABEL, hidden: true }).getAttribute('aria-expanded')).toBe('false');
+    expect(supportControls({ hidden: true }).find((b) => !b.className.split(/\s+/).includes('md:hidden'))!.getAttribute('aria-expanded')).toBe('false');
   });
 });
 

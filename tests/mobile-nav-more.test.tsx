@@ -13,6 +13,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it } from 'vitest';
 
 import DisclaimerDialog from '../src/app/features/DisclaimerDialog';
+import { DONATE_LABEL } from '../src/lib/cover-a-day.js';
 import { MobileNav } from '../src/app/shell/MobileNav';
 import { PrefsProvider } from '../src/app/state/prefs';
 import { UiProvider } from '../src/app/state/ui';
@@ -37,7 +38,7 @@ function openMore() {
 }
 
 describe('MobileNav More sheet', () => {
-  it('lists About and the "Help cover a day" row next to the overflow tabs', () => {
+  it('lists About and the "Donate" row next to the overflow tabs', () => {
     mount();
     const sheet = openMore();
     expect(within(sheet).getByRole('button', { name: 'Sources' })).toBeTruthy();
@@ -45,8 +46,8 @@ describe('MobileNav More sheet', () => {
 
     // Since Nov 22 2026 the row opens the "Cover a day" sheet (amounts first) instead of linking
     // to Stripe; tests/support-sheet.test.tsx follows it into the sheet.
-    expect(within(sheet).queryByRole('link', { name: 'Help cover a day' })).toBeNull();
-    const support = within(sheet).getByRole('button', { name: 'Help cover a day' });
+    expect(within(sheet).queryByRole('link', { name: DONATE_LABEL })).toBeNull();
+    const support = within(sheet).getByRole('button', { name: DONATE_LABEL });
     expect(support.hasAttribute('href')).toBe(false);
     expect(support.hasAttribute('data-support')).toBe(false);
   });
@@ -56,7 +57,7 @@ describe('MobileNav More sheet', () => {
     const sheet = openMore();
     for (const el of [
       within(sheet).getByRole('button', { name: 'About' }),
-      within(sheet).getByRole('button', { name: 'Help cover a day' }),
+      within(sheet).getByRole('button', { name: DONATE_LABEL }),
     ]) {
       expect(el.className).toMatch(/\bmin-h-11\b/);
       expect(el.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');

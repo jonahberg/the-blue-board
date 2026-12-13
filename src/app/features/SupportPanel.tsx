@@ -1,5 +1,5 @@
 /**
- * "Cover a day" on a computer (Dec 2 2026): the panel the desktop header's "Help cover a day"
+ * The amounts on a computer (Dec 2 2026), titled "Donate": the panel the desktop header's "Donate"
  * control opens, from `md`, anchored under it. The control is the `PopoverTrigger` in
  * `shell/Header.tsx`; this is the content, placed inside the same `Popover`.
  *

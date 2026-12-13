@@ -6,7 +6,7 @@
  * phone sheet never opens for `desktop-header` and the panel never opens for a phone placement.
  *
  * A module store, like the engagement store, because the openers live in different shells: the
- * header's two support controls (`shell/Header.tsx`) and the More sheet's "Help cover a day" row
+ * header's two support controls (`shell/Header.tsx`) and the More sheet's "Donate" row
  * (`mobile-more`, `shell/MobileNav.tsx`), while the sheet is mounted once by `Dashboard.tsx`.
  * Opening it is the visitor's own click or tap, never a timer: this is not an engagement surface
  * that pounces (DESIGN.md "Engagement surfaces stay quiet").

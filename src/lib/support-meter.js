@@ -7,8 +7,6 @@
 // unconfigured live feed, a malformed payload or a failed fetch all resolve to `null`,
 // and the caller renders nothing at all rather than an empty frame or a zeroed bar.
 
-import { CORE_LINE_FLYERS } from './cover-a-day.js';
-
 /** At or above this share of the budget the bar turns amber — a heads-up, not an error. */
 export const SUPPORT_WARN_PCT = 85;
 
@@ -28,16 +26,14 @@ function clampPct(value) {
 /**
  * Shape `/api/support-stats` into bars.
  *
- * The line under the bars is the site's one reason, `CORE_LINE_FLYERS` from
- * src/lib/cover-a-day.js ("The Blue Board is free because flyers cover it, one day at a time."),
- * not the API's `monthlyCostNote` ("Data feeds, hosting, and AI explanations cost real money
- * every month"), which predates the one voice every ask speaks (Nov 2026). The API stopped sending
- * it in v1.28.0; an older answer still cached at the CDN may carry it, and it is ignored.
+ * No line goes under the bars: the menu says the one sentence every ask says itself, whether or
+ * not the bars load (features/LegalPopover.tsx, Dec 12 2026). The API's old `monthlyCostNote`
+ * (stopped in v1.28.0, maybe still in a cached answer) is ignored.
  *
  * @param {{boards?: {used: number, budget: number},
  *   liveFeed?: {configured: boolean, usedPct?: number},
  *   monthlyCostNote?: string}|null|undefined} data
- * @returns {{rows: SupportMeterRow[], note: string}|null} null when there is nothing
+ * @returns {{rows: SupportMeterRow[]}|null} null when there is nothing
  *   truthful to show.
  */
 export function supportMeterModel(data) {
@@ -80,5 +76,5 @@ export function supportMeterModel(data) {
 
   if (!rows.length) return null;
 
-  return { rows, note: CORE_LINE_FLYERS };
+  return { rows };
 }

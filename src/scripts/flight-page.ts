@@ -7,13 +7,12 @@
  * with `textContent` only (never innerHTML). Other flights' numbers (the tail's recent legs, the
  * inbound aircraft's flight in the timeline) link to their own flight pages (./flight-link.ts).
  *
- * Three optional reads, all of endpoints the dashboard already shares through the CDN:
+ * Two optional reads, both of endpoints the dashboard already shares through the CDN:
  *   - `/api/fr24-feed?airline=UAL` (the dashboard's own URL, so the same cached object) ONLY while
  *     this flight is in the air, for its live position on the progress track;
- *   - `/api/support-status` (CDN-cached for a minute), once, when the support line first shows: the
- *     line then says whether today is covered and its link names the day $17 would cover; any
- *     failure leaves the page's own words;
  *   - the AI read's inputs and `/api/delay-explain`, ONLY when the reader presses that button.
+ * The support line under the cards is the page's own markup, the same in every state (Dec 12 2026):
+ * the script only shows it, and reads no support status.
  *
  * "Watch this flight" is a link to the dashboard's `?watch=UA929` deep link (src/lib/watch-link.js):
  * the dashboard adds the flight through its own watch store (so the push subscription and the
@@ -381,37 +380,6 @@ if (root) {
     if (label) label.textContent = watched ? 'Watching: open My Flights' : 'Watch this flight';
   };
 
-  /**
-   * The support line for today's state (src/lib/cover-a-day.js flightPageSupportCopy), once per
-   * page view: "No one has covered today yet. …" + "Cover today · $17", or "Today is covered,
-   * thanks to Dana R." + "Cover tomorrow · $17". A link that names a day goes to the fixed $17
-   * link (coverButtonHref, for the link's own `data-support` label, which never changes). A failed
-   * or unconfigured status leaves the page's own words and link.
-   */
-  let supportFramed = false;
-  const frameSupport = async () => {
-    if (supportFramed || !support) return;
-    supportFramed = true;
-    try {
-      const [{ parseSupportStatus, flightPageSupportCopy, coverButtonHref }, json] = await Promise.all([
-        import('../lib/cover-a-day.js'),
-        getJson('/api/support-status').catch(() => null),
-      ]);
-      const status = parseSupportStatus(json, Date.now());
-      if (!status.configured) return;
-      const copy = flightPageSupportCopy(status);
-      const text = q<HTMLElement>(support, '[data-f="support-text"]');
-      const link = q<HTMLElement>(support, '[data-f="support-link"]');
-      const anchor = link?.closest<HTMLAnchorElement>('a[data-support]');
-      if (!text || !link || !anchor) return;
-      text.textContent = copy.text;
-      link.textContent = copy.link;
-      anchor.href = coverButtonHref(status, anchor.getAttribute('data-support') || 'flight-page');
-    } catch {
-      /* the page's own words stay */
-    }
-  };
-
   /** The number's other legs, each a link to its own page. */
   const paintLegs = (view: View) => {
     if (!legsNav || !legsList) return;
@@ -457,10 +425,7 @@ if (root) {
     paintAircraft(view);
     paintRead(view);
     if (cards) cards.hidden = !(view.history || view.aircraft || view.read);
-    if (support) {
-      support.hidden = false;
-      void frameSupport();
-    }
+    if (support) support.hidden = false;
     root.dataset.state = view.status === 'ok' ? 'live' : view.status;
     document.title = view.status === 'ok' && view.trip
       ? `${ident} ${view.trip.origin.code} to ${view.trip.dest.code}: ${view.verdict.status.map((p) => p.text).join('')} | The Blue Board`

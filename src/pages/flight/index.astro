@@ -23,11 +23,10 @@ import FlightAircraftCard from '../../components/site/FlightAircraftCard.astro';
 import FlightHistoryCard from '../../components/site/FlightHistoryCard.astro';
 import FlightReadCard from '../../components/site/FlightReadCard.astro';
 import FlightTrip from '../../components/site/FlightTrip.astro';
-import { supportUrl } from '../../lib/support-link.js';
 import { MY_FLIGHTS_HREF } from '../../lib/tab-links.js';
-import { UNCONFIGURED_STATUS, flightPageSupportCopy } from '../../lib/cover-a-day.js';
+import { coverButtonHref, flightPageSupportCopy } from '../../lib/cover-a-day.js';
 
-const supportLine = flightPageSupportCopy(UNCONFIGURED_STATUS);
+const supportLine = flightPageSupportCopy();
 
 const title = 'Look up a United flight | The Blue Board';
 const description =
@@ -125,18 +124,18 @@ const description =
       <FlightReadCard />
     </div>
 
-    <!-- The words with no support status (src/lib/cover-a-day.js flightPageSupportCopy). Once
-         /api/support-status answers, the script swaps in the words for today's state and points the
-         link at the day it names (coverButtonHref); its data-support label never changes. -->
+    <!-- The ask every placement makes (src/lib/cover-a-day.js flightPageSupportCopy, Dec 12 2026):
+         the one sentence and "Donate $17" to the fixed $17 link, the same in every state, so nothing
+         here changes after load; the script only shows the line once the flight has loaded. -->
     <p class="mt-10 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground" data-fp-support hidden>
-      <span data-f="support-text">{supportLine.text}</span>
+      <span>{supportLine.text}</span>
       <a
-        href={supportUrl('flight-page')}
+        href={coverButtonHref('flight-page')}
         target="_blank"
         rel="noopener noreferrer"
         data-support="flight-page"
         class="font-medium text-foreground underline underline-offset-2 hover:text-primary"
-      ><span data-f="support-link">{supportLine.link}</span></a><span data-f="support-end"></span>
+      >{supportLine.link}</a>
     </p>
   </div>
 </BaseLayout>

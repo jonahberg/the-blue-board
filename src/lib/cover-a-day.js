@@ -39,11 +39,6 @@ export const DAILY_COST_USD = DAILY_COST_CENTS / 100;
 /** The owner's figure for the whole site, per month. Copy only; the unit is the day. */
 export const MONTHLY_COST_USD = 500;
 export const COUNTED_CURRENCY = 'usd';
-/**
- * The strip stays down while today and the next STRIP_COVERED_HORIZON_DAYS days are all covered:
- * an ask for a day two weeks out is not an ask about now.
- */
-export const STRIP_COVERED_HORIZON_DAYS = 14;
 /** How far ahead "the next open day" is looked for. Past this the answer is "none soon". */
 export const NEXT_OPEN_SEARCH_DAYS = 366;
 /** A ceiling on days one payment can cover (ten years), so a bad amount cannot spin the loop. */
@@ -158,12 +153,6 @@ export function monthName(month) {
 /** "Nov 16" */
 export function shortDate(month, day) {
   return `${MONTHS_SHORT[month - 1] ?? ''} ${day}`;
-}
-
-/** "Nov 16" from 'YYYY-MM-DD'. */
-export function shortDateKey(key) {
-  const d = parseDateKey(key);
-  return d ? shortDate(d.month, d.day) : '';
 }
 
 const isInt = (v) => Number.isInteger(v);
@@ -397,49 +386,51 @@ export function parseSupportStatus(json, nowMs) {
   };
 }
 
-/**
- * Which day a $17 given right now would cover: 'today', 'tomorrow', 'next' (a later open day,
- * `date`), or null when it cannot be said (status unknown, or nothing open within a year).
- * @returns {{kind: 'today'|'tomorrow'|'next', date: string}|null}
- */
-export function coverTarget(status) {
-  if (!status?.configured || !status.nextOpenDate) return null;
-  const todayKey = dateKey(status.year, status.month, status.today);
-  if (status.nextOpenDate === todayKey) return { kind: 'today', date: todayKey };
-  if (status.nextOpenDate === addDays(todayKey, 1)) return { kind: 'tomorrow', date: status.nextOpenDate };
-  return { kind: 'next', date: status.nextOpenDate };
-}
-
 // ═══ THE WORDS ═══
-// One voice for every ask on the site (Nov 11 2026; the owner: the donation wording "doesn't feel
-// the strongest right now"):
+// One ask, the same in every placement and every state (Dec 12 2026): one sentence and one button.
 //
-//   - one verb, "cover"; one unit, a day, $17 (always DAILY_COST_USD, never typed);
-//   - one reason, the core line: free because flyers (on the dashboard, flight pages and toast)
-//     or readers (on news, fleet and hub pages) cover it, one day at a time;
-//   - "I", never "we", where a person speaks; the owner signs as "Jonah";
-//   - no ask says "donate", "donation", "support the project", "server costs", "consider",
-//     "chip in" or "coffee" (tests/support-voice.test.js);
-//   - a button that can name the day it would cover says so, with the price ("Cover today · $17",
-//     "Cover tomorrow · $17", "Cover Nov 15 · $17") and goes to the fixed $17 link; every ask that
-//     cannot name a day says "Help cover a day", with no price, and goes to the any-amount link;
-//   - no sentence promises a name on the Supporters Wall (a static list from before Stripe); the
-//     reward is the day.
+//   - the sentence, everywhere an ask speaks: ASK_LINE;
+//   - a button that goes to the fixed $17 link says DONATE_DAY_LABEL in every state (the strip, the
+//     flight page, the landed toast, About's button): one label and one link per placement, never a
+//     label or a link that changes when the support status arrives;
+//   - a button or link to the any-amount link, and every control that opens the amounts, says
+//     DONATE_LABEL; the amounts are their plain sums ("$5" … "$100"), then "Other amount";
+//   - nothing an ask says depends on the support status: no day, no date, no "covered", no
+//     supporter's name. The days and the names on them are the record: About's calendar and the
+//     lines under it (`todayLine`, `monthLine`, COVER_RULE_LINE, NAME_LINE), the Supporters Wall's
+//     caption, and /thanks;
+//   - "I" wherever a person speaks, never "we"; no promise of a place on the Supporters Wall.
 //
-// Every sentence is exported from here so that no component types one.
+// Each of the words is one constant, typed nowhere else, so changing one is a one-line change; their
+// own test is tests/support-voice.test.js.
 
 const COST = `$${DAILY_COST_USD}`;
 
-/** The one reason, on the dashboard, the flight pages and the landed toast. */
-export const CORE_LINE_FLYERS = 'The Blue Board is free because flyers cover it, one day at a time.';
-/** The one reason, on the news, fleet and hub pages. */
-export const CORE_LINE_READERS = 'The Blue Board is free because readers cover it, one day at a time.';
-/** What one day pays for. */
-export const UNIT_LINE = `${COST} pays for one day of live flight data, schedules and servers.`;
-export const THIRTY_LINE = 'It takes about 30 people a month, one for each day.';
-export const ANY_AMOUNT_LINE = 'Any amount counts toward a day.';
-/** The reward is the day (the display-name field on the Stripe checkout, api/stripe-webhook.ts). */
-export const NAME_LINE = 'You can add a name at checkout to show on the day you cover.';
+/** The one sentence every ask says. */
+export const ASK_LINE = 'No ads, no paywall, just me. Please donate.';
+/** The button that goes to the fixed $17 link. */
+export const DONATE_DAY_LABEL = `Donate ${COST}`;
+/** The button or link to the any-amount link, and every control that opens the amounts. */
+export const DONATE_LABEL = 'Donate';
+/** The amounts' title: the phone's sheet and the desktop header's panel. */
+export const SUPPORT_SHEET_TITLE = 'Donate';
+/** About's monthly button, shown only once a monthly link is set (`hasMonthlySupport`). */
+export const DONATE_MONTHLY_LABEL = `${DONATE_LABEL} every month`;
+/** The amount ladder's last item, the any-amount link. */
+export const OTHER_AMOUNT_LABEL = 'Other amount';
+/** From the amounts to this month's calendar in About; shown once the status is known. */
+export const SUPPORT_SHEET_ABOUT_LABEL = "See this month's days in About";
+
+/** What the site costs, after the sentence in About and on /about. */
+const COST_FACT = `It costs about $${MONTHLY_COST_USD} a month to run, about ${COST} a day.`;
+/** About's opening line, and /about's "How it is paid for": the sentence, then what it costs. */
+export const ABOUT_INTRO_LINE = `${ASK_LINE} ${COST_FACT}`;
+/** The landed toast: its greeting, then the sentence. */
+export const LANDED_TOAST_LINE = `Glad you landed ✈️ ${ASK_LINE}`;
+
+// ── The record: About's calendar and the lines under it, the Supporters Wall, /thanks ──
+// They say which days are covered and by whom. They are not asks, and they keep their words.
+
 /** The rule, for under the About section's calendar. */
 export const COVER_RULE_LINE = `Each ${COST} covers the day it is given, or the next open day after it. Smaller amounts add up toward a day.`;
 /**
@@ -448,41 +439,15 @@ export const COVER_RULE_LINE = `Each ${COST} covers the day it is given, or the 
  * tomorrow, and in the morning in Guam it is still on yesterday.
  */
 export const CENTRAL_TIME_LINE = 'Days are counted in US Central time.';
-/** Today, while nobody has covered it. */
+/** Today, while nobody has covered it (About's line about today, `todayLine`). */
 export const TODAY_OPEN_LINE = 'No one has covered today yet.';
-
-/** Every ask that cannot name a day: no price, and the any-amount link. */
-export const HELP_COVER_LABEL = 'Help cover a day';
-/** The amount ladder's last item, the any-amount link. */
-export const OTHER_AMOUNT_LABEL = 'Other amount';
-
-/** The About section's opening line: the one reason, then the owner's figures. */
-export const ABOUT_INTRO_LINE = `${CORE_LINE_FLYERS} It costs about $${MONTHLY_COST_USD} a month to run, about ${COST} a day.`;
-
 /**
- * The "Cover a day" amounts' title (the About section's own heading), and the words of their way to
- * this month's calendar, which lives in About: the phone's sheet (Nov 22 2026,
- * `features/SupportSheet.tsx`) and, from `md`, the desktop header's panel (Dec 2 2026,
- * `features/SupportPanel.tsx`), which share one body (`features/SupportAmounts.tsx`).
+ * Under About's amounts, beside the calendar: a name given at checkout shows on the day it paid for
+ * (the display-name field on the Stripe checkout, api/stripe-webhook.ts).
  */
-export const SUPPORT_SHEET_TITLE = 'Cover a day';
-export const SUPPORT_SHEET_ABOUT_LABEL = "See this month's days in About";
-
-/** The landed toast. It makes no claim about today; only its button may name a day. */
-export const LANDED_TOAST_LINE = `Glad you landed ✈️ ${CORE_LINE_FLYERS}`;
-
-/** The Supporters Wall caption, and the words of its link. */
+export const NAME_LINE = 'You can add a name at checkout to show on the day you cover.';
+/** The Supporters Wall's caption. */
 export const WALL_CAPTION_LINE = 'These readers backed The Blue Board before days were counted.';
-export const WALL_LINK_LABEL = 'Cover a day and you can put your name on it.';
-
-/** The content pages' quiet line under the header (SupportNote inline). */
-export const READER_NOTE_LINE = 'Kept current by one person, with no ads and no paywall. Readers cover the cost, one day at a time.';
-
-/** The box at the end of a news article; the link ("Help cover a day") and a period follow it. */
-export const NEWS_SUPPORT_LINE = `${CORE_LINE_READERS} There are no ads and no paywall.`;
-
-/** The flight page's line while there is no status to go on (the page's static markup). */
-export const FLIGHT_PAGE_DEFAULT_LINE = 'This page is free because flyers cover The Blue Board, one day at a time.';
 
 /** /thanks, where Stripe sends a supporter after paying. */
 export const THANKS_COST_LINE = `You just helped keep The Blue Board free, with no ads. It costs about $${MONTHLY_COST_USD} a month to run, about ${COST} a day: the live flight and schedule data, the servers, and the AI delay explanations. I'm one person, and this is how it gets paid for.`;
@@ -490,93 +455,46 @@ export const THANKS_COUNT_LINE = `I count what comes in as days: every ${COST} c
 /** Checked against the dashboard (Nov 11 2026): ⓘ sits in the attribution strip from `md`, More is the bottom bar below `lg`. */
 export const THANKS_WHERE_LINE = "The dashboard's About section (ⓘ → About on a computer, More → About on a phone) shows this month's days.";
 
-/**
- * /about, "How it is paid for" (Dec 9 2026): the news line, then the figures /thanks gives. The
- * page links no payment of its own; its last line points at the footer's "Help cover a day".
- */
-export const ABOUT_PAGE_COST_LINE = `${NEWS_SUPPORT_LINE} It costs about $${MONTHLY_COST_USD} a month to run, about ${COST} a day: the live flight and schedule data, the servers, and the AI delay explanations.`;
-export const ABOUT_PAGE_ASK_LINE = `Any amount counts toward a day, through “${HELP_COVER_LABEL}” at the foot of this page.`;
+// ── The asks ──
 
 /**
- * The button: "Cover today · $17" / "Cover tomorrow · $17" / "Cover Nov 15 · $17" when it can say
- * which day $17 would cover right now, otherwise "Help cover a day" (status unknown, or nothing
- * open within a year).
+ * The day button's words (the strip, the flight page, the landed toast, About): "Donate $17", on the
+ * fixed $17 link, in every state. Only if that link were ever unset would it say "Donate", on the
+ * any-amount link (`coverButtonHref`). It never depends on the support status.
+ * @param {{links?: Record<number, string|null>}} [opts] test seam for the fixed links
  */
-export function coverButtonLabel(status) {
-  const target = coverTarget(status);
-  return target ? dayButtonWords(target) : HELP_COVER_LABEL;
-}
-
-/** The day button's words for a target from `coverTarget`. */
-function dayButtonWords(target) {
-  if (target.kind === 'today') return `Cover today · ${COST}`;
-  if (target.kind === 'tomorrow') return `Cover tomorrow · ${COST}`;
-  return `Cover ${shortDateKey(target.date)} · ${COST}`;
+export function coverButtonLabel({ links } = {}) {
+  return supportAmountUrl(DAILY_COST_USD, 'day', { links }) ? DONATE_DAY_LABEL : DONATE_LABEL;
 }
 
 /**
- * Every label the "Cover a day" amounts' $17 can carry, for holding its width from the first frame
- * (Dec 12 2026): "$17 · one day" (no day to name, or the status not in yet), "Cover today · $17" and
- * "Cover tomorrow · $17". The status arriving relabels the $17, and a wider label pushed the amounts
- * after it aside or onto another row. A date ("Cover May 20 · $17") is always narrower than
- * "tomorrow": two characters shorter, and in the site's font (Geist, 14 px, medium) the widest of the
- * 372 measured 122.9 px against tomorrow's 137.0 px. So these three hold the width of every label.
- */
-export function sheetDayLabels() {
-  return [amountLabel(DAILY_COST_USD), dayButtonWords({ kind: 'today' }), dayButtonWords({ kind: 'tomorrow' })];
-}
-
-/**
- * Where that button goes: the fixed $17 link when it names a day and that link is set, otherwise
- * the any-amount link. Both carry `placement` (the button's `data-support` label).
- *
- * @param {object|null|undefined} status
+ * Where the day button goes: the fixed $17 link, labelled with `placement` (the button's
+ * `data-support`), in every state; the any-amount link only if the $17 link is unset.
  * @param {string} placement
  * @param {{links?: Record<number, string|null>}} [opts] test seam for the fixed links
  */
-export function coverButtonHref(status, placement, { links } = {}) {
-  if (!coverTarget(status)) return supportUrl(placement);
+export function coverButtonHref(placement, { links } = {}) {
   return supportAmountUrl(DAILY_COST_USD, placement, { links }) ?? supportUrl(placement);
 }
 
-const COUNT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-const countWord = (n) => COUNT_WORDS[n] ?? String(n);
-
-/**
- * How many days an amount pays for, from the daily cost: "one day" for exactly a day, "two days"
- * for a whole number of them, "nearly six days" within a quarter-day under a whole number ($100 is
- * 5.9), and '' when it is less than a day or nowhere near a whole number of days.
- * @param {number} amount whole US dollars
- */
-export function amountDaysPhrase(amount) {
-  if (!Number.isFinite(amount) || amount < DAILY_COST_USD) return '';
-  const days = amount / DAILY_COST_USD;
-  const whole = Math.round(days);
-  if (Math.abs(days - whole) < 1e-9) return `${countWord(whole)} ${whole === 1 ? 'day' : 'days'}`;
-  const up = Math.ceil(days);
-  return up - days <= 0.25 ? `nearly ${countWord(up)} days` : '';
-}
-
-/** A ladder button's words: "$5", "$17 · one day", "$100 · nearly six days". */
+/** A ladder button's words: the plain amount, "$5" … "$100". */
 export function amountLabel(amount) {
-  const days = amountDaysPhrase(amount);
-  return days ? `$${amount} · ${days}` : `$${amount}`;
+  return `$${amount}`;
 }
 
 /**
- * The amount ladder for one surface (the content-page card and the About section): one button per
- * amount that has a fixed link, smallest first, each with its own placement label (`fleet-end-17`),
- * then "Other amount" on the any-amount link. null when no amount has a link: the surface then
- * shows its single "Help cover a day" button instead.
+ * The amount ladder for one surface: one button per amount that has a fixed link, smallest first,
+ * each with its own placement label (`fleet-end-17`), then "Other amount" on the any-amount link.
+ * null when no amount has a link: the surface then shows its single "Donate" instead.
  *
  * The day's own amount ($17, DAILY_COST_USD) is `primary`: where the ladder is a surface's only
- * row of buttons (the content-page card) it is the filled one. `without` leaves amounts out: the
- * About section drops the $17 when the button above it already names a day at $17.
+ * row of buttons (the content-page card, the sheet and panel) it is the filled one. `without`
+ * leaves amounts out: About drops the $17, which its "Donate $17" button above already is.
  *
  * @param {string} placement the surface's `data-support` label, e.g. "fleet-end" or "about"
  * @param {{other?: string, without?: number[], links?: Record<number, string|null>}} [opts] `other`
  *   is the "Other amount" link's label (default `<placement>-other`); `links` is a test seam
- * @returns {{amounts: Array<{amount: number, text: string, placement: string, href: string, primary: boolean, reserve?: string[]}>,
+ * @returns {{amounts: Array<{amount: number, text: string, placement: string, href: string, primary: boolean}>,
  *   other: {text: string, placement: string, href: string}}|null}
  */
 export function supportLadder(placement, { other = `${placement}-other`, without = [], links } = {}) {
@@ -592,36 +510,26 @@ export function supportLadder(placement, { other = `${placement}-other`, without
 }
 
 /**
- * The About section's ladder, under its day button: every amount with a link, less the $17 when
- * that button already names a day at $17 ("Cover today · $17" is the $17); all of them under
- * "Help cover a day".
- * @param {object|null|undefined} status
+ * About's ladder, under its "Donate $17": every amount with a link but the $17, which that button
+ * already is; the same in every state, so it never re-flows when the status arrives.
  * @param {{links?: Record<number, string|null>}} [opts] test seam
  */
-export function aboutLadder(status, { links } = {}) {
-  return supportLadder('about', { without: coverTarget(status) ? [DAILY_COST_USD] : [], links });
+export function aboutLadder({ links } = {}) {
+  return supportLadder('about', { without: [DAILY_COST_USD], links });
 }
 
 /**
- * The "Cover a day" amounts, opened only by the visitor's own tap or click: on a phone the bottom
+ * The amounts (titled "Donate"), opened only by the visitor's own tap or click: on a phone the bottom
  * sheet (Nov 22 2026), from the phone header's icon (`mobile-header`) or the More sheet's row
- * (`mobile-more`); from `md` the panel under the desktop header's "Help cover a day" (Dec 2 2026,
- * `desktop-header`, which until then linked straight to the any-amount page). In the site's
- * existing words:
- *   - `core`: the one reason;
- *   - `today`: the line of truth about today ("No one has covered today yet." / "Today is covered by
- *     Dana R."), or null when the status cannot vouch for it;
+ * (`mobile-more`); from `md` the panel under the desktop header's button (Dec 2 2026,
+ * `desktop-header`). The same in every state but one line (Dec 12 2026):
+ *   - `core`: the sentence;
  *   - `ladder`: one fixed link per amount, each labelled `<placement>-<amount>`, then "Other amount"
- *     (`<placement>-other`). Its $17 is the day's button: when it can say which day $17 covers right
- *     now it says so with About's and the strip's label ("Cover today · $17"), on the same fixed $17
- *     link; otherwise "$17 · one day". So the sheet never has two $17 links, and no link carries the
- *     bare placement (opening the sheet is `support_open`; a link tap is its amount's label). The $17
- *     step also carries `reserve`, every label it can carry (`sheetDayLabels`), in every state, so
- *     the surface can hold its widest width before the status is known;
- *   - `help`: when no amount has a link, one "Help cover a day" on the any-amount link instead;
+ *     (`<placement>-other`); no link carries the bare placement (opening the sheet is
+ *     `support_open`; a link tap is its amount's label);
+ *   - `help`: when no amount has a link, one "Donate" on the any-amount link instead;
  *   - `about`: the way to this month's calendar in About, only when the status is known (About shows
- *     no calendar otherwise).
- * It is shown in every state, including the ones where the strip stays down: the visitor asked.
+ *     no calendar otherwise); the surface holds its row from the first frame.
  *
  * @param {object|null|undefined} status from `parseSupportStatus`
  * @param {string} placement `mobile-header`, `mobile-more` or `desktop-header`
@@ -629,18 +537,11 @@ export function aboutLadder(status, { links } = {}) {
  */
 export function supportSheetCopy(status, placement, { links } = {}) {
   const ladder = supportLadder(placement, { links });
-  if (ladder) {
-    const day = coverTarget(status) ? coverButtonLabel(status) : null;
-    // The $17 holds the width of every label it can carry, in every state (`sheetDayLabels`).
-    const reserve = sheetDayLabels();
-    ladder.amounts = ladder.amounts.map((step) => (step.amount === DAILY_COST_USD ? { ...step, text: day ?? step.text, reserve } : step));
-  }
   const other = `${placement}-other`;
   return {
-    core: CORE_LINE_FLYERS,
-    today: todayLine(status),
+    core: ASK_LINE,
     ladder,
-    help: ladder ? null : { text: HELP_COVER_LABEL, placement: other, href: supportUrl(other) },
+    help: ladder ? null : { text: DONATE_LABEL, placement: other, href: supportUrl(other) },
     about: status?.configured ? SUPPORT_SHEET_ABOUT_LABEL : null,
   };
 }
@@ -662,18 +563,6 @@ export function monthFullyCovered(status) {
 export function todayLine(status) {
   if (!status?.configured) return null;
   return status.todayCovered ? `Today is covered by ${sentenceEnd(status.todayBy)}` : TODAY_OPEN_LINE;
-}
-
-/**
- * The ⓘ menu's second sentence: what $17 would do right now. "$17 covers today." /
- * "$17 covers tomorrow." / "$17 covers the next open day, Nov 16." / null.
- */
-export function coverSentence(status) {
-  const target = coverTarget(status);
-  if (!target) return null;
-  if (target.kind === 'today') return `${COST} covers today.`;
-  if (target.kind === 'tomorrow') return `${COST} covers tomorrow.`;
-  return `${COST} covers the next open day, ${shortDateKey(target.date)}.`;
 }
 
 /**
@@ -750,88 +639,42 @@ export function coverageRuns(status) {
 
 
 /**
- * The deep-use strip's words and button, or null when there is nothing honest to ask about now
- * (today and the next STRIP_COVERED_HORIZON_DAYS days all covered, or nothing open within a year).
+ * The deep-use strip's words and button: the same in every state, and never withheld because days
+ * are covered (Dec 12 2026; until then it stayed down while today and the next 14 days were covered,
+ * and when no day was open within a year). `text` is the sentence, on a wide screen and a phone
+ * alike. `lead` is the visitor's own count of flights looked up this month, only when it is true and
+ * at least PERSONAL_COUNT_MIN (src/lib/usage-count.js), or null: a wide screen shows it before the
+ * sentence, a phone alone beside the button. `button` is the day button's words ("Donate $17").
  *
- * `text` is the sentence for a wide screen; `short` the phone version. `lead` is the visitor's
- * own count of flights looked up this month, only when it is true and at least
- * PERSONAL_COUNT_MIN (src/lib/usage-count.js), or null; on a phone it replaces `short`.
- *
- * @param {ReturnType<typeof parseSupportStatus>} status
  * @param {{flightsThisMonth?: number}} [opts]
- * @returns {{lead: string|null, text: string, short: string, button: string}|null}
+ * @returns {{lead: string|null, text: string, button: string}}
  */
-export function supportStripCopy(status, { flightsThisMonth = 0 } = {}) {
-  const lead = personalCountLine(flightsThisMonth);
-  const button = coverButtonLabel(status);
-  if (!status?.configured) {
-    return {
-      lead,
-      text: `${CORE_LINE_FLYERS} ${COST} covers a full day.`,
-      short: 'Free because flyers cover it, a day at a time.',
-      button,
-    };
-  }
-  const target = coverTarget(status);
-  if (!target) return null;
-  const todayKey = dateKey(status.year, status.month, status.today);
-  if (target.date > addDays(todayKey, STRIP_COVERED_HORIZON_DAYS)) return null;
-  if (target.kind === 'today') {
-    return { lead, text: `${CORE_LINE_FLYERS} ${TODAY_OPEN_LINE}`, short: TODAY_OPEN_LINE, button };
-  }
-  const thanks = `Today is covered, thanks to ${sentenceEnd(status.todayBy)}`;
-  if (target.kind === 'tomorrow') {
-    return { lead, text: `${thanks} Tomorrow is still open.`, short: 'Today is covered. Tomorrow is still open.', button };
-  }
-  return {
-    lead,
-    text: `${thanks} The next open day is ${shortDateKey(target.date)}.`,
-    short: `Covered through ${shortDateKey(addDays(target.date, -1))}.`,
-    button,
-  };
+export function supportStripCopy({ flightsThisMonth = 0 } = {}) {
+  return { lead: personalCountLine(flightsThisMonth), text: ASK_LINE, button: coverButtonLabel() };
 }
 
 /**
- * The flight page's support line, for every status. `text` comes before the link, `link` is its
- * words; the page's script points the link at `coverButtonHref` for the same status.
- *   - unknown (the page's static markup, and any failed read): the core line, "Help cover a day";
- *   - today open: "No one has covered today yet. $17 pays for the day's flight data and servers."
- *     and "Cover today · $17";
- *   - today covered: "Today is covered, thanks to Dana R." and the day $17 would cover next.
- *
- * @param {ReturnType<typeof parseSupportStatus>|null|undefined} status
+ * The flight page's support line: the sentence, then its link, "Donate $17" to the fixed $17 link.
+ * The same in every state, so the page's own markup is the whole line and nothing changes after load.
  * @returns {{text: string, link: string}}
  */
-export function flightPageSupportCopy(status) {
-  if (!status?.configured) return { text: FLIGHT_PAGE_DEFAULT_LINE, link: HELP_COVER_LABEL };
-  if (!status.todayCovered) {
-    return { text: `${TODAY_OPEN_LINE} ${COST} pays for the day's flight data and servers.`, link: coverButtonLabel(status) };
-  }
-  return { text: `Today is covered, thanks to ${sentenceEnd(status.todayBy)}`, link: coverButtonLabel(status) };
+export function flightPageSupportCopy() {
+  return { text: ASK_LINE, link: coverButtonLabel() };
 }
 
 /**
- * The content pages' card after the content (SupportNote card). Without an amount ladder its one
- * button says `button`; with one, the ladder takes the button's place.
+ * The content pages' card after the content (SupportNote card): its heading, the page's one sentence
+ * on how its facts are checked where it has one, then the sentence. Without an amount ladder its one
+ * button says `button` ("Donate"); with one, the ladder takes the button's place.
  *
- * @param {{checkedAgainst?: string, supporterCount: number}} opts `checkedAgainst` is the page's
- *   one sentence on how its facts are checked; `supporterCount` the Supporters Wall's length
+ * @param {{checkedAgainst?: string}} [opts] `checkedAgainst` is the page's one sentence on how its
+ *   facts are checked
  */
-export function supportCardCopy({ checkedAgainst = '', supporterCount }) {
+export function supportCardCopy({ checkedAgainst = '' } = {}) {
   const checked = typeof checkedAgainst === 'string' ? checkedAgainst.trim() : '';
-  const backed = supporterCount === 1 ? '1 reader has backed it so far.' : `${supporterCount} readers have backed it so far.`;
   return {
     heading: 'Did this page help?',
-    intro: [
-      "I'm Jonah, and I build The Blue Board on my own.",
-      checked,
-      'There are no ads, no paywall and no login: readers cover the cost, one day at a time.',
-      UNIT_LINE,
-    ]
-      .filter(Boolean)
-      .join(' '),
-    count: `${THIRTY_LINE} ${backed}`,
-    button: HELP_COVER_LABEL,
-    note: ANY_AMOUNT_LINE,
+    intro: [checked, ASK_LINE].filter(Boolean).join(' '),
+    button: DONATE_LABEL,
   };
 }

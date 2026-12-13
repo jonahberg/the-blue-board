@@ -33,6 +33,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { DONATE_LABEL } from '@/lib/cover-a-day.js';
 import { HOME_HUB_OPTIONS } from '@/lib/home-hub-options.js';
 import { cn } from '@/lib/utils';
 import { usePrefs } from '../state/prefs';
@@ -198,7 +199,7 @@ export function MobileNav({
                 }}
               >
                 <HandHeart aria-hidden="true" className="size-4" />
-                Help cover a day
+                {DONATE_LABEL}
               </button>
             </li>
             {/* The author credit the attribution strip carries on md: and up. */}

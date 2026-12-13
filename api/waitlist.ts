@@ -6,7 +6,7 @@ import { buildEmailFooterHtml, listUnsubscribeHeaders } from './_email-footer.js
 import { SOCIAL_PROOF_USERS, HUB_LINE_LONG } from '../src/data/facts.js';
 import { escapeHtml } from '../src/lib/escape.js';
 import { supportUrl } from '../src/lib/support-link.js';
-import { ANY_AMOUNT_LINE, CORE_LINE_FLYERS, HELP_COVER_LABEL, THIRTY_LINE, UNIT_LINE } from '../src/lib/cover-a-day.js';
+import { ASK_LINE, DONATE_LABEL } from '../src/lib/cover-a-day.js';
 import { UNSUPPORTED_EMAIL_MESSAGE, waitlistEmailVerdict } from '../src/lib/waitlist-email.js';
 
 // 5 submissions per IP per hour. Each new address that passes here triggers a welcome email
@@ -173,22 +173,14 @@ function buildWelcomeEmail(): string {
 
     <hr style="${divider}">
 
-    <!-- Donation -->
-    <p style="font-size:15px;color:#e0e0e0;font-weight:600;margin:0 0 12px;">
-      Keep The Blue Board in the air.
-    </p>
-
+    <!-- The ask every placement makes (src/lib/cover-a-day.js, Dec 12 2026): the sentence, then "Donate". -->
     <p style="${p}">
-      ${escapeHtml(`${CORE_LINE_FLYERS} ${UNIT_LINE}`)}
-    </p>
-
-    <p style="${p}">
-      <strong style="color:#e0e0e0;">${escapeHtml(`${THIRTY_LINE} ${ANY_AMOUNT_LINE}`)}</strong>
+      ${escapeHtml(ASK_LINE)}
     </p>
 
     <div style="text-align:center;margin:24px 0;">
       <a href="${escapeHtml(supportUrl('welcome-email', { medium: 'email' }))}" style="background-color:transparent;color:#4a90d9;text-decoration:none;padding:12px 28px;border-radius:6px;font-size:15px;font-weight:600;display:inline-block;border:1.5px solid #4a90d9;">
-        ${escapeHtml(HELP_COVER_LABEL)}
+        ${escapeHtml(DONATE_LABEL)}
       </a>
     </div>
 
