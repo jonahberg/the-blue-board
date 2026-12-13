@@ -2,9 +2,13 @@
  * One `/api/flight-times` answer per watched flight, kept fresh at the right cadence.
  *
  * The TTL ladder is `flightTimesCacheTtl()` in `src/lib/watch-utils.js` and is not
- * restated here: a failure re-asks in 30 s, a resolved flight in five minutes, and a
- * flight about to leave every 45 s — each plus a per-flight jitter so twenty watched
- * flights do not all re-poll on the same tick.
+ * restated here: a resolved flight re-asks in five minutes, and a flight about to leave
+ * every 45 s — each plus a per-flight jitter so twenty watched flights do not all re-poll
+ * on the same tick. A failure caches nothing, so it is asked again on the next sweep;
+ * a definite "not found" (a 404) waits instead, once it has happened twice in a row
+ * (`flightTimesNotFoundWaitMs`: a minute, doubling to five). Before Dec 2026 a number the
+ * server does not know went back to it on every sweep for as long as a tab was open.
+ * Removing a card forgets its misses, so a card added again asks at once.
  *
  * The cache and the failure counters are MODULE-level, not component state, because
  * this view unmounts nothing but is hidden and shown constantly: a tab switch must not
@@ -29,7 +33,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { findLiveFlight, liveLegOrigin } from '@/lib/my-flights.js';
-import { flightTimesCacheTtl } from '@/lib/watch-utils.js';
+import { flightTimesCacheTtl, flightTimesNotFoundWaitMs } from '@/lib/watch-utils.js';
 import { ApiError, fetchFlightTimes } from '../../data/api';
 import type { Flight, FlightTimes } from '../../data/types';
 
@@ -44,6 +48,8 @@ type CacheEntry = { data: FlightTimes; ts: number; from?: string };
 
 const cache = new Map<string, CacheEntry>();
 const failures = new Map<string, number>();
+/** flight → consecutive "not found" answers, and when the last came; cleared by any other outcome. */
+const notFound = new Map<string, { count: number; at: number }>();
 /** flight → the last leg-origin retry, so an unanswerable one is not re-asked every sweep. */
 const legRetries = new Map<string, { from: string; ts: number }>();
 const LEG_RETRY_MS = 5 * 60000;
@@ -56,6 +62,7 @@ const subscribers = new Set<(flight: string) => void>();
 export function clearFlightTimesCache(): void {
   cache.clear();
   failures.clear();
+  notFound.clear();
   legRetries.clear();
 }
 
@@ -83,12 +90,18 @@ async function fetchOne(flight: string, from?: string): Promise<void> {
     const data = await fetchFlightTimes(flight, undefined, from);
     cache.set(flight, { data, ts: Date.now(), ...(from ? { from } : {}) });
     failures.set(flight, 0);
+    notFound.delete(flight);
   } catch (error) {
     // A 4xx/5xx is a miss; so is a network failure. Both count towards the terminal
     // state, and neither drops a cached answer we already have — a stale gate is
     // more use than a blank card.
     if (error instanceof ApiError || error instanceof Error) {
       failures.set(flight, (failures.get(flight) ?? 0) + 1);
+      if (error instanceof ApiError && error.status === 404) {
+        notFound.set(flight, { count: (notFound.get(flight)?.count ?? 0) + 1, at: Date.now() });
+      } else {
+        notFound.delete(flight);
+      }
     }
   } finally {
     inFlight.delete(flight);
@@ -106,6 +119,8 @@ export function useFlightTimes(flights: string[], live?: Flight[]): {
   const [times, setTimes] = useState<FlightTimesMap>(() => snapshot(flights));
   const [version, setVersion] = useState(0);
   const mounted = useRef(true);
+  /** This instance's last list, so a flight that leaves it has its misses forgotten. */
+  const lastList = useRef<string[] | null>(null);
   // Read at sweep time: the feed moves every poll and must not restart the sweep timer.
   const liveRef = useRef(live);
   liveRef.current = live;
@@ -124,6 +139,15 @@ export function useFlightTimes(flights: string[], live?: Flight[]): {
 
   useEffect(() => {
     const list = key ? key.split(',') : [];
+    // A card removed from the watch list forgets its misses (and its "not found" wait), so a card
+    // added again starts as a new one and asks at once. Every holder sees the same list.
+    for (const flight of lastList.current ?? []) {
+      if (!list.includes(flight)) {
+        failures.delete(flight);
+        notFound.delete(flight);
+      }
+    }
+    lastList.current = list;
     if (list.length === 0) {
       setTimes({});
       return undefined;
@@ -149,6 +173,9 @@ export function useFlightTimes(flights: string[], live?: Flight[]): {
     function sweep() {
       const now = Date.now();
       for (const flight of list) {
+        // A "not found" waits before it is asked again (only a definite one; a failure does not).
+        const miss = notFound.get(flight);
+        if (miss && now - miss.at < flightTimesNotFoundWaitMs(miss.count, flight)) continue;
         const entry = cache.get(flight);
         // The live aircraft is flying another leg of this number: ask for that one.
         const legFrom = entry ? (liveLegOrigin(entry.data, findLiveFlight(liveRef.current ?? [], flight)) as string) : '';
