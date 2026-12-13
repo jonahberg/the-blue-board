@@ -3,7 +3,8 @@
  * The dashboard's other donation surfaces, rendered, in the one ask (Dec 12 2026; the strip and
  * the About section have their own files):
  *   - the landed toast: "Glad you landed ✈️", the sentence, and "Donate $17" to the fixed $17 link,
- *     in every state; it reads no support status;
+ *     in every state; while it is up it starts the shared support-status read (so About opens
+ *     complete), and its words and link never use the answer;
  *   - the ⓘ menu: the sentence, whether or not the cost bars load, and "Donate";
  *   - the Supporters Wall caption: the wall is from before days were counted; no promise of a place
  *     on it; its link says "Donate".
@@ -91,14 +92,15 @@ describe('the landed toast', () => {
     ['today covered', supportStatusFromRows(pay(1), NOW)],
     ['nothing open within a year', supportStatusFromRows(pay(400), NOW)],
   ] as const) {
-    it(`${name}: the greeting and the sentence, "Donate $17" on the fixed $17 link, and no status read`, async () => {
+    it(`${name}: the greeting and the sentence, "Donate $17" on the fixed $17 link, whatever the status says`, async () => {
       statusBody = body;
       await landed();
       expect(screen.getByRole('status').querySelector('p')!.textContent).toBe(LANDED_TOAST_LINE);
       expect(LANDED_TOAST_LINE).toBe(`Glad you landed ✈️ ${ASK_LINE}`);
       expect(toastLink().textContent).toBe(DONATE_DAY_LABEL);
       expect(toastLink().getAttribute('href')).toBe(supportAmountUrl(DAILY_COST_USD, 'landed-toast'));
-      expect(statusFetches()).toBe(0);
+      // It started the shared status read when it showed, as live does; its words did not use it.
+      expect(statusFetches()).toBe(1);
     });
   }
 });
@@ -120,8 +122,9 @@ describe('the ⓘ menu', () => {
     expect(link.textContent).toBe(DONATE_LABEL);
     expect(link.getAttribute('href')).toBe(supportUrl('legal-menu'));
     expect(link.closest('div')!.textContent).not.toMatch(OLD);
-    // It no longer reads the support status: it says nothing about the day.
-    expect(statusFetches()).toBe(0);
+    // It says nothing about the day, but it starts the shared status read while open, as live
+    // does, so About opened from it has its calendar in its first frame.
+    expect(statusFetches()).toBe(1);
   });
 });
 

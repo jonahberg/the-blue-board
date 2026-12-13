@@ -27,9 +27,11 @@
  * strip up: `trigger` is 'time', 'clicks', 'flights' or 'post', never a URL or a flight number.
  *
  * What it says comes from src/lib/cover-a-day.js (`supportStripCopy`), the same in every state
- * (Dec 12 2026): the one sentence and "Donate $17" to the fixed $17 link. It does not read the
- * support status, and it is never held back because days are covered (until then it stayed down
- * while today and the next 14 days were covered). It may lead
+ * (Dec 12 2026): the one sentence and "Donate $17" to the fixed $17 link. Nothing it shows depends
+ * on the support status, and it is never held back because days are covered (until then it stayed
+ * down while today and the next 14 days were covered). Once it is asking it starts the shared status
+ * read (`useStartSupportStatus`), as it always has, so About opened next has its calendar in its
+ * first frame; it never receives the answer. It may lead
  * with the visitor's own count of flights looked up this month (src/lib/usage-count.js), only from five up, never sent
  * anywhere, and never in an analytics property; on a phone that sentence then stands alone beside
  * the button, so the strip stays two lines. The dismiss control is a plain "Dismiss".
@@ -58,6 +60,7 @@ import { readFlightCount, recordFlightOpen } from '@/lib/usage-count.js';
 import { deepUseAskThisVisit, useSupportStripMoment } from '../state/deep-use';
 import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
 import { useHeldWhileSupportPanelOpen } from '../state/support-sheet';
+import { useStartSupportStatus } from '../state/support-status';
 import { useUi } from '../state/ui';
 import { ENGAGEMENT_BAND } from './engagement-band';
 
@@ -94,8 +97,9 @@ export default function SupportStrip() {
 
   // `trigger` first: the latch is decided when a moment fires, never before.
   const asking = trigger !== null && !answered && supportStripMayShow({ ask: deepUseAskThisVisit(), trigger });
+  useStartSupportStatus(asking);
   const ready = asking ? supportStripCopy({ flightsThisMonth: readFlightCount(safeLocalStorage()) }) : null;
-  // Never arrives while the desktop "Cover a day" panel is open; it comes when the panel closes
+  // Never arrives while the desktop amounts panel is open; it comes when the panel closes
   // (Dec 2 2026, state/support-sheet.ts). No `shown` is counted while it waits.
   const copy = useHeldWhileSupportPanelOpen(ready !== null) ? ready : null;
 

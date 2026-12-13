@@ -1,7 +1,13 @@
 /**
- * "Cover a day" status for the island: one fetch of `/api/support-status`, shared by the
- * deep-use strip (`features/SupportStrip.tsx`), the About section (`features/CoverADay.tsx`) and
- * the ⓘ menu's cost meter (`features/SupportMeter.tsx`).
+ * The support status for the island: one fetch of `/api/support-status`, kept for five minutes and
+ * shared. Two surfaces read it (`useSupportStatus`): the About section (`features/CoverADay.tsx`),
+ * whose calendar and record lines come from it, and the amounts in the payment sheet and panel
+ * (`features/SupportAmounts.tsx`), whose way to About waits for it. Three surfaces only start it
+ * (`useStartSupportStatus`): the ⓘ menu's cost meter (`features/SupportMeter.tsx`) while the menu
+ * is open, the deep-use strip (`features/SupportStrip.tsx`) once it is asking, and the landed toast
+ * (`features/BmacToast.tsx`) while it is up. They show nothing that depends on it and never receive
+ * it; they start it so that About, opened after any of them, has its calendar in its first frame
+ * instead of pushing its buttons down when the answer arrives (Dec 12 2026).
  *
  * Fetched only when one of them is about to show (never on page load), kept for five minutes,
  * and read back through `parseSupportStatus` (src/lib/cover-a-day.js). Every failure — the
@@ -79,4 +85,15 @@ export function useSupportStatus(active: boolean): SupportStatus | null {
     };
   }, [active]);
   return status;
+}
+
+/**
+ * Start the read when `active` turns true, at the same moments as `useSupportStatus(active)` (the
+ * same shared request and five-minute memory), and never receive the answer: it holds no state, so
+ * the caller does not re-render when the answer arrives.
+ */
+export function useStartSupportStatus(active: boolean): void {
+  useEffect(() => {
+    if (active) void loadSupportStatus();
+  }, [active]);
 }

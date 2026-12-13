@@ -186,7 +186,9 @@ describe('SupportMeter (ⓘ menu)', () => {
       expect(container.innerHTML).toBe('');
       unmount();
     }
-    // It no longer asks for the support status at all.
-    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/support-status')).toHaveLength(0);
+    // It shows nothing from the support status, but starts the shared read while the menu is open,
+    // as live does (once per open here, the memory being cleared between them), so About opens
+    // complete.
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/support-status')).toHaveLength(3);
   });
 });

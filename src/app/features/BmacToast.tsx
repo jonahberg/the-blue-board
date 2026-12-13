@@ -11,8 +11,9 @@
  * `showBmacToast()`, so `state/schedule.tsx` can call it with just an ident.
  *
  * It says what every ask says (src/lib/cover-a-day.js, Dec 12 2026): "Glad you landed ✈️", then the
- * one sentence, and "Donate $17" to the fixed $17 link. Neither depends on the support status, which
- * it does not read.
+ * one sentence, and "Donate $17" to the fixed $17 link. Neither depends on the support status. While
+ * the toast is up it starts the shared status read (`useStartSupportStatus`), as it always has, so
+ * About opened next has its calendar in its first frame; it never receives the answer.
  *
  * Positioned bottom-LEFT. The legacy toast sat at `bottom:16px; right:16px`, directly on
  * top of Leaflet's zoom-out button — the same corner that swallowed the About popover and
@@ -24,10 +25,12 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LANDED_TOAST_LINE, coverButtonHref, coverButtonLabel } from '@/lib/cover-a-day.js';
 import { STORAGE_KEYS, writeString } from '../state/storage';
+import { useStartSupportStatus } from '../state/support-status';
 import { useUi } from '../state/ui';
 
 export default function BmacToast() {
   const { bmacToast, dismissBmacToast } = useUi();
+  useStartSupportStatus(Boolean(bmacToast));
   if (!bmacToast) return null;
 
   const dismiss = () => {

@@ -7,8 +7,11 @@
  * and what the site costs above the calendar, then "Donate $17" to the fixed $17 link, and under it
  * the amount ladder (`aboutLadder`: $5, $10, $100, then "Other amount"; absent when no amount has a
  * link). The calendar, the lines under it, the rule and the line that a name can be added at
- * checkout are the record: they come from /api/support-status (`state/support-status.ts`), read
- * only once the dialog opens, and are true or absent. Until it answers, or if it answers
+ * checkout are the record: they come from /api/support-status (`state/support-status.ts`), and are
+ * true or absent. The read is shared and kept five minutes: the ⓘ menu, the strip and the landed
+ * toast start it when they show, so About opened after any of them has the calendar in its first
+ * frame and its buttons never move; opened with nothing shown first, About starts it itself when
+ * the dialog opens. Until it answers, or if it answers
  * `{configured:false}` (no webhook yet, no table, a failed read, a stale date), there is no
  * calendar and no claim. A payment covers the day it is given, or the next open day after it
  * (src/lib/cover-a-day.js), and the note under the calendar states the rule. In a month with no day

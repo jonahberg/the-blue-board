@@ -7,7 +7,8 @@
  *      30 days after a dismiss, 90 after a tap), the `donate_prompt` events (`shown` when it
  *      appears, a flight panel open or not) and the `deep-use-prompt` label; a quiet outline button;
  *   2. its words are the one ask, the same in every state, and it is never held back because days
- *      are covered; it reads no support status (Dec 12 2026);
+ *      are covered; it starts the shared support-status read when it asks, and never uses the
+ *      answer (Dec 12 2026);
  *   3. the personal count: counted from flight-panel opens, deduped per page load, shown only
  *      from five up, never sent to analytics;
  *   4. quiet: inline, no live region, a plain "Dismiss", buttons outside the click counter;
@@ -165,8 +166,9 @@ describe('SupportStrip — the moment and the manners it kept', () => {
     // Nothing is fetched on page load: only once the ask is due.
     expect(statusFetches()).toBe(0);
     await reachDeepUse();
-    // It reads no support status: its words and its link are the same in every state.
-    expect(statusFetches()).toBe(0);
+    // Once it is asking it starts the shared status read, as live does, so About opens complete;
+    // its words and its link do not use the answer and are the same in every state.
+    expect(statusFetches()).toBe(1);
     const link = ask()!;
     expect(link).not.toBeNull();
     expect(link.getAttribute('href')).toBe(supportAmountUrl(DAILY_COST_USD, 'deep-use-prompt'));
