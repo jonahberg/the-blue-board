@@ -454,6 +454,31 @@ describe("a Schedule tab open across the hub's day change", () => {
     expect(api.asked.at(-1)).toEqual({ hub: 'ORD', dir: 'departures', timestamp: newStart });
   });
 
+  it("the new day's rows are dated against the new day: a flight from the evening before carries its date", async () => {
+    deviceIn('America/Chicago');
+    // Each board also lists a flight scheduled at 23:30 the evening before its day (UA1200 on
+    // Saturday's board, UA1300 on Sunday's), as a provider's board does for a late straggler.
+    api.flights = (ask) => {
+      const date = getHubLocalDate(ask.hub, ask.timestamp * 1000).day;
+      const straggler = {
+        identification: { number: { default: `UA${date}00` } },
+        status: { text: 'Scheduled' },
+        aircraft: { model: { code: 'B738', text: 'B738' } },
+        airport: { origin: { code: { iata: ask.hub } }, destination: { code: { iata: 'LAX' } } },
+        time: { scheduled: { departure: ask.timestamp - 1800, arrival: ask.timestamp + 3 * 3600 } },
+      };
+      return [straggler, ...scheduledFlights(ask)];
+    };
+    const ui = () => scheduleTab('ORD');
+    const mounted = await mountAt(ui, ORD_CHANGE - MIN);
+    const row = (ident: string) => document.querySelector(`[data-flight-row="${ident}"]`)?.textContent ?? '';
+    expect(row('UA1200')).toContain('Dec 11');
+
+    await run(mounted, ui, ORD_CHANGE - MIN + SEC, ORD_CHANGE + MIN);
+    expect(row('UA1300')).toContain('23:30');
+    expect(row('UA1300')).toContain('Dec 12');
+  });
+
   it('search jumps after the change land on the board they name, from memory', async () => {
     deviceIn('America/Chicago');
     const oldStart = getStartOfHubDay('ORD', 0, new Date(ORD_CHANGE - 1)) as number;
