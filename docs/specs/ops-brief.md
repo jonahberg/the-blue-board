@@ -317,9 +317,10 @@ wouldDrop, reasons: [{ where, code }] }` (no sentence text), with every brief, a
 brief is published exactly as it would be without it (`BRIEF_STRICT_CHECK=off` stops the record;
 Switches). Known wrong flags on true sentences are pinned in `tests/brief-strict.test.js`. Over the
 56 saved samples and the 34 fixture templates it flags nothing, and with the record or without it
-every stored row, `/api/brief` body, cron summary, database call and log line matches what v1.37.21
-gives, apart from the record; so do model briefs it flags in each place, with each code
-(`tests/brief-strict-cron.test.js`).
+every stored row, `/api/brief` body, cron summary, database call and log line matches what the same
+code without the check gives, apart from the record; so do model briefs it flags in each place, with
+each code (`tests/brief-strict-cron.test.js`). That reference is a pinned baseline: a change to what the
+brief cron stores, serves or logs regenerates it (`bun scripts/brief-stored-baseline.mjs <commit>`).
 
 Text it rejects, from `tests/brief-verify.test.js`:
 
