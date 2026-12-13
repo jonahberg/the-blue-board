@@ -296,6 +296,31 @@ so "what a fact allows" and "what a sentence claims" are measured with one ruler
 If no item survives → template (`no_items_survived`). The report (items in, items dropped with
 reasons, headline kept/replaced, traveler note, tone, warnings) is stored with every brief.
 
+**The stricter second check (Dec 2026, recorded only).** The checks above pool what a
+sentence's facts allow, so a sentence citing two airports' facts could give one airport's figures
+under the other's name, call a ground stop a delay program, or say a stop in effect was lifted.
+`strictCheckBrief` (`src/lib/brief-strict.js`) reads the brief about to be published airport by
+airport (a sentence is cut at the clause break before each new airport's name; airports in a plain
+list share what follows) and reports, per sentence: `figure_wrong_airport` (a number, time or
+percentage beside an airport that a cited fact about another airport allows and no fact of this
+airport's own does; a count across the hubs never makes a figure fail), `program_kind` ("ground stop"
+or "(ground) delay program" with no cited fact of that kind for that airport, read from the facts'
+own statements; a kind said not to be there is not a claim, and "ground stops or delay programs"
+needs either), `program_state` ("lifted", "ended", "no longer", "cleared", "resumed", "moving again"
+beside an airport whose cited stop or delay program is in effect, unless said for later or on a
+condition; every such fact says "in effect", so the opposite direction has nothing to check), and
+`yesterday_as_now` (a hub's on-time figure, or the hub called behind, trailing or lowest, said as now
+while every on-time fact of that hub's own it cites is from yesterday's board; the other hubs' figure
+follows the fact's `othersDay`). Not read: a sentence that names no airport, and the words inside a
+radio quote. The cron stores what it flags in the verifier report, `verifier.strict = { mode,
+wouldDrop, reasons: [{ where, code }] }` (no sentence text), with every brief, and nothing else: the
+brief is published exactly as it would be without it (`BRIEF_STRICT_CHECK=off` stops the record;
+Switches). Known wrong flags on true sentences are pinned in `tests/brief-strict.test.js`. Over the
+56 saved samples and the 34 fixture templates it flags nothing, and with the record or without it
+every stored row, `/api/brief` body, cron summary, database call and log line matches what v1.37.21
+gives, apart from the record; so do model briefs it flags in each place, with each code
+(`tests/brief-strict-cron.test.js`).
+
 Text it rejects, from `tests/brief-verify.test.js`:
 
 | item | cites | result |
@@ -438,6 +463,7 @@ count-only `flight_history` reads on the rare run when far fewer flights are fly
 | `AI_DAILY_USD_CAP` | `5` | USD per UTC day for both model features together (the brief and delay-explain); the brief's share is set aside first, delay-explain gets the rest; `0` = no model calls |
 | `BRIEF_MODEL_ID` | `claude-haiku-5-5` | override the model id without a deploy; a Claude API model id |
 | `ANTHROPIC_API_KEY` | — | shared with delay-explain; unset → templates only |
+| `BRIEF_STRICT_CHECK` | records | the stricter second check (above, "Verification"): records what it flags in `verifier.strict`; `off` stops it and the record. No published brief changes either way |
 | `ENHANCED_RADAR_ENABLED` | off | exactly `1` turns radio facts on |
 | `ENHANCED_RADAR_API_KEY` | — | the Enhanced Radar key (`sk_…`); unset → no calls |
 | `ENHANCED_RADAR_DAILY_USD_CAP` | `12` | radio spend per UTC day; `0` = no calls |
