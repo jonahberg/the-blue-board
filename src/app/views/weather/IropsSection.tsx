@@ -22,7 +22,7 @@ import { useEffect, useMemo } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IROPS_CANCELLATION_TOOLTIP } from '@/lib/cancellation-display.js';
-import { iropsCoverageLine } from '@/lib/hub-health.js';
+import { iropsCoverageLine, iropsLeftOutNote } from '@/lib/hub-health.js';
 import { classifySchedStatus } from '@/lib/schedule-status.js';
 import { countIropsFromBoards } from '@/lib/irops-client.js';
 import { IROPS_BANDS_TEXT, IROPS_DIVISOR_FLOOR, iropsScore, iropsScoreCls, iropsScoreLabel } from '@/lib/irops-score.js';
@@ -148,16 +148,20 @@ export function IropsSection() {
   // board 3 h old"). Server path only, and only from a payload that carries the coverage fields
   // (src/lib/hub-health.js). The clock is the fetch time, so this line in a polite region changes
   // when the data does, not on a minute tick.
-  // Dec 2026: and which hubs the index leaves out (`indexHubs`; absent from older answers, which
-  // counted every hub).
   const hubMetrics = server?.hubMetrics;
-  const indexHubs = server?.indexHubs;
   const coverage = useMemo(
     () =>
       hubMetrics
-        ? (iropsCoverageLine(hubMetrics, fetchedAt ? Math.floor(fetchedAt / 1000) : undefined, indexHubs) as string | null)
+        ? (iropsCoverageLine(hubMetrics, fetchedAt ? Math.floor(fetchedAt / 1000) : undefined) as string | null)
         : null,
-    [hubMetrics, fetchedAt, indexHubs],
+    [hubMetrics, fetchedAt],
+  );
+  // Dec 2026: the hubs the index leaves out (`indexHubs`; absent from older answers, which counted
+  // every hub), on a line of their own.
+  const indexHubs = server?.indexHubs;
+  const leftOut = useMemo(
+    () => (hubMetrics ? (iropsLeftOutNote(hubMetrics, indexHubs) as string | null) : null),
+    [hubMetrics, indexHubs],
   );
 
   return (
@@ -165,71 +169,76 @@ export function IropsSection() {
       <h3 id="irops-label" className="sr-only">
         Network disruption index
       </h3>
-      <div id="irops-content" aria-live="polite">
-        {counts === null || scoreLabel === null ? (
-          // Nothing loaded yet vs nothing to load: the server erroring with no boards is a
-          // dead feed, not a slow one, and saying "loading" forever would be a lie.
+      {counts === null || scoreLabel === null ? (
+        // Nothing loaded yet vs nothing to load: the server erroring with no boards is a
+        // dead feed, not a slow one, and saying "loading" forever would be a lie.
+        <div id="irops-content" aria-live="polite">
           <Placeholder
             label={irops.error && !hasFallbackRows ? 'IROPS unavailable' : 'Loading schedule data…'}
           />
-        ) : (
-          <div className="rounded-lg border bg-card/40">
-            <div className="flex flex-wrap items-center gap-x-1 gap-y-2 px-3 py-2">
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 pr-2 text-[11px]">
-                <JargonTerm term="irops">IROPS</JargonTerm>
-                <span
-                  className={cn(
-                    'rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap',
-                    SCORE_TONE[scoreCls ?? 'low'],
-                  )}
-                >
-                  {scoreLabel}
-                </span>
-                {/* Names the measure: the brief row above can say DISRUPTED for an FAA program
-                    while United's own cancels and delays are still in the normal band. */}
-                <span className="font-mono text-[10px] text-muted-foreground max-sm:order-last max-sm:basis-full">
-                  index {Number(score).toFixed(1)} · United cancels + delays
-                </span>
-                {!usingServer ? (
-                  <span className="font-mono text-[9px] text-muted-foreground">
-                    est · loaded boards
-                  </span>
-                ) : null}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    {/* The GLYPH stays 16 px — it sits inside a dense metric bar — while
-                        the TAP AREA is 44 px below `md:`. Padding the hit box rather than
-                        growing the circle keeps both promises at once. */}
-                    <button
-                      type="button"
-                      aria-label="What does this mean?"
-                      className="flex min-h-11 min-w-11 items-center justify-center pointer-fine:md:min-h-0 pointer-fine:md:min-w-0"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex size-4 items-center justify-center rounded-full border text-[9px] text-muted-foreground"
-                      >
-                        ?
-                      </span>
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="max-w-[min(320px,80vw)]">
-                    {usingServer ? SERVER_TOOLTIP : CLIENT_TOOLTIP}
-                  </TooltipContent>
-                </Tooltip>
+        </div>
+      ) : (
+        <div className="rounded-lg border bg-card/40">
+          <div className="flex flex-wrap items-center gap-x-1 gap-y-2 px-3 py-2">
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 pr-2 text-[11px]">
+              <JargonTerm term="irops">IROPS</JargonTerm>
+              <span
+                className={cn(
+                  'rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap',
+                  SCORE_TONE[scoreCls ?? 'low'],
+                )}
+              >
+                {scoreLabel}
               </span>
+              {/* Names the measure: the brief row above can say DISRUPTED for an FAA program
+                  while United's own cancels and delays are still in the normal band. */}
+              <span className="font-mono text-[10px] text-muted-foreground max-sm:order-last max-sm:basis-full">
+                index {Number(score).toFixed(1)} · United cancels + delays
+              </span>
+              {!usingServer ? (
+                <span className="font-mono text-[9px] text-muted-foreground">
+                  est · loaded boards
+                </span>
+              ) : null}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  {/* The GLYPH stays 16 px — it sits inside a dense metric bar — while
+                      the TAP AREA is 44 px below `md:`. Padding the hit box rather than
+                      growing the circle keeps both promises at once. */}
+                  <button
+                    type="button"
+                    aria-label="What does this mean?"
+                    className="flex min-h-11 min-w-11 items-center justify-center pointer-fine:md:min-h-0 pointer-fine:md:min-w-0"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex size-4 items-center justify-center rounded-full border text-[9px] text-muted-foreground"
+                    >
+                      ?
+                    </span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="max-w-[min(320px,80vw)]">
+                  {usingServer ? SERVER_TOOLTIP : CLIENT_TOOLTIP}
+                </TooltipContent>
+              </Tooltip>
+            </span>
 
-              {/* A phone spreads the five figures across the card; from `sm` they sit right,
-                  ruled apart. */}
-              <div className="flex w-full items-start justify-between sm:ml-auto sm:w-auto sm:items-stretch sm:justify-end sm:divide-x sm:divide-border">
-                <Metric label="Canceled" value={counts.cancellations ?? '—'} />
-                <Metric label=">30m" value={counts.delayed30} />
-                <Metric label=">60m" value={counts.delayed60} />
-                <Metric label="Diversions" value={counts.diversions} />
-                <Metric label="Total Flights" value={counts.total} />
-              </div>
+            {/* A phone spreads the five figures across the card; from `sm` they sit right,
+                ruled apart. */}
+            <div className="flex w-full items-start justify-between sm:ml-auto sm:w-auto sm:items-stretch sm:justify-end sm:divide-x sm:divide-border">
+              <Metric label="Canceled" value={counts.cancellations ?? '—'} />
+              <Metric label=">30m" value={counts.delayed30} />
+              <Metric label=">60m" value={counts.delayed60} />
+              <Metric label="Diversions" value={counts.diversions} />
+              <Metric label="Total Flights" value={counts.total} />
             </div>
+          </div>
 
+          {/* Dec 2026: the live region is what the card says about its boards. The band label above
+              sits outside it, so IropsAnnouncer alone speaks band changes (DESIGN.md "One IROPS
+              announcer"); a plain block, so the lines look as they did. */}
+          <div id="irops-content" aria-live="polite">
             {usingServer && coverage ? (
               <p className="border-t px-3 py-1.5 text-[10px] text-muted-foreground">{coverage}</p>
             ) : null}
@@ -243,8 +252,13 @@ export function IropsSection() {
               </p>
             ) : null}
           </div>
-        )}
-      </div>
+
+          {/* Outside the live region: it changes with the hubs' clocks through the day. */}
+          {usingServer && leftOut ? (
+            <p className="border-t px-3 py-1.5 text-[10px] text-muted-foreground">{leftOut}</p>
+          ) : null}
+        </div>
+      )}
     </section>
   );
 }

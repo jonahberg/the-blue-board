@@ -15,7 +15,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 const NOW_SEC = 1_794_434_400;
 const H = 3600;
 
-const st = vi.hoisted(() => ({ data: null as unknown, fetchedAt: null as number | null }));
+const st = vi.hoisted(() => ({ data: null as unknown, fetchedAt: null as number | null, fallbackTotal: 120 }));
 
 vi.mock('../src/app/state/irops', () => ({
   useIrops: () => ({
@@ -47,7 +47,7 @@ vi.mock('../src/lib/irops-client.js', () => ({
     delayed30: 3,
     delayed60: 1,
     diversions: 0,
-    total: 120,
+    total: st.fallbackTotal,
   }),
 }));
 
@@ -60,7 +60,12 @@ const renderCard = () =>
     </TooltipProvider>,
   );
 
-/** The links inside the live region, and its buttons (the block has always had two: IROPS and "?"). */
+/**
+ * The links inside the live region, and its buttons. Since Dec 2026 the region holds only what the card
+ * says about its boards (the coverage line; on the fallback, the FAA lines; the loading and unavailable
+ * states): the band label and the row it sits in (IROPS, "?") are outside it, so the announcer alone
+ * speaks band changes.
+ */
 function controlsInLiveRegion() {
   const region = document.getElementById('irops-content') as HTMLElement;
   expect(region?.getAttribute('aria-live')).toBe('polite');
@@ -74,6 +79,7 @@ afterEach(() => {
   cleanup();
   st.data = null;
   st.fetchedAt = null;
+  st.fallbackTotal = 120;
 });
 
 describe('IROPS block: hub codes in its live region stay text', () => {
@@ -81,7 +87,7 @@ describe('IROPS block: hub codes in its live region stay text', () => {
     renderCard();
     expect(screen.getByText(/EWR: Ground Stop/)).toBeTruthy();
     expect(screen.getByText(/LGA: Ground Delay Program/)).toBeTruthy();
-    expect(controlsInLiveRegion()).toEqual({ links: 0, buttons: ['IROPS', 'What does this mean?'] });
+    expect(controlsInLiveRegion()).toEqual({ links: 0, buttons: [] });
   });
 
   it('the server path prints its coverage line as text', () => {
@@ -100,7 +106,7 @@ describe('IROPS block: hub codes in its live region stay text', () => {
     st.fetchedAt = NOW_SEC * 1000;
     renderCard();
     expect(screen.getByText(/LAX board/)).toBeTruthy();
-    expect(controlsInLiveRegion()).toEqual({ links: 0, buttons: ['IROPS', 'What does this mean?'] });
+    expect(controlsInLiveRegion()).toEqual({ links: 0, buttons: [] });
   });
 });
 
@@ -145,20 +151,56 @@ describe('IROPS block: the "?" says what the index is per 100 of', () => {
     expect(text).toContain('per 100 flights scheduled today on those boards, due or not');
   });
 
-  it("names the hubs the server's index leaves out, in the coverage line", () => {
-    const hub = (dayOffset: number) => ({
-      total: 300, operated: 150, onTime: 130, cancellations: 1, delayed30: 10, delayed60: 4, diversions: 0,
-      generatedAt: NOW_SEC - 600, dataAgeSec: 600, ageSec: 600, coverageGapSec: 0, boardDayOffset: dayOffset,
-      boardDayEndSec: dayOffset === -1 ? NOW_SEC - 3600 : NOW_SEC + 12 * H,
-      departureTimesSeen: 200, departedWithoutTime: 0, pastDueUntimed: 0, holdsInferred: true,
-    });
+  const hubAt = (dayOffset: number, ageSec = 600) => ({
+    total: 300, operated: 150, onTime: 130, cancellations: 1, delayed30: 10, delayed60: 4, diversions: 0,
+    generatedAt: NOW_SEC - ageSec, dataAgeSec: ageSec, ageSec, coverageGapSec: dayOffset === -1 ? 0 : ageSec, boardDayOffset: dayOffset,
+    boardDayEndSec: dayOffset === -1 ? NOW_SEC - 3600 : NOW_SEC + 12 * H,
+    departureTimesSeen: 200, departedWithoutTime: 0, pastDueUntimed: 0, holdsInferred: true,
+  });
+  const region = () => document.getElementById('irops-content') as HTMLElement;
+
+  it("names the hubs the server's index leaves out on a line of its own, outside the live region", () => {
     st.data = {
       score: 6.2, cancellations: 3, delayed30: 30, delayed60: 12, diversions: 0, totalFlights: 900, dueFlights: 240,
-      indexHubs: ['EWR'], hubMetrics: { EWR: hub(0), LAX: hub(-1), SFO: hub(-1) },
+      indexHubs: ['EWR', 'IAD'], hubMetrics: { EWR: hubAt(0), IAD: hubAt(0, 4 * H), LAX: hubAt(-1), SFO: hubAt(-1) },
     };
     st.fetchedAt = NOW_SEC * 1000;
     renderCard();
-    expect(screen.getByText("3 of 3 hub boards current · LAX and SFO on yesterday's board, left out of the index")).toBeTruthy();
+    const leftOut = screen.getByText("LAX and SFO on yesterday's board, left out of the index");
+    const coverage = screen.getByText('3 of 4 hub boards current · IAD board 4 h old');
+    expect(region().contains(coverage)).toBe(true);
+    expect(region().contains(leftOut)).toBe(false);
+    // Read in order: the label, the coverage line, then the hubs left out.
+    const label = screen.getByText('NORMAL OPERATIONS');
+    expect(region().contains(label)).toBe(false);
+    expect(label.compareDocumentPosition(coverage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(coverage.compareDocumentPosition(leftOut) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Same look as the coverage line, and inside the same card.
+    expect(leftOut.className).toBe(coverage.className);
+    expect(leftOut.parentElement?.closest('.rounded-lg')).toBe(coverage.closest('.rounded-lg'));
+  });
+
+  it('the live region says nothing new when only the band label changes', () => {
+    const data = (score: number) => ({
+      score, cancellations: 3, delayed30: 30, delayed60: 12, diversions: 0, totalFlights: 900, dueFlights: 240,
+      indexHubs: ['EWR', 'IAD'], hubMetrics: { EWR: hubAt(0), IAD: hubAt(0, 4 * H) },
+    });
+    st.data = data(19.5);
+    st.fetchedAt = NOW_SEC * 1000;
+    const { rerender } = renderCard();
+    const before = region().textContent;
+    expect(screen.getByText('NORMAL OPERATIONS')).toBeTruthy();
+    st.data = data(20.5);
+    rerender(<TooltipProvider><IropsSection /></TooltipProvider>);
+    expect(screen.getByText('MINOR DISRUPTION')).toBeTruthy();
+    expect(region().textContent).toBe(before);
+    expect(before).toBe('1 of 2 hub boards current · IAD board 4 h old');
+  });
+
+  it('keeps the loading and unavailable states in the live region', () => {
+    st.fallbackTotal = 0;
+    renderCard();
+    expect(region().textContent).toContain('Loading schedule data');
   });
 
   it('reads an answer cached before Dec 2026 (no dueFlights, no indexHubs) as before', () => {
