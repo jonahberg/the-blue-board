@@ -202,13 +202,16 @@ function zoneOf(raw) {
 /**
  * Run `re` over the working string; for each match push what `toClaim` returns and blank the span
  * so later, looser patterns cannot re-read it ("9:00" must not also yield the numbers 9 and 0).
+ * Each claim records where its match starts (`index`; blanking keeps every position).
  */
 function consume(state, re, toClaim) {
   re.lastIndex = 0;
   state.work = state.work.replace(re, (...args) => {
     const match = args[0];
     const claim = toClaim(...args);
-    if (claim) state.claims.push(...(Array.isArray(claim) ? claim : [claim]));
+    // No pattern here has named groups, so the offset is the second-to-last argument.
+    const index = args[args.length - 2];
+    if (claim) state.claims.push(...(Array.isArray(claim) ? claim : [claim]).map((c) => ({ ...c, index })));
     return ' '.repeat(match.length);
   });
 }
@@ -219,7 +222,17 @@ function consume(state, re, toClaim) {
  * @returns {Claim[]}
  */
 export function extractClaims(text) {
-  const state = { work: normalizeText(text), claims: /** @type {Claim[]} */ ([]) };
+  return scanClaims(text).map(({ index, ...claim }) => /** @type {Claim} */ (claim));
+}
+
+/**
+ * extractClaims, with where each claim starts in `normalizeText(text)`, in the same order. For the
+ * stricter check (src/lib/brief-strict.js), which reads a sentence airport by airport.
+ * @param {string} text
+ * @returns {Array<Claim & {index: number}>}
+ */
+export function scanClaims(text) {
+  const state = { work: normalizeText(text), claims: /** @type {Array<Claim & {index: number}>} */ ([]) };
 
   // Airport names (case-sensitive proper nouns), before codes: "New York JFK" is one claim.
   consume(state, NAME_RE, (m) => {
