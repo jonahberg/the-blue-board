@@ -35,11 +35,11 @@ vi.mock('../src/app/data/api', async (importOriginal) => ({
   fetchCheckFlight: () => new Promise(() => {}),
   fetchPredictFlight: () => new Promise(() => {}),
 }));
-const watchSpy = vi.hoisted(() => ({ toggle: vi.fn((..._args: unknown[]) => true) }));
+const watchSpy = vi.hoisted(() => ({ toggle: vi.fn((..._args: unknown[]) => true), updateRoute: vi.fn() }));
 vi.mock('../src/app/state/watch', () => ({
   useWatch: () => ({
     watched: h.watched,
-    updateRoute: () => {},
+    updateRoute: watchSpy.updateRoute,
     toggle: watchSpy.toggle,
     isWatched: (flight: string) => (h.watched as WatchedFlight[]).some((entry) => entry.flight === flight),
     clearAll: () => {},
@@ -156,6 +156,13 @@ describe('My Flights: a card keeps its saved route, as on the live site', () => 
     const context = ui.openDelayExplain.mock.calls[0][0] as { route: string; facts: Record<string, unknown> };
     expect(context.route).toBe('IAH→MSP');
     expect(context.facts).toMatchObject({ origin: 'IAH', destination: 'MSP', otherLeg: { origin: 'MCO', destination: 'IAH' } });
+  });
+
+  it('a watch saved by number whose first answer is diverted stores and shows that answer\'s route, as the live site does', async () => {
+    const diverted = leg('DEN', 'MKE', { diverted: true, status: 'diverted' } as Partial<FlightTimes>);
+    await view([{ flight: 'UA1872', route: '', status: '', ts: 1 }], diverted);
+    expect(watchSpy.updateRoute).toHaveBeenCalledWith('UA1872', 'DEN→MKE');
+    expect(routeLine()).toMatch(/\(DEN\) → .*\(MKE\)/);
   });
 
   it('a watch saved by number: the route of its first answer', async () => {

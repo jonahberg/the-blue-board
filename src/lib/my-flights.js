@@ -371,7 +371,8 @@ function reconcileImpl(td, liveFlight, nowMs) {
  * UNKNOWN, not codes, and are filled like a missing route. Only from a payload that agrees with
  * the end that is known, though: one flight number flies several legs a day (UA1872 MCO→IAH→MSP),
  * and "IAH→?" must not become IAH→IAH from the first leg. A diverted payload's destination is
- * where the aircraft went, not the route, so it fills no destination.
+ * where the aircraft went, not the route, so it fills no "?" destination; a watch saved with no
+ * route at all still takes both ends from its first answer, diverted or not, as it always has.
  *
  * @param {string|null|undefined} watchedRoute  e.g. 'ORD→DEN'.
  * @param {Object|null|undefined} td
@@ -381,7 +382,10 @@ export function resolveMyFlightRoute(watchedRoute, td) {
   const saved = savedRouteEnds(watchedRoute);
   const agrees = payloadAgreesWithEnds(saved, td);
   const origCode = saved.origin || (agrees ? td?.origin?.iata || '' : '');
-  const destCode = saved.destination || (agrees && !td?.diverted ? td?.destination?.iata || '' : '');
+  // A watch saved by number (no route at all) takes both ends from its first answer, a diverted one
+  // too, as it always has; only a "?" beside a known origin waits for an answer that is not diverted.
+  const savedNothing = !saved.origin && !saved.destination;
+  const destCode = saved.destination || (agrees && (savedNothing || !td?.diverted) ? td?.destination?.iata || '' : '');
   const route = origCode && destCode ? `${origCode}→${destCode}` : String(watchedRoute || '');
   const needsBackfill = Boolean(origCode && destCode && (!saved.origin || !saved.destination));
   return { origCode, destCode, route, needsBackfill };

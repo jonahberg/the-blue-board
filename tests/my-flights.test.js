@@ -236,6 +236,11 @@ describe('resolveMyFlightRoute', () => {
       expect(resolveMyFlightRoute('?→BOS', diverted)).toMatchObject({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
     });
 
+    it('a watch saved by number takes both ends from its first answer, a diverted one too, as the live site does', () => {
+      const diverted = { origin: { iata: 'DEN' }, destination: { iata: 'MKE' }, diverted: true };
+      expect(resolveMyFlightRoute('', diverted)).toEqual({ origCode: 'DEN', destCode: 'MKE', route: 'DEN→MKE', needsBackfill: true });
+    });
+
     it('a complete saved route is left exactly as it was', () => {
       expect(resolveMyFlightRoute('ORD→DEN', denBos)).toEqual({ origCode: 'ORD', destCode: 'DEN', route: 'ORD→DEN', needsBackfill: false });
     });
