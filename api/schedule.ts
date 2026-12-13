@@ -830,6 +830,19 @@ function shouldAttemptLiveFeedFallback(hub: string, ts: number): boolean {
   return ts === getStartOfHubDay(hubUpper, 0);
 }
 
+/**
+ * The day test the hot-cache decision uses (hasImmediateScheduleRecovery): the IROPS 6 AM day or the
+ * hub's calendar today. This is the live-feed gate's body before the rescue was narrowed to the
+ * calendar today, kept as it was so that the cache decision (skip a cached empty partial, try to
+ * recover a stored partial) is unchanged for every request. Only the rows the live feed may fill
+ * changed (shouldAttemptLiveFeedFallback).
+ */
+function isHotCacheRecoveryDay(hub: string, ts: number): boolean {
+  if (!isLiveFeedFallbackEnabled()) return false;
+  const hubUpper = hub.toUpperCase();
+  return ts === getStartOfDayForHub(hubUpper) || ts === getStartOfHubDay(hubUpper, 0);
+}
+
 function toFiniteNumber(value: any): number | null {
   const num = Number(value);
   return Number.isFinite(num) ? num : null;
@@ -1981,7 +1994,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const hasImmediateScheduleRecovery =
       (allowScraperFallback && hasConfiguredFr24ScraperTransport()) ||
       (allowProviderFallback && !!process.env.AERODATABOX_API_KEY) ||
-      shouldAttemptLiveFeedFallback(hub, ts);
+      isHotCacheRecoveryDay(hub, ts);
     const cachedIsPartial = cached?.data?.partial === true;
     const shouldBypassEmptyPartialCache = cachedIsPartial && Number(cached?.data?.total || 0) === 0 && hasImmediateScheduleRecovery;
     // A cached partial, EMPTY OR NOT (e.g. the ~35% live-feed fallback, or the empty board a failed

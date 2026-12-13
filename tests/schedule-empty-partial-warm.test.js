@@ -84,8 +84,23 @@ function storeComplete(hub, dayStartSec) {
   });
 }
 
+const PARTIAL_FLIGHTS = 12;
+
+/** Store only a partial copy (12 of the flights, two pages missing) of the day starting `dayStartSec`. */
+function storePartial(hub, dayStartSec) {
+  const board = completeBoard(hub, dayStartSec);
+  board.flights = board.flights.slice(0, PARTIAL_FLIGHTS);
+  board.total = PARTIAL_FLIGHTS;
+  board.partial = true;
+  board.meta = { ...board.meta, partialReason: 'page_fetch_failed', pagesFailed: 2, completeness: 0.4 };
+  store.snapshots.set(`agg:${hub}:departures:${dayStartSec}`, { data: board, refreshedAt: Date.now() - STORED_AGE_MS });
+}
+
 /** Every outbound request, by kind. The provider and the official API are the paid ones. */
 const calls = { provider: 0, official: 0 };
+
+/** The free sources each request reads: the live feed and the web schedule (FR24 airport pages). */
+const free = { liveFeed: 0, scrape: 0 };
 
 /** What the live feed shows: no aircraft unless a case puts one there. */
 const feed = { rows: {} };
@@ -104,7 +119,9 @@ async function fakeFetch(input) {
     return { ok: false, status: 500, text: async () => 'provider down', json: async () => ({}), headers: { get: () => null } };
   }
   if (url.includes('fr24api.flightradar24.com')) calls.official += 1;
+  if (url.includes('common/v1/airport.json')) free.scrape += 1;
   if (url.includes('data-cloud.flightradar24.com')) {
+    free.liveFeed += 1;
     return { ok: true, json: async () => ({ full_count: Object.keys(feed.rows).length, version: 4, ...feed.rows }) };
   }
   return {
@@ -155,6 +172,8 @@ beforeEach(() => {
   background.tasks = [];
   calls.provider = 0;
   calls.official = 0;
+  free.liveFeed = 0;
+  free.scrape = 0;
   feed.rows = {};
 });
 
@@ -271,6 +290,43 @@ describe('with no complete copy held, the same request gets an empty board and n
         expect(res.body.meta.source, step).not.toBe('live-feed');
       }
       expect(calls).toEqual({ provider: 0, official: 0 });
+    });
+  }
+});
+
+describe('with only a partial copy stored, the same request gets its rows every time, as on the live site', () => {
+  for (const [hub, at] of Object.entries(AT_0430)) {
+    it(`${hub} at 04:30: the stored partial's rows at first, five seconds later and two minutes later`, async () => {
+      vi.setSystemTime(new Date(at));
+      const yesterday = getStartOfHubDay(hub, -1);
+      storePartial(hub, yesterday);
+      for (const [step, wait] of [['first', 0], ['five seconds later', 5000], ['two minutes later', 115000]]) {
+        later(wait);
+        const res = await ask(iropsShaped(hub, yesterday));
+        expect(res.statusCode, step).toBe(200);
+        expect(res.body.partial, step).toBe(true);
+        expect(res.body.flights, step).toHaveLength(PARTIAL_FLIGHTS);
+        expect(res.body.meta.fallbackScope, step).toBe('persistent_partial');
+      }
+      expect(calls).toEqual({ provider: 0, official: 0 });
+    });
+  }
+});
+
+describe('with nothing stored, each request makes one free attempt and no paid call, and nothing loops', () => {
+  for (const [hub, at] of Object.entries(AT_0430)) {
+    it(`${hub} at 04:30: one web-schedule attempt per request, no live-feed read, no paid call`, async () => {
+      vi.setSystemTime(new Date(at));
+      const yesterday = getStartOfHubDay(hub, -1);
+      for (const [step, wait] of [['first', 0], ['five seconds later', 5000], ['two minutes later', 115000]]) {
+        later(wait);
+        const before = { ...free };
+        const res = await ask(iropsShaped(hub, yesterday));
+        expect(res.body.flights, step).toEqual([]);
+        expect({ scrape: free.scrape - before.scrape, liveFeed: free.liveFeed - before.liveFeed }, step).toEqual({ scrape: 1, liveFeed: 0 });
+      }
+      expect(calls).toEqual({ provider: 0, official: 0 });
+      expect(background.tasks).toEqual([]);
     });
   }
 });
