@@ -297,8 +297,17 @@ afterEach(() => {
   localStorage.clear();
 });
 
-afterAll(() => {
+/** Longer than the search box's placeholder fade (300 ms), which runs on the real clock. */
+const REAL_TIMER_DRAIN_MS = 400;
+
+afterAll(async () => {
   if (MEASURE) writeFileSync(MEASURE, JSON.stringify(results, null, 2));
+  // The day runs on a fake clock that covers Date and setInterval only. Each time
+  // it passes the search box's four-second placeholder rotation, the box starts a
+  // real 300 ms fade timeout. Let the last of those finish while the page still
+  // exists; one that fires after the test environment is gone fails the whole run
+  // with "window is not defined", though every test passed.
+  await new Promise((resolve) => setTimeout(resolve, REAL_TIMER_DRAIN_MS));
 });
 
 /** Each scenario: record it, and assert only when not measuring another version. */
