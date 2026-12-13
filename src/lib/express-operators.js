@@ -11,8 +11,8 @@
 // schedule matching keep the feed's own idents (a GoJet row's flightIATA is 'G73375').
 //
 // The same operator set the schedule ingest trusts as "United flies this"
-// (api/_schedule-aerodatabox.ts UNITED_OPERATOR_CALLSIGNS), minus the two retired carriers
-// (ExpressJet ASQ, Trans States LOF). An unknown prefix returns null rather than a guess.
+// (UNITED_OPERATOR_CALLSIGNS below), minus the two retired carriers (ExpressJet ASQ, Trans States
+// LOF). An unknown prefix returns null rather than a guess.
 
 /** ICAO callsign prefix → operating carrier. `express` = flies as United Express. */
 export const UNITED_OPERATORS = Object.freeze({
@@ -25,6 +25,19 @@ export const UNITED_OPERATORS = Object.freeze({
   ASH: Object.freeze({ name: 'Mesa Airlines', express: true }),
   AWI: Object.freeze({ name: 'Air Wisconsin', express: true }),
 });
+
+/**
+ * Callsign prefixes the schedule ingest trusts as "United or United Express flies this"
+ * (api/_schedule-aerodatabox.ts, the F90 partner-codeshare filter): the operators above plus the
+ * ExpressJet / Trans States prefixes the carrier set still carries.
+ */
+export const UNITED_OPERATOR_CALLSIGNS = new Set(['UAL', 'SKW', 'RPA', 'GJS', 'ASH', 'UCA', 'AWI', 'ASQ', 'LOF']);
+
+/**
+ * IATA codes of the United Express operators a hub-board row may be listed under
+ * (api/_schedule-aerodatabox.ts: operator clones and the foreign-row filter).
+ */
+export const UNITED_EXPRESS_CARRIERS = new Set(['OO', 'YV', 'YX', 'ZW', 'G7', 'C5', 'AX', 'EV']);
 
 /**
  * The operating carrier behind a callsign.

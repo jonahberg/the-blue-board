@@ -16,7 +16,9 @@
  * row prints its equipped count and draws no bar: it has no denominator it may use.
  *
  * "● N AIRBORNE NOW" is a real button, not a decorated span — it navigates to the Live tab
- * with the Starlink map filter enabled, and only when that filter can actually be enabled.
+ * with the Starlink map filter enabled, and only when that filter can actually be enabled. While
+ * the header's feed chip reads STALE it reads "▲ N AIRBORNE · STALE" in that chip's warn colour,
+ * with the feed's time in its sr-only words: the count is the stale feed's, not "now".
  *
  * The bars and "+N NEW THIS WEEK" are buttons too (Nov 12 2026): each bar row shows that fleet in
  * the roster below, the chip turns the roster's "New this week" on, and both scroll to it. They
@@ -45,6 +47,9 @@ const CHIP =
 
 /** The airborne chip's button treatment, shared by every button in the hero. */
 const PRESS = 'hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
+
+/** The airborne chip while the header's feed chip reads STALE: that chip's warn border and ink. */
+const STALE_TONE = 'border-bb-warn/30 text-bb-warn';
 
 /**
  * A bar row as a button: the row's look at rest, 44 px tall on a touch screen (the rows then sit
@@ -88,6 +93,8 @@ export const SlHero = memo(function SlHero({
   barsNote = '',
   newThisWeek,
   airborneCount,
+  airborneStale = false,
+  airborneAsOf = null,
   canFilterMap,
   verified,
   checked = null,
@@ -103,6 +110,10 @@ export const SlHero = memo(function SlHero({
   barsNote?: string;
   newThisWeek: number;
   airborneCount: number;
+  /** `feedStaleness().stale`: the header's feed chip reads STALE, so the count is not "now". */
+  airborneStale?: boolean;
+  /** `feedStaleness().asOf`: the newest feed data's time ("19:51Z"), said to a screen reader. */
+  airborneAsOf?: string | null;
   /** False in the degraded tier — the Live map's Starlink toggle is disabled there. */
   canFilterMap: boolean;
   verified: number | null;
@@ -209,25 +220,55 @@ export const SlHero = memo(function SlHero({
                 data-action="view-starlink-on-map"
                 onClick={onShowOnMap}
                 // `relative` holds its sr-only words inside it.
-                className={`${CHIP} relative ${PRESS}`}
+                className={`${CHIP} relative ${PRESS} ${airborneStale ? STALE_TONE : ''}`}
                 title="Show these on the live map"
               >
                 {/* Named by its own words plus sr-only ones (WCAG 2.5.3): the aria-label it had
                     ("Show 298 airborne Starlink aircraft…") did not contain "airborne now". The
                     capitals are CSS, so the name reads as words. */}
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-bb-ok" />
-                <span className="sr-only">Show</span>{' '}
-                <span className="font-mono tabular-nums">{airborneCount}</span>{' '}
-                <span className="uppercase">Airborne now</span>{' '}
-                <span className="sr-only">Starlink aircraft on the live map</span>
+                {airborneStale ? (
+                  // The header chip's words and glyph while it reads STALE; the time is the feed's.
+                  <>
+                    <span aria-hidden="true">▲</span>
+                    <span className="sr-only">Show</span>{' '}
+                    <span className="font-mono tabular-nums">{airborneCount}</span>{' '}
+                    <span className="uppercase">
+                      Airborne<span className="sr-only">,</span> <span aria-hidden="true">·</span> stale
+                    </span>{' '}
+                    <span className="sr-only">
+                      {airborneAsOf ? `as of ${airborneAsOf}, ` : ''}Starlink aircraft on the live map
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span aria-hidden="true" className="size-1.5 rounded-full bg-bb-ok" />
+                    <span className="sr-only">Show</span>{' '}
+                    <span className="font-mono tabular-nums">{airborneCount}</span>{' '}
+                    <span className="uppercase">Airborne now</span>{' '}
+                    <span className="sr-only">Starlink aircraft on the live map</span>
+                  </>
+                )}
               </button>
             ) : (
               // Degraded tier: the Live map's Starlink toggle is disabled, so a click-through
               // would land on a map with nothing filtered. State the count, offer no journey.
-              <span className={CHIP}>
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-bb-ok" />
-                <span className="font-mono tabular-nums">{airborneCount}</span>
-                <span>AIRBORNE NOW</span>
+              <span className={`${CHIP} ${airborneStale ? STALE_TONE : ''}`}>
+                {airborneStale ? (
+                  <>
+                    <span aria-hidden="true">▲</span>
+                    <span className="font-mono tabular-nums">{airborneCount}</span>
+                    <span>
+                      AIRBORNE <span aria-hidden="true">·</span> STALE
+                      {airborneAsOf ? <span className="sr-only">, as of {airborneAsOf}</span> : null}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span aria-hidden="true" className="size-1.5 rounded-full bg-bb-ok" />
+                    <span className="font-mono tabular-nums">{airborneCount}</span>
+                    <span>AIRBORNE NOW</span>
+                  </>
+                )}
               </span>
             )
           ) : null}

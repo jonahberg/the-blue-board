@@ -46,6 +46,7 @@ export function FleetPulse({
   utilPct,
   utilisation,
   updatedAt,
+  stale = false,
   loading,
   fleetFailed = false,
   onShowAirborne,
@@ -65,6 +66,8 @@ export function FleetPulse({
   utilisation: TypeUtilisation[];
   /** `HH:MM:SS` in UTC, or null before the first poll. */
   updatedAt: string | null;
+  /** `feedStaleness().stale`: the header's chip reads STALE, so this must not read LIVE. */
+  stale?: boolean;
   loading: boolean;
   /** True when `/data/fleet.json` failed: the airborne count still stands, the split cannot. */
   fleetFailed?: boolean;
@@ -150,16 +153,27 @@ export function FleetPulse({
         </ul>
       ) : null}
 
+      {/* LIVE only while the header's feed chip says LIVE. While it says STALE this says so in
+          its words and style (▲ STALE in the warn colour) and dates the data instead of pulsing. */}
       {updatedAt ? (
         <p className="mt-3 flex items-center gap-2 text-[10px] text-muted-foreground">
-          <Badge variant="outline" className="gap-1 text-[10px]">
-            <span
-              aria-hidden="true"
-              className="inline-block size-1.5 animate-pulse rounded-full bg-bb-ok"
-            />
-            LIVE
-          </Badge>
-          <span className="font-mono">Updated {updatedAt}Z</span>
+          {stale ? (
+            <Badge variant="outline" className="gap-1 border-bb-warn/30 text-[10px] text-bb-warn">
+              <span aria-hidden="true">▲</span>
+              STALE
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="gap-1 text-[10px]">
+              <span
+                aria-hidden="true"
+                className="inline-block size-1.5 animate-pulse rounded-full bg-bb-ok"
+              />
+              LIVE
+            </Badge>
+          )}
+          <span className="font-mono">
+            {stale ? 'as of' : 'Updated'} {updatedAt}Z
+          </span>
         </p>
       ) : null}
     </div>

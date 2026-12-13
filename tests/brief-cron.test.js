@@ -39,10 +39,10 @@ const GOOD_JSON = {
   traveler_note: null,
 };
 const modelOk = (json = GOOD_JSON, extra = {}) => vi.fn(async () => ({
-  json, failure: null, detail: null, modelId: 'anthropic/claude-haiku-5.5', inputTokens: 2400, outputTokens: 300, costUsd: 0.00039, stopReason: 'end_turn', elapsedMs: 900, ...extra,
+  json, failure: null, detail: null, modelId: 'claude-haiku-5-5', inputTokens: 2400, outputTokens: 300, costUsd: 0.00039, stopReason: 'end_turn', elapsedMs: 900, ...extra,
 }));
 const modelFail = (failure, costUsd = 0) => vi.fn(async () => ({
-  json: null, failure, detail: 'x', modelId: 'anthropic/claude-haiku-5.5', inputTokens: null, outputTokens: null, costUsd, stopReason: null, elapsedMs: 20000,
+  json: null, failure, detail: 'x', modelId: 'claude-haiku-5-5', inputTokens: null, outputTokens: null, costUsd, stopReason: null, elapsedMs: 20000,
 }));
 
 let db;
@@ -58,16 +58,21 @@ beforeEach(() => {
   __resetBriefStoreForTests();
   __resetFeatureSpendForTests();
   supabaseMocks.getSupabaseAdmin.mockReset();
-  process.env.AI_GATEWAY_API_KEY = 'test-key';
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  delete process.env.AI_GATEWAY_API_KEY;
   delete process.env.BRIEF_CRON;
   delete process.env.BRIEF_GENERATION;
   delete process.env.BRIEF_DAILY_USD_CAP;
+  delete process.env.AI_DAILY_USD_CAP;
   // No unit test may reach the network.
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => { throw new Error(`unexpected fetch ${url}`); });
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  delete process.env.ANTHROPIC_API_KEY;
   delete process.env.AI_GATEWAY_API_KEY;
+  delete process.env.BRIEF_DAILY_USD_CAP;
+  delete process.env.AI_DAILY_USD_CAP;
 });
 
 describe('publishing', () => {
@@ -80,7 +85,7 @@ describe('publishing', () => {
     const [row] = briefRows();
     expect(row).toEqual(expect.objectContaining({
       source: 'model', template_reason: null, tone: 'calm', headline: 'United is running smoothly this afternoon.',
-      model: 'anthropic/claude-haiku-5.5', input_tokens: 2400, output_tokens: 300, cost_usd: 0.00039,
+      model: 'claude-haiku-5-5', input_tokens: 2400, output_tokens: 300, cost_usd: 0.00039,
       facts_hash: factsHash(factsOf()),
     }));
     expect(row.facts.length).toBe(factsOf().length);
@@ -107,7 +112,7 @@ describe('template fallbacks', () => {
     ['invalid JSON', modelFail('invalid_json', 0.0004), 'invalid_json'],
     ['a refusal', modelFail('model_refusal', 0.0001), 'model_refusal'],
     ['a timeout (booked at worst case)', modelFail('model_timeout', 0.0012), 'model_timeout'],
-    ['a gateway budget 402', modelFail('gateway_budget'), 'gateway_budget'],
+    ['a billing error or a reached spend limit', modelFail('provider_billing'), 'provider_billing'],
     ['a bad shape', modelOk({ headline: 'x', tone: 'calm', items: 'nope', traveler_note: null }), 'invalid_shape'],
     ['no surviving item', modelOk({ ...GOOD_JSON, items: [{ text: '1,200 United flights are in the air.', fact_ids: ['air.total'] }] }), 'no_items_survived'],
   ];
@@ -128,7 +133,7 @@ describe('template fallbacks', () => {
     await runBriefCron({ nowMs: NOW, collect: collected(), generate: modelFail('model_timeout', 0.0012) });
     expect(spendRpcs().map((c) => c.args.p_usd)).toEqual([0.0012]);
     useDb();
-    await runBriefCron({ nowMs: NOW, collect: collected(), generate: modelFail('gateway_budget', 0) });
+    await runBriefCron({ nowMs: NOW, collect: collected(), generate: modelFail('provider_billing', 0) });
     expect(spendRpcs()).toEqual([]);
   });
 });
@@ -190,12 +195,58 @@ describe('spend cap and kill switches', () => {
     expect(db.calls).toEqual([]);
   });
 
-  it('no AI_GATEWAY_API_KEY: template', async () => {
-    delete process.env.AI_GATEWAY_API_KEY;
+  it('an ANTHROPIC_API_KEY that is only whitespace counts as no key: template, no model call', async () => {
+    process.env.ANTHROPIC_API_KEY = ' \n';
+    useDb();
+    const generate = modelOk();
+    const summary = await runBriefCron({ nowMs: NOW, collect: vi.fn(collected()), generate });
+    expect(generate).not.toHaveBeenCalled();
+    expect(summary).toEqual(expect.objectContaining({ source: 'template', templateReason: 'no_api_key' }));
+  });
+
+  it('no ANTHROPIC_API_KEY: template, even with the old gateway key set', async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    process.env.AI_GATEWAY_API_KEY = 'old-gateway-key';
     useDb();
     const generate = modelOk();
     expect((await runBriefCron({ nowMs: NOW, collect: collected(), generate })).templateReason).toBe('no_api_key');
     expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('a transient failure is not retried on the same facts without ANTHROPIC_API_KEY', async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    process.env.AI_GATEWAY_API_KEY = 'old-gateway-key';
+    useDb({ tables: { ops_briefs: [{ id: 7, generated_at: new Date(NOW - 10 * 60_000).toISOString(), checked_at: new Date(NOW - 10 * 60_000).toISOString(), facts_hash: factsHash(factsOf()), source: 'template', template_reason: 'model_timeout' }] } });
+    const generate = modelOk();
+    expect((await runBriefCron({ nowMs: NOW, collect: collected(), generate })).status).toBe('unchanged');
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('AI_DAILY_USD_CAP=0 (the site ceiling) stops the brief too: template, no model call', async () => {
+    process.env.AI_DAILY_USD_CAP = '0';
+    useDb();
+    const generate = modelOk();
+    const summary = await runBriefCron({ nowMs: NOW, collect: collected(), generate });
+    expect(summary).toEqual(expect.objectContaining({ status: 'published', source: 'template', templateReason: 'spend_cap' }));
+    expect(generate).not.toHaveBeenCalled();
+    expect(spendRpcs()).toEqual([]);
+  });
+
+  it('the brief’s own cap is never more than the site ceiling', async () => {
+    // BRIEF_DAILY_USD_CAP=2 alone would allow this call; the site ceiling of $0.40 does not.
+    process.env.BRIEF_DAILY_USD_CAP = '2';
+    process.env.AI_DAILY_USD_CAP = '0.4';
+    useDb({ tables: { feature_spend_daily: [{ feature: 'brief', day: DAY, usd: 0.399 }] } });
+    const generate = modelOk();
+    expect((await runBriefCron({ nowMs: NOW, collect: collected(), generate })).templateReason).toBe('spend_cap');
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('the delay explanation’s spend does not count against the brief', async () => {
+    useDb({ tables: { feature_spend_daily: [{ feature: 'delay-explain', day: DAY, usd: 4.4 }] } });
+    const generate = modelOk();
+    await runBriefCron({ nowMs: NOW, collect: collected(), generate });
+    expect(generate).toHaveBeenCalledTimes(1);
   });
 });
 

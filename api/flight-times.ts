@@ -37,6 +37,8 @@ import { applySightingsToBoard } from '../src/lib/reg-overlay.js';
 import { awaitRegSightings, type SightingRecord } from './_reg-sightings.js';
 import { applyLegEvidence, mergeLegRows } from '../src/lib/watch-leg.js';
 import { normalizeFlightNum } from '../src/lib/reg-ledger.js';
+import { getFr24SummaryLimitMode, reserveFr24SummaryCall } from './_cost-state.js';
+import { createCountTally } from '../src/lib/count-tally.js';
 
 const CACHE_TTL_MS = 60_000; // 1 minute
 const cache = new Map<string, { data: any; ts: number }>();
@@ -55,12 +57,17 @@ function setCache(key: string, data: any): void {
 // Rate limiting: 30 req/min per IP
 const rateLimitByIp = new Map<string, number[]>();
 
+// Count mode (FR24_SUMMARY_LIMIT_MODE unset): what enforce mode would have done differently, counted
+// and logged at most once a minute (src/lib/count-tally.js).
+let countTally = createCountTally('flight-times');
+
 /** Test seam: module state (response cache, snapshot memo, rate-limit log) otherwise leaks
  *  between tests and makes them order-dependent (F138). */
 export function __resetFlightTimesCache(): void {
   cache.clear();
   rateLimitByIp.clear();
   snapshotMemo.clear();
+  countTally = createCountTally('flight-times');
 }
 export function getClientIp(req: VercelRequest): string {
   const realIp = req.headers?.['x-real-ip'];
@@ -115,8 +122,17 @@ export function epochToISO(epoch: number | undefined | null): string {
 // FR24 Official API flight-summary tier. Returns a result payload or null — never writes the
 // response itself, so the caller can continue down the fallback chain. `schedDepMs` is the
 // scheduled departure of the leg the hub boards resolved, when there is one: FR24 legs that
-// started well before it are an earlier day's flight and are rejected (F0).
-async function fetchFr24Summary(flight: string, schedDepMs: number | null = null): Promise<any | null> {
+// started well before it are an earlier day's flight and are rejected (F0). `clientKey` is the
+// address the per-address limits use; `outcome.addressLimited` is set when this address's
+// per-address limit (not the shared ceiling) kept the call from being made, and
+// `outcome.callFailed` when the call was made but FR24 did not answer (an error status, a network
+// failure, a timeout or an unreadable body).
+async function fetchFr24Summary(
+  flight: string,
+  schedDepMs: number | null = null,
+  clientKey = 'unknown',
+  outcome: { addressLimited?: boolean; callFailed?: boolean } = {},
+): Promise<any | null> {
   if (!process.env.FR24_API_TOKEN) return null;
   // Paid official API: honour the operator kill switch (SCHEDULE_OFFICIAL_FALLBACK_ENABLED=false).
   if (!isOfficialFr24Enabled()) return null;
@@ -125,6 +141,16 @@ async function fetchFr24Summary(flight: string, schedDepMs: number | null = null
   // official-API caller (schedule.ts, fr24-flight, aircraft-history). Skips straight to the next
   // fallback tier (schedule-cache) via the null return, same as any other tier failure.
   if (await isOfficialApiQuotaBlocked()) return null;
+  // The limits on flight-summary calls (api/_cost-state.ts): the shared daily ceiling and the
+  // per-address limit. With them enforced (FR24_SUMMARY_LIMIT_MODE=enforce), when either is reached
+  // this tier steps aside and the boards answer alone, exactly as for an officialFallback=0 caller.
+  // In count mode (the default) the call is only counted.
+  const refusal: { refusedBy?: 'ceiling' | 'address' } = {};
+  const booking = await reserveFr24SummaryCall(clientKey, refusal);
+  if (!booking) {
+    if (refusal.refusedBy === 'address') outcome.addressLimited = true;
+    return null;
+  }
   try {
     // Convert UAL2221 -> UA2221 for FR24
     const fr24Flight = flight.replace('UAL', 'UA');
@@ -145,7 +171,9 @@ async function fetchFr24Summary(flight: string, schedDepMs: number | null = null
       }
     );
     clearTimeout(timeout);
+    booking.settle(resp.status); // counted once FR24 answers; a 5xx gives the place back
     if (!resp.ok) {
+      outcome.callFailed = true;
       if (resp.status === 402) {
         const body = await resp.text().catch(() => '');
         recordOfficialApi402(body || 'flight-times 402');
@@ -193,6 +221,8 @@ async function fetchFr24Summary(flight: string, schedDepMs: number | null = null
       cached: false,
     };
   } catch (e) {
+    booking.release(); // no answer (network error, timeout): not counted; no effect once counted
+    outcome.callFailed = true;
     return null;
   }
 }
@@ -531,13 +561,20 @@ export function mergeFr24IntoSchedule(sched: any, fr24: any): any {
   };
 }
 
+/** The 404 body, and the response-cache entry that stands for it. */
+const NOT_FOUND = Object.freeze({
+  success: false,
+  error: 'No flight data available',
+  reason: 'schedule-cache and fr24 tiers unavailable',
+});
+
 // Resolve a flight through the schedule boards and FR24, and write the response.
 //
 // Boards first (F0/F1): they are free, they know TONIGHT's leg before it departs, and they carry
 // the gate times every consumer needs. FR24 is then asked only about that leg, and only once it
 // could have started — an hour before its departure — so a not-yet-departed flight never pays for
 // (or is answered with) the previous day's leg.
-async function respondFromChain(res: VercelResponse, flight: string, cacheKey: string, dateParam = '', allowOfficial = true, origin = '', depSec = 0) {
+async function respondFromChain(res: VercelResponse, flight: string, cacheKey: string, dateParam = '', allowOfficial = true, origin = '', depSec = 0, clientKey = 'unknown') {
   // allowOfficial=false lets a caller (e.g. api/cron/watch-alerts.ts) skip the paid FR24 official
   // API tier entirely and resolve only from the free schedule-snapshot cache.
   //
@@ -546,6 +583,10 @@ async function respondFromChain(res: VercelResponse, flight: string, cacheKey: s
   const sightings = await awaitRegSightings(2000);
   const { sched, unavailable } = await fetchScheduleCacheTimes(flight, dateParam, origin, depSec, sightings);
   let result: any = sched;
+  // Set when this address's per-address limit kept FR24 out of the answer: the answer is then for
+  // this visitor only, neither remembered here nor kept by the network cache, so other visitors
+  // still get FR24's part. `callFailed`: FR24 was asked and did not answer (see fetchFr24Summary).
+  const fr24Outcome: { addressLimited?: boolean; callFailed?: boolean } = {};
   if (allowOfficial) {
     const schedDepMs = sched ? Date.parse(sched.departure.gate.scheduled) : NaN;
     const legStarted = !sched
@@ -554,7 +595,7 @@ async function respondFromChain(res: VercelResponse, flight: string, cacheKey: s
       || Date.parse(sched.departure.gate.estimated || sched.departure.gate.scheduled) - Date.now() <= FR24_LEG_EARLY_MS;
     // A pinned leg the boards do not hold is not answered from FR24's guess at "the" leg.
     if (legStarted && !sched?.cancelled && !(depSec && !sched)) {
-      const fr24 = await fetchFr24Summary(flight, Number.isFinite(schedDepMs) ? schedDepMs : null);
+      const fr24 = await fetchFr24Summary(flight, Number.isFinite(schedDepMs) ? schedDepMs : null, clientKey, fr24Outcome);
       result = sched ? mergeFr24IntoSchedule(sched, fr24) : fr24;
     }
   }
@@ -565,9 +606,10 @@ async function respondFromChain(res: VercelResponse, flight: string, cacheKey: s
   // landed. Only ever an upgrade (src/lib/watch-leg.js applyLegEvidence).
   const flightKey = normalizeFlightNum(flight) || flight.replace('UAL', 'UA');
   result = applyLegEvidence(result, sightings.get(flightKey), Date.now());
-  if (result && unavailable) {
+  if (result && (unavailable || fr24Outcome.addressLimited)) {
     // The boards could not be read, so this is FR24's word alone (no gate times): fine for this
     // visitor, but not worth keeping for the next one — the boards may answer a second from now.
+    // (Or the board's word alone for one address at its per-address limit, see fr24Outcome.)
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json(result);
   }
@@ -587,11 +629,30 @@ async function respondFromChain(res: VercelResponse, flight: string, cacheKey: s
       reason: 'schedule boards did not answer in time',
     });
   }
-  return res.status(404).json({
-    success: false,
-    error: 'No flight data available',
-    reason: 'schedule-cache and fr24 tiers unavailable',
-  });
+  // Count mode (the default): the answer as before this memory existed, kept nowhere and sent with no
+  // cache header. Only the answers enforce mode would have remembered (below: not after a failed
+  // call, nor one cut short for one address) are counted.
+  if (getFr24SummaryLimitMode() !== 'enforce') {
+    if (!fr24Outcome.callFailed && !fr24Outcome.addressLimited) {
+      countTally.add('remembered a not-found answer for a minute');
+    }
+    return res.status(404).json({ ...NOT_FOUND });
+  }
+  // Enforce mode: remembered for a minute like a found leg, under the same key, so a repeat of the
+  // same lookup is answered here (and by the network cache) instead of asking FR24 again. A
+  // remembered answer is sent again with a fresh 60-second network-cache life, so a visitor can see
+  // a "not found" up to about two minutes old; a flight that appears on a board or in FR24 is found
+  // after that.
+  // Only when FR24 answered that it has no such leg, or was rightly not asked (officialFallback=0,
+  // switched off, a pinned leg the boards do not hold, the daily ceiling): a call that failed says
+  // nothing about the flight, so that 404 is kept by no cache and the next request asks again.
+  if (fr24Outcome.addressLimited || fr24Outcome.callFailed) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(404).json({ ...NOT_FOUND });
+  }
+  setCache(cacheKey, NOT_FOUND);
+  res.setHeader('Cache-Control', 's-maxage=60');
+  return res.status(404).json({ ...NOT_FOUND });
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -634,6 +695,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // must never be handed an answer the paid tier produced for somebody else.
   const cacheKey = `ft:${flight}:${dateParam}:${origin}:${pinnedDep || ''}:${allowOfficial ? 1 : 0}`;
   const cached = getCached(cacheKey);
+  if (cached === NOT_FOUND) {
+    // A fresh 60-second network-cache life on an answer up to a minute old: see respondFromChain.
+    res.setHeader('Cache-Control', 's-maxage=60');
+    return res.status(404).json({ ...NOT_FOUND });
+  }
   if (cached) {
     res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
     return res.status(200).json({ ...cached, cached: true });
@@ -643,5 +709,5 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).json({ success: false, error: 'Rate limited' });
   }
 
-  return await respondFromChain(res, flight, cacheKey, dateParam, allowOfficial, origin, pinnedDep);
+  return await respondFromChain(res, flight, cacheKey, dateParam, allowOfficial, origin, pinnedDep, getClientIp(req));
 }

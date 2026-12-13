@@ -7,12 +7,11 @@
 import { publicFact } from './brief-facts.js';
 
 /**
- * The gateway catalog id (https://ai-gateway.vercel.sh/v1/models lists `anthropic/claude-haiku-5.5`).
- * The gateway's own Anthropic-SDK examples use the catalog form, so this does. BRIEF_MODEL_ID
- * overrides it without a deploy. The delay explanation (delay-explain-reply.js) sends this same
- * constant, so changing it moves both features.
+ * The Claude API id for Claude Haiku 5.5. BRIEF_MODEL_ID overrides it without a deploy and must be a
+ * Claude API model id. The delay explanation (delay-explain-reply.js) sends this same constant, so
+ * changing it moves both features.
  */
-export const BRIEF_DEFAULT_MODEL_ID = 'anthropic/claude-haiku-5.5';
+export const BRIEF_DEFAULT_MODEL_ID = 'claude-haiku-5-5';
 
 /** Haiku 5.5 thinks by default; effort is the lever. `low` suits a short, fact-bound brief. */
 export const BRIEF_MODEL_EFFORT = 'low';
@@ -29,7 +28,7 @@ export const BRIEF_MODEL_EFFORT = 'low';
  */
 export const BRIEF_MAX_TOKENS = 6000;
 
-/** Prompts up to 100K tokens, USD per million tokens (gateway catalog, Nov 2026). */
+/** USD per million tokens: Anthropic's list price for Claude Haiku 5.5, prompts up to 100K tokens. */
 export const BRIEF_PRICE_PER_MTOK = Object.freeze({
   input: 0.10,
   output: 0.50,
