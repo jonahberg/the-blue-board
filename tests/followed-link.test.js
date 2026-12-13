@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEEP_LINK_PARAMS, addressAfterFollow, followAnnouncement } from '../src/lib/followed-link.js';
+import { DEEP_LINK_PARAMS, FLIGHT_LINK_PARAMS, addressAfterFollow, followAnnouncement } from '../src/lib/followed-link.js';
 
 describe('addressAfterFollow: the history entry a followed link leaves', () => {
   it('is the path and the new tab hash', () => {
@@ -18,6 +18,20 @@ describe('addressAfterFollow: the history entry a followed link leaves', () => {
     expect(
       addressAfterFollow({ pathname: '/', search: '?utm_source=email&view=starlink&utm_campaign=oct-2026' }, '#schedule'),
     ).toBe('/?utm_source=email&utm_campaign=oct-2026#schedule');
+  });
+
+  it('leaves the deep-link parameters it is asked to keep: a tab change keeps the flight link', () => {
+    expect(FLIGHT_LINK_PARAMS).toEqual(['flight', 'q']);
+    expect(
+      addressAfterFollow(
+        { pathname: '/', search: '?tab=schedule&flight=UA123&hub=ewr&q=UA1&utm_source=x' },
+        '#live',
+        { keep: FLIGHT_LINK_PARAMS },
+      ),
+    ).toBe('/?flight=UA123&q=UA1&utm_source=x#live');
+    expect(addressAfterFollow({ pathname: '/', search: '?tab=schedule&hub=ewr' }, '#live', { keep: FLIGHT_LINK_PARAMS })).toBe(
+      '/#live',
+    );
   });
 
   it('names every parameter a cold load acts on', () => {

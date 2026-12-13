@@ -62,7 +62,7 @@ zone (`"9:00 PM ET"`), airport codes and every name that stands for them (`"ORD"
 
 | id | kind | from | statement (example) | tone floor |
 |---|---|---|---|---|
-| `otp.<HUB>` | otp | `/api/irops` `hubMetrics`, `serverOtpFromMetrics()` (the hub strip's number). **On a day every hub with a figure is at or above 80%, sent only for a hub with an FAA program in effect, and for the lowest hub when it is an outlier**: at least 8 points below the next-lowest (`BRIEF_OUTLIER_GAP_PTS`) and under 85% (`BRIEF_OUTLIER_UNDER_OTP`); then it reads "Chicago O'Hare (ORD) is at 80% on time so far today (460 departed), behind the other hubs, which are at 89% or better.", is calm, severity 15, never material, and `otp.floor` reads "The other six United hubs reporting so far today are at 89% on time or better." (the others are in `collection.skipped`: "the on-time summary covers it") | Chicago O'Hare (ORD): 91% of departures so far today left within 30 minutes of schedule (410 departed). / … 75% of departures yesterday … (360 departed); today's figures are not in yet. | <50% disrupted; <70% **today** impairs the hub (calm alone; yesterday never) |
+| `otp.<HUB>` | otp | `/api/irops` `hubMetrics`, `serverOtpFromMetrics()` (the hub strip's number). **On a day every hub with a figure is at or above 80%, sent only for a hub with an FAA program in effect, and for the lowest hub when it is an outlier**: at least 8 points below the next-lowest (`BRIEF_OUTLIER_GAP_PTS`) and under 85% (`BRIEF_OUTLIER_UNDER_OTP`); then it reads "Chicago O'Hare (ORD) is at 80% on time so far today (460 departed), behind the other hubs, which are at 89% or better.", is calm, severity 15, never material, and `otp.floor` reads "The other six United hubs reporting so far today are at 89% on time or better." (the others are in `collection.skipped`: "the on-time summary covers it") | Chicago O'Hare (ORD): 91% of departures so far today left within 30 minutes of schedule (410 departed). / … 75% of departures yesterday … (360 departed); today's figures are not in yet. | <50% **today** disrupted; <70% **today** impairs the hub (calm alone); yesterday's reading does neither |
 | `otp.min` | otp | same, only when the lowest hub is under 80% (`BRIEF_HEALTHY_HUB_OTP`): which healthy hub is lowest is not news | Of the seven United hubs reporting so far today, Los Angeles (LAX) is lowest at 75% on time. | calm |
 | `otp.floor` | otp | same, when no hub is under 70%; names the lowest hub only when it is under 80% (its `link` is that hub's board either way). "Reporting so far today" / "reporting yesterday" when every board agrees, plain "reporting" when they do not: true when Tokyo Narita and Guam have too few departures yet | All seven United hubs reporting so far today are at 85% on time or better. / … at 75% on time or better; Los Angeles is the lowest. | calm |
 | `otp.soft` | otp | same, when some are | Two of the seven United hubs reporting so far today are under 70% on time: Houston (62%) and Newark (55%). | watch when two or more are soft on today's boards, else calm |
@@ -222,8 +222,8 @@ so "what a fact allows" and "what a sentence claims" are measured with one ruler
    carries as `net.status`, built from the same inputs as the strip's chip: `networkInputs` in
    `src/lib/hub-health.js`): two or more United hubs **impaired now**, or exactly one while the
    network disruption index is 30 or more (`NETWORK_WATCH_INDEX_WITH_ONE_HUB`), or the hubs' average
-   on-time **for today** at 70% or less (yesterday's readings never count, through a hub or the
-   average; the under-50% test still reads every reading). A hub is impaired by a ground delay program for flights into it, an on-time
+   on-time **for today** at 70% or less (yesterday's readings never count, through a hub, the
+   average or the under-50% test). A hub is impaired by a ground delay program for flights into it, an on-time
    figure under 70% on **today's** board, FAA departure or arrival delays whose reported lower bound is
    45 minutes or more (`HUB_IMPAIRING_FAA_DELAY_MIN`; none, or only an average, does not count), or
    10% of today's departures confirmed canceled on a current board (`hubCancelRates`). Those facts
@@ -231,8 +231,9 @@ so "what a fact allows" and "what a sentence claims" are measured with one ruler
    its facts open the list and the template), not a tone. `otp.soft` (two or more hubs soft today) and
    `faa.active.count` (delay programs at two or more hubs) are `watch` on their own too. A possible or
    planned program, weather, shorter FAA delays, yesterday's figures, **a program away from the hubs**
-   and the index in its minor band (20–40) never set `watch` alone. `disrupted` is unchanged: a
-   ground stop or closure at a hub, a hub under 50%, the index at 40 or more, the network status at
+   and the index in its minor band (20–40) never set `watch` alone. `disrupted`: a
+   ground stop or closure at a hub, a hub under 50% **on today's board** (Dec 2026; yesterday's board is
+   past, never the present state), the index at 40 or more, the network status at
    its worst ("Disrupted"). Until Nov 22 2026 any one of a hub delay program, a hub under 70%, FAA
    delays of any length, a possible hub program later today, hub weather at warning or worse, a hub's
    cancellations at 10% or the index's minor band was a `watch`: 199 of 219 briefs over Nov 19–22

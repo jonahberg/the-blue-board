@@ -18,6 +18,7 @@ import { bmacEligible } from '@/lib/engagement.js';
 import { DEFAULT_TAB, TAB_HASHES } from '../tabs';
 import { safeLocalStorage } from './storage';
 import { canonicalizeHashParams, cleanTabHash } from '@/lib/tab-hash.js';
+import { FLIGHT_LINK_PARAMS, addressAfterFollow } from '@/lib/followed-link.js';
 import { trackTabOpen } from '@/lib/view-tracking.js';
 import type { TabId } from '../tabs';
 import type { Flight } from '../data/types';
@@ -103,6 +104,17 @@ export type UiValue = {
    * another tab may have taken those parameters out of the address by then (`addressAfterFollow`).
    */
   coldFleetLink: FleetDeepLinks;
+
+  /**
+   * The query string the page was opened on (after `initialTab` moved any parameters out of the
+   * hash), read once when the dashboard starts, and '' once the visitor's first change of tab (the
+   * tab bar, a followed link, Back) has used the link up, as it takes the link out of the address
+   * (`setTab`). The Live view reads its `?hub=` from this when it first mounts: a visitor who
+   * arrived and stayed gets the hub (filtered and centred, even if the Live view's file was slow);
+   * one who has moved on gets none, so a late Live view never filters, centres, or switches them
+   * back to Live.
+   */
+  arrivalSearch: string;
 
   /** The last hub link that arrived at the Schedule tab from another tab (`ScheduleLink`). */
   scheduleLink: ScheduleLink | null;
@@ -193,6 +205,9 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [fleetLink, setFleetLink] = useState<FleetLink | null>(null);
   // After `initialTab`, which first moves parameters trapped after the '#' into the query.
   const [coldFleetLink] = useState<FleetDeepLinks>(initialFleetLink);
+  const [arrivalSearch, setArrivalSearch] = useState(() =>
+    typeof window === 'undefined' ? '' : window.location.search,
+  );
   const [scheduleLink, setScheduleLink] = useState<ScheduleLink | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [aircraftReg, setAircraftReg] = useState<string | null>(null);
@@ -210,19 +225,38 @@ export function UiProvider({ children }: { children: ReactNode }) {
   // landing count below sees a tab the deep-link handler set in the same mount.
   const latestTab = useRef<TabId>(tab);
   const countingTabs = useRef(false);
+  // True once the dashboard has mounted, set with `countingTabs` below: a tab change before then is
+  // the deep-link handler applying the address the page opened on; after, it is the visitor's.
+  const landed = useRef(false);
 
   const setTab = useCallback(
     (id: TabId, options?: { hash?: boolean; scrollTo?: string }) => {
+      // The tab showing (or last asked for) before this call, read before it is overwritten.
+      const previousTab = latestTab.current;
       setTabState(id);
       latestTab.current = id;
+      // The visitor's first change of tab (the tab bar, a followed link, Back) uses the arrival
+      // link up (`arrivalSearch`); asking for the tab already showing does not.
+      if (landed.current && id !== previousTab) setArrivalSearch('');
       if (countingTabs.current) trackTabOpen(id);
       if (options?.scrollTo) setPendingScroll(options.scrollTo);
       // `replaceState`: the tab bar is navigation within one page and must not fill the visitor's
       // back button with eight entries. A followed link that changes the tab pushes its one entry
       // itself and calls this with `hash: false` (state/follow-link.tsx).
+      //
+      // While the dashboard lands, the address stays as the link wrote it, plus the hash: the views
+      // still read it (the Live view's `?hub=`). After that, a tab the visitor picks drops the link
+      // extras, as a followed link does, so a reload or a copied link opens the tab showing rather
+      // than the one `?tab=` named. The flight link stays (`FLIGHT_LINK_PARAMS`). Only a real change
+      // of tab does this: asking for the tab already showing (the phone tab bar's current tab, the
+      // Live view centring on a linked hub through `focusOn`) keeps the link, as before.
       if (options?.hash !== false && typeof window !== 'undefined') {
         try {
-          window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${TAB_HASHES[id]}`);
+          const address =
+            landed.current && id !== previousTab
+              ? addressAfterFollow(window.location, TAB_HASHES[id], { keep: FLIGHT_LINK_PARAMS })
+              : `${window.location.pathname}${window.location.search}${TAB_HASHES[id]}`;
+          window.history.replaceState(null, '', address);
         } catch {
           // A browser that refuses history calls (Safari past its rate limit) keeps the old
           // address; the tab still changes, and a caller (a followed link) carries on.
@@ -237,6 +271,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
   // `/?tab=schedule` counts Schedule, not the Live the first render showed.
   useEffect(() => {
     countingTabs.current = true;
+    landed.current = true;
     trackTabOpen(latestTab.current);
   }, []);
 
@@ -326,6 +361,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
       fleetLink,
       followFleetLink,
       coldFleetLink,
+      arrivalSearch,
       scheduleLink,
       followScheduleLink,
       searchOpen,
@@ -360,6 +396,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
       fleetLink,
       followFleetLink,
       coldFleetLink,
+      arrivalSearch,
       scheduleLink,
       followScheduleLink,
       searchOpen,

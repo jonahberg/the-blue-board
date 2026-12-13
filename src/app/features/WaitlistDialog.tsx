@@ -22,6 +22,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { track } from '@/lib/track.js';
 import { postWaitlist } from '../data/api';
+import { removeFromAddress } from '../state/address';
 import {
   initEngagement,
   markWaitlistShown,
@@ -64,13 +65,15 @@ export default function WaitlistDialog() {
    * that opened the dialog stays for this visit, and focus goes back to its button (the wrapper in
    * `components/ui/dialog.tsx`); after a sign-up the strip is gone and focus falls back to the
    * header's "Find a flight". `?waitlist=1` deliberately ignores the dismissal, because arriving
-   * on that link is the request.
+   * on that link is the request. Closed, it also leaves the address, so a reload or a copied link
+   * does not reopen the dialog (`removeFromAddress`); until then it stays, so a reload still opens it.
    */
   const close = useCallback(() => {
     setWaitlistOpen(false);
     markWaitlistShown();
     writeString(STORAGE_KEYS.waitlistDismissed, String(Date.now()));
     setWaitlistSource('popup');
+    removeFromAddress(['waitlist']);
   }, [setWaitlistOpen]);
 
   const submit = useCallback(async () => {

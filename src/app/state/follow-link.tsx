@@ -49,6 +49,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { ReactNode } from 'react';
 
 import { addressAfterFollow, followAnnouncement } from '@/lib/followed-link.js';
+import { removeFlightLinkFor } from './address';
 import { TAB_HASHES, resolveTabParam, tabById } from '../tabs';
 import type { TabId } from '../tabs';
 import type { DeepLinkIntent } from './deep-links';
@@ -85,6 +86,8 @@ type Latest = {
   openAircraft: UiValue['openAircraft'];
   select: UiValue['select'];
   openFr24: UiValue['openFr24'];
+  /** The flight lookup showing, if any: its flight link leaves with it (`closeOverlays`). */
+  fr24Query: UiValue['fr24Query'];
   openDelayExplain: UiValue['openDelayExplain'];
   setSearchOpen: UiValue['setSearchOpen'];
   followFleetLink: UiValue['followFleetLink'];
@@ -94,7 +97,7 @@ type Latest = {
 };
 
 export function FollowProvider({ children }: { children: ReactNode }) {
-  const { tab, setTab, openAircraft, select, openFr24, openDelayExplain, setSearchOpen, followFleetLink, followScheduleLink, announce } =
+  const { tab, setTab, openAircraft, select, openFr24, fr24Query, openDelayExplain, setSearchOpen, followFleetLink, followScheduleLink, announce } =
     useUi();
   const { setCurrent } = useSchedule();
   const now: Latest = {
@@ -103,6 +106,7 @@ export function FollowProvider({ children }: { children: ReactNode }) {
     openAircraft,
     select,
     openFr24,
+    fr24Query,
     openDelayExplain,
     setSearchOpen,
     followFleetLink,
@@ -253,6 +257,9 @@ function replaceWithTab(to: TabId) {
  */
 function closeOverlays(stores: Latest, { keepAircraft }: { keepAircraft: boolean }) {
   stores.select(null);
+  // The lookup's flight link (`?flight=` / `?q=` naming its flight) leaves with it, as when the
+  // visitor closes the lookup itself; a link that stays on the tab showing rewrites no address.
+  if (stores.fr24Query) removeFlightLinkFor(stores.fr24Query);
   stores.openFr24(null);
   stores.openDelayExplain(null);
   stores.setSearchOpen(false);

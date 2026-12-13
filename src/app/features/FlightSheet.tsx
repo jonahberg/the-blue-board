@@ -68,12 +68,19 @@ import { DashLink } from './DashLink';
 import { HubLink, TailLink, TypeLink } from './EntityLinks';
 import { SpecialLiveryBadge } from './SpecialLiveryBadge';
 
-/** Write or clear `?flight=` without adding a history entry. */
+/**
+ * Write or clear `?flight=` without adding a history entry. Clearing also takes out `?q=`, the
+ * flight link's older name (`useDeepLinks` opens the sheet from either), so a reload after the
+ * sheet is closed does not open it again.
+ */
 function setFlightParam(ident: string | null) {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
   if (ident) url.searchParams.set('flight', ident);
-  else url.searchParams.delete('flight');
+  else {
+    url.searchParams.delete('flight');
+    url.searchParams.delete('q');
+  }
   window.history.replaceState(null, '', url);
 }
 

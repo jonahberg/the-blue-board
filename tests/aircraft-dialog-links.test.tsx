@@ -147,3 +147,57 @@ describe('AircraftDetailDialog, a mainline tail', () => {
     expect(screen.queryByRole('link', { name: 'N37502' })).toBeNull();
   });
 });
+
+describe('AircraftDetailDialog address: ?aircraft= leaves when the dialog closes (Dec 2026)', () => {
+  afterEach(() => {
+    ui.aircraftReg = 'N37502';
+    window.history.replaceState(null, '', '/');
+  });
+
+  const address = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
+
+  async function renderAt(url: string) {
+    window.history.replaceState(null, '', url);
+    let view: ReturnType<typeof render> | null = null;
+    await act(async () => {
+      view = render(
+        <TooltipProvider>
+          <AircraftDetailDialog />
+        </TooltipProvider>,
+      );
+    });
+    return {
+      close: async () => {
+        ui.aircraftReg = null;
+        await act(async () => {
+          view!.rerender(
+            <TooltipProvider>
+              <AircraftDetailDialog />
+            </TooltipProvider>,
+          );
+        });
+      },
+    };
+  }
+
+  it('a shared ?aircraft= link stays while the dialog shows, then leaves when it closes, keeping the rest', async () => {
+    const { close } = await renderAt('/?aircraft=N37502&utm_source=post#fleet');
+    expect(address()).toBe('/?aircraft=N37502&utm_source=post#fleet');
+    await close();
+    expect(address()).toBe('/?utm_source=post#fleet');
+  });
+
+  it('the one Share wrote leaves too', async () => {
+    const { close } = await renderAt('/#live');
+    // Share makes the address match what it copied (AircraftDetailDialog.tsx).
+    window.history.replaceState(null, '', '/?aircraft=N37502#live');
+    await close();
+    expect(address()).toBe('/#live');
+  });
+
+  it('a dialog that was never open leaves the address alone', async () => {
+    ui.aircraftReg = null;
+    await renderAt('/?aircraft=N37502');
+    expect(address()).toBe('/?aircraft=N37502');
+  });
+});

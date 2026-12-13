@@ -6,7 +6,7 @@
  * an answer `previousLeg`; the dialog must say it is the last completed leg, with its date.
  */
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const lookup = vi.hoisted(() => ({ response: null as unknown }));
@@ -128,5 +128,54 @@ describe('Fr24LookupDialog links the names it prints (links part 2)', () => {
     expect(screen.queryByRole('link', { name: 'A21N' })).toBeNull();
     // The tail is still a link: the aircraft dialog says what it knows of any tail.
     expect(screen.getByRole('link', { name: 'N24542' })).toBeTruthy();
+  });
+});
+
+describe('Fr24LookupDialog address: the flight link leaves when the visitor closes the lookup (Dec 2026)', () => {
+  // `/?flight=` (a flight alert, the search box) naming a flight not in the live feed opens this
+  // lookup (state/deep-links.ts). Once the visitor closes it, a reload must not reopen it; until
+  // then, and when the lookup closes itself on a failure, the link stays so a reload tries again.
+  const address = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('stays while the lookup shows, then leaves when the visitor closes it, keeping the rest', async () => {
+    lookup.response = response(false);
+    window.history.replaceState(null, '', '/?flight=ua2278&utm_source=alert#schedule');
+    render(<Fr24LookupDialog />);
+    expect(await screen.findByText('Arr Actual')).toBeTruthy();
+    expect(address()).toBe('/?flight=ua2278&utm_source=alert#schedule');
+    fireEvent.click(screen.getByRole('button', { name: /close/i }));
+    expect(address()).toBe('/?utm_source=alert#schedule');
+  });
+
+  it('?q= is the same link under its older name', async () => {
+    lookup.response = response(false);
+    window.history.replaceState(null, '', '/?q=2278');
+    render(<Fr24LookupDialog />);
+    expect(await screen.findByText('Arr Actual')).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(address()).toBe('/');
+  });
+
+  it('leaves a flight link that names another flight alone', async () => {
+    lookup.response = response(false);
+    window.history.replaceState(null, '', '/?flight=UA1');
+    render(<Fr24LookupDialog />);
+    expect(await screen.findByText('Arr Actual')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /close/i }));
+    expect(address()).toBe('/?flight=UA1');
+  });
+
+  it('stays when the lookup fails and closes itself, so a reload tries again', async () => {
+    lookup.response = { success: false, error: 'upstream unavailable' };
+    window.history.replaceState(null, '', '/?flight=UA2278');
+    render(<Fr24LookupDialog />);
+    // The lookup's own failure path: it closes and says what happened (a Dismiss note; the mocked
+    // store keeps the dialog up, which hides the note from the accessibility tree here).
+    expect(await screen.findByRole('button', { name: 'Dismiss', hidden: true })).toBeTruthy();
+    expect(address()).toBe('/?flight=UA2278');
   });
 });
