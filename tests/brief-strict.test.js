@@ -1,8 +1,8 @@
 // The brief's stricter second check (src/lib/brief-strict.js). Today's verifier (brief-verify.js) tests
 // every number, time and name in a sentence against everything the sentence's facts allow together, so
 // a sentence can carry one airport's figures under another's name. This pass reads a sentence airport
-// by airport and reports, for a brief today's verifier already passed, which sentences it would also
-// drop and why. It changes nothing on its own: the cron records what it says (api/cron/brief.ts).
+// by airport and reports, for a brief today's verifier already passed, which sentences it flags and
+// why. It changes nothing: the cron only records what it says (api/cron/brief.ts).
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -11,7 +11,7 @@ import { buildBriefFacts } from '../src/lib/brief-facts.js';
 import { radioFactsFromStatus } from '../src/lib/brief-radio.js';
 import { airportSegments, strictCheckBrief, strictSentenceReasons } from '../src/lib/brief-strict.js';
 import { buildTemplateBrief } from '../src/lib/brief-template.js';
-import { briefFromSavedResponse, verifyBrief } from '../src/lib/brief-verify.js';
+import { briefFromSavedResponse, checkSentence, verifyBrief } from '../src/lib/brief-verify.js';
 import { scenario } from './fixtures/watch-breadth-scenarios.js';
 
 const FIXTURES = new URL('./fixtures/brief/', import.meta.url);
@@ -376,6 +376,42 @@ describe('strictCheckBrief', () => {
     expect(strictCheckBrief({ headline: '', items: [], traveler_note: null }, [])).toEqual({ wouldDrop: 0, reasons: [] });
     expect(strictCheckBrief({ headline: 'Newark.', items: [{ text: 'Newark is at 58%.', fact_ids: ['nope'] }], traveler_note: null }, STOP)).toEqual({ wouldDrop: 0, reasons: [] });
   });
+});
+
+// KNOWN WRONG FLAGS. True sentences the rules flag today, in the shapes an independent review found
+// (Dec 12 2026: 11 of its 66 true sentences). Each test pins what the rule does TODAY, so a change is
+// seen; each is a known wrong flag to fix before any mode that acts on the record exists. The record
+// changes nothing published. Invented sentences, not stored briefs.
+describe('known wrong flags: true sentences the rules flag today (fix before anything acts on them)', () => {
+  const NIGHT = factsOf(scenario({ nowIso: '2026-11-11T07:30:00Z', otp: { EWR: 45 } }));
+  const NIGHT_INDEX = indexOf(NIGHT);
+  const KNOWN_WRONG = [
+    // program_state: an end said for later in words LATER_WORDS does not hold, or after "then"/"unless".
+    ['The ground stop for flights into Newark is scheduled to be lifted at 8:30 PM ET.', ['faa.active.EWR.gs'], STOP_INDEX, 'program_state'],
+    ['The ground stop at Newark is set to be lifted at 8:30 PM ET.', ['faa.active.EWR.gs'], STOP_INDEX, 'program_state'],
+    ['The ground stop at Newark is due to be lifted at 8:30 PM ET.', ['faa.active.EWR.gs'], STOP_INDEX, 'program_state'],
+    ['The ground stop at Newark is planned to be lifted at 8:30 PM ET.', ['faa.active.EWR.gs'], STOP_INDEX, 'program_state'],
+    ['A ground stop holds flights into Newark, to be lifted at 8:30 PM ET.', ['faa.active.EWR.gs'], STOP_INDEX, 'program_state'],
+    ['Flights into Newark are held until 8:30 PM ET, and then the ground stop is cleared.', ['faa.active.EWR.gs'], STOP_INDEX, 'program_state'],
+    ['Flights into Newark stay held unless the ground stop is lifted early.', ['faa.active.EWR.gs'], STOP_INDEX, 'program_state'],
+    // yesterday_as_now: yesterday's figure said as yesterday's, with a present verb about that figure.
+    ["Newark's 45% on time yesterday is the lowest of the hubs.", ['otp.EWR'], NIGHT_INDEX, 'yesterday_as_now'],
+    ["Newark trails the others on yesterday's figures, at 45% on time.", ['otp.EWR'], NIGHT_INDEX, 'yesterday_as_now'],
+    ["Newark is at 45% on time for yesterday; today's figures are not in yet.", ['otp.EWR'], NIGHT_INDEX, 'yesterday_as_now'],
+    // figure_wrong_airport: a count across the hubs beside Denver that equals Newark's own count.
+    ['Denver is at 91% on time so far today; across the hubs 11 departures are confirmed canceled, all at Newark.', ['otp.DEN', 'cxl.confirmed', 'cxl.EWR'], STOP_INDEX, 'figure_wrong_airport'],
+  ];
+
+  it('11 sentences, each true and published by today’s check', () => {
+    expect(KNOWN_WRONG).toHaveLength(11);
+    for (const [text, ids, index] of KNOWN_WRONG) expect(checkSentence(text, ids, index), text).toEqual([]);
+  });
+
+  for (const [text, ids, index, code] of KNOWN_WRONG) {
+    it(`KNOWN WRONG FLAG (${code}), pinned as it is today: ${text}`, () => {
+      expect(strictSentenceReasons(text, ids, index)).toEqual([code]);
+    });
+  }
 });
 
 // The regression gate: every saved real model answer (tests/fixtures/brief-samples, each named for its
