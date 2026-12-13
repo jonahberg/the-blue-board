@@ -10,7 +10,9 @@ import {
   ALIVE_MEMO_MS,
   ARCHIVE_ALIVE_DAYS,
   ARCHIVE_WITNESS_FLIGHTS,
+  ERROR_LOG_EVERY_MS,
   FLIGHT_KNOWN_MEMO_MAX,
+  createLogLimiter,
   FLIGHT_KNOWN_TIMEOUT_MS,
   KNOWN_MEMO_MS,
   NOT_ALIVE_MEMO_MS,
@@ -344,5 +346,29 @@ describe('createFlightKnownCheck', () => {
       await erroring.check('UA9001');
       expect(quiet).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('createLogLimiter (one line per read per minute while the database fails)', () => {
+  it('writes the first line, drops the rest for ERROR_LOG_EVERY_MS, then writes one saying how many it dropped', () => {
+    expect(ERROR_LOG_EVERY_MS).toBe(60_000);
+    let clock = NOW;
+    const lines = [];
+    const limiter = createLogLimiter({ now: () => clock, log: (line) => lines.push(line) });
+    limiter.write('first');
+    for (let i = 0; i < 4; i++) {
+      clock += 10_000;
+      limiter.write(`dropped ${i}`);
+    }
+    expect(lines).toEqual(['first']);
+    clock = NOW + ERROR_LOG_EVERY_MS;
+    limiter.write('again');
+    expect(lines).toEqual(['first', 'again (4 more like it not logged)']);
+    clock += ERROR_LOG_EVERY_MS;
+    limiter.write('later');
+    expect(lines).toEqual(['first', 'again (4 more like it not logged)', 'later']);
+    limiter.reset();
+    limiter.write('after reset');
+    expect(lines.at(-1)).toBe('after reset');
   });
 });

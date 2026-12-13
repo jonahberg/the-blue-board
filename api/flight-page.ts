@@ -45,6 +45,7 @@ import {
   archiveAliveSince,
   archiveWindowStart,
   createFlightKnownCheck,
+  createLogLimiter,
 } from '../src/lib/flight-known.js';
 import { renderFlightShell, renderMissingFlightShell } from '../src/lib/flight-page-seo.js';
 import { SITE_URL } from '../src/lib/site.js';
@@ -67,7 +68,11 @@ let shellFetchFailedAt = 0;
 // Each read runs once, with no retry: by default the database client waits a second and retries a
 // read that hit a network error, a 503 or a 520, which only ran into the 800 ms limit, so a failing
 // database added 800 ms to every uncached flight page. Failing at once costs a page nothing and
-// logs the real cause.
+// logs the real cause. Each read's error line is written at most once a minute per instance.
+const errorLog = {
+  number: createLogLimiter({ log: (line) => console.error(line) }),
+  recent: createLogLimiter({ log: (line) => console.error(line) }),
+};
 
 /**
  * The page's own first read (api/flight.ts readHistory), narrowed to one row of one column: our
@@ -86,7 +91,7 @@ async function readArchiveRow(ident: string, nowMs: number) {
       .retry(false),
     FLIGHT_KNOWN_TIMEOUT_MS,
   );
-  if (answer?.error) console.error(`flight-page: archive check failed for ${ident} (${answer.error.message}); served indexable`);
+  if (answer?.error) errorLog.number.write(`flight-page: archive check failed for ${ident} (${answer.error.message}); served indexable`);
   return answer;
 }
 
@@ -108,7 +113,7 @@ async function readArchiveAlive(nowMs: number) {
       .retry(false),
     FLIGHT_KNOWN_TIMEOUT_MS,
   );
-  if (answer?.error) console.error(`flight-page: archive-alive check failed (${answer.error.message}); served indexable`);
+  if (answer?.error) errorLog.recent.write(`flight-page: archive-alive check failed (${answer.error.message}); served indexable`);
   return answer;
 }
 
@@ -123,6 +128,7 @@ export function __resetFlightPageForTests(): void {
   shellCache = null;
   shellFetchFailedAt = 0;
   flightKnown.reset();
+  for (const limiter of Object.values(errorLog)) limiter.reset();
 }
 
 function readShellFromBundle(): string | null {

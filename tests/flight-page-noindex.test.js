@@ -519,6 +519,30 @@ describe('noindex also needs the archive to be alive', () => {
   });
 });
 
+describe('error lines while the database fails', () => {
+  it('the first line per read, then at most one per read per minute with a count of the dropped ones; none names the visitor', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.errors.flight_history = { code: 'XX000', message: 'internal error' };
+    const visit = (ident, at) => {
+      vi.setSystemTime(at);
+      const res = createRes();
+      return handler({ method: 'GET', headers: { 'x-real-ip': '203.0.113.77', 'x-forwarded-for': '203.0.113.77' }, query: { ident, utm_source: 'visitor-tracking-tag' } }, res).then(() => res);
+    };
+    for (let i = 0; i < 5; i++) expect((await visit(`UA${9001 + i}`, NOW_MS + i * 10_000)).statusCode).toBe(200);
+    const lines = () => errors.mock.calls.map((args) => args.join(' '));
+    expect(lines()).toHaveLength(2); // one per read: the number's and the archive-alive one
+    expect(lines().filter((l) => /archive check failed for UA9001 /.test(l))).toHaveLength(1);
+    expect(lines().filter((l) => /archive-alive check failed/.test(l))).toHaveLength(1);
+    await visit('UA9100', NOW_MS + 60_000);
+    expect(lines()).toHaveLength(4);
+    expect(lines().slice(2).every((l) => /\(4 more like it not logged\)$/.test(l))).toBe(true);
+    for (const line of lines()) {
+      expect(line).toMatch(/internal error/);
+      expect(line).not.toMatch(/203\.0\.113\.77|visitor-tracking-tag|utm_source/);
+    }
+  });
+});
+
 describe('what does not change', () => {
   it('non-canonical spellings still 308 to the canonical address, reading nothing', async () => {
     for (const ident of ['ua929', 'UAL929', 'UA 929', 'UA0929']) {

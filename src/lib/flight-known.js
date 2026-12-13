@@ -67,6 +67,8 @@ export const NOT_ALIVE_MEMO_MS = 60_000;
 export const STALE_LOG_EVERY_MS = 10 * 60_000;
 export const STALE_ARCHIVE_MESSAGE =
   'flight-page: the flight archive looks stale (no recent row for any of its long-running daily flights); flight pages are being served indexable';
+/** While the database fails, each read's error line is written at most this often per instance. */
+export const ERROR_LOG_EVERY_MS = 60_000;
 
 /**
  * The first service day the page's own archive read covers (api/flight.ts readHistory).
@@ -86,6 +88,35 @@ export function archiveWindowStart(nowMs) {
  */
 export function archiveAliveSince(nowMs) {
   return addDays(new Date(nowMs).toISOString().slice(0, 10), -ARCHIVE_ALIVE_DAYS);
+}
+
+/**
+ * A log that writes the first line, then at most one line per `everyMs`; the next line it writes
+ * says how many it dropped in between. One per read, so a failing database logs a line a minute
+ * per read instead of one per request.
+ *
+ * @param {{ log: (line: string) => void, everyMs?: number, now?: () => number }} options
+ * @returns {{ write: (line: string) => void, reset: () => void }}
+ */
+export function createLogLimiter({ log, everyMs = ERROR_LOG_EVERY_MS, now = () => Date.now() }) {
+  let writtenAt = -Infinity;
+  let dropped = 0;
+  return {
+    write(line) {
+      const t = now();
+      if (t - writtenAt < everyMs) {
+        dropped += 1;
+        return;
+      }
+      writtenAt = t;
+      log(dropped ? `${line} (${dropped} more like it not logged)` : line);
+      dropped = 0;
+    },
+    reset() {
+      writtenAt = -Infinity;
+      dropped = 0;
+    },
+  };
 }
 
 /**
