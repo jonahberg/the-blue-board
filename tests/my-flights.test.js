@@ -192,63 +192,37 @@ describe('resolveMyFlightRoute', () => {
     expect(resolveMyFlightRoute('', { origin: { iata: 'DEN' } }).needsBackfill).toBe(false);
   });
 
-  // A route saved from a live row with no airport ("DEN→?", the aircraft dialog's watch button)
-  // kept its "?" as if it were a code, so the card read "DEN → ?" for good.
-  describe('a "?" or empty end is unknown, and the flight\'s own data fills it', () => {
+  // A "?" end (a live row with no airport: the aircraft dialog saves "DEN→?") is not filled from an
+  // answer: one flight number flies several legs a day (UA1872 MCO→IAH→MSP), and the answer may be
+  // another leg or a diversion. A card keeps its saved route, and writes back only that same route,
+  // exactly as the live site does.
+  describe('a saved route is kept as the live site keeps it', () => {
     const denBos = { origin: { iata: 'DEN' }, destination: { iata: 'BOS' } };
+    const mcoIah = { origin: { iata: 'MCO' }, destination: { iata: 'IAH' } };
+    const iahMsp = { origin: { iata: 'IAH' }, destination: { iata: 'MSP' } };
+    const diverted = { origin: { iata: 'DEN' }, destination: { iata: 'MKE' }, diverted: true };
 
-    it('"DEN→?" takes the destination from the payload and asks for a backfill', () => {
-      expect(resolveMyFlightRoute('DEN→?', denBos)).toEqual({
-        origCode: 'DEN',
-        destCode: 'BOS',
-        route: 'DEN→BOS',
-        needsBackfill: true,
-      });
+    it('a "DEN→?" card stays "DEN→?", whatever the answer', () => {
+      for (const td of [denBos, mcoIah, diverted]) {
+        expect(resolveMyFlightRoute('DEN→?', td)).toEqual({ origCode: 'DEN', destCode: '?', route: 'DEN→?', needsBackfill: true });
+      }
     });
 
-    it('"?→BOS" takes the origin from the payload', () => {
-      expect(resolveMyFlightRoute('?→BOS', denBos)).toMatchObject({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
+    it('"?→?" stays "?→?", from an answer that is diverted or not', () => {
+      for (const td of [denBos, diverted]) {
+        expect(resolveMyFlightRoute('?→?', td)).toEqual({ origCode: '?', destCode: '?', route: '?→?', needsBackfill: true });
+      }
     });
 
-    it('"?→?" fills both ends', () => {
-      expect(resolveMyFlightRoute('?→?', denBos)).toMatchObject({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
+    it('"IAH→?" stays "IAH→?" whichever leg answers, so the explanation can tell another leg\'s times apart', () => {
+      for (const td of [mcoIah, iahMsp, { destination: { iata: 'IAH' } }]) {
+        expect(resolveMyFlightRoute('IAH→?', td)).toEqual({ origCode: 'IAH', destCode: '?', route: 'IAH→?', needsBackfill: true });
+      }
     });
 
-    it('an empty end ("DEN→") is filled the same way', () => {
-      expect(resolveMyFlightRoute('DEN→', denBos)).toMatchObject({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
-    });
-
-    it('an end not filled comes back exactly as before: "?" for a saved "?", empty for nothing saved', () => {
-      expect(resolveMyFlightRoute('DEN→?', null)).toEqual({ origCode: 'DEN', destCode: '?', route: 'DEN→?', needsBackfill: false });
-      expect(resolveMyFlightRoute('?→?', null)).toEqual({ origCode: '?', destCode: '?', route: '?→?', needsBackfill: false });
-      expect(resolveMyFlightRoute('', null)).toEqual({ origCode: '', destCode: '', route: '', needsBackfill: false });
-    });
-
-    it('is never completed from another leg of the number: the payload must agree on the known end', () => {
-      // UA1872 flies MCO→IAH→MSP. A saved "IAH→?" must not become IAH→IAH from the first leg.
-      const mcoIah = { origin: { iata: 'MCO' }, destination: { iata: 'IAH' } };
-      expect(resolveMyFlightRoute('IAH→?', mcoIah)).toEqual({ origCode: 'IAH', destCode: '?', route: 'IAH→?', needsBackfill: false });
-      expect(resolveMyFlightRoute('?→MSP', mcoIah)).toEqual({ origCode: '?', destCode: 'MSP', route: '?→MSP', needsBackfill: false });
-    });
-
-    it('a diverted payload fills the origin but never the destination (it names where the aircraft went)', () => {
-      const diverted = { origin: { iata: 'DEN' }, destination: { iata: 'COS' }, diverted: true };
-      expect(resolveMyFlightRoute('DEN→?', diverted)).toEqual({ origCode: 'DEN', destCode: '?', route: 'DEN→?', needsBackfill: false });
-      expect(resolveMyFlightRoute('?→BOS', diverted)).toMatchObject({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
-    });
-
-    it('a watch saved by number takes both ends from its first answer, a diverted one too, as the live site does', () => {
-      const diverted = { origin: { iata: 'DEN' }, destination: { iata: 'MKE' }, diverted: true };
+    it('a watch saved by number stores its first answer\'s route, a diverted one too', () => {
+      expect(resolveMyFlightRoute('', mcoIah)).toEqual({ origCode: 'MCO', destCode: 'IAH', route: 'MCO→IAH', needsBackfill: true });
       expect(resolveMyFlightRoute('', diverted)).toEqual({ origCode: 'DEN', destCode: 'MKE', route: 'DEN→MKE', needsBackfill: true });
-    });
-
-    it('"?→?" is filled only from an answer that is not diverted; a diverted one leaves it as it was', () => {
-      expect(resolveMyFlightRoute('?→?', { origin: { iata: 'DEN' }, destination: { iata: 'MKE' }, diverted: true })).toEqual({ origCode: '?', destCode: '?', route: '?→?', needsBackfill: false });
-      expect(resolveMyFlightRoute('?→?', denBos)).toEqual({ origCode: 'DEN', destCode: 'BOS', route: 'DEN→BOS', needsBackfill: true });
-    });
-
-    it('a complete saved route is left exactly as it was', () => {
-      expect(resolveMyFlightRoute('ORD→DEN', denBos)).toEqual({ origCode: 'ORD', destCode: 'DEN', route: 'ORD→DEN', needsBackfill: false });
     });
   });
 });

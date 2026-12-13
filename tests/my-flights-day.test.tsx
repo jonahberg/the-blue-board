@@ -401,10 +401,9 @@ describe('a day of UA1872 (MCO→IAH, then IAH→MSP) on My Flights', () => {
     asLive(NAMES.link, run, () => 'IAH→MSP'));
 
   scenario(NAMES.unknownEnd, () => runDay({ flight: 'UA1872', route: 'IAH→?', status: 'airborne', ts }), (run) => {
-    // Live kept "IAH → ?" all day. Leg 1 (MCO→IAH) never fills it; leg 2's first answer does.
-    asLive(NAMES.unknownEnd, run, (e) => (e.data === 'leg2' ? 'IAH→MSP' : 'IAH→?'));
-    // The "?" is filled from the leg it agrees with (IAH→MSP); leg 1 (MCO→IAH) never fills it.
-    expect(run.stored).toEqual([expect.objectContaining({ route: 'IAH→MSP' })]);
+    // "IAH → ?" all day, as on the live site, and the stored route is left as it was saved.
+    asLive(NAMES.unknownEnd, run, () => 'IAH→?');
+    expect(run.stored).toEqual([expect.objectContaining({ route: 'IAH→?' })]);
   });
 
   scenario(NAMES.outage, () => {
