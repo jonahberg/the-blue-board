@@ -40,8 +40,9 @@ import type { TabId } from '../src/app/tabs';
 import ScheduleView from '../src/app/views/ScheduleView';
 import { defaultSchedDayOffset } from '../src/lib/hubTz.js';
 
+const watchSpy = vi.hoisted(() => ({ toggle: vi.fn() }));
 vi.mock('../src/app/state/watch', () => ({
-  useWatch: () => ({ watched: [], isWatched: () => false, toggle: () => {}, add: () => true }),
+  useWatch: () => ({ watched: [], isWatched: () => false, toggle: watchSpy.toggle, add: () => true }),
 }));
 vi.mock('../src/app/state/watch-alerts', () => ({ useWatchAlerts: () => ({ observe: () => {} }) }));
 vi.mock('../src/app/state/feed', async (importOriginal) => ({
@@ -531,5 +532,15 @@ describe('what the arrival reset leaves alone', () => {
       wifi: 'All WiFi',
     });
     expect(seen.ui!.scheduleLink).toBeNull();
+  });
+});
+// Dec 12 2026 guard: watches follow their flight number. Adding one passes exactly what the live
+// site passes (no leg, no departure pin, no extra field), so the request it makes is the live one.
+describe('a board row\'s Watch adds the flight as the live site does', () => {
+  it('passes the flight, the row\'s route and its status, and nothing else', async () => {
+    mountAt('/?tab=schedule&hub=DEN', '/#stats');
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Watch UA211' }));
+    expect(watchSpy.toggle.mock.calls).toEqual([['UA211', 'DEN→LAX', expect.any(String)]]);
   });
 });

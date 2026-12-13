@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_WATCHED, readWatched, writeWatched, isSignificantStatusChange, flightTimesCacheTtl, flightTimesErrorText, applyWatchChanges, watchedFlightLanded } from '../src/lib/watch-utils.js';
+import { MAX_WATCHED, readWatched, writeWatched, isSignificantStatusChange, flightTimesCacheTtl, flightTimesNotFoundWaitMs, flightTimesErrorText, applyWatchChanges, watchedFlightLanded } from '../src/lib/watch-utils.js';
 import { classifySchedStatus } from '../src/lib/schedule-status.js';
 
 function fakeStorage(initial = {}) {
@@ -212,6 +212,22 @@ describe('flightTimesCacheTtl', () => {
     expect(Math.abs(a - b)).toBeLessThan(20000);
     expect(flightTimesCacheTtl({ success: false }, '', NOW)).toBe(30000);
     expect(flightTimesCacheTtl({ success: false }, null, NOW)).toBe(30000);
+  });
+});
+
+// Dec 12 2026: a number the server answers "not found" for (no board lists it, nothing tracks it)
+// went back to the server on every 15 s refresh for as long as a tab was open.
+describe('flightTimesNotFoundWaitMs (the wait after a "not found")', () => {
+  const jitter = (s) => s.split('').reduce((n, c) => n + c.charCodeAt(0), 0) % 20000;
+
+  it('the first one is asked again on the next refresh, as before', () => {
+    expect(flightTimesNotFoundWaitMs(1, 'UA373')).toBe(0);
+    expect(flightTimesNotFoundWaitMs(0, 'UA373')).toBe(0);
+  });
+
+  it('then a minute, doubling to five minutes', () => {
+    const steps = [2, 3, 4, 5, 9].map((n) => (flightTimesNotFoundWaitMs(n, 'UA373') - jitter('UA373')) / 60000);
+    expect(steps).toEqual([1, 2, 4, 5, 5]);
   });
 });
 

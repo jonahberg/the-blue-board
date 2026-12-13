@@ -181,6 +181,29 @@ export function iropsCoverageNote(hubMetrics, nowSec) {
   return `${current.length} of ${total} hub boards current · ${named}${more}`;
 }
 
+/** "A", "A and B", "A, B and C". */
+function joinCodes(codes) {
+  return codes.length <= 2 ? codes.join(' and ') : `${codes.slice(0, -1).join(', ')} and ${codes[codes.length - 1]}`;
+}
+
+/**
+ * The IROPS card's line for the hubs the index leaves out (Dec 2026): "DEN and LAX on yesterday's
+ * board, left out of the index", or null when it counts every hub with rows. A hub with rows that
+ * `indexHubs` does not list is only ever one still on its previous day's board (/api/irops
+ * iropsHubsLeftOut). Its own line, outside the card's live region: it changes with the hubs' clocks
+ * through the day, not with the operation. Null for an answer from before Dec 2026 (no list).
+ * @param {Record<string, any>|null|undefined} hubMetrics  /api/irops `hubMetrics`.
+ * @param {string[]|null|undefined} indexHubs  /api/irops `indexHubs`.
+ * @returns {string|null}
+ */
+export function iropsLeftOutNote(hubMetrics, indexHubs) {
+  if (!Array.isArray(indexHubs)) return null;
+  const leftOut = Object.entries(hubMetrics || {})
+    .filter(([hub, m]) => Number(m?.total) > 0 && !indexHubs.includes(hub))
+    .map(([hub]) => hub);
+  return leftOut.length ? `${joinCodes(leftOut)} on yesterday's board, left out of the index` : null;
+}
+
 /**
  * Whether an /api/irops `hubMetrics` discloses board coverage: some entry carries `coverageGapSec`
  * (null counts — the field is there). Payloads from before Nov 2026 do not.

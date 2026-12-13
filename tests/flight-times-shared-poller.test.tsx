@@ -25,7 +25,7 @@ import {
   useFlightTimes,
 } from '../src/app/views/myflight/useFlightTimes';
 import type { FlightTimesMap } from '../src/app/views/myflight/useFlightTimes';
-import { flightTimesCacheTtl } from '../src/lib/watch-utils.js';
+import { flightTimesCacheTtl, flightTimesNotFoundWaitMs } from '../src/lib/watch-utils.js';
 
 const NOW = Date.parse('2026-12-02T18:00:00Z');
 const SWEEP_MS = 15000;
@@ -288,3 +288,83 @@ describe('useFlightTimes: one poller shared by every mounted instance', () => {
     expect(afterUnmount).toBe(1);
   });
 });
+
+// Dec 12 2026: a "not found" writes no cache entry, and the sweep asks whenever there is none, so a
+// number the server does not know went back to it every 15 s for as long as a tab was open. Only a
+// definite "not found" waits; a failed load (an error, a 503, no answer) is asked again exactly as
+// before, on the next sweep.
+describe('useFlightTimes: a "not found" waits; a failed load does not', () => {
+  const notFound = () => new ApiError(404, '/api/flight-times → HTTP 404');
+  const sweeps = async (n: number) => {
+    await act(async () => {
+      vi.advanceTimersByTime(n * SWEEP_MS);
+      await flush();
+    });
+  };
+  /** The sweeps until the next request opens, after a miss. */
+  async function sweepsToNextAsk(limit = 40) {
+    const before = callsFor(X);
+    for (let i = 1; i <= limit; i += 1) {
+      await sweeps(1);
+      if (callsFor(X) > before) return i;
+    }
+    return -1;
+  }
+
+  it('7. the first "not found" is asked again on the next sweep, then a minute, then longer; an answer ends it', async () => {
+    const a = seen();
+    await mount([X], a);
+    await fail(X, notFound());
+    expect(await sweepsToNextAsk()).toBe(1);
+    await fail(X, notFound());
+    // Two misses within a sweep of each other: the card's STATUS UNAVAILABLE comes as quickly as before.
+    expect(a.times[X]).toEqual({ data: null, failures: 2 });
+    const minuteSweeps = Math.ceil(flightTimesNotFoundWaitMs(2, X) / SWEEP_MS);
+    expect(await sweepsToNextAsk()).toBe(minuteSweeps);
+    await fail(X, notFound());
+    expect(await sweepsToNextAsk()).toBe(Math.ceil(flightTimesNotFoundWaitMs(3, X) / SWEEP_MS));
+    const v1 = answer(X, 'B12');
+    await settle(X, v1);
+    expect(a.times[X]).toEqual({ data: v1, failures: 0 });
+  });
+
+  it('8. a failed load is asked again on the next sweep, every time, with or without an older answer', async () => {
+    const a = seen();
+    await mount([X], a);
+    for (const error of [new ApiError(503, '/api/flight-times → HTTP 503'), new Error('network down'), new ApiError(500, 'x')]) {
+      await fail(X, error);
+      expect(await sweepsToNextAsk()).toBe(1);
+    }
+    const v1 = answer(X, 'B12');
+    await settle(X, v1);
+    // Past its TTL, a refresh that fails is asked again on the next sweep too.
+    await sweeps(Math.ceil(flightTimesCacheTtl(v1, X, Date.now()) / SWEEP_MS));
+    expect(callsFor(X)).toBe(5);
+    await fail(X, new ApiError(503, '/api/flight-times → HTTP 503'));
+    expect(await sweepsToNextAsk()).toBe(1);
+    await settle(X, answer(X, 'C3'));
+  });
+
+  it('9. removing a card clears its wait: added again, it asks at once and starts with no misses', async () => {
+    const a = seen();
+    const view = await mount([X], a);
+    await fail(X, notFound());
+    await sweeps(1);
+    await fail(X, notFound());
+    expect(a.times[X].failures).toBe(2);
+    // Removed while waiting a minute…
+    await act(async () => {
+      view.rerender(<Probe flights={[]} into={a} />);
+      await flush();
+    });
+    // …and added again: asked at once, and no longer counted as failing.
+    await act(async () => {
+      view.rerender(<Probe flights={[X]} into={a} />);
+      await flush();
+    });
+    expect(callsFor(X)).toBe(3);
+    expect(a.times[X]).toEqual({ data: null, failures: 0 });
+    await settle(X, answer(X, 'B12'));
+  });
+});
+
