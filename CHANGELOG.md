@@ -4,6 +4,17 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.28] - 2026-12-12
+
+**A request to delete your flight-alert record is sent again until it gets through.**
+
+### Fixed
+- **Removing your last watched flight now reliably deletes the alert record.** If the delete request did not get through, the browser sends it again each time you open the site or come back to its tab, for up to 30 days, and stops once the site confirms or you watch a flight again.
+- **A flight added while a resend is on its way keeps its alerts.** The browser posts the list again when a late delete settles.
+
+### Changed
+- **The privacy page** says the browser keeps the record's address while a delete is owed, and that it drops it on your first visit after 30 days.
+
 ## [1.37.25] - 2026-12-12
 
 **The test suite stops failing at random: a Schedule load that outlives the dashboard now stops instead of running on, and three timing-sensitive tests wait for the thing they test.**
