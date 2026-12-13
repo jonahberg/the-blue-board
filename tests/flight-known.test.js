@@ -13,6 +13,8 @@ import {
   ARCHIVE_WITNESS_FLIGHTS,
   ERROR_LOG_EVERY_MS,
   FLIGHT_KNOWN_MEMO_MAX,
+  LOG_MESSAGE_MAX,
+  logMessage,
   archiveCoveredRange,
   createLogLimiter,
   FLIGHT_KNOWN_TIMEOUT_MS,
@@ -445,5 +447,20 @@ describe('createLogLimiter (one line per read per minute while the database fail
     limiter.reset();
     limiter.write('after reset');
     expect(lines.at(-1)).toBe('after reset');
+  });
+});
+
+describe('logMessage (what a database error looks like in a log line)', () => {
+  it('collapses whitespace and cuts to LOG_MESSAGE_MAX characters', () => {
+    expect(LOG_MESSAGE_MAX).toBe(200);
+    expect(logMessage('  TypeError:\n  fetch\tfailed  ')).toBe('TypeError: fetch failed');
+    const page = `<html>\n<head>\n<title>520: origin error</title>\n</head>\n<body>${'<p>x</p>\n'.repeat(200)}</body>\n</html>`;
+    const line = logMessage(page);
+    expect(line.length).toBeLessThanOrEqual(LOG_MESSAGE_MAX);
+    expect(line).not.toMatch(/\s{2}|\n/);
+    expect(line.startsWith('<html> <head> <title>520: origin error</title>')).toBe(true);
+    expect(line.endsWith('…')).toBe(true);
+    expect(logMessage(undefined)).toBe('');
+    expect(logMessage({ toString: () => 'odd' })).toBe('odd');
   });
 });

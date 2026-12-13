@@ -83,6 +83,8 @@ export const STALE_ARCHIVE_MESSAGE =
   'flight-page: the flight archive looks stale or incomplete (no recent row, or no row near the start of the 32-day window, for any of its long-running daily flights); flight pages are being served indexable';
 /** While the database fails, each read's error line is written at most this often per instance. */
 export const ERROR_LOG_EVERY_MS = 60_000;
+/** A database error message in a log line is cut to this many characters. */
+export const LOG_MESSAGE_MAX = 200;
 
 /**
  * The first service day the page's own archive read covers (api/flight.ts readHistory).
@@ -113,6 +115,18 @@ export function archiveAliveSince(nowMs) {
 export function archiveCoveredRange(nowMs) {
   const utcToday = new Date(nowMs).toISOString().slice(0, 10);
   return { from: addDays(utcToday, -ARCHIVE_COVERED_FROM_DAYS), to: addDays(utcToday, -ARCHIVE_COVERED_TO_DAYS) };
+}
+
+/**
+ * A database error message as one short log line: whitespace collapsed, cut to LOG_MESSAGE_MAX
+ * characters (a gateway can answer with a whole HTML page).
+ *
+ * @param {unknown} text
+ * @returns {string}
+ */
+export function logMessage(text) {
+  const line = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return line.length <= LOG_MESSAGE_MAX ? line : `${line.slice(0, LOG_MESSAGE_MAX - 1)}…`;
 }
 
 /**

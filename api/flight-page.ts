@@ -47,6 +47,7 @@ import {
   archiveWindowStart,
   createFlightKnownCheck,
   createLogLimiter,
+  logMessage,
 } from '../src/lib/flight-known.js';
 import { renderFlightShell, renderMissingFlightShell } from '../src/lib/flight-page-seo.js';
 import { SITE_URL } from '../src/lib/site.js';
@@ -69,7 +70,8 @@ let shellFetchFailedAt = 0;
 // Each read runs once, with no retry: by default the database client waits a second and retries a
 // read that hit a network error, a 503 or a 520, which only ran into the 800 ms limit, so a failing
 // database added 800 ms to every uncached flight page. Failing at once costs a page nothing and
-// logs the real cause. Each read's error line is written at most once a minute per instance.
+// logs the real cause. Each read's error line is written at most once a minute per instance, its
+// message cut to one short line.
 const errorLog = {
   number: createLogLimiter({ log: (line) => console.error(line) }),
   recent: createLogLimiter({ log: (line) => console.error(line) }),
@@ -93,7 +95,7 @@ async function readArchiveRow(ident: string, nowMs: number) {
       .retry(false),
     FLIGHT_KNOWN_TIMEOUT_MS,
   );
-  if (answer?.error) errorLog.number.write(`flight-page: archive check failed for ${ident} (${answer.error.message}); served indexable`);
+  if (answer?.error) errorLog.number.write(`flight-page: archive check failed for ${ident} (${logMessage(answer.error.message)}); served indexable`);
   return answer;
 }
 
@@ -113,7 +115,7 @@ async function readListedRow(from: string, to: string | null) {
 /** Whether the archive is still being written: a listed row since UTC today minus two days. */
 async function readArchiveAlive(nowMs: number) {
   const answer = await readListedRow(archiveAliveSince(nowMs), null);
-  if (answer?.error) errorLog.recent.write(`flight-page: archive-alive check failed (${answer.error.message}); served indexable`);
+  if (answer?.error) errorLog.recent.write(`flight-page: archive-alive check failed (${logMessage(answer.error.message)}); served indexable`);
   return answer;
 }
 
@@ -121,7 +123,7 @@ async function readArchiveAlive(nowMs: number) {
 async function readArchiveCovered(nowMs: number) {
   const { from, to } = archiveCoveredRange(nowMs);
   const answer = await readListedRow(from, to);
-  if (answer?.error) errorLog.covered.write(`flight-page: archive-coverage check failed (${answer.error.message}); served indexable`);
+  if (answer?.error) errorLog.covered.write(`flight-page: archive-coverage check failed (${logMessage(answer.error.message)}); served indexable`);
   return answer;
 }
 

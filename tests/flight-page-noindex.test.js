@@ -612,6 +612,22 @@ describe('error lines while the database fails', () => {
   });
 });
 
+describe('a long or multi-line database error in the log', () => {
+  it('is one line, its message cut to 200 characters', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.errors.flight_history = { code: 'XX000', message: `<html>\n<body>\n${'<p>origin error</p>\n'.repeat(100)}</body>\n</html>` };
+    await call({ ident: 'UA9999' });
+    const lines = errors.mock.calls.map((args) => args.join(' '));
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      expect(line).not.toMatch(/\n/);
+      const message = line.match(/ \((.*)\); served indexable$/)[1];
+      expect(message.length).toBeLessThanOrEqual(200);
+      expect(message.startsWith('<html> <body> <p>origin error</p> <p>origin error</p>')).toBe(true);
+    }
+  });
+});
+
 describe('what does not change', () => {
   it('non-canonical spellings still 308 to the canonical address, reading nothing', async () => {
     for (const ident of ['ua929', 'UAL929', 'UA 929', 'UA0929']) {
