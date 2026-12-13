@@ -115,7 +115,9 @@ describe('the words in src/lib/cover-a-day.js', () => {
   });
 
   it('speak as "I", never "we"', () => {
-    for (const [name, value] of all) expect(value, name).not.toMatch(WE);
+    // "US" in capitals is the country ("US Central time", CENTRAL_TIME_LINE), not the pronoun.
+    for (const [name, value] of all) expect(value.replace(/\bUS\b/g, ''), name).not.toMatch(WE);
+    expect('Help us cover a day.').toMatch(WE);
     expect(words.THANKS_COST_LINE).toMatch(/\bI'm one person\b/);
     expect(words.THANKS_COUNT_LINE).toMatch(/^I count/);
     expect(supportCardCopy({ supporterCount: 3 }).intro).toMatch(/^I'm Jonah, and I build/);

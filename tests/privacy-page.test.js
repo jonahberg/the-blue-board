@@ -78,6 +78,7 @@ describe('privacy page', () => {
 
   it('says what the site keeps in your browser, and that clearing site data removes it', () => {
     for (const thing of ['your watch list', 'your home hub', 'flights you have opened', 'tips, prompts and news items',
+      'seen, dismissed, tapped or answered',
       'whether you have signed up for email', 'copies of pages and data',
       'whether the page has already reloaded itself once in this tab after a file failed to load']) {
       expect(text, thing).toContain(thing);
@@ -194,7 +195,7 @@ describe('privacy page: the code it describes', () => {
     const { STORAGE_KEYS } = await import('../src/app/state/storage.ts');
     // If a key is added, the page's "In your browser" paragraph has to say what it holds.
     expect(Object.values(STORAGE_KEYS).sort()).toEqual([
-      'bb-bmac-dismissed', 'bb-onboarded', 'bb-visited', 'bb_donate_prompt', 'bb_email_prompt',
+      'bb-bmac-dismissed', 'bb-bmac-tapped', 'bb-onboarded', 'bb-visited', 'bb_donate_prompt', 'bb_email_prompt',
       'bb_home_airport', 'bb_onboarding_dismissed', 'bb_push_prompted', 'bb_reg_ledger_v1',
       'bb_sched_preload_ts', 'bb_tips_dismissed', 'bb_waitlist_dismissed', 'bb_waitlist_submitted',
       'bb_watched_flights', 'news_dismissed_slug', 'watchedFlights',

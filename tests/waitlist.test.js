@@ -44,18 +44,23 @@ vi.mock('resend', () => ({
 import handler, { WELCOME_EMAIL_DAILY_CAP } from '../api/waitlist.js';
 import { waitUntil } from '@vercel/functions';
 import { supportUrl } from '../src/lib/support-link.js';
+import { UNSUPPORTED_EMAIL_MESSAGE } from '../src/lib/waitlist-email.js';
 
 // Use unique IPs per test to avoid rate limiter collisions
 let ipCounter = 100;
 function uniqueIp() { return '10.0.0.' + (ipCounter++); }
 
-// Mock upsert().select('created_at').single() chain. Tests adjust createdAt
-// to simulate fresh vs returning signups (see NEW_SIGNUP_WINDOW_MS = 10_000
-// in api/waitlist.ts).
-let upsertResult;
-let mockSingle;
+// The insert: from('waitlist').upsert(row, { onConflict: 'email', ignoreDuplicates: true }).select('id').
+// It returns the rows it created: one for a new address, none for an address already on the list
+// (ON CONFLICT DO NOTHING). Tests set insertResult.data to [] for "already on the list".
+let insertResult;
 let mockUpsertSelect;
 let mockUpsert;
+// An address already on the list with a new feature request:
+// from('waitlist').update({ feature_request }).eq('email', email), after the response.
+let updateResult;
+let mockUpdateEq;
+let mockUpdate;
 // The daily-cap query: from('waitlist').select('*', { count, head }).gte('created_at', since).
 let countResult;
 let mockCountGte;
@@ -86,18 +91,20 @@ function makeRes() {
 describe('waitlist API', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // Default: simulate a fresh signup — created_at right now. Tests that need
-    // a "returning visitor" override createdAt to be older than 10 seconds ago.
-    upsertResult = { data: { created_at: new Date().toISOString(), id: 1 }, error: null };
+    // Default: a new address, so the insert created one row. Tests for an address already on the
+    // list set insertResult.data to [].
+    insertResult = { data: [{ id: 1 }], error: null };
     mockEmailSend.mockResolvedValue({ data: { id: 'email_123' }, error: null });
 
-    mockSingle = vi.fn(() => Promise.resolve(upsertResult));
-    mockUpsertSelect = vi.fn(() => ({ single: mockSingle }));
+    mockUpsertSelect = vi.fn(() => Promise.resolve(insertResult));
     mockUpsert = vi.fn(() => ({ select: mockUpsertSelect }));
+    updateResult = { error: null };
+    mockUpdateEq = vi.fn(() => Promise.resolve(updateResult));
+    mockUpdate = vi.fn(() => ({ eq: mockUpdateEq }));
     countResult = { count: 1, error: null };
     mockCountGte = vi.fn(() => Promise.resolve(countResult));
     mockCountSelect = vi.fn(() => ({ gte: mockCountGte }));
-    mockFrom.mockReturnValue({ upsert: mockUpsert, select: mockCountSelect });
+    mockFrom.mockReturnValue({ upsert: mockUpsert, update: mockUpdate, select: mockCountSelect });
     background.tasks.length = 0;
 
     delete process.env.RESEND_API_KEY;
@@ -140,22 +147,22 @@ describe('waitlist API', () => {
     expect(res._json).toEqual({ success: true });
   });
 
-  it('upserts with correct data and normalizes email', async () => {
+  it('inserts with correct data, ignoring duplicates, and normalizes email', async () => {
     const res = makeRes();
     await handler(makeReq({ body: { email: 'Test@Example.com', source: 'footer', featureRequest: 'Dark mode' } }), res);
 
     expect(mockFrom).toHaveBeenCalledWith('waitlist');
     expect(mockUpsert).toHaveBeenCalledWith(
       { email: 'test@example.com', source: 'footer', feature_request: 'Dark mode' },
-      { onConflict: 'email' }
+      { onConflict: 'email', ignoreDuplicates: true }
     );
-    // Handler uses the returning-row's created_at to classify as new vs repeat.
-    expect(mockUpsertSelect).toHaveBeenCalledWith('created_at');
+    // The rows the insert returns say whether it created one.
+    expect(mockUpsertSelect).toHaveBeenCalledWith('id');
     expect(res._status).toBe(200);
   });
 
   it('returns 500 on Supabase error', async () => {
-    upsertResult = { data: null, error: { message: 'db error' } };
+    insertResult = { data: null, error: { message: 'db error' } };
 
     const res = makeRes();
     await handler(makeReq(), res);
@@ -209,8 +216,8 @@ describe('waitlist API', () => {
       data: null,
       error: { code: '23514', message: 'new row for relation "waitlist" violates check constraint "waitlist_source_enum"' },
     };
-    const ok = { data: { created_at: new Date().toISOString(), id: 1 }, error: null };
-    mockSingle.mockReturnValueOnce(Promise.resolve(violation)).mockReturnValueOnce(Promise.resolve(ok));
+    const ok = { data: [{ id: 1 }], error: null };
+    mockUpsertSelect.mockReturnValueOnce(Promise.resolve(violation)).mockReturnValueOnce(Promise.resolve(ok));
 
     const res = makeRes();
     await handler(makeReq({ body: { email: 'a@b.com', source: 'deep-use' } }), res);
@@ -222,7 +229,7 @@ describe('waitlist API', () => {
   });
 
   it('does not retry other constraint failures', async () => {
-    upsertResult = {
+    insertResult = {
       data: null,
       error: { code: '23514', message: 'new row for relation "waitlist" violates check constraint "waitlist_email_format"' },
     };
@@ -251,13 +258,9 @@ describe('waitlist API', () => {
     expect(res._status).toBe(200);
   });
 
-  it('skips the welcome email for repeat signups (created_at older than the new-signup window)', async () => {
+  it('skips the welcome email when the insert created no row (the address was already on the list)', async () => {
     process.env.RESEND_API_KEY = 're_test_key';
-    // Simulate a returning visitor — created_at is well outside the 10s window.
-    upsertResult = {
-      data: { created_at: new Date(Date.now() - 60_000).toISOString(), id: 1 },
-      error: null,
-    };
+    insertResult = { data: [], error: null };
 
     const res = makeRes();
     await handler(makeReq(), res);
@@ -481,6 +484,168 @@ describe('waitlist API', () => {
       await handler(makeReq({ body: { email: 'a@' + 'b.'.repeat(50_000) + ' ' } }), res);
       expect(res._status).toBe(400);
       expect(mockUpsert).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── Dec 2026: the table's own address rule ─────────────────────────────
+  // sql/006's waitlist_email_format is stricter than the shape check above. An address that
+  // passed the shape check but not the table's rule used to fail the insert and answer 500
+  // "please try again", for good. Now it is refused up front, in plain words.
+
+  describe('addresses the table cannot store', () => {
+    it.each([
+      "pat.o'neil@example.com",
+      'josé@example.com',
+      'user@bücher.example',
+      'first&last@example.com',
+      'user@sub_domain.example.com',
+    ])('%s: a 400 that says it is the list\'s limit, before touching the table', async (email) => {
+      const res = makeRes();
+      await handler(makeReq({ body: { email } }), res);
+      expect(res._status).toBe(400);
+      expect(res._json).toEqual({ error: UNSUPPORTED_EMAIL_MESSAGE });
+      expect(mockUpsert).not.toHaveBeenCalled();
+    });
+
+    it('checks the address as it would be stored (trimmed and lowercased)', async () => {
+      const res = makeRes();
+      await handler(makeReq({ body: { email: '  Dana.R+Board@Example.COM  ' } }), res);
+      expect(res._status).toBe(200);
+      expect(mockUpsert.mock.calls[0][0].email).toBe('dana.r+board@example.com');
+    });
+
+    it.each(['name@example.com,', 'name@example.c', 'name@example.com>', 'user@example.com.'])(
+      '%s: a typing slip gets the ordinary 400, not "a limit on our side"',
+      async (email) => {
+        const res = makeRes();
+        await handler(makeReq({ body: { email } }), res);
+        expect(res._status).toBe(400);
+        expect(res._json).toEqual({ error: 'Invalid or missing email address' });
+        expect(mockUpsert).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps the old 400 for input that is not an address at all', async () => {
+      for (const email of ['not-an-email', 'two@@example.com', 'a b@example.com']) {
+        const res = makeRes();
+        await handler(makeReq({ body: { email } }), res);
+        expect(res._json, email).toEqual({ error: 'Invalid or missing email address' });
+      }
+    });
+  });
+
+  // ── Dec 2026: signing up again ──────────────────────────────────────────
+  // The upsert used to overwrite the first sign-up's source and set its feature request to null,
+  // and a welcome email went to every submission whose row was under 10 seconds old, so a double
+  // Enter sent two. Now only the request whose insert creates the row sends it.
+
+  describe('signing up again', () => {
+    it('an address already on the list keeps its first source: nothing is written over it', async () => {
+      insertResult = { data: [], error: null };
+      const res = makeRes();
+      await handler(makeReq({ body: { email: 'test@example.com', source: 'deep-use' } }), res);
+      await flushBackground();
+      expect(res._status).toBe(200);
+      expect(mockUpsert).toHaveBeenCalledWith(expect.anything(), { onConflict: 'email', ignoreDuplicates: true });
+      expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('with a new feature request, replaces only the feature request, after the response', async () => {
+      insertResult = { data: [], error: null };
+      let finishUpdate;
+      mockUpdateEq.mockImplementation(() => new Promise((resolve) => { finishUpdate = resolve; }));
+
+      const res = makeRes();
+      await handler(makeReq({ body: { email: 'Test@Example.com', source: 'deep-use', featureRequest: 'Seat maps' } }), res);
+      // Answered while the update is still outstanding, as a new address is answered.
+      expect(res._status).toBe(200);
+      expect(res._json).toEqual({ success: true });
+
+      await vi.waitFor(() => expect(mockUpdateEq).toHaveBeenCalledTimes(1));
+      expect(mockUpdate).toHaveBeenCalledWith({ feature_request: 'Seat maps' });
+      expect(mockUpdateEq).toHaveBeenCalledWith('email', 'test@example.com');
+      finishUpdate({ error: null });
+      await flushBackground();
+    });
+
+    it('without a feature request, or with a blank one, leaves the stored one alone', async () => {
+      insertResult = { data: [], error: null };
+      for (const featureRequest of [undefined, '', '   ']) {
+        const res = makeRes();
+        await handler(makeReq({ body: { email: 'test@example.com', featureRequest } }), res);
+        expect(res._status).toBe(200);
+      }
+      await flushBackground();
+      expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('a new address writes its feature request once, in the insert', async () => {
+      const res = makeRes();
+      await handler(makeReq({ body: { email: 'test@example.com', featureRequest: 'Seat maps' } }), res);
+      await flushBackground();
+      expect(mockUpsert.mock.calls[0][0].feature_request).toBe('Seat maps');
+      expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('a failed feature-request update is logged; the answer is still the same success', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      insertResult = { data: [], error: null };
+      updateResult = { error: { message: 'statement timeout' } };
+      const res = makeRes();
+      await handler(makeReq({ body: { email: 'test@example.com', featureRequest: 'Seat maps' } }), res);
+      await expect(flushBackground()).resolves.toBeUndefined();
+      expect(res._status).toBe(200);
+      expect(res._json).toEqual({ success: true });
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringMatching(/feature request/i), 'statement timeout');
+      errorSpy.mockRestore();
+    });
+
+    it('answers an address already on the list exactly as it answers a new one', async () => {
+      const answers = [];
+      for (const created of [true, false]) {
+        for (const featureRequest of [undefined, 'Seat maps']) {
+          insertResult = { data: created ? [{ id: 1 }] : [], error: null };
+          const res = makeRes();
+          await handler(makeReq({ body: { email: 'test@example.com', featureRequest } }), res);
+          answers.push({ status: res._status, json: res._json, headers: res._headers });
+        }
+      }
+      await flushBackground();
+      for (const a of answers) expect(a).toEqual(answers[0]);
+    });
+
+    it('two quick submissions of a new address send one welcome email: only the insert that created the row sends it', async () => {
+      process.env.RESEND_API_KEY = 're_test_key';
+      mockUpsertSelect
+        .mockReturnValueOnce(Promise.resolve({ data: [{ id: 1 }], error: null }))
+        .mockReturnValueOnce(Promise.resolve({ data: [], error: null }));
+
+      const first = makeRes();
+      const second = makeRes();
+      await Promise.all([handler(makeReq(), first), handler(makeReq(), second)]);
+      await flushBackground();
+
+      expect(first._status).toBe(200);
+      expect(second._status).toBe(200);
+      expect(mockEmailSend).toHaveBeenCalledTimes(1);
+    });
+
+    it('a source the table refuses is retried as popup, and a duplicate then still sends nothing', async () => {
+      process.env.RESEND_API_KEY = 're_test_key';
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockUpsertSelect
+        .mockReturnValueOnce(Promise.resolve({
+          data: null,
+          error: { code: '23514', message: 'new row for relation "waitlist" violates check constraint "waitlist_source_enum"' },
+        }))
+        .mockReturnValueOnce(Promise.resolve({ data: [], error: null }));
+      const res = makeRes();
+      await handler(makeReq({ body: { email: 'test@example.com', source: 'deep-use' } }), res);
+      await flushBackground();
+      expect(res._status).toBe(200);
+      expect(mockUpsert.mock.calls.map((call) => call[0].source)).toEqual(['deep-use', 'popup']);
+      expect(mockEmailSend).not.toHaveBeenCalled();
+      warn.mockRestore();
     });
   });
 

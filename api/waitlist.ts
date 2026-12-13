@@ -7,6 +7,7 @@ import { SOCIAL_PROOF_USERS, HUB_LINE_LONG } from '../src/data/facts.js';
 import { escapeHtml } from '../src/lib/escape.js';
 import { supportUrl } from '../src/lib/support-link.js';
 import { ANY_AMOUNT_LINE, CORE_LINE_FLYERS, HELP_COVER_LABEL, THIRTY_LINE, UNIT_LINE } from '../src/lib/cover-a-day.js';
+import { UNSUPPORTED_EMAIL_MESSAGE, waitlistEmailVerdict } from '../src/lib/waitlist-email.js';
 
 // 5 submissions per IP per hour. Each new address that passes here triggers a welcome email
 // (sendWelcomeEmail → Resend), so the ceiling is the backstop against welcome-email spam to
@@ -14,7 +15,11 @@ import { ANY_AMOUNT_LINE, CORE_LINE_FLYERS, HELP_COVER_LABEL, THIRTY_LINE, UNIT_
 // would be 5-per-60s (≈300/hr) — 60x looser than the stated hourly intent.
 const isRateLimited = createRateLimiter('waitlist', 5, 60 * 60 * 1000);
 
+// Is the input shaped like an address at all? Past this, waitlistEmailVerdict
+// (src/lib/waitlist-email.js) tells a typing slip (this same message) from a well-formed address
+// the table's own rule refuses (UNSUPPORTED_EMAIL_MESSAGE).
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const INVALID_EMAIL_ERROR = 'Invalid or missing email address';
 // RFC 5321's limit on a forward-path. Checked before EMAIL_RE so an oversized body never reaches
 // the regex or the table.
 const MAX_EMAIL_LENGTH = 254;
@@ -62,13 +67,6 @@ const VALID_SOURCES = new Set([
 function isSourceCheckViolation(error: { code?: string; message?: string } | null): boolean {
   return Boolean(error && error.code === '23514' && /waitlist_source_enum/.test(error.message || ''));
 }
-
-// Window for classifying a signup as "new" rather than a re-submission. After
-// the upsert returns, if created_at is within this window of now, the row was
-// just inserted (not updated-in-place by conflict). 10s absorbs clock skew
-// between Supabase and the serverless instance while still catching
-// re-submissions on the order of seconds.
-const NEW_SIGNUP_WINDOW_MS = 10_000;
 
 const FROM_ADDRESS = 'Jonah @ The Blue Board <hello@theblueboard.co>';
 const REPLY_TO = 'hello@theblueboard.co';
@@ -278,11 +276,37 @@ async function sendWelcomeEmailIfUnderCap(email: string): Promise<void> {
 }
 
 // The welcome email (and its cap check) run after the response is sent, so a new address and one
-// already on the list answer in the same time: both wait only for the upsert. waitUntil keeps the
+// already on the list answer in the same time: both wait only for the insert. waitUntil keeps the
 // function alive until the send finishes; outside a Vercel request it is unavailable and the
 // promise simply runs on in-process.
 function queueWelcomeEmail(email: string): void {
   const task = sendWelcomeEmailIfUnderCap(email);
+  try {
+    waitUntil(task);
+  } catch {
+    /* no request context (tests, local scripts) */
+  }
+}
+
+// An address already on the list keeps its first source and feature request; a new feature
+// request replaces the stored one. Never rejects: a failed update is logged, and the address is
+// on the list either way.
+async function replaceFeatureRequest(email: string, featureRequest: string): Promise<void> {
+  try {
+    const { error } = await getSupabase()
+      .from('waitlist')
+      .update({ feature_request: featureRequest })
+      .eq('email', email);
+    if (error) console.error('Waitlist feature request update failed:', error.message);
+  } catch (e) {
+    console.error('Waitlist feature request update error:', e);
+  }
+}
+
+// After the response, like the welcome email, so an address already on the list is answered in
+// the same time as a new one: both wait only for the insert.
+function queueFeatureRequestUpdate(email: string, featureRequest: string): void {
+  const task = replaceFeatureRequest(email, featureRequest);
   try {
     waitUntil(task);
   } catch {
@@ -314,24 +338,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const trimmedEmail = typeof email === 'string' ? email.trim() : '';
   if (!trimmedEmail || trimmedEmail.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(trimmedEmail)) {
-    return res.status(400).json({ error: 'Invalid or missing email address' });
+    return res.status(400).json({ error: INVALID_EMAIL_ERROR });
   }
 
   const normalizedEmail = trimmedEmail.toLowerCase();
+  // The table's rule, checked on the address as it would be stored: a typing slip gets the
+  // ordinary message, a well-formed address the table refuses gets the list's limit. No address on
+  // the list can fail the rule, so neither answer says anything about who is signed up.
+  const verdict = waitlistEmailVerdict(normalizedEmail);
+  if (verdict !== 'ok') {
+    return res.status(400).json({ error: verdict === 'unsupported' ? UNSUPPORTED_EMAIL_MESSAGE : INVALID_EMAIL_ERROR });
+  }
   const safeSource = typeof source === 'string' && VALID_SOURCES.has(source) ? source : 'popup';
   const safeFeatureRequest =
     typeof featureRequest === 'string' ? featureRequest.slice(0, 500) : null;
 
   try {
-    // Atomic classification: use the upsert's returned created_at to decide if
-    // this was a fresh insert or a conflict-triggered update. The previous
-    // SELECT-before-upsert pattern had two failure modes:
-    //   1. With anon key + no SELECT policy, SELECT returned [] and every
-    //      resubmission sent a welcome email (ultrareview bug #1).
-    //   2. Two concurrent first-time submissions both saw existing=[], both
-    //      upserted, both sent email.
-    // Reading created_at from the upsert's returning-row closes both.
-    const upsert = (rowSource: string) =>
+    // The write itself says whether this request created the sign-up: an insert that skips an
+    // address already on the list (ON CONFLICT DO NOTHING) and returns the rows it created. One
+    // row, and this request alone sends the welcome email; two quick submissions of a new address
+    // (a double Enter) send it once. No row, and the address was already on the list: its first
+    // source and feature request stay. Until Dec 2026 this was an upsert that overwrote both, and
+    // "new" meant a created_at under 10 s old, so the second of two quick submissions sent the
+    // email again. (A SELECT before the write was tried earlier and dropped: two concurrent first
+    // submissions both found nothing.)
+    const insert = (rowSource: string) =>
       getSupabase()
         .from('waitlist')
         .upsert(
@@ -340,28 +371,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             source: rowSource,
             feature_request: safeFeatureRequest,
           },
-          { onConflict: 'email' }
+          { onConflict: 'email', ignoreDuplicates: true }
         )
-        .select('created_at')
-        .single();
+        .select('id');
 
-    let { data, error } = await upsert(safeSource);
+    let { data, error } = await insert(safeSource);
     if (safeSource !== 'popup' && isSourceCheckViolation(error)) {
       console.warn(`Waitlist source '${safeSource}' rejected by waitlist_source_enum — apply the sql/ migration that allows it; saved as 'popup'`);
-      ({ data, error } = await upsert('popup'));
+      ({ data, error } = await insert('popup'));
     }
 
     if (error) {
-      console.error('Waitlist upsert error:', error.message);
+      console.error('Waitlist insert error:', error.message);
       return res.status(500).json({ error: 'Something went wrong — please try again' });
     }
 
-    const createdAtMs = data?.created_at ? new Date(data.created_at).getTime() : 0;
-    const isNewSignup = createdAtMs > 0 && Date.now() - createdAtMs < NEW_SIGNUP_WINDOW_MS;
+    const created = Array.isArray(data) && data.length > 0;
 
-    // Not awaited: see queueWelcomeEmail.
-    if (isNewSignup) {
+    // Not awaited: see queueWelcomeEmail and queueFeatureRequestUpdate.
+    if (created) {
       queueWelcomeEmail(normalizedEmail);
+    } else if (safeFeatureRequest && safeFeatureRequest.trim()) {
+      queueFeatureRequestUpdate(normalizedEmail, safeFeatureRequest);
     }
 
     return res.status(200).json({ success: true });

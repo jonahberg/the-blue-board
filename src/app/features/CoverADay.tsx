@@ -27,6 +27,7 @@ import { ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   ABOUT_INTRO_LINE,
+  CENTRAL_TIME_LINE,
   COVER_RULE_LINE,
   NAME_LINE,
   aboutCoverLines,
@@ -104,6 +105,7 @@ export function CoverADay({ active }: { active: boolean }) {
               <span className="size-2.5 rounded-sm ring-2 ring-foreground" /> Today
             </li>
           </ul>
+          <p className="mt-1 text-[10px] text-muted-foreground">{CENTRAL_TIME_LINE}</p>
         </div>
       ) : null}
 
