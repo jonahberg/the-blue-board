@@ -1,36 +1,32 @@
 /**
- * "What it costs to keep this free" — the cost-transparency bars inside the About popover
- * (inventory §13), and since Nov 2026 one line of "cover a day" truth above them.
+ * "What it costs to keep this free" — the cost-transparency bars inside the ⓘ menu (inventory §13).
  *
- * Lazily fetched: `/api/support-stats` (the bars) and `/api/support-status` (the line) are
- * requested the FIRST time the popover opens and never on page load, because nobody has asked
- * what the dashboard costs until they open the menu that has the donate link in it.
+ * Lazily fetched: `/api/support-stats` is requested the FIRST time the popover opens and never on
+ * page load, because nobody has asked what the dashboard costs until they open the menu.
  *
  * Defensive by design, and the failure mode is the point — a network error, a non-200, an
  * unexpected shape or a `configured:false` live feed all render NOTHING. This widget may
  * only ever add to the popover; a broken cost meter must never be why the About links
- * stop working. The same goes for the coverage line ("No one has covered today yet. $17 covers
- * today."): it appears only when the support status is configured and for today
- * (src/lib/cover-a-day.js), and otherwise is simply absent. The
- * shaping rules live in `src/lib/support-meter.js` and `src/lib/cover-a-day.js` with tests.
+ * stop working. Since Dec 12 2026 it shows the bars alone: no line about today (an ask says nothing
+ * that depends on the support status) and no sentence of its own (the menu says the one sentence
+ * itself). While the menu is open it still starts the shared status read (`useStartSupportStatus`),
+ * as it always has, so About opened from the menu, once that read has answered, has its calendar in
+ * its first frame; it never receives the answer. The shaping rules live in `src/lib/support-meter.js` with tests.
  */
 
 import { useEffect, useState } from 'react';
 
-import { coverSentence, todayLine } from '@/lib/cover-a-day.js';
 import { supportMeterModel } from '@/lib/support-meter.js';
 import { fetchSupportStats } from '../data/api';
-import { useSupportStatus } from '../state/support-status';
+import { useStartSupportStatus } from '../state/support-status';
 
 type Row = { key: string; label: string; valueLabel: string; pct: number; warn: boolean };
-type Model = { rows: Row[]; note: string } | null;
+type Model = { rows: Row[] } | null;
 
 export function SupportMeter({ active }: { active: boolean }) {
   const [model, setModel] = useState<Model>(null);
   const [asked, setAsked] = useState(false);
-  const status = useSupportStatus(active);
-  const coverage = status ? todayLine(status) : null;
-  const cover = status ? coverSentence(status) : null;
+  useStartSupportStatus(active);
 
   useEffect(() => {
     if (!active || asked) return;
@@ -42,17 +38,11 @@ export function SupportMeter({ active }: { active: boolean }) {
       });
   }, [active, asked]);
 
-  if (!model && !coverage) return null;
+  if (!model) return null;
 
   return (
     <div className="mb-2.5 space-y-1.5 border-b pb-2.5">
-      {coverage ? (
-        <p className="text-[11px]">
-          <span className="font-semibold">{coverage}</span>
-          {cover ? <span className="text-muted-foreground"> {cover}</span> : null}
-        </p>
-      ) : null}
-      {model?.rows.map((row) => (
+      {model.rows.map((row) => (
         <div key={row.key}>
           <div className="flex justify-between gap-2 font-mono text-[10px] text-muted-foreground">
             <span>{row.label}</span>
@@ -71,7 +61,6 @@ export function SupportMeter({ active }: { active: boolean }) {
           </div>
         </div>
       ))}
-      {model?.note ? <p className="text-[10px] text-muted-foreground">{model.note}</p> : null}
     </div>
   );
 }

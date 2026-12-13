@@ -44,6 +44,7 @@ vi.mock('resend', () => ({
 import handler, { WELCOME_EMAIL_DAILY_CAP } from '../api/waitlist.js';
 import { waitUntil } from '@vercel/functions';
 import { supportUrl } from '../src/lib/support-link.js';
+import { ASK_LINE, DONATE_LABEL } from '../src/lib/cover-a-day.js';
 import { UNSUPPORTED_EMAIL_MESSAGE } from '../src/lib/waitlist-email.js';
 
 // Use unique IPs per test to avoid rate limiter collisions
@@ -349,7 +350,7 @@ describe('waitlist API', () => {
     expect(sent.html).not.toContain('RESEND_UNSUBSCRIBE_URL');
   });
 
-  it('welcome email "Help cover a day" button goes to the Stripe link, tagged as the welcome email', async () => {
+  it('welcome email: the sentence, and its "Donate" button goes to the Stripe link, tagged as the welcome email', async () => {
     process.env.RESEND_API_KEY = 're_test_key';
 
     const res = makeRes();
@@ -362,11 +363,10 @@ describe('waitlist API', () => {
     expect(sent.html).toContain(`href="${href}"`);
     expect(href).toContain('utm_medium=email');
     expect(sent.html).not.toContain('buymeacoffee');
-    // The site's one voice (src/lib/cover-a-day.js): the core line, $17 a day, "Help cover a day".
-    expect(sent.html).toContain('The Blue Board is free because flyers cover it, one day at a time. $17 pays for one day of live flight data, schedules and servers.');
-    expect(sent.html).toContain('It takes about 30 people a month, one for each day. Any amount counts toward a day.');
-    expect(sent.html).toMatch(/>\s*Help cover a day\s*<\/a>/);
-    expect(sent.html).not.toMatch(/Donate|donation|\$5 /);
+    // The ask every placement makes (src/lib/cover-a-day.js, Dec 12 2026): the sentence, then "Donate".
+    expect(sent.html).toContain(ASK_LINE);
+    expect(sent.html).toMatch(new RegExp(`>\\s*${DONATE_LABEL}\\s*</a>`));
+    expect(sent.html).not.toMatch(/one day at a time|Help cover a day|Any amount counts|Keep The Blue Board in the air|donation|\$5 /);
   });
 
   it('welcome email send carries List-Unsubscribe headers (Gmail/Yahoo bulk-sender rules)', async () => {

@@ -82,7 +82,9 @@ describe('SupportNote placements', () => {
     // No words typed between tags (JSX punctuation aside): every sentence is an expression.
     const textNodes = [...markup.matchAll(/>([^<>{}]+)</g)].map((m) => m[1].trim()).filter((t) => /[a-z]{2}/i.test(t));
     expect(textNodes).toEqual([]);
-    expect(markup.toLowerCase()).not.toMatch(/coffee|donat|consider|chip in|server costs/);
+    // Not even inside an expression: the words are the lib's constants, named, never typed
+    // (Dec 12 2026). Constant names (ASK_LINE, DONATE_LABEL) are left out of the search.
+    expect(markup.replace(/\b[A-Z][A-Z0-9_]+\b/g, '').toLowerCase()).not.toMatch(/coffee|donat|consider|chip in|server costs|cover/);
   });
 
   it('gives each ladder button its own label, <placement>-<amount>, short enough for Stripe', () => {

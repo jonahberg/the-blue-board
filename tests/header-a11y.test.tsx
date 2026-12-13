@@ -15,7 +15,16 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { HELP_COVER_LABEL } from '@/lib/cover-a-day.js';
+import { DONATE_LABEL } from '@/lib/cover-a-day.js';
+
+/**
+ * The phone's icon and the desktop's control are both named "Donate" (Dec 12 2026). A browser shows
+ * one at a time (`md:hidden` / `hidden md:inline-flex`), so a person meets one name; jsdom applies no
+ * CSS and sees both, so these find each by its breakpoint.
+ */
+const supportControls = () => screen.getAllByRole('button', { name: DONATE_LABEL });
+const phoneSupport = () => supportControls().find((b) => b.className.split(/\s+/).includes('md:hidden'))!;
+const desktopSupport = () => supportControls().find((b) => !b.className.split(/\s+/).includes('md:hidden'))!;
 import { SUPPORT_CLICK_EVENT, installSupportClickTracking } from '@/lib/support-tracking.js';
 
 vi.mock('../src/app/state/feed', () => ({
@@ -93,10 +102,10 @@ describe('Header search button', () => {
     // The site-wide "cover a day" wording (Nov 2026); an icon-only control, so the name is its label.
     // Since Nov 22 2026 it opens the "Cover a day" sheet rather than linking to Stripe
     // (tests/support-sheet.test.tsx): a button, with no address and no `data-support`.
-    expect(screen.queryByRole('link', { name: 'Cover a day of The Blue Board' })).toBeNull();
-    const support = screen.getByRole('button', { name: 'Cover a day of The Blue Board' });
+    expect(screen.queryByRole('link', { name: DONATE_LABEL })).toBeNull();
+    const support = phoneSupport();
     expect(support.tagName).toBe('BUTTON');
-    expect(support.getAttribute('title')).toBe('Cover a day of The Blue Board');
+    expect(support.getAttribute('title')).toBe(DONATE_LABEL);
     expect(support.hasAttribute('href')).toBe(false);
     expect(support.hasAttribute('data-support')).toBe(false);
     expect(support.getAttribute('aria-haspopup')).toBe('dialog');
@@ -119,8 +128,8 @@ describe('Header search button', () => {
 // to Dec 2, no payment); it is now a button that opens the "Cover a day" panel, the amounts first
 // (tests/support-panel.test.tsx). Its look, words, breakpoint and tooltip are unchanged.
 describe('Header desktop support control', () => {
-  const BANNED = /\bdonat(?:e|es|ed|ion|ions|ing)\b|support the project|server costs?|\bconsider\b|chip in|coffee/i;
-  const desktopControl = () => screen.getByRole('button', { name: HELP_COVER_LABEL });
+  const BANNED = /cover a day|support the project|server costs?|\bconsider\b|chip in|coffee/i;
+  const desktopControl = desktopSupport;
 
   it('is a button that opens a dialog, named by its own words, with no address and no label', () => {
     renderHeader();
@@ -132,11 +141,11 @@ describe('Header desktop support control', () => {
     expect(control.hasAttribute('href')).toBe(false);
     expect(control.hasAttribute('data-support')).toBe(false);
     // No link goes straight to Stripe from the header any more, and nothing carries the bare label.
-    expect(screen.queryByRole('link', { name: HELP_COVER_LABEL })).toBeNull();
+    expect(screen.queryByRole('link', { name: DONATE_LABEL })).toBeNull();
     expect(document.querySelector('[data-support="desktop-header"]')).toBeNull();
     // No aria-label over the visible words (WCAG 2.5.3); the words are the shared constant.
     expect(control.getAttribute('aria-label')).toBeNull();
-    expect(control.textContent).toBe(HELP_COVER_LABEL);
+    expect(control.textContent).toBe(DONATE_LABEL);
     expect(control.textContent).not.toMatch(BANNED);
     expect(control.querySelector('svg')?.getAttribute('class')).toContain('lucide-hand-heart');
     expect(control.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
@@ -160,7 +169,7 @@ describe('Header desktop support control', () => {
     // The phone icon is its own control, hidden from md: up. Since Nov 22 2026 it is a button
     // that opens the "Cover a day" sheet (tests/support-sheet.test.tsx), so no element carries
     // the bare `mobile-header` label any more.
-    const phone = screen.getByRole('button', { name: 'Cover a day of The Blue Board' });
+    const phone = phoneSupport();
     expect(phone).not.toBe(desktopControl());
     expect(phone.className.split(/\s+/)).toContain('md:hidden');
     expect(document.querySelector('[data-support="mobile-header"]')).toBeNull();
@@ -184,7 +193,7 @@ describe('Header desktop support control', () => {
     renderHeader();
     // jsdom has no matchMedia, so this is the narrow case: focus opens the tooltip.
     fireEvent.focus(desktopControl());
-    expect((await screen.findByRole('tooltip')).textContent).toBe(HELP_COVER_LABEL);
+    expect((await screen.findByRole('tooltip')).textContent).toBe(DONATE_LABEL);
     cleanup();
 
     vi.stubGlobal('matchMedia', (query: string) => ({

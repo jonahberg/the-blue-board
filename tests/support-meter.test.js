@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 
-import { CORE_LINE_FLYERS } from '../src/lib/cover-a-day.js';
 import { SUPPORT_WARN_PCT, supportMeterModel } from '../src/lib/support-meter.js';
 
 describe('supportMeterModel — the About popover cost meter (inventory §13)', () => {
@@ -71,14 +70,12 @@ describe('supportMeterModel — the About popover cost meter (inventory §13)', 
     expect(model.rows[0].valueLabel).toBe('900/700');
   });
 
-  it('says the site\'s one reason under the bars, never the API\'s older cost note (Nov 2026)', () => {
+  it('puts no line under the bars, and ignores the API\'s older cost note (Dec 12 2026: the menu says the one sentence itself)', () => {
     const older = 'Data feeds, hosting, and AI explanations cost real money every month';
-    expect(supportMeterModel({ boards: { used: 1, budget: 10 }, monthlyCostNote: older }).note).toBe(CORE_LINE_FLYERS);
-    expect(supportMeterModel({ boards: { used: 1, budget: 10 }, monthlyCostNote: 7 }).note).toBe(CORE_LINE_FLYERS);
-    expect(supportMeterModel({ boards: { used: 1, budget: 10 } }).note).toBe(
-      'The Blue Board is free because flyers cover it, one day at a time.',
-    );
-    // Still nothing at all when there are no bars to explain.
+    const model = supportMeterModel({ boards: { used: 1, budget: 10 }, monthlyCostNote: older });
+    expect(Object.keys(model)).toEqual(['rows']);
+    expect(JSON.stringify(model)).not.toContain(older);
+    // Still nothing at all when there are no bars to show.
     expect(supportMeterModel({ monthlyCostNote: older })).toBeNull();
   });
 });

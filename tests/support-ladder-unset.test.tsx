@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * With no fixed-amount link set (SUPPORT_AMOUNT_LINKS all null), every surface still works:
- * the About section has no ladder, and a button that names a day falls back to the any-amount
- * link. This is the branch's state before the owner's links existed, and stays the safe path if
+ * the About section has no ladder, and the day button falls back to the any-amount link, saying
+ * "Donate" there. This is the branch's state before the owner's links existed, and stays the safe path if
  * one is ever removed.
  */
 
@@ -22,7 +22,7 @@ vi.mock('../src/lib/support-link.js', async (importOriginal) => {
 
 import { CoverADay } from '../src/app/features/CoverADay';
 import { resetSupportStatus } from '../src/app/state/support-status';
-import { coverButtonHref, parseSupportStatus, supportLadder, supportStatusFromRows } from '../src/lib/cover-a-day.js';
+import { DONATE_LABEL, NAME_LINE, coverButtonHref, coverButtonLabel, supportLadder, supportStatusFromRows } from '../src/lib/cover-a-day.js';
 import { supportUrl } from '../src/lib/support-link.js';
 
 const NOW = Date.parse('2026-11-10T18:00:00Z');
@@ -53,30 +53,26 @@ afterEach(() => {
 });
 
 describe('no fixed-amount links set', () => {
-  it('the lib offers no ladder, and a day button goes to the any-amount link', () => {
+  it('the lib offers no ladder, and the day button says "Donate" on the any-amount link', () => {
     expect(supportLadder('about')).toBeNull();
-    const open = parseSupportStatus(supportStatusFromRows([], NOW), NOW);
-    expect(open.configured).toBe(true);
-    expect(coverButtonHref(open, 'about')).toBe(supportUrl('about'));
+    expect(coverButtonLabel()).toBe(DONATE_LABEL);
+    expect(coverButtonHref('about')).toBe(supportUrl('about'));
   });
 
-  it('About: no ladder; the day button still names the day, on the any-amount link', async () => {
-    statusBody = supportStatusFromRows([], NOW);
-    render(<CoverADay active />);
-    await flush();
-    expect(document.querySelector('[data-support-ladder]')).toBeNull();
-    const button = document.querySelector<HTMLAnchorElement>('a[data-support="about"]')!;
-    expect(button.textContent).toBe('Cover today · $17');
-    expect(button.getAttribute('href')).toBe(supportUrl('about'));
-    expect(screen.getByText('You can add a name at checkout to show on the day you cover.')).toBeTruthy();
-  });
-
-  it('About, status unknown: just "Help cover a day"', async () => {
-    render(<CoverADay active />);
-    await flush();
-    expect(document.querySelector('[data-support-ladder]')).toBeNull();
-    expect([...document.querySelectorAll('a[data-support]')].map((a) => [a.textContent, a.getAttribute('data-support')])).toEqual([
-      ['Help cover a day', 'about'],
-    ]);
-  });
+  // Label and link go together: "Donate $17" only on the fixed $17 link (Dec 12 2026).
+  for (const [name, body] of [
+    ['status known', () => supportStatusFromRows([], NOW)],
+    ['status unknown', () => ({ configured: false })],
+  ] as const) {
+    it(`About, ${name}: no ladder; the day button says "Donate", on the any-amount link`, async () => {
+      statusBody = body();
+      render(<CoverADay active />);
+      await flush();
+      expect(document.querySelector('[data-support-ladder]')).toBeNull();
+      expect([...document.querySelectorAll('a[data-support]')].map((a) => [a.textContent, a.getAttribute('data-support'), a.getAttribute('href')])).toEqual([
+        [DONATE_LABEL, 'about', supportUrl('about')],
+      ]);
+      expect(screen.getByText(NAME_LINE)).toBeTruthy();
+    });
+  }
 });

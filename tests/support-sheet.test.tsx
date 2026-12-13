@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 /**
- * The phone's "Cover a day" sheet (Nov 22 2026). The header's support icon went straight to the
+ * The phone's amounts sheet, titled "Donate" (Nov 22 2026). The header's support icon went straight to the
  * any-amount Stripe page: 11 taps from Nov 12 to Nov 22, no payment. It now opens a sheet with the
  * amounts first, in the site's existing words, with the real header, More sheet, About dialog and
  * UI store, and a stubbed /api/support-status:
  *   1. a tap opens it (a button, not a link): `support_open` once, never a `mobile-header` click;
- *   2. its words are true or absent: unknown / today open / today covered / the strip's quiet case;
+ *   2. its words are the one ask, the same in every state; only the way to About waits for the status;
  *   3. every link is labelled by amount (`mobile-header-5` … `mobile-header-other`), one $17 link;
  *   4. 44 px targets; Escape closes it and focus goes back to the icon; About is one tap away;
- *   5. the More sheet's "Help cover a day" opens the same sheet, labelled `mobile-more`.
+ *   5. the More sheet's "Donate" row opens the same sheet, labelled `mobile-more`.
  * No Stripe URL is typed here: every expected href comes from the helpers that build them.
  */
 
@@ -34,8 +34,8 @@ const { UiProvider } = await import('../src/app/state/ui');
 const { PrefsProvider } = await import('../src/app/state/prefs');
 const { resetSupportSheet } = await import('../src/app/state/support-sheet');
 const { resetSupportStatus } = await import('../src/app/state/support-status');
-const { supportStatusFromRows } = await import('../src/lib/cover-a-day.js');
-const { supportAmountUrl, supportUrl } = await import('../src/lib/support-link.js');
+const { ASK_LINE, DONATE_LABEL, OTHER_AMOUNT_LABEL, SUPPORT_SHEET_ABOUT_LABEL, SUPPORT_SHEET_TITLE, amountLabel, supportStatusFromRows } = await import('../src/lib/cover-a-day.js');
+const { SUPPORT_AMOUNTS, supportAmountUrl, supportUrl } = await import('../src/lib/support-link.js');
 const { SUPPORT_CLICK_EVENT, installSupportClickTracking } = await import('../src/lib/support-tracking.js');
 
 // Nov 10 2026, noon Central.
@@ -84,8 +84,9 @@ function mount() {
   );
 }
 
-const icon = () => screen.getByRole('button', { name: 'Cover a day of The Blue Board' });
-const sheet = () => screen.queryByRole('dialog', { name: 'Cover a day' });
+/** The phone's icon; the desktop control shares its name, and a browser shows one at a time (jsdom shows both). */
+const icon = () => screen.getAllByRole('button', { name: DONATE_LABEL }).find((b) => b.className.split(/\s+/).includes('md:hidden'))!;
+const sheet = () => screen.queryByRole('dialog', { name: SUPPORT_SHEET_TITLE });
 const opens = () => track.mock.calls.filter(([name]) => name === 'support_open').map(([, data]) => data);
 /** A link's words as shown and heard: the $17 also holds its other labels, hidden from both. */
 const shown = (a: Element) => {
@@ -135,68 +136,44 @@ afterEach(() => {
 });
 
 describe('SupportSheet — opened by the phone header\'s icon', () => {
-  it('opens on a tap, titled "Cover a day", reports support_open once, and reads the status only then', async () => {
+  it('opens on a tap, titled "Donate", reports support_open once, and reads the status only then', async () => {
     mount();
     expect(sheet()).toBeNull();
     expect(statusFetches()).toBe(0);
     const dialog = await openFromHeader();
     expect(dialog).not.toBeNull();
-    expect(within(dialog).getByText('Cover a day')).toBeTruthy();
+    expect(within(dialog).getByText(SUPPORT_SHEET_TITLE)).toBeTruthy();
     expect(statusFetches()).toBe(1);
     expect(opens()).toEqual([{ from: 'mobile-header' }]);
     // The icon is not a support link, so the delegated listener counted nothing.
     expect(clicks).not.toHaveBeenCalled();
   });
 
-  it('status unknown: the core line, no claim, the full ladder labelled by amount, no About link', async () => {
-    statusBody = { configured: false };
-    mount();
-    const dialog = await openFromHeader();
-    expect(dialog.textContent).toContain('The Blue Board is free because flyers cover it, one day at a time.');
-    expect(dialog.textContent).not.toMatch(/covered/);
-    expect(links()).toEqual([
-      ['$5', 'mobile-header-5', supportAmountUrl(5, 'mobile-header-5')],
-      ['$10', 'mobile-header-10', supportAmountUrl(10, 'mobile-header-10')],
-      ['$17 · one day', 'mobile-header-17', supportAmountUrl(17, 'mobile-header-17')],
-      ['$100 · nearly six days', 'mobile-header-100', supportAmountUrl(100, 'mobile-header-100')],
-      ['Other amount', 'mobile-header-other', supportUrl('mobile-header-other')],
-    ]);
-    expect(within(dialog).queryByRole('button', { name: /About/ })).toBeNull();
-    for (const a of within(dialog).getAllByRole('link')) {
-      expect(a.getAttribute('target')).toBe('_blank');
-      expect(a.getAttribute('rel')).toBe('noopener noreferrer');
-    }
-  });
-
-  it('today open: "No one has covered today yet." and the $17 says "Cover today · $17" on the one $17 link', async () => {
-    statusBody = supportStatusFromRows([pay(17)], NOW);
-    mount();
-    const dialog = await openFromHeader();
-    expect(within(dialog).getByText('No one has covered today yet.')).toBeTruthy();
-    expect(links()).toEqual([
-      ['$5', 'mobile-header-5', supportAmountUrl(5, 'mobile-header-5')],
-      ['$10', 'mobile-header-10', supportAmountUrl(10, 'mobile-header-10')],
-      ['Cover today · $17', 'mobile-header-17', supportAmountUrl(17, 'mobile-header-17')],
-      ['$100 · nearly six days', 'mobile-header-100', supportAmountUrl(100, 'mobile-header-100')],
-      ['Other amount', 'mobile-header-other', supportUrl('mobile-header-other')],
-    ]);
-  });
-
-  it('today covered: the thank-you line and "Cover tomorrow · $17"', async () => {
-    statusBody = supportStatusFromRows([pay(17, { display_name: 'Dana R.', paid_at: '2026-11-10T15:00:00Z' })], NOW);
-    mount();
-    const dialog = await openFromHeader();
-    expect(within(dialog).getByText('Today is covered by Dana R.')).toBeTruthy();
-    expect(within(dialog).getByRole('link', { name: 'Cover tomorrow · $17' }).getAttribute('data-support')).toBe('mobile-header-17');
-  });
-
-  it('still offers every amount when the strip would stay down (today and the next 14 days covered)', async () => {
-    statusBody = supportStatusFromRows([pay(17 * 15, { paid_at: '2026-11-10T15:00:00Z' })], NOW);
-    mount();
-    const dialog = await openFromHeader();
-    expect(within(dialog).getByText('Today is covered by a supporter.')).toBeTruthy();
-    expect(links().map(([words]) => words)).toEqual(['$5', '$10', 'Cover Nov 25 · $17', '$100 · nearly six days', 'Other amount']);
-  });
+  // Dec 12 2026: the one ask in every state; nothing in the sheet but the way to About depends on
+  // the status.
+  for (const [name, body, about] of [
+    ['status unknown', () => ({ configured: false }), false],
+    ['today open', () => supportStatusFromRows([pay(17)], NOW), true],
+    ['today covered', () => supportStatusFromRows([pay(17, { display_name: 'Dana R.', paid_at: '2026-11-10T15:00:00Z' })], NOW), true],
+    ['today and the next 14 days covered', () => supportStatusFromRows([pay(17 * 15, { paid_at: '2026-11-10T15:00:00Z' })], NOW), true],
+  ] as const) {
+    it(`${name}: the sentence, every amount labelled by amount, ${about ? 'and' : 'no'} way to About`, async () => {
+      statusBody = body();
+      mount();
+      const dialog = await openFromHeader();
+      expect(dialog.textContent).toContain(ASK_LINE);
+      expect(dialog.textContent).not.toMatch(/covered|Dana/);
+      expect(links()).toEqual([
+        ...SUPPORT_AMOUNTS.map((a) => [amountLabel(a), `mobile-header-${a}`, supportAmountUrl(a, `mobile-header-${a}`)]),
+        [OTHER_AMOUNT_LABEL, 'mobile-header-other', supportUrl('mobile-header-other')],
+      ]);
+      expect(within(dialog).queryByRole('button', { name: SUPPORT_SHEET_ABOUT_LABEL }) !== null).toBe(about);
+      for (const a of within(dialog).getAllByRole('link')) {
+        expect(a.getAttribute('target')).toBe('_blank');
+        expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+      }
+    });
+  }
 
   it('a tap on an amount is a support_click with its amount\'s label; no link says bare "mobile-header"', async () => {
     mount();
@@ -255,12 +232,12 @@ describe('SupportSheet — opened by the phone header\'s icon', () => {
   });
 });
 
-describe('SupportSheet — opened by the More sheet\'s "Help cover a day"', () => {
+describe('SupportSheet — opened by the More sheet\'s "Donate"', () => {
   it('opens the same sheet labelled mobile-more, reports it, and gives focus back to More', async () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     const more = screen.getByRole('dialog', { name: 'More' });
-    fireEvent.click(within(more).getByRole('button', { name: 'Help cover a day' }));
+    fireEvent.click(within(more).getByRole('button', { name: DONATE_LABEL }));
     await flush();
     expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull();
     expect(sheet()).not.toBeNull();

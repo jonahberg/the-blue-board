@@ -3,17 +3,21 @@
  * (covered / open, today marked), the month in one sentence, one line of truth about today, the
  * day button and the amount ladder.
  *
- * Everything shown is true or absent. The calendar and the lines come from /api/support-status
- * (`state/support-status.ts`), read only once the dialog opens. Until it answers, or if it
- * answers `{configured:false}` (no webhook yet, no table, a failed read, a stale date), this
- * shows only the plain ask: what the site costs and "Help cover a day" (the any-amount link), with
- * no coverage claim. A payment covers the day it is given, or the next open day after it
- * (src/lib/cover-a-day.js), so the button names that day ("Cover today · $17", "Cover tomorrow ·
- * $17", "Cover Nov 15 · $17", to the fixed $17 link) and the note under the calendar states the
- * rule. Under the button sits the amount ladder (`aboutLadder`: one button per amount with a
- * fixed link, less the $17 when the button above already names a day at $17, then "Other
- * amount"; absent when no amount has a link) and the line that a name can be added at checkout.
- * In a month with no day covered yet, the month line alone takes the bold slot (`aboutCoverLines`). Every word comes from src/lib/cover-a-day.js.
+ * The ask is the one every placement makes (Dec 12 2026), the same in every state: the one sentence
+ * and what the site costs above the calendar, then "Donate $17" to the fixed $17 link, and under it
+ * the amount ladder (`aboutLadder`: $5, $10, $100, then "Other amount"; absent when no amount has a
+ * link). The calendar, the lines under it, the rule and the line that a name can be added at
+ * checkout are the record: they come from /api/support-status (`state/support-status.ts`), and are
+ * true or absent. The read is shared and kept five minutes: the ⓘ menu, the strip and the landed
+ * toast start it when they show, so About opened after any of them, once that read has answered,
+ * has the calendar in its first frame and its buttons do not move; opened with nothing shown first
+ * (it starts the read itself when the dialog opens) or while the read is on its way, it fills in when
+ * the answer arrives. Until it answers, or if it answers
+ * `{configured:false}` (no webhook yet, no table, a failed read, a stale date), there is no
+ * calendar and no claim. A payment covers the day it is given, or the next open day after it
+ * (src/lib/cover-a-day.js), and the note under the calendar states the rule. In a month with no day
+ * covered yet, the month line alone takes the bold slot (`aboutCoverLines`). Every word comes from
+ * src/lib/cover-a-day.js.
  *
  * Covered vs open is never colour alone: a covered cell is filled and an open one is a dashed
  * outline; today wears a ring; there is a legend with words; and each cell carries its own
@@ -29,6 +33,7 @@ import {
   ABOUT_INTRO_LINE,
   CENTRAL_TIME_LINE,
   COVER_RULE_LINE,
+  DONATE_MONTHLY_LABEL,
   NAME_LINE,
   aboutCoverLines,
   aboutLadder,
@@ -61,7 +66,7 @@ export function CoverADay({ active }: { active: boolean }) {
   const lines = aboutCoverLines(status);
   const runs = coverageRuns(status);
   const monthly = hasMonthlySupport() ? monthlySupportUrl('about-monthly') : null;
-  const ladder = aboutLadder(status);
+  const ladder = aboutLadder();
 
   return (
     <section aria-labelledby="cover-a-day-heading" className="rounded-md border p-3.5">
@@ -115,14 +120,14 @@ export function CoverADay({ active }: { active: boolean }) {
 
       <div className="mt-3 flex flex-wrap gap-2">
         <Button asChild className="min-h-11 pointer-fine:md:min-h-9">
-          <a href={coverButtonHref(status, 'about')} target="_blank" rel="noopener noreferrer" data-support="about">
-            {coverButtonLabel(status)}
+          <a href={coverButtonHref('about')} target="_blank" rel="noopener noreferrer" data-support="about">
+            {coverButtonLabel()}
           </a>
         </Button>
         {monthly ? (
           <Button asChild variant="outline" className="min-h-11 pointer-fine:md:min-h-9">
             <a href={monthly} target="_blank" rel="noopener noreferrer" data-support="about-monthly">
-              Cover a day every month
+              {DONATE_MONTHLY_LABEL}
             </a>
           </Button>
         ) : null}

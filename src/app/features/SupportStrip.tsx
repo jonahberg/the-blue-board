@@ -26,12 +26,12 @@
  * shows early and those wait for T1/T2. Each `donate_prompt` event says which moment brought the
  * strip up: `trigger` is 'time', 'clicks', 'flights' or 'post', never a URL or a flight number.
  *
- * What it says comes from src/lib/cover-a-day.js and is true or absent. A payment covers the day
- * it is given, or the next open day after it, so the button names that day: "Cover today · $17"
- * when /api/support-status says today is open (for today's Central date), "Cover tomorrow · $17"
- * with a thank-you when today is covered and tomorrow is not, "Cover Nov 15 · $17" further out,
- * each to the fixed $17 link. "Help cover a day" (the any-amount link) and the core line when the
- * status is unknown. No strip at all while today and the next 14 days are covered. It may lead
+ * What it says comes from src/lib/cover-a-day.js (`supportStripCopy`), the same in every state
+ * (Dec 12 2026): the one sentence and "Donate $17" to the fixed $17 link. Nothing it shows depends
+ * on the support status, and it is never held back because days are covered (until then it stayed
+ * down while today and the next 14 days were covered). Once it is asking it starts the shared status
+ * read (`useStartSupportStatus`), as it always has, so About opened next, once that read has
+ * answered, has its calendar in its first frame; it never receives the answer. It may lead
  * with the visitor's own count of flights looked up this month (src/lib/usage-count.js), only from five up, never sent
  * anywhere, and never in an analytics property; on a phone that sentence then stands alone beside
  * the button, so the strip stays two lines. The dismiss control is a plain "Dismiss".
@@ -60,7 +60,7 @@ import { readFlightCount, recordFlightOpen } from '@/lib/usage-count.js';
 import { deepUseAskThisVisit, useSupportStripMoment } from '../state/deep-use';
 import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
 import { useHeldWhileSupportPanelOpen } from '../state/support-sheet';
-import { useSupportStatus } from '../state/support-status';
+import { useStartSupportStatus } from '../state/support-status';
 import { useUi } from '../state/ui';
 import { ENGAGEMENT_BAND } from './engagement-band';
 
@@ -97,9 +97,9 @@ export default function SupportStrip() {
 
   // `trigger` first: the latch is decided when a moment fires, never before.
   const asking = trigger !== null && !answered && supportStripMayShow({ ask: deepUseAskThisVisit(), trigger });
-  const status = useSupportStatus(asking);
-  const ready = asking && status ? supportStripCopy(status, { flightsThisMonth: readFlightCount(safeLocalStorage()) }) : null;
-  // Never arrives while the desktop "Cover a day" panel is open; it comes when the panel closes
+  useStartSupportStatus(asking);
+  const ready = asking ? supportStripCopy({ flightsThisMonth: readFlightCount(safeLocalStorage()) }) : null;
+  // Never arrives while the desktop amounts panel is open; it comes when the panel closes
   // (Dec 2 2026, state/support-sheet.ts). No `shown` is counted while it waits.
   const copy = useHeldWhileSupportPanelOpen(ready !== null) ? ready : null;
 
@@ -126,8 +126,8 @@ export default function SupportStrip() {
       <HandHeart aria-hidden="true" className="hidden size-4 shrink-0 text-primary sm:block" />
       <p className="min-w-0 flex-1 text-balance leading-snug">
         {copy.lead ? <span className="font-semibold">{copy.lead}</span> : null}
-        {/* Phone: the count sentence alone when it leads, otherwise the short line. */}
-        {copy.lead ? null : <span className="sm:hidden">{copy.short}</span>}
+        {/* Phone: the count sentence alone when it leads, otherwise the sentence. */}
+        {copy.lead ? null : <span className="sm:hidden">{copy.text}</span>}
         <span className="hidden sm:inline">
           {copy.lead ? ' ' : ''}
           {copy.text}
@@ -141,7 +141,7 @@ export default function SupportStrip() {
         className="relative h-8 shrink-0 px-3 text-xs after:absolute after:inset-x-0 after:-inset-y-1.5"
       >
         <a
-          href={coverButtonHref(status, 'deep-use-prompt')}
+          href={coverButtonHref('deep-use-prompt')}
           target="_blank"
           rel="noopener noreferrer"
           data-support="deep-use-prompt"

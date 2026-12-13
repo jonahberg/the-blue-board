@@ -8,13 +8,11 @@
  * quiet line under the header, one card after the content — never a popup (DESIGN.md:
  * "Engagement surfaces stay quiet").
  *
- * Wording (Nov 11 2026) is the site's one "cover a day" voice, and every sentence comes from
- * src/lib/cover-a-day.js: readers cover the cost, one day at a time; $17 pays for a day; the
- * owner speaks as "I" and signs as Jonah. A content page cannot know which day is open, so its
- * asks say "Help cover a day" and go to the any-amount link. The card offers the amount ladder
- * ($5, $10, $17 · one day, $100 · nearly six days, then "Other amount"; `supportLadder`) in
- * place of its button whenever at least one fixed-amount link is set, and the single
- * "Help cover a day" button when none is.
+ * Wording (Dec 12 2026) is the ask every placement makes, from src/lib/cover-a-day.js: the one
+ * sentence, and "Donate" to the any-amount link. The card keeps its heading ("Did this page
+ * help?") and the page's own sentence on how its facts are checked, then the sentence; it offers
+ * the amount ladder ($5, $10, $17, $100, then "Other amount"; `supportLadder`) in place of its
+ * button whenever at least one fixed-amount link is set, and the single "Donate" when none is.
  *
  * `placement` becomes the link's `data-support` label, so the delegated listener in
  * src/lib/support-tracking.js (installed on every page by VercelAnalytics.astro) reports a
@@ -24,14 +22,13 @@
  * card's own label, the one its single button had. Labels are pinned unique and ≤40 chars by
  * tests/support-note.test.js.
  *
- * The ladder is the card's only row of buttons, so its day amount ("$17 · one day", `primary`)
+ * The ladder is the card's only row of buttons, so its day amount ("$17", `primary`)
  * is the filled one, as the single button was; the others wear shadcn's `outline` Button classes
  * (src/components/ui/button.tsx), matching the About section's ladder.
  *
  * Pure markup — no inline <script>/<style>; the CSP is hash-locked at build.
  */
-import { SUPPORTERS } from '../../data/supporters.js';
-import { HELP_COVER_LABEL, READER_NOTE_LINE, supportCardCopy, supportLadder } from '../../lib/cover-a-day.js';
+import { ASK_LINE, DONATE_LABEL, supportCardCopy, supportLadder } from '../../lib/cover-a-day.js';
 import { supportUrl } from '../../lib/support-link.js';
 
 interface Props {
@@ -45,13 +42,13 @@ interface Props {
 
 const { variant, placement, checkedAgainst, class: className = '' } = Astro.props;
 const href = supportUrl(placement);
-const card = supportCardCopy({ checkedAgainst, supporterCount: SUPPORTERS.length });
+const card = supportCardCopy({ checkedAgainst });
 const ladder = variant === 'card' ? supportLadder(placement, { other: placement }) : null;
 ---
 {
   variant === 'inline' ? (
     <p class:list={['mt-2 text-xs text-muted-foreground', className]} data-support-note="inline">
-      {READER_NOTE_LINE}{' '}
+      {ASK_LINE}{' '}
       <a
         href={href}
         target="_blank"
@@ -59,7 +56,7 @@ const ladder = variant === 'card' ? supportLadder(placement, { other: placement 
         data-support={placement}
         class="font-medium text-foreground underline underline-offset-2 hover:text-primary"
       >
-        {HELP_COVER_LABEL}
+        {DONATE_LABEL}
       </a>
     </p>
   ) : (
@@ -72,7 +69,6 @@ const ladder = variant === 'card' ? supportLadder(placement, { other: placement 
         {card.heading}
       </h2>
       <p class="mt-2 text-sm leading-relaxed text-muted-foreground">{card.intro}</p>
-      <p class="mt-2 text-sm leading-relaxed text-muted-foreground">{card.count}</p>
       {
         ladder ? (
           <div class="mt-4 flex flex-wrap items-center gap-2" data-support-ladder>
@@ -116,7 +112,6 @@ const ladder = variant === 'card' ? supportLadder(placement, { other: placement 
           </div>
         )
       }
-      <p class="mt-2 text-xs text-muted-foreground">{card.note}</p>
     </aside>
   )
 }
