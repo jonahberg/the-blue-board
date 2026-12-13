@@ -1,6 +1,6 @@
 {
  "commit": "7c3b5715efed113c239f7c70a31f1b999b5b4c78",
- "about": "What one brief cron run gives on live main (v1.37.21) at this commit, for every fixture's template brief and every saved sample's model brief: sha256 of JSON.stringify of the stored row without its id (row), of its published fields (published), of the run's summary, of every database call, of every log line, and of the /api/brief body for the stored row; computed by the harness in tests/brief-strict-cron.test.js run on that commit's code.",
+ "about": "What one brief cron run gives on live main (v1.37.21) at this commit, for every fixture's template brief and every saved sample's model brief: sha256 of JSON.stringify of the stored row without its id (row), of its published fields (published), of the run's summary, of every database call, of every log line, and of the /api/brief body for the stored row; computed by the harness in tests/brief-strict-cron.test.js run on that commit's code. `cases`: the same digests for each model brief in tests/fixtures/brief-strict-cases.js, run on that commit's code.",
  "rows": {
   "fixture:calm-afternoon": {
    "row": "08bd90dbb270ce91bcaaf8792e1622cfebd4ec4dce53e9ceb9bbce69c4838d80",
@@ -721,6 +721,192 @@
    "calls": "ac88ab75eee8473776499e470b761a916e92d1a4b028e096f35afca2b8feabfd",
    "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
    "body": "de75f442e45b396d106e9d7dfcd700c384116fe99ed0b0b616f29ca6bf4f3768"
+  }
+ },
+ "cases": {
+  "figure_wrong_airport in the headline": {
+   "row": "b96d739d1fb1ea6075370cbafd6ca722751975ca771187550f80a00dd608b2f7",
+   "published": "9c8b1cedd34a9c619bf79c896d0bf0939686f9fbdaa2825b53aca10bea17723c",
+   "summary": "f3684f5583c44bd26400596412368a31e2fab1d9ec3a74f91b348b5e313fe1b2",
+   "calls": "5f4cd17828bbe48de05612688c526aea284068aab231abf3a44a9c9c47e1ce16",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "c7c735ead3c3d3a25f66d0fe6852c8b285f3ce50cd28d2de7dd8a0820c4b3a7f"
+  },
+  "figure_wrong_airport in an item": {
+   "row": "ccb0d5d51948cbd956eb7dc7fe025c6b34b5ebb53509d588cd340e4982425982",
+   "published": "00f7712c30e553d4190dfee9d5f44e0494598c60dc0ee3dff8ed58e0cc4c9951",
+   "summary": "7915585801d4ecca6f01ebac799cb5040725af4a9a79076f92c81b6b395f0b8f",
+   "calls": "21acc83fa0eebecad5ad78f028f9c8373c04244d14df15ffeb379b95ca67ff90",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "0b99114b383755b5773aaaa4a362d443e34665b5a3e7687cb42f4e5631e9ba7f"
+  },
+  "figure_wrong_airport in the traveler note": {
+   "row": "397d21497befe42a9601f4dbdae8559c5b52ca7048336554d55e676e2d0e8d44",
+   "published": "b20abb27d00f886ee1baaf776cf2e017824b74b65d919f94effc112fa1598435",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "1a7c4f7757412a131d1b37473cfce400ee186e18cf40fe12f41664788d132685",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "8cdeedf7c84f36e218d9ff3d3fbf1213247fa10f6be92439b2c846639cdf7e8e"
+  },
+  "program_kind in the headline": {
+   "row": "7ad48145fc79fbb5ca32fcbb14397c88c7a562e016da80c89f1676da79359b20",
+   "published": "5c08fd69203a1bc1c2747314fc9461f1b27b2dbf81b851ce5a74649882685b11",
+   "summary": "969a6596b74e812d23fdbb8a3c4a567fd24275ed1417024f90542beb129cd175",
+   "calls": "24182ded36fdd4ddf4b8cd02c9616c240237bd78bed70602d855e464b31f42b8",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "5266917db082cf158c29dce74f75c110c406ad498d71f31a5a791b307c92a13e"
+  },
+  "program_kind in an item": {
+   "row": "a6e1c020872134abdafda841f389235ff0c1591fb3e9a339f23433ffe0d18b3f",
+   "published": "77e40a83e5c0a1ba9d6f07512dc6552c11e0692d6fde813eeeb225be4b8b399b",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "95d0f0f0ee3c7cf4b391d52d00ffdf88b2cda16aa3a74ebdf121e6e96f0adbc1",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "3f80beed2df985363acb8cef4c3cb45a189865f69776d6cdbd8db42b1d3a31f8"
+  },
+  "program_kind in the traveler note": {
+   "row": "26c116a583b4408be72efccb2329cade4e228a565ec88530e1fd1be2b9a9208d",
+   "published": "60d32245ca894a51de3c819522104e1fe1873fa3cd20159e8a0eca9919b6ecee",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "7874b7f6bc6b63565628aebbe746a2150b3712c06d8d5c6916df31448d527f05",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "a8d99bc4ab1d4a09631d191cc733d894afdf8b24b6afebc76b6949e842fe1d76"
+  },
+  "program_state in the headline": {
+   "row": "7ae838044d38139904ea06d2ef5beaffcd758711759ff7a371f6259645939ef0",
+   "published": "52396424f562c2c63db92e3c7077e612bd2e75466bc57461a178fbc9c5a6e81d",
+   "summary": "793aba45382cbd13c6da6e381417b4e0ecbc02962d366367f7d248cd3460a29c",
+   "calls": "4dbd550597dd9e6042820f88362b03e0a0e74dadf0afe678ce389fda7983ec01",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "d83e123de41263a7402658a790afba29ab6892910adadd1a45e1153895c29036"
+  },
+  "program_state in an item": {
+   "row": "e3f784562ade3c541ae89949a6c57f03e881ced3a49d65ce7b98f863d22b3b51",
+   "published": "6e21eba279087e681480bca85e19eccc88221a40e3b22fc3fa9fa19946c4b50f",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "3ad87ddd0cfb868645a1e951433a480cee80b3665e773d034783e322be8790aa",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "96dd01ef92a243aebb707947bb5242ad59f3a0e2f14668c42b42bec3f6cb611b"
+  },
+  "program_state in the traveler note": {
+   "row": "43185fb58e34501713a89a9dd3b9f2c260fef46a39040a043ba6e1c48661766d",
+   "published": "237b6419a40ec9ec9583d107c001a4588c4efc7d1e6d049d0ea5807f378a2490",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "3499f27d05d75c4b3a8bccf008b2e8f2d3fad995da4173428b14c3ba380f86d3",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "c5d4bb396a37066c8c92e37c48da2e3e9b1d207e142afca23d7043d17aa4bf68"
+  },
+  "yesterday_as_now in the headline": {
+   "row": "e5c28139ec198420d415438cc8156c0afd45120022d6adc99f037c9257854899",
+   "published": "cb329225997cc8b1bc0eacca4702eab057dc9ebfb7f0c37a641f5476c141ee6f",
+   "summary": "047c2b592de02462f79de4c31fdaa1369c62cf5b73c1c96af7be8b37efc9c38b",
+   "calls": "68b568695a85f1be5ec9214b88ef7311df2e9220c146c4f92dd5981ffd08975d",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "759a710fe1dcfc2ca49bf41407c13b6928a22f42006fe1c7030e9b9c04273c31"
+  },
+  "yesterday_as_now in an item": {
+   "row": "8a3740a64283eaf6c1d60b222699444018840aaa9cd818335511819beb9ff875",
+   "published": "5207033401bc46cb0ffed8aa1df22eb60aa45513c2a553db9f91b928efbf5113",
+   "summary": "37ca83434f997bdf66d6e9a014d6d5085b479ae61d409d35c6ab8f36dbf4d5a2",
+   "calls": "aa887b093cbf1ee81cb149549b83bcef673c3bbd3e3ee072e7f5090591852b27",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "8cce661dfc663b59db7a7b327061d509d3db369c8f86148265d568d59d448bbb"
+  },
+  "yesterday_as_now in the traveler note": {
+   "row": "684cfc4b5e5b24e6f3bde2014b6e0e331dfbd7975c0f1abb778447cce969a8e2",
+   "published": "03a114ab760c5d47807f6127585a9edd4ef946e654b8c8a73dd198b18ca7db78",
+   "summary": "93abdbc6149039b7d58ad46e4d00145dbb13e2154c5f1250ac1eafd944fc543b",
+   "calls": "40a2cbf6e00bc9ee16017516c3e42c4347a49fce497eca278d602586434e2c6e",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "2285068bfe7ccd693357829a617fe291a0326e1101ed2b61cfc6a79401467e91"
+  },
+  "known wrong flag: The ground stop for flights into Newark is scheduled to be lifted at 8:30 PM ET.": {
+   "row": "5265b7cc0b9377eb46c945f0baed2a26021c13c819b8eb76b5e2ed3a801849e7",
+   "published": "f6e480ed3620df2142c99b3ef1bf0b2a5efec89a00b607fca20fb70decd114ce",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "2ab62b809213139281a3dcb88fe7d8bc9fcfc9f296d00abea8442fe95fa6b357",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "f9a9176364143d8d50368506452dc3e7a3d09edf63e4937432628fe6a200af34"
+  },
+  "known wrong flag: The ground stop at Newark is set to be lifted at 8:30 PM ET.": {
+   "row": "fb916f432b0f912da7972c72f855bf00bd32631ef2e6e056bdfcf26e32f36636",
+   "published": "1212d01b024d5a828d454c499f74e4e96595c73ea175870bccd7410e9ce71046",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "e474ee1e5cb74864803f4ec100c2f7eed5e3ff7ef832aaf0d44efe3e1db1fc12",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "88a69f9efa14aae905425be873614b6b710a8c0351912aa88b6769d1639f0e89"
+  },
+  "known wrong flag: The ground stop at Newark is due to be lifted at 8:30 PM ET.": {
+   "row": "e5845ae94ee71b21c0767cd0fcb8eb60eb2698918bc4027ab05f15874dac54ec",
+   "published": "09038e57e1684675a1cf511ea546e7fcc21625de9dd3fcc07b142a5daf8c023a",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "3180455417e545178d30d9eed20bae302bedc75fe3c670d69e705f06fd8731e9",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "4a0458660c06b17f436e06e0795b94b3e9e5eeb85d42bea3e7e7533fcc090820"
+  },
+  "known wrong flag: The ground stop at Newark is planned to be lifted at 8:30 PM ET.": {
+   "row": "20c8170238ff1ef1ac55c50578249600f0313c011ece318ee99cb749ccb656c3",
+   "published": "ac2b597de8d1218b0bca02badd1400331c7a65ab9dd2c5940342d0d3dd644511",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "ee8cf01e31d87405f44bf84be701857ef2677fcaa38858aa598ca77bc052be52",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "4b20f1a2bb45bdb4167d677f50de5e0d2f2cf6d946ae30a750c01386135cabc6"
+  },
+  "known wrong flag: A ground stop holds flights into Newark, to be lifted at 8:30 PM ET.": {
+   "row": "adf57c51843107f4656b50ac08a6307bf64550f238b9ec46ebc72e7af04985f8",
+   "published": "029dcdf63595280dd652d341d666245c878ba13f927b3f823d6b99bfad3325cd",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "a308ce9f5a92b59c975163e658826ce2d91015b3e8483d8151af9fc0889cb783",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "c96e5b2ae5ef285ca581cb4fa21fcbc1db0c75262f92675fdc1020f4011d3fe4"
+  },
+  "known wrong flag: Flights into Newark are held until 8:30 PM ET, and then the ground stop is cleared.": {
+   "row": "6e0270bea98c3ae56ee015469abdc7b272093fdb49c5945bf720b8c650280d8e",
+   "published": "3c5ec01ac4ac12bc9d62d6570683b2512c1a9d88ade0ad5df1754848af3cacc7",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "4723ba85a3c160c4470875b5cb9a5b56ceed5311d3026497590b8ca188bcd76b",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "319400c3e714fdb85e6bc8c3c931fa8e6cb6e3bb303f401f6f1c63ab946eff3c"
+  },
+  "known wrong flag: Flights into Newark stay held unless the ground stop is lifted early.": {
+   "row": "0fc33a929544edd6a9e1faf7eabdad85560710de12eea36fa7bce129060d6fe2",
+   "published": "bc3e5ae71cb149cb5432015f21ae31ec48493e404295df6d2a275b6c336539b8",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "896a00e622465d78975fd02dacf8869c3f1aa164b7aeed1b20891aa9d9d86bad",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "ef817b973e9e8d0f94665762c0da207d0c0c1827cac422203e2913a8af7781da"
+  },
+  "known wrong flag: Newark's 45% on time yesterday is the lowest of the hubs.": {
+   "row": "68be6ac8e0d3842a8e79298e1639c7edffbd39ec2fcfe0ecfef827d7b50f5510",
+   "published": "5e243c897ac10417e1dec9a94828a0a98ab65fef4448a9635ca956fb7f224190",
+   "summary": "37ca83434f997bdf66d6e9a014d6d5085b479ae61d409d35c6ab8f36dbf4d5a2",
+   "calls": "d436c9d9badac78e450106af2c6f8f6dc3cb9a2d5362535e67f44668ff9e7ec3",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "522566d910149eaf5265043673b86c5628ba73e0b96a58344eb5e5d30f3fb98e"
+  },
+  "known wrong flag: Newark trails the others on yesterday's figures, at 45% on time.": {
+   "row": "3709a63ca7fe3b83185a948581783be233c67551ef5423eb98c3fe20ac828b36",
+   "published": "bb85da9432404ef190e000950c815a4b5b05096573f17551cb13e7cf0d0aff12",
+   "summary": "37ca83434f997bdf66d6e9a014d6d5085b479ae61d409d35c6ab8f36dbf4d5a2",
+   "calls": "fd941a79b9e059760930fb2952b274157b185f31155d10167667d610af086b31",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "8483548143d5bc294f274e9564423b76c9ad5117116955633fd6aa61b30c6ae5"
+  },
+  "known wrong flag: Newark is at 45% on time for yesterday; today's figures are not in yet.": {
+   "row": "0297e9ba48b4f0255b6343e37d3e6aaed40f7a45546c6a950ef9e583da3d9b35",
+   "published": "572676296c53d1d3118e592ecb753816c4c943fb1bff81a0c69e9c934c9a4539",
+   "summary": "37ca83434f997bdf66d6e9a014d6d5085b479ae61d409d35c6ab8f36dbf4d5a2",
+   "calls": "0cfd0a1c715340ed1f4805872e4ddeec416d6f66c6ecc59d5a5d85c9611f9bcd",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "a0f2ee92ea912f6881c8aa6ec6d283cc0463cb52b87c623d7f07458dd9020163"
+  },
+  "known wrong flag: Denver is at 91% on time so far today; across the hubs 11 departures are confirmed canceled, all at Newark.": {
+   "row": "1d15905001d80a16a6bf43e7565f8be1cfe936c19da105534af0700ccbdf18d8",
+   "published": "db3742370fdfdd185e37e77da56cf44a0a2814798237f892455116ada1ace4b6",
+   "summary": "b845937dfbfb34343faebb42dc31c89a68defae245e70c0947c738ed060e3ee2",
+   "calls": "0bab7ee97e16ba63e11b8a28a697f415876de83618d9b4fedc38a23361125466",
+   "logs": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "body": "2331e689297f05a261d92eaf0be75b855d623a4c2ecf5f762b07f8bc9befa6d4"
   }
  }
 }

@@ -33,6 +33,7 @@ import { briefResponseBody } from '../api/brief.js';
 import { __resetBriefStoreForTests } from '../api/_brief-store.js';
 import { __resetFeatureSpendForTests } from '../api/_feature-spend.js';
 import { radioFactsFromStatus } from '../src/lib/brief-radio.js';
+import { strictCases } from './fixtures/brief-strict-cases.js';
 
 // ---- harness: the same code made the baseline, run on live main (see BASELINE.commit) ----
 const FIXTURE_DIR = new URL('./fixtures/brief/', import.meta.url);
@@ -165,6 +166,36 @@ describe('nothing published changes: every fixture and saved sample against live
         else expect(run.row.verifier.strict, key).toEqual({ mode: 'shadow', wouldDrop: 0, reasons: [] });
       }
     }, 120_000);
+  }
+});
+
+// Every code the check can raise, in every place it can raise it (headline, item, traveler note),
+// and each known wrong flag on a true sentence, as a model brief that today's check publishes
+// (tests/fixtures/brief-strict-cases.js): through the cron in every setting, against what live
+// main's code gives for the same input. A change that let the record act on any of them (drop the
+// sentence, the note, swap the headline) moves the stored row, the body and the summary.
+describe('every code in every place, and each known wrong flag, run through the cron against live main', () => {
+  const CASES = strictCases();
+
+  it('live main gave a pinned result for each case', () => {
+    expect(Object.keys(BASELINE.cases)).toEqual(CASES.map((c) => c.name));
+    const places = new Set(CASES.flatMap((c) => c.strict.map((r) => `${r.code} ${r.where.replace(/\[\d+\]$/, '')}`)));
+    for (const code of ['figure_wrong_airport', 'program_kind', 'program_state', 'yesterday_as_now']) {
+      for (const where of ['headline', 'items', 'traveler_note']) expect(places.has(`${code} ${where}`), `${code} ${where}`).toBe(true);
+    }
+  });
+
+  for (const c of CASES) {
+    it(`${c.name}: published as live main publishes it, in every setting; recorded unless off`, async () => {
+      for (const value of [...RECORDING, 'off']) {
+        setMode(value);
+        const run = await cronRun(c.fx, c.json);
+        expect(digest(run), String(value)).toEqual(BASELINE.cases[c.name]);
+        expect(run.row.source).toBe('model');
+        if (value === 'off') expect(Object.keys(run.row.verifier)).not.toContain('strict');
+        else expect(run.row.verifier.strict, String(value)).toEqual({ mode: 'shadow', wouldDrop: 1, reasons: c.strict });
+      }
+    });
   }
 });
 

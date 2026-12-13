@@ -318,7 +318,8 @@ brief is published exactly as it would be without it (`BRIEF_STRICT_CHECK=off` s
 Switches). Known wrong flags on true sentences are pinned in `tests/brief-strict.test.js`. Over the
 56 saved samples and the 34 fixture templates it flags nothing, and with the record or without it
 every stored row, `/api/brief` body, cron summary, database call and log line matches what v1.37.21
-gives (`tests/brief-strict-cron.test.js`).
+gives, apart from the record; so do model briefs it flags in each place, with each code
+(`tests/brief-strict-cron.test.js`).
 
 Text it rejects, from `tests/brief-verify.test.js`:
 
