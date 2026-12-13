@@ -13,9 +13,10 @@
  */
 
 import { act, cleanup, render } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ScheduleProvider, useSchedule } from '../src/app/state/schedule';
+import { ScheduleProvider, boardKey, useSchedule } from '../src/app/state/schedule';
 import type { ScheduleValue } from '../src/app/state/schedule';
 import { UiProvider } from '../src/app/state/ui';
 import { STALE_FOLLOW_UP_MS } from '../src/lib/schedule-load.js';
@@ -151,5 +152,27 @@ describe('a schedule load that outlives its provider', () => {
     } finally {
       Object.defineProperty(globalThis, 'window', windowGlobal);
     }
+  });
+});
+
+describe('a provider whose effects run setup, cleanup, setup', () => {
+  // StrictMode does that on mount, as a remount would. The store must count itself mounted again
+  // after the second setup, or every load it starts stops before its first request.
+  it('still loads a board under StrictMode', async () => {
+    answer = async () => Response.json({ ...STALE_BOARD, stale: false });
+    render(
+      <StrictMode>
+        <UiProvider>
+          <ScheduleProvider>
+            <Probe />
+          </ScheduleProvider>
+        </UiProvider>
+      </StrictMode>,
+    );
+    await act(async () => {
+      await seen!.load('ORD', 'departures', 0);
+    });
+    expect(scheduleRequests()).toBe(1);
+    expect(seen!.boards[boardKey('ORD', 'departures', 0)]?.rows).toHaveLength(1);
   });
 });
