@@ -388,6 +388,29 @@ export function resolveMyFlightRoute(watchedRoute, td) {
 }
 
 /**
+ * The route a card's header names: the leg its data is about.
+ *
+ * A card asks by flight number and shows whichever leg the server answers, and one number can fly
+ * several legs a day (UA1872 MCO→IAH, then IAH→MSP). The header used to keep the saved route, so a
+ * watcher of IAH→MSP read the MCO→IAH leg's status, gates and countdown under "IAH → MSP" (Dec 12
+ * 2026). It now keeps the saved route only while the data agrees with it end by end (an unknown end
+ * filled from the data; a diverted answer keeps the planned route), and otherwise names the data's
+ * own route. With no data, the saved route, as before.
+ *
+ * @param {string|null|undefined} watchedRoute
+ * @param {Object|null|undefined} td  the flight-times answer the card shows.
+ * @returns {{origCode: string, destCode: string}}
+ */
+export function myFlightCardRoute(watchedRoute, td) {
+  const usable = td && td.success !== false ? td : null;
+  if (!usable || payloadAgreesWithEnds(savedRouteEnds(watchedRoute), usable)) {
+    const { origCode, destCode } = resolveMyFlightRoute(watchedRoute, usable);
+    return { origCode, destCode };
+  }
+  return { origCode: usable.origin?.iata || '', destCode: usable.destination?.iata || '' };
+}
+
+/**
  * The two ends of a saved route, '' for one that is not known ('?' or empty).
  *
  * @param {string|null|undefined} watchedRoute  'ORD→DEN', 'ORD-DEN', 'DEN→?', ''.

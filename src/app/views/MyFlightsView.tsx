@@ -46,6 +46,7 @@ import {
   buildInboundRiskContext,
   findInboundAircraft,
   liveFlightForLeg,
+  myFlightCardRoute,
   myFlightRiskFaaMark,
   reconcileLiveArrival,
   resolveMyFlightRoute,
@@ -151,7 +152,9 @@ export default function MyFlightsView() {
       // D1: live data wins while airborne — `arrival.etaSource === 'live'` marks the swap.
       const td = reconcileLiveArrival(record?.data ?? null, liveFlight, Date.now());
       const failures = record?.failures ?? 0;
-      const { origCode, destCode } = resolveMyFlightRoute(entry.route, td) as {
+      // The leg the data is about: the saved route only while the data agrees with it (my-flights.js
+      // myFlightCardRoute), so one leg's status and gates never sit under another leg's route.
+      const { origCode, destCode } = myFlightCardRoute(entry.route, td) as {
         origCode: string;
         destCode: string;
       };

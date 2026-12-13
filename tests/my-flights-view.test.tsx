@@ -125,6 +125,53 @@ async function view(watched: WatchedFlight[], answer: FlightTimes | Error) {
   });
 }
 
+// UA1872 flies MCO→IAH, then IAH→MSP. A card asks by flight number and shows whichever leg is
+// answered; its header kept the saved route, so "IAH → MSP" sat over the MCO→IAH leg's EN ROUTE,
+// gates and countdown. The header now names the leg the data is about.
+describe('My Flights: the header names the leg the card shows', () => {
+  const card = () => screen.getByRole('heading', { name: 'UA1872' }).closest('[data-slot="card"]') as HTMLElement;
+  const routeLine = () => (screen.getByRole('heading', { name: 'UA1872' }).nextElementSibling?.textContent || '');
+
+  it('saved IAH→MSP while the number is answered with MCO→IAH in the air: MCO → IAH over that leg\'s data', async () => {
+    await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], leg('MCO', 'IAH'));
+    // Asked by number, exactly as before.
+    expect(api.fetchFlightTimes).toHaveBeenCalledWith('UA1872', undefined, undefined);
+    expect(routeLine()).toMatch(/\(MCO\) → .*\(IAH\)/);
+    expect(routeLine()).not.toContain('MSP');
+    expect(card().textContent).toContain('EN ROUTE');
+    expect(card().textContent).toContain('Gate 12');
+  });
+
+  it('the answer is the saved leg: the saved route', async () => {
+    await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], leg('IAH', 'MSP'));
+    expect(routeLine()).toMatch(/\(IAH\) → .*\(MSP\)/);
+  });
+
+  it('the badge and its explanation are about the leg shown too, with that leg\'s own times', async () => {
+    // Saved IAH→MSP; the number is answered with leg 1, MCO→IAH, still to leave.
+    const leg1 = leg('MCO', 'IAH', {
+      departure: { gate: { scheduled: iso(45), estimated: '', actual: '' }, takeoff: {} },
+      arrival: { gate: { scheduled: iso(205), estimated: '', actual: '' }, landing: {} },
+      status: 'scheduled',
+    } as Partial<FlightTimes>);
+    await view([{ flight: 'UA1872', route: 'IAH→MSP', status: '', ts: 1 }], leg1);
+    expect(card().textContent).toMatch(/(V\.HIGH|HIGH|MOD|LOW) RISK/);
+    await act(async () => {
+      screen.getByRole('button', { name: 'Explain Delay Risk' }).click();
+    });
+    const context = ui.openDelayExplain.mock.calls[0][0] as { route: string; facts: Record<string, unknown> };
+    expect(context.route).toBe('MCO→IAH');
+    expect(context.facts).toMatchObject({ origin: 'MCO', destination: 'IAH' });
+    expect(context.facts).not.toHaveProperty('otherLeg');
+  });
+
+  it('a watch saved by number: the route of the leg answered', async () => {
+    await view([{ flight: 'UA1872', route: '', status: '', ts: 1 }], leg('MCO', 'IAH'));
+    expect(api.fetchFlightTimes).toHaveBeenCalledWith('UA1872', undefined, undefined);
+    expect(routeLine()).toMatch(/\(MCO\) → .*\(IAH\)/);
+  });
+});
+
 // With the FAA status stale, or its first fetch failed, the risk model gets no FAA programs at all:
 // an ORD→EWR flight under an EWR ground stop scored 4/100 and the card said a plain LOW (Dec 12
 // 2026). The score is left as it is (the prediction log grades it); a mark in the badge's control
