@@ -13,6 +13,10 @@
  *    poll. When `/api/starlink-data` fails we fall back to the static `/data/starlink.json`
  *    roster and mark the tier `degraded`: in that state the Starlink filter and the
  *    "confirmed" badge must not claim more than the fallback can support.
+ *  - `starlink.savedCopy` — the roster is that older saved file, loaded by the fallback or served
+ *    by the endpoint itself (`servedFrom: 'static'`). A label only: the Starlink tab says so under
+ *    the roster heading, and nothing is switched off for it (a `static` roster answer is not
+ *    `degraded`; its schedules, the board, the map toggle and the hero shortcut work as usual).
  *  - `loadFailed` — the fleet panels show a retry state rather than an empty table.
  *  - `expressDb` / `expressByReg` — the United Express fleet (`/api/express-fleet` joined with
  *    the Starlink roster's Express entries, `buildExpressFleet`). Fetched alongside the others but
@@ -35,6 +39,7 @@ import { buildExpressFleet, indexExpressFleet } from '@/lib/express-fleet.js';
 import { applyStarlinkWifiOverlay } from '@/lib/fleet-utils.js';
 import { indexSpecialAircraft } from '@/lib/special-aircraft.js';
 import { applyVerifiedStarlinkOverrides } from '@/lib/starlink-overrides.js';
+import { starlinkRosterIsSavedCopy } from '@/lib/starlink-roster.js';
 import {
   fetchExpressFleet,
   fetchFleetDb,
@@ -79,6 +84,11 @@ export type StarlinkState = {
   flightsServedFrom: string | null;
   /** True when the live endpoint failed and the static roster is standing in. */
   degraded: boolean;
+  /**
+   * True when the roster is the older saved file (`starlinkRosterIsSavedCopy`, or the fallback
+   * above): the tab says so under the roster heading. A label only; it switches nothing off.
+   */
+  savedCopy?: boolean;
 };
 
 export type FleetValue = {
@@ -117,6 +127,7 @@ const EMPTY_STARLINK: StarlinkState = {
   flightsSyncedAt: null,
   flightsServedFrom: null,
   degraded: false,
+  savedCopy: false,
 };
 
 const FleetContext = createContext<FleetValue | null>(null);
@@ -192,6 +203,9 @@ export function FleetProvider({ children }: { children: ReactNode }) {
           flightsSyncedAt: inline ? (data.syncedAt ?? null) : current.flightsSyncedAt,
           flightsServedFrom: inline ? (data.servedFrom ?? null) : current.flightsServedFrom,
           degraded: false,
+          // The endpoint's last resort is the committed roster file, the one the fallback below
+          // loads. Labelled as such; not degraded, so its schedules and the map toggle still work.
+          savedCopy: starlinkRosterIsSavedCopy(data.servedFrom),
         }));
       } else {
         try {
@@ -204,6 +218,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
             tails: new Set(fallback.map((a) => a.tail).filter(Boolean)),
             aircraft: fallback,
             degraded: true,
+            savedCopy: true,
           });
         } catch {
           if (!cancelled) setStarlink({ ...EMPTY_STARLINK, degraded: true });

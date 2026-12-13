@@ -4,6 +4,20 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.24] - 2026-12-12
+
+**The Live map, Fleet and Starlink tabs stop saying "live" for data that is not: a stale feed is labelled stale, older counts carry their date, and the selected flight keeps its marker.**
+
+### Fixed
+- **The selected flight keeps its marker on the Live map** when a hub or phase filter would hide it. Counts and the list are unchanged.
+- **Fleet and Starlink say STALE when the header does.** With the flight feed stale, the Fleet card's badge and the Starlink hero chip read STALE with the time of the last good reading instead of LIVE, the board's subtitle says "airborne as of" that time, and the Special cards' airborne dot stops pulsing. With no feed at all, nothing claims "airborne live".
+- **"Live Fleet Status" dates the counts that come from the fleet database** with a line under them.
+- **Tokyo and Guam departure times on the Starlink board carry their time zone** (for example "10:30 GMT+9").
+- **An older saved copy of the Starlink roster is labelled** with one note under the roster heading. Everything else on the tab works as before.
+- **A phase filter shows exactly the aircraft its count counts**, and an aircraft on its takeoff or landing roll is drawn and named as on the ground, matching the sidebar.
+
+Known limits: on the saved roster the "Aircraft Equipped" number is not itself labelled; the flight panel can name a rolling aircraft's phase differently from its marker for the minute a roll lasts; some headings ("Live Fleet Status", "Airborne Now") keep their names while the feed is stale; on phones narrower than about 350 px the Starlink chip row takes one more line when the feed turns stale.
+
 ## [1.37.23] - 2026-12-12
 
 **The email sign-up says plainly when it cannot take an address instead of "please try again" forever, signing up twice keeps the first sign-up, and the landed toast remembers a tap.**
