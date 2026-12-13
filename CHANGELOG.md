@@ -4,6 +4,17 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.9] - 2026-12-12
+
+**One ask, the same everywhere: "No ads, no paywall, just me. Please donate."**
+
+### Changed
+- **Every place the site asks for money now says one sentence and shows one button.** The sentence is "No ads, no paywall, just me. Please donate." The button says "Donate $17" where it goes to the $17 page (the strip, flight pages, the landed toast, About) and "Donate" where it opens the amounts or goes to the choose-your-amount page (the header, footer, menus, news and content pages, the welcome email). The amounts are plain sums: $5, $10, $17, $100 and "Other amount".
+- **The ask no longer changes with the day.** It does not mention which day is covered, tomorrow, a date or a supporter's name, and the strip is no longer held back when the coming days are already covered. About's calendar and its record of covered days keep their words, and so does the thank-you page.
+- **The $17 button always goes to the $17 page.** Before, when the site could not tell which day was open, the same button went to the choose-your-amount page under a different label.
+
+Known limits: on a phone the sentence takes two lines in the strip. The sheet and panel no longer carry the line about adding a name at checkout; it stays in About beside the calendar. A supporter's name is shown in About and no longer in the strip, the menu or the toast.
+
 ## [1.38.8] - 2026-12-12
 
 **My Flights: a missed connection says MISSED, a risk badge says when it had no FAA status, and a number the site cannot find is asked about less often.**
