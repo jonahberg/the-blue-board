@@ -12,6 +12,7 @@ import { radioFactsFromStatus } from '../src/lib/brief-radio.js';
 import { airportSegments, strictCheckBrief, strictSentenceReasons } from '../src/lib/brief-strict.js';
 import { buildTemplateBrief } from '../src/lib/brief-template.js';
 import { briefFromSavedResponse, verifyBrief } from '../src/lib/brief-verify.js';
+import { scenario } from './fixtures/watch-breadth-scenarios.js';
 
 const FIXTURES = new URL('./fixtures/brief/', import.meta.url);
 const SAMPLES = new URL('./fixtures/brief-samples/', import.meta.url);
@@ -212,6 +213,82 @@ describe('program_state: a program in effect is not said to be over', () => {
     expect(gs.statement).toMatch(/^The FAA has a ground stop in effect for flights heading to Newark \(EWR\), because/);
     expect(reasons('The ground stop at Newark has been lifted.', ['faa.active.EWR.gs'], indexOf(after))).toEqual(['program_state']);
     expect(reasons(gs.statement, ['faa.active.EWR.gs'], indexOf(after))).toEqual([]);
+  });
+});
+
+// The night scenarios of v1.37.21 (tests/watch-breadth.test.js, "a reading from yesterday's board is
+// said as yesterday's"): before a hub's first flights of the day its on-time fact is read from
+// yesterday's board, marked `yesterday`, and says so in the past tense.
+describe('yesterday_as_now: a figure from yesterday’s board is not said as now', () => {
+  const NIGHT = '2026-11-11T07:30:00Z'; // 2:30 AM ET: Newark's board is yesterday's, the others span both days
+  const ALL_YESTERDAY = '2026-11-11T09:00:00Z'; // 1 AM PT: every board is yesterday's
+  const DAY = '2026-11-11T20:00:00Z';
+  const healthy = { ORD: 92, DEN: 93, IAH: 94, SFO: 95, IAD: 92, LAX: 96 };
+  const at = (nowIso, otp) => factsOf(scenario({ nowIso, otp }));
+
+  it('the scenarios: Newark’s on-time fact is yesterday’s at night, today’s by day', () => {
+    expect(at(NIGHT, { EWR: 45 }).find((f) => f.id === 'otp.EWR')).toMatchObject({ yesterday: true, othersDay: 'mixed' });
+    expect(at(ALL_YESTERDAY, { ...healthy, EWR: 80 }).find((f) => f.id === 'otp.EWR')).toMatchObject({ yesterday: true, othersDay: 'yesterday' });
+    expect(at(DAY, { ...healthy, EWR: 80 }).find((f) => f.id === 'otp.EWR').yesterday).toBeUndefined();
+  });
+
+  it('a present-tense model headline on a yesterday-only fact is flagged, and today’s verifier publishes it', () => {
+    const facts = at(NIGHT, { EWR: 45 });
+    const brief = {
+      headline: 'Newark is running behind the other hubs.', tone: 'calm', traveler_note: null,
+      items: [{ text: 'Newark was at 45% on time yesterday, the lowest of the seven hubs reporting.', fact_ids: ['otp.EWR', 'otp.min'] }],
+    };
+    expect(verifyBrief(brief, facts).brief.headline).toBe(brief.headline);
+    expect(strictCheckBrief({ ...brief, headline_fact_ids: [] }, facts)).toEqual({ wouldDrop: 1, reasons: [{ where: 'headline', code: 'yesterday_as_now' }] });
+  });
+
+  it('a present-tense item on a yesterday-only fact is flagged, with or without the lowest-hub fact beside it', () => {
+    const index = indexOf(at(NIGHT, { EWR: 45 }));
+    for (const ids of [['otp.EWR'], ['otp.EWR', 'otp.min']]) {
+      expect(reasons('Newark is at 45% on time so far today.', ids, index)).toEqual(['yesterday_as_now']);
+      expect(reasons('Newark is at 45% on time.', ids, index)).toEqual(['yesterday_as_now']);
+      expect(reasons('Newark is running behind the other hubs, at 45% on time.', ids, index)).toEqual(['yesterday_as_now']);
+      expect(reasons('Newark is currently the lowest hub, at 45% yesterday.', ids, index)).toEqual(['yesterday_as_now']);
+    }
+  });
+
+  it('a model sentence that says it as yesterday’s is not flagged', () => {
+    const index = indexOf(at(NIGHT, { EWR: 45 }));
+    expect(reasons('Newark was at 45% on time yesterday.', ['otp.EWR'], index)).toEqual([]);
+    expect(reasons('Yesterday Newark ran behind the other hubs, at 45% on time.', ['otp.EWR', 'otp.min'], index)).toEqual([]);
+    expect(reasons("Newark ran behind yesterday; today's figures are not in yet.", ['otp.EWR'], index)).toEqual([]);
+    // Something else about Newark now is not its on-time figure.
+    expect(reasons('Newark is under low clouds.', ['otp.EWR'], index)).toEqual([]);
+  });
+
+  it('the other hubs’ figure follows the fact’s own day for them (othersDay)', () => {
+    const text = (are) => `Newark was at 80% on time yesterday, behind the other hubs, which ${are} at 92% or better.`;
+    const yesterday = indexOf(at(ALL_YESTERDAY, { ...healthy, EWR: 80 }));
+    expect(reasons(text('are'), ['otp.EWR'], yesterday)).toEqual(['yesterday_as_now']);
+    expect(reasons(text('were'), ['otp.EWR'], yesterday)).toEqual([]);
+    const mixed = indexOf(at(NIGHT, { ...healthy, EWR: 80 }));
+    expect(reasons(text('are'), ['otp.EWR'], mixed)).toEqual([]);
+  });
+
+  it('a daytime sentence about a today fact is never flagged', () => {
+    const index = indexOf(at(DAY, { ...healthy, EWR: 80 }));
+    expect(reasons('Newark is at 80% on time so far today, behind the other hubs, which are at 92% or better.', ['otp.EWR'], index)).toEqual([]);
+    expect(reasons('Newark trails the other hubs, which are running normally.', ['otp.EWR'], index)).toEqual([]);
+  });
+
+  it('the template’s own night briefs, headline and every sentence, are not flagged', () => {
+    for (const [nowIso, otp] of [
+      [NIGHT, { EWR: 45 }], [NIGHT, { EWR: 75 }], [NIGHT, { EWR: 45, SFO: 65 }], [NIGHT, { ...healthy, EWR: 80 }],
+      [ALL_YESTERDAY, { ...healthy, EWR: 80 }], ['2026-11-11T13:30:00Z', { ...healthy, SFO: 80 }], [NIGHT, { ...healthy, SFO: 80, EWR: 95 }],
+      [ALL_YESTERDAY, { EWR: 45, ORD: 60, DEN: 65 }], [NIGHT, { EWR: 60, ORD: 65 }], [ALL_YESTERDAY, { EWR: 45 }],
+    ]) {
+      const facts = at(nowIso, otp);
+      const template = buildTemplateBrief(facts);
+      expect(strictCheckBrief(template, facts), `${nowIso} ${JSON.stringify(otp)}: ${template.headline}`).toEqual({ wouldDrop: 0, reasons: [] });
+    }
+    // The headlines v1.37.21 pinned, among them.
+    expect(buildTemplateBrief(at(ALL_YESTERDAY, { ...healthy, EWR: 80 })).headline).toBe('Yesterday Newark trailed the other hubs, which ran normally.');
+    expect(buildTemplateBrief(at(NIGHT, { EWR: 45 })).headline).toBe("Newark ran behind yesterday; today's figures are not in yet.");
   });
 });
 

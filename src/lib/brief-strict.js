@@ -22,6 +22,14 @@
 //                         ":ended" in `material` only moves the change key). No fact says a program
 //                         has ended, so the opposite (a program said to be in effect when its fact
 //                         says it has ended) has nothing to be checked against.
+//   yesterday_as_now      a hub's on-time figure, or the hub said to be behind, trailing, lowest or
+//                         under a figure, where every on-time fact of that hub's own the sentence
+//                         cites (otp.<HUB>) is marked `yesterday`, said as now: without "yesterday"
+//                         or a past form the facts use (YESTERDAY_WORDS), or tied to now (NOW_WORDS,
+//                         or a present "is at 45%", "is running behind"). After "the other hubs" the
+//                         others' figure follows the fact's own `othersDay`: in the present tense
+//                         only when theirs are today's or span both days. A sentence citing only the
+//                         lowest-hub or soft-hubs fact (which carry no day mark) is not read.
 //
 // How a sentence is read (airportSegments): it is cut into stretches, one per airport named, at the
 // last clause break (",", ";", ":", ".", " and ", " but ", " while ") before the next airport's
@@ -52,6 +60,18 @@ const PROGRAM_KIND_WORDS = Object.freeze({
 const OVER_WORDS_RE = /\b(?:lifted|ended|no\s+longer|cleared|resumed|moving\s+again)\b/gi;
 /** A ground stop or ground delay program in effect at the airport in its id (every such fact is in effect). */
 const PROGRAM_IN_EFFECT_ID_RE = /^faa\.active\.([A-Z]{3})\.(?:gs|gdp)$/;
+/** "Yesterday", and the past forms the on-time facts and the template use for a figure from yesterday's board. */
+const YESTERDAY_WORDS_RE = /\b(?:yesterday|was|were|had|left|ran|trailed)\b/i;
+/** Words that tie a figure to now. */
+const NOW_WORDS_RE = /\b(?:so\s+far\s+today|right\s+now|currently|this\s+(?:morning|afternoon|evening)|at\s+the\s+moment)\b/i;
+/** A hub's on-time standing in the present tense: "is at 45%", "is running behind", "is the lowest", "trails". */
+const PRESENT_STANDING_RE = /\b(?:is|are)\s+(?:now\s+)?(?:at\s+\d|running\s+(?:behind|late|at)|trailing|lagging|behind|(?:under|below)\s+\d|(?:the\s+)?lowest)|\b(?:trails|lags)\b/i;
+/** A hub said to be behind: behind, trailing, lagging, the lowest, under or below a figure. */
+const BEHIND_WORDS_RE = /\b(?:behind|trail(?:s|ed|ing)?|lag(?:s|ged|ging)?|lowest)\b|\b(?:under|below)\s+\d/i;
+/** Where a sentence turns to the other hubs as a group ("…, behind the other hubs, which ran normally"). */
+const OTHER_HUBS_RE = /\b(?:the\s+)?(?:other|remaining)\s+(?:United\s+)?hubs\b/i;
+/** The other hubs' figure or condition in the present tense. */
+const OTHERS_PRESENT_RE = /\b(?:is|are)\s+(?:now\s+)?(?:at\s+\d|(?:running|normal|operating)\b)/i;
 /** Words that say something is not there: a program word after one, in its clause, is not a claim. */
 const NEGATION_RE = /\b(?:no|not|none|neither|nor|without)\b|n't\b/i;
 /** The airport code in the id of a fact about one airport. */
@@ -148,6 +168,7 @@ export function strictSentenceReasons(text, factIds, factIndex) {
     if (figureWrongAirport(segment, cited)) codes.add('figure_wrong_airport');
     if (programKindUnsupported(segment, about)) codes.add('program_kind');
     if (programSaidOver(segment, cited)) codes.add('program_state');
+    if (yesterdayAsNow(segment, cited)) codes.add('yesterday_as_now');
   }
   return [...codes];
 }
@@ -171,6 +192,22 @@ function programKindsOf(fact) {
 function programSaidOver(segment, cited) {
   const inEffect = cited.some((f) => segment.codes.includes(String(f.id).match(PROGRAM_IN_EFFECT_ID_RE)?.[1] ?? ''));
   return inEffect && [...segment.text.matchAll(OVER_WORDS_RE)].some((m) => !NEGATION_RE.test(clauseBefore(segment.text, m.index ?? 0)));
+}
+
+/** A hub's on-time figure or standing from yesterday's board, said as now (see the header). */
+function yesterdayAsNow(segment, cited) {
+  const onTime = cited.filter((f) => f.kind === 'otp' && typeof f.hub === 'string' && f.id === `otp.${f.hub}` && segment.codes.includes(f.hub));
+  if (onTime.length === 0 || !onTime.every((f) => f.yesterday === true)) return false;
+  const turn = segment.text.search(OTHER_HUBS_RE);
+  const own = turn >= 0 ? segment.text.slice(0, turn) : segment.text;
+  const others = turn >= 0 ? segment.text.slice(turn) : '';
+  const ownEnd = segment.start + own.length;
+  const allowed = emptyAllowance();
+  for (const f of onTime) allowanceFromValues(f.values || [], allowed);
+  const givesFigure = segment.figures.some((c) => c.type === 'percent' && c.index < ownEnd && allowed.percents.has(c.value));
+  if (!givesFigure && !BEHIND_WORDS_RE.test(own)) return false;
+  if (!YESTERDAY_WORDS_RE.test(segment.text) || NOW_WORDS_RE.test(own) || PRESENT_STANDING_RE.test(own)) return true;
+  return onTime.some((f) => f.othersDay === 'yesterday') && (NOW_WORDS_RE.test(others) || OTHERS_PRESENT_RE.test(others));
 }
 
 /** A program kind said (not denied) in this stretch that no cited fact about its airport holds. */
