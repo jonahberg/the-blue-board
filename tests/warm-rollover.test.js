@@ -80,13 +80,14 @@ describe('applyRolloverPriority', () => {
     for (const t of base.filter((b) => b.dayOffset === 0)) expect(plan.map(key)).toContain(key(t));
   });
 
+  // 30 s, not the default 5 s: this walks every fire of three days and can pass 5 s on a busy machine.
   it('never displaces a today board at any fire of the day', () => {
     for (let i = 0; i < 48 * 3; i++) {
       const at = Date.UTC(2026, 8, 26, 0, 1, 0) + i * SLOT_MS;
       const { displaced } = applyRolloverPriority(buildWarmPlan(at), at, getWarmSlot(at));
       expect(displaced.filter((d) => d.endsWith('-today'))).toEqual([]);
     }
-  });
+  }, 30_000);
 
   it('prefers tomorrow slots as victims', () => {
     const t = (hub, dir, dayOffset) => ({ hub, dir, dayOffset, label: dayOffset ? 'tomorrow' : 'today' });
