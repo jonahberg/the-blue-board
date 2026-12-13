@@ -247,6 +247,15 @@ describe('program_state: a program in effect is not said to be over', () => {
     expect(reasons('Flights into Denver are moving again, while a ground stop holds flights into Newark.', ['otp.DEN', 'faa.active.EWR.gs'])).toEqual([]);
   });
 
+  it('a program said to end later, or when something happens, is not said to be over now', () => {
+    for (const text of [
+      'The ground stop at Newark is expected to be lifted at 8:30 PM ET.',
+      'Flights into Newark could be moving again after 8:30 PM ET.',
+      'Flights into Newark will resume once the ground stop is lifted.',
+      'A ground stop holds flights into Newark until it is lifted, at 8:30 PM ET.',
+    ]) expect(reasons(text, ['faa.active.EWR.gs']), text).toEqual([]);
+  });
+
   it('past its listed end the FAA still lists the stop "in effect", so the fact does too: "lifted" is still flagged', () => {
     const fx = fixtureOf('hub-ground-stop');
     const after = buildBriefFacts(fx.sources, { nowMs: Date.parse('2026-07-15T00:35:00Z') }).facts;
@@ -331,6 +340,17 @@ describe('yesterday_as_now: a figure from yesterday’s board is not said as now
     // The headlines v1.37.21 pinned, among them.
     expect(buildTemplateBrief(at(ALL_YESTERDAY, { ...healthy, EWR: 80 })).headline).toBe('Yesterday Newark trailed the other hubs, which ran normally.');
     expect(buildTemplateBrief(at(NIGHT, { EWR: 45 })).headline).toBe("Newark ran behind yesterday; today's figures are not in yet.");
+  });
+});
+
+describe('a radio quote is the words heard, as today’s check reads it', () => {
+  it('words inside an attributed, exact radio quote are not read; the rest of the sentence is', () => {
+    const facts = factsOf(fixtureOf('ground-stop-with-radio'));
+    const radio = facts.find((f) => f.kind === 'radio' && f.quote);
+    const index = indexOf([...facts, { ...radio, id: 'radio.EWR.test', quote: 'ground stop lifted, flights moving again' }]);
+    const ids = ['radio.EWR.test', 'faa.active.EWR.gs'];
+    expect(reasons('Newark tower was heard saying "ground stop lifted, flights moving again".', ids, index)).toEqual([]);
+    expect(reasons('The ground stop at Newark was lifted, tower said: "ground stop lifted, flights moving again".', ids, index)).toEqual(['program_state']);
   });
 });
 

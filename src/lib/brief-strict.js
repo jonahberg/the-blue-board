@@ -5,9 +5,10 @@
 // This pass reads a sentence airport by airport, for a brief that already passed today's check, and
 // says which sentences it would also drop, each with a short stable code:
 //
-//   figure_wrong_airport  a number, time or percentage next to an airport's name is allowed only by
-//                         facts about OTHER airports ("Denver is at 58%" citing Denver's and Newark's
-//                         on-time facts, when 58% is Newark's).
+//   figure_wrong_airport  a number, time or percentage next to an airport's name that a cited fact
+//                         about ANOTHER airport allows and no cited fact of this airport's own does
+//                         ("Denver is at 58%" citing Denver's and Newark's on-time facts, when 58% is
+//                         Newark's).
 //   program_kind          "ground stop" next to an airport whose cited facts hold no ground stop, or
 //                         "(ground) delay program" next to one whose facts hold no ground delay
 //                         program: the two are not interchangeable. A kind said not to be there ("no
@@ -22,7 +23,8 @@
 //                         the fact keeps it without its "until" time (brief-facts.js faaActiveFact;
 //                         ":ended" in `material` only moves the change key). No fact says a program
 //                         has ended, so the opposite (a program said to be in effect when its fact
-//                         says it has ended) has nothing to be checked against.
+//                         says it has ended) has nothing to be checked against. An end said for later
+//                         or on a condition ("expected to be lifted", "until it is lifted") is not one.
 //   yesterday_as_now      a hub's on-time figure, or the hub said to be behind, trailing, lowest or
 //                         under a figure, where every on-time fact of that hub's own the sentence
 //                         cites (otp.<HUB>) is marked `yesterday`, said as now: without "yesterday"
@@ -44,7 +46,8 @@
 // with no airport of its own (a count across the hubs, the flights in the air) never makes a figure
 // fail, so its own counts ("one of the seven hubs") may sit beside any airport, but it does not make
 // another airport's figure this one's either. A sentence that names no airport is left to today's
-// check.
+// check, and so are the words inside a radio quote (an exact, attributed copy, or today's check would
+// have dropped the sentence).
 //
 // Pure, small and fast: it runs inside the brief cron's time limit, on a handful of sentences. It
 // changes nothing by itself: api/cron/brief.ts records what it says in the verifier report.
@@ -81,6 +84,8 @@ const BEHIND_WORDS_RE = /\b(?:behind|trail(?:s|ed|ing)?|lag(?:s|ged|ging)?|lowes
 const OTHER_HUBS_RE = /\b(?:the\s+)?(?:other|remaining)\s+(?:United\s+)?hubs\b/i;
 /** The other hubs' figure or condition in the present tense. */
 const OTHERS_PRESENT_RE = /\b(?:is|are)\s+(?:now\s+)?(?:at\s+\d|(?:running|normal|operating)\b)/i;
+/** Words that put an end later or make it conditional ("expected to be lifted", "until it is lifted", "once"). */
+const LATER_WORDS_RE = /\b(?:expect(?:s|ed)?|could|may|might|will|would|should|likely|once|until|when|if|after|before)\b/i;
 /** Words that say something is not there: a program word after one, in its clause, is not a claim. */
 const NEGATION_RE = /\b(?:no|not|none|neither|nor|without)\b|n't\b/i;
 /** The airport code in the id of a fact about one airport. */
@@ -177,8 +182,12 @@ function factAllowance(fact, into) {
  */
 export function strictSentenceReasons(text, factIds, factIndex) {
   const cited = [...new Set(Array.isArray(factIds) ? factIds : [])].map((id) => factIndex.get(id)).filter(Boolean);
+  // A sentence citing a radio fact passed today's check only with its quotes exact copies of what was
+  // heard, attributed: the words heard are reported, not claimed, so they are not read here either.
+  let read = normalizeText(text);
+  if (cited.some((f) => f.kind === 'radio')) read = read.replace(/"[^"]*"/g, (m) => ' '.repeat(m.length));
   const codes = new Set();
-  for (const segment of airportSegments(text)) {
+  for (const segment of airportSegments(read)) {
     if (figureWrongAirport(segment, cited)) codes.add('figure_wrong_airport');
     if (programKindUnsupported(segment, cited)) codes.add('program_kind');
     if (programSaidOver(segment, cited)) codes.add('program_state');
@@ -215,7 +224,10 @@ function programKindsOf(fact, place) {
 /** Words saying a program is over (not denied) in a stretch whose airport has a cited program in effect. */
 function programSaidOver(segment, cited) {
   const inEffect = cited.some((f) => segment.codes.includes(String(f.id).match(PROGRAM_IN_EFFECT_ID_RE)?.[1] ?? ''));
-  return inEffect && [...segment.text.matchAll(OVER_WORDS_RE)].some((m) => !NEGATION_RE.test(clauseBefore(segment.text, m.index ?? 0)));
+  return inEffect && [...segment.text.matchAll(OVER_WORDS_RE)].some((m) => {
+    const clause = clauseBefore(segment.text, m.index ?? 0);
+    return !NEGATION_RE.test(clause) && !LATER_WORDS_RE.test(clause);
+  });
 }
 
 /** A hub's on-time figure or standing from yesterday's board, said as now (see the header). */

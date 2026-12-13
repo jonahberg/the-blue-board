@@ -300,18 +300,20 @@ reasons, headline kept/replaced, traveler note, tone, warnings) is stored with e
 sentence's facts allow, so a sentence citing two airports' facts could give one airport's figures
 under the other's name, call a ground stop a delay program, or say a stop in effect was lifted.
 `strictCheckBrief` (`src/lib/brief-strict.js`) reads the brief about to be published airport by
-airport (a sentence is cut at the clause break before each new airport's name) and reports, per
-sentence: `figure_wrong_airport` (a number, time or percentage beside an airport allowed only by facts
-about other airports; a fact about no single airport, such as a count across the hubs, may sit beside
-any), `program_kind` ("ground stop" or "(ground) delay program" with no cited fact of that kind for
-that airport, read from the facts' own statements; a kind said not to be there is not a claim),
-`program_state` ("lifted", "ended", "no longer", "cleared", "resumed", "moving again" beside an
-airport whose cited stop or delay program is in effect; every such fact says "in effect", so the
-opposite direction has nothing to check), and `yesterday_as_now` (a hub's on-time figure, or the hub
+airport (a sentence is cut at the clause break before each new airport's name; airports in a plain
+list share what follows) and reports, per sentence: `figure_wrong_airport` (a number, time or
+percentage beside an airport that a cited fact about another airport allows and no fact of this
+airport's own does; a count across the hubs never makes a figure fail), `program_kind` ("ground stop"
+or "(ground) delay program" with no cited fact of that kind for that airport, read from the facts'
+own statements; a kind said not to be there is not a claim, and "ground stops or delay programs"
+needs either), `program_state` ("lifted", "ended", "no longer", "cleared", "resumed", "moving again"
+beside an airport whose cited stop or delay program is in effect, unless said for later or on a
+condition; every such fact says "in effect", so the opposite direction has nothing to check), and
+`yesterday_as_now` (a hub's on-time figure, or the hub
 called behind, trailing or lowest, said as now while every on-time fact of that hub's own it cites is
 from yesterday's board; the other hubs' figure follows the fact's `othersDay`). The cron stores
 `verifier.strict = { mode, wouldDrop, reasons: [{ where, code }] }` (no sentence text) with every
-brief; `BRIEF_STRICT_CHECK` chooses what it does (Switches). Over the 56 saved samples and the 34
+brief. Not read: a sentence that names no airport, and the words inside a radio quote; `BRIEF_STRICT_CHECK` chooses what it does (Switches). Over the 56 saved samples and the 34
 fixture templates it flags nothing (`tests/brief-strict.test.js`), and in `shadow` and `off` every
 stored row matches what v1.37.21 stored (`tests/brief-strict-cron.test.js`).
 
