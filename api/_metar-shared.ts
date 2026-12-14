@@ -1,7 +1,9 @@
-// The shared weather copy: one saved observation per airport in Vercel's Runtime Cache, which every
-// instance of every function in the project's region reads and writes. api/metar.ts answers from it
-// and saves to it; api/cron/refresh-metar.ts saves the hubs to it every run. Every decision that
-// needs no cache (is a copy usable, is it recent) is in src/lib/metar-shared.js.
+// The shared weather copy: one saved observation per hub airport (the nine in src/lib/metar-shared.js
+// METAR_SHARED_COPY_STATIONS, and no other airport) in Vercel's Runtime Cache, which every instance
+// of every function in the project's region reads and writes. api/metar.ts answers hubs from it and
+// saves hub answers to it; api/cron/refresh-metar.ts saves the hubs to it every run. Every decision
+// that needs no cache (does an airport keep a copy, is a copy usable, is it recent) is in
+// src/lib/metar-shared.js.
 //
 // Each entry is keyed by the four-character id under the `metar` namespace and holds only
 // `{ rec, savedAt }`: the normalized record from the weather service and when it was saved. Nothing
@@ -10,7 +12,7 @@
 
 import { getCache } from '@vercel/functions';
 import { withinBudget } from './_bounded.js';
-import { usableSharedCopy } from '../src/lib/metar-shared.js';
+import { keepsSharedCopy, usableSharedCopy } from '../src/lib/metar-shared.js';
 
 /** One saved observation. */
 export type MetarSharedCopy = { rec: any; savedAt: number };
@@ -87,9 +89,10 @@ export async function readMetarSharedCopies(
 export const METAR_SHARED_SAVE_BUDGET_MS = 2_000;
 
 /**
- * Save each fresh answer as `{ rec, savedAt }`, kept `ttlSeconds`. The returned promise settles when
- * every write has, or after METAR_SHARED_SAVE_BUDGET_MS, whichever is first, and never rejects: a
- * failed or unfinished batch is one warning line.
+ * Save each fresh answer for an airport that keeps a shared copy (the nine hubs; any other answer
+ * is not saved) as `{ rec, savedAt }`, kept `ttlSeconds`. The returned promise settles when every
+ * write has, or after METAR_SHARED_SAVE_BUDGET_MS, whichever is first, and never rejects: a failed
+ * or unfinished batch is one warning line.
  */
 export function saveMetarSharedCopies(
   store: MetarSharedStore | null,
@@ -97,12 +100,13 @@ export function saveMetarSharedCopies(
   savedAt: number,
   ttlSeconds: number,
 ): Promise<void> {
-  if (!store || answers.length === 0) return Promise.resolve();
-  const writes = answers.map(async ({ id, rec }) => store.set(id, { rec, savedAt }, { ttl: ttlSeconds, name: `metar ${id}` }));
+  const kept = answers.filter(({ id }) => keepsSharedCopy(id));
+  if (!store || kept.length === 0) return Promise.resolve();
+  const writes = kept.map(async ({ id, rec }) => store.set(id, { rec, savedAt }, { ttl: ttlSeconds, name: `metar ${id}` }));
   const done = Promise.allSettled(writes).then((results) => {
     const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
     if (failed.length) {
-      console.warn(`${WARN} ${failed.length} of ${answers.length} saves failed (${reasonOf(failed[0].reason)})`);
+      console.warn(`${WARN} ${failed.length} of ${kept.length} saves failed (${reasonOf(failed[0].reason)})`);
     }
   });
   return withinBudget(done, METAR_SHARED_SAVE_BUDGET_MS, undefined, () => {

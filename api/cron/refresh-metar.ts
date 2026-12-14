@@ -3,8 +3,10 @@ import { isAuthorizedCronRequest } from '../_cron-auth.js';
 import { budgetWithin } from '../_bounded.js';
 import { openMetarSharedStore } from '../_metar-shared.js';
 import { fetchAndSaveStations } from '../metar.js';
+import { METAR_SHARED_COPY_STATIONS } from '../../src/lib/metar-shared.js';
 
-const HUB_ICAOS = 'KEWR,KIAH,KORD,KDEN,KSFO,KLAX,KIAD,RJAA,PGUM';
+// The nine hubs, the airports that keep a shared copy, comma-joined in their order.
+const HUB_ICAOS = METAR_SHARED_COPY_STATIONS.join(',');
 
 // This job's maxDuration in vercel.json, and the most the edge-cache request may take within it.
 const JOB_MAX_DURATION_MS = 30_000;
@@ -21,7 +23,8 @@ const WARM_TIMEOUT_MS = 25_000;
  * 2. Then calls /api/metar, which answers from the copies just saved, to warm the CDN entry for the
  *    page-load hub request: the nine hubs in collectMetarStations() order (tests pin the two
  *    together), with the client's `Accept: application/json` (every response varies on Accept).
- *    Other requests miss the CDN warm by design; they are answered from the shared copies.
+ *    Other requests miss the CDN warm by design; the hubs in them are answered from the shared
+ *    copies, and every other airport is asked of the weather service (only hubs keep a copy).
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const startedAt = Date.now();

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import refreshMetar from '../api/cron/refresh-metar.js';
 import { __useMetarSharedStoreForTests } from '../api/_metar-shared.js';
 import { normalizeMetarRecord } from '../src/lib/metar.js';
+import { METAR_SHARED_COPY_STATIONS } from '../src/lib/metar-shared.js';
 
 // The 5-minute job keeps the nine hubs' shared weather copies recent by really asking the weather
 // service every run, then still warms the edge cache with its /api/metar request.
@@ -147,6 +148,39 @@ describe('refresh-metar job keeps the hubs\' shared copies recent', () => {
     expect(fetchMock.mock.calls.filter(([u]) => /\/api\/metar\?ids=/.test(String(u)))).toHaveLength(1);
     expect(res.body).toEqual({ ok: true, stations: 9, missing: [] });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('saves still running after 2000 ms'));
+  });
+
+  it('takes its hubs from the shared-copy list: the same nine asks, the same nine saves, the same log lines, the same answer, and a byte-identical warm request', async () => {
+    const cache = fakeCache();
+    __useMetarSharedStoreForTests(cache);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    answers = Object.fromEntries(HUBS.map((id) => [id, obs(id, `METAR ${id} NEW`)]));
+    const fetchMock = stubFetch();
+
+    let res = await job();
+
+    expect([...METAR_SHARED_COPY_STATIONS]).toEqual(HUBS);
+    expect(askedIds(fetchMock)).toEqual(HUBS);
+    expect(cache.set.mock.calls.map(([k]) => k)).toEqual(HUBS);
+    const warm = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => /\/api\/metar\?ids=/.test(u));
+    expect(warm).toHaveLength(1);
+    expect(warm[0].endsWith('/api/metar?ids=KEWR,KIAH,KORD,KDEN,KSFO,KLAX,KIAD,RJAA,PGUM')).toBe(true);
+    expect(log.mock.calls).toEqual([['METAR cache warmed: 9 stations']]);
+    expect(warn).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ ok: true, stations: 9, missing: [] });
+
+    // One hub cut off: eight saves, the same two lines as before.
+    log.mockClear();
+    cache.set.mockClear();
+    answers.PGUM = 'abort';
+    res = await job();
+
+    expect(cache.set.mock.calls.map(([k]) => k)).toEqual(HUBS.filter((id) => id !== 'PGUM'));
+    expect(log.mock.calls).toEqual([['METAR cache warmed: 8 stations']]);
+    expect(warn.mock.calls).toEqual([['METAR cache warm missing PGUM']]);
+    expect(res.body).toEqual({ ok: true, stations: 8, missing: ['PGUM'] });
   });
 
   it('with no shared store the job still asks for the nine hubs and warms', async () => {

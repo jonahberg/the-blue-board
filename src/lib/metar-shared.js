@@ -1,10 +1,34 @@
 // Decisions about the shared weather copy that need no cache and no network.
 //
-// `/api/metar` keeps one saved copy of each airport's latest observation in a cache every server
-// instance shares (api/_metar-shared.ts): `{ rec, savedAt }`, keyed by the four-character id. A
-// request is answered from a copy saved at most the freshness window ago; only the other airports
-// are asked of the weather service. A copy up to 6 hours old is also the first fallback for an
-// airport that was asked and did not answer.
+// `/api/metar` keeps one saved copy of each hub's latest observation (the nine airports in
+// METAR_SHARED_COPY_STATIONS, and no other) in a cache every server instance shares
+// (api/_metar-shared.ts): `{ rec, savedAt }`, keyed by the four-character id. A hub is answered
+// from a copy saved at most the freshness window ago; the other hubs, and every airport that is
+// not a hub, are asked of the weather service. A hub's copy up to 6 hours old is also a fallback
+// for that hub when it was asked and did not answer. An airport that is not a hub has no shared
+// copy: it is handled as before the shared copy existed.
+
+/**
+ * The airports that keep a shared copy: the nine hubs, in the order the refresh-metar job asks for
+ * them and the page shows them (`HUB_STATIONS` in src/lib/weather-cards.js). It is its own constant
+ * because that module pulls in page modules and is not imported here or by the weather functions;
+ * tests pin the two lists to each other.
+ * @type {readonly string[]}
+ */
+export const METAR_SHARED_COPY_STATIONS = Object.freeze([
+  'KEWR', 'KIAH', 'KORD', 'KDEN', 'KSFO', 'KLAX', 'KIAD', 'RJAA', 'PGUM',
+]);
+
+const SHARED_COPY_STATIONS = new Set(METAR_SHARED_COPY_STATIONS);
+
+/**
+ * True when `id` (an upper-cased four-character id) is an airport that keeps a shared copy.
+ * @param {unknown} id
+ * @returns {boolean}
+ */
+export function keepsSharedCopy(id) {
+  return typeof id === 'string' && SHARED_COPY_STATIONS.has(id);
+}
 
 /** A copy saved at most this long ago answers a request without asking the weather service. */
 export const METAR_SHARED_FRESH_MS_DEFAULT = 6 * 60 * 1000;
