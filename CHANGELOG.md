@@ -4,6 +4,20 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.12] - 2026-12-13
+
+**A dependency is updated to its patched release.**
+
+### Security
+- **`cross-spawn` 7.0.6 → 7.1.2.** It comes in through the shadcn command-line tool and Vercel's functions helper. The three advisories fixed between those versions apply to spawning commands on Windows; the site's servers run Linux and its own code does not call the package. Only the lockfile changes.
+
+## [1.38.11] - 2026-12-13
+
+**The flight-watch alerts no longer start in the same minute as the site's other scheduled jobs.**
+
+### Changed
+- **The flight-watch alerts start two minutes past the mark.** They still run every 5 minutes. They used to start in the same minute as the schedule warm-up, the brief and the Starlink sync, so their database calls arrived together. The other jobs keep their start minutes. A test keeps the alerts from sharing a start minute with any other scheduled job.
+
 ## [1.38.10] - 2026-12-12
 
 **Schedule boards are loaded for the five days around today, and the weather and live-map functions check a request before passing it on.**
