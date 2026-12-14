@@ -81,7 +81,7 @@
         { "path": "/api/cron/warm-schedules", "schedule": "*/30 * * * *" },
         { "path": "/api/cron/sync-starlink", "schedule": "0 */4 * * *" },
         { "path": "/api/cron/refresh-metar", "schedule": "*/5 * * * *" },
-        { "path": "/api/cron/watch-alerts", "schedule": "*/5 * * * *" },
+        { "path": "/api/cron/watch-alerts", "schedule": "2,7,12,17,22,27,32,37,42,47,52,57 * * * *" },
         { "path": "/api/cron/brief", "schedule": "*/10 * * * *" }
     ],
   "buildCommand": "bun run build",

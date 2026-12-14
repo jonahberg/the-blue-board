@@ -2,7 +2,7 @@
 -- Backs the Live tab's 24-hour "Airborne" graph (GET /api/airborne-history), and is kept whole so a
 -- weeks/months trend can be drawn from the same rows later.
 --
--- WRITER: api/cron/watch-alerts.ts (*/5) reads the free public `airline=UAL` live feed once per run
+-- WRITER: api/cron/watch-alerts.ts (every 5 minutes) reads the free public `airline=UAL` live feed once per run
 -- and inserts ONE row per successful read (api/_airborne-samples.ts). A failed or meta-only read
 -- (zero aircraft) writes NOTHING: a missing sample is a gap, never a zero. The counts come from
 -- src/lib/airborne-count.js, the same `isOnGround()` definition the Live stat bar uses, over the
