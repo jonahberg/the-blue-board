@@ -4,6 +4,14 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.17] - 2026-12-14
+
+**The shared weather copy is kept for the nine hubs only.**
+
+### Changed
+- **Hubs only.** v1.38.16 kept a shared saved copy of every airport a weather request asked for. The 5-minute weather job refreshes only the nine hubs, so only they keep one now. Every other airport is asked of the aviation-weather service on each request and falls back to the server's own last observation, as before v1.38.16.
+- **Hubs unchanged.** A hub is read, answered, saved and backfilled exactly as in v1.38.16. A request with no hub airport does not touch the shared copy.
+
 ## [1.38.16] - 2026-12-14
 
 **Hub weather answers from a shared saved copy.**
