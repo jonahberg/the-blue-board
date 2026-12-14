@@ -288,11 +288,10 @@ describe('ceiling mode: the reset', () => {
   });
 });
 
-// The same as enforce mode (tests/fr24-summary-ceiling.test.js): a shared total that cannot be read
-// or written does not stop lookups. This instance carries on with its own count, so the ceiling then
-// holds for each instance on its own.
+// The same as enforce mode (tests/fr24-summary-ceiling.test.js) when the shared total cannot be read
+// or written.
 describe('ceiling mode: a shared total that cannot be read or written', () => {
-  it('cannot be read: lookups go on, and this instance refuses once its own count reaches the ceiling', async () => {
+  it('cannot be read: behaves as enforce mode does', async () => {
     const { limits } = await load('ceiling', { cap: 2 });
     db = fakeSupabase({ failures: { 'feature_spend_daily.select': { code: '57014', message: 'statement timeout' } } });
     const first = await limits.reserveFr24SummaryCall('203.0.113.80');
@@ -305,7 +304,7 @@ describe('ceiling mode: a shared total that cannot be read or written', () => {
     expect(db.calls.filter((c) => c.rpc)).toHaveLength(2);
   });
 
-  it('cannot be written: the total read still counts, and this instance adds its own calls to it', async () => {
+  it('cannot be written: behaves as enforce mode does', async () => {
     const { limits } = await load('ceiling', { cap: 3 });
     db = fakeSupabase({ failures: { 'rpc.increment_feature_spend': { code: '57014', message: 'statement timeout' } } });
     seedCalls(1);
@@ -319,7 +318,7 @@ describe('ceiling mode: a shared total that cannot be read or written', () => {
     expect(line(/fr24-summary ceiling increment failed/)).toHaveLength(2);
   });
 
-  it('no database at all: lookups go on with this instance\'s own count', async () => {
+  it('no database at all: behaves as enforce mode does', async () => {
     const { ask } = await load('ceiling', { cap: 1 });
     mocks.getSupabaseAdmin = vi.fn(async () => null);
     expect((await ask('fr24-flight', '203.0.113.86', { flight: 'UA9486' })).status).toBe(200);
