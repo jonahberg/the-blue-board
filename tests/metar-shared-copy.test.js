@@ -263,36 +263,38 @@ describe('/api/metar answers from the shared copy', () => {
     expect(wire(res.body)).toEqual(wire([rec('KORD', 'METAR KORD NEW')]));
   });
 
-  it('the default store is the Runtime Cache under its own namespace, and a saved copy answers the next request', async () => {
+  it('the default store is the Runtime Cache under its own namespace, and a saved hub copy answers the next request', async () => {
     __useMetarSharedStoreForTests(undefined);
     vi.spyOn(console, 'warn').mockImplementation(() => {}); // the package says once that it is using memory here
-    answers = { KXYZ: obs('KXYZ', 'METAR KXYZ SAVED') };
+    answers = { KORD: obs('KORD', 'METAR KORD SAVED') };
     const fetchMock = stubFetch();
 
-    await ask('KXYZ');
+    await ask('KORD');
     await flushBackground();
     vi.setSystemTime(T0 + MIN);
-    const res = await ask('KXYZ');
+    const res = await ask('KORD');
 
     expect(getCache).toHaveBeenCalledWith(expect.objectContaining({ namespace: 'metar' }));
-    expect(askedIds(fetchMock)).toEqual(['KXYZ']);
-    expect(wire(res.body)).toEqual(wire([rec('KXYZ', 'METAR KXYZ SAVED')]));
+    expect(askedIds(fetchMock)).toEqual(['KORD']);
+    expect(wire(res.body)).toEqual(wire([rec('KORD', 'METAR KORD SAVED')]));
   });
 
-  it('two airports whose keys collide under the package\'s default hash each keep their own copy (the real in-memory cache)', async () => {
-    // KEWR and KD51 hash to the same key under the package's default; each airport's own id is the key now.
+  it('a hub\'s copy is kept under its own id, and an airport whose key would collide with it under the package\'s default hash keeps no copy (the real in-memory cache)', async () => {
+    // KEWR and KD51 hash to the same key under the package's default; each hub's own id is the key,
+    // and KD51 is not a hub, so it is asked of the weather service every time.
     __useMetarSharedStoreForTests(undefined);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    answers = { KEWR: obs('KEWR', 'METAR KEWR SAVED'), KD51: obs('KD51', 'METAR KD51 SAVED') };
+    answers = { KEWR: obs('KEWR', 'METAR KEWR SAVED'), KD51: obs('KD51', 'METAR KD51 FIRST') };
     const fetchMock = stubFetch();
 
     await ask('KEWR,KD51');
     await flushBackground();
     vi.setSystemTime(T0 + MIN);
+    answers.KD51 = obs('KD51', 'METAR KD51 SECOND');
     const res = await ask('KEWR,KD51');
 
-    expect(askedIds(fetchMock)).toEqual(['KEWR', 'KD51']); // the first request only
-    expect(wire(res.body)).toEqual(wire([rec('KEWR', 'METAR KEWR SAVED'), rec('KD51', 'METAR KD51 SAVED')]));
+    expect(askedIds(fetchMock)).toEqual(['KEWR', 'KD51', 'KD51']); // KEWR on the first request only
+    expect(wire(res.body)).toEqual(wire([rec('KEWR', 'METAR KEWR SAVED'), rec('KD51', 'METAR KD51 SECOND')]));
     const options = vi.mocked(getCache).mock.calls.at(-1)[0];
     expect(options.namespace).toBe('metar');
     expect(options.keyHashFunction('KEWR')).toBe('KEWR');
@@ -539,4 +541,170 @@ describe('/api/metar when a save fails', () => {
       expect(sharedWarnings(warn)).toHaveLength(1);
     });
   }
+});
+
+// What the handler before the shared copy (commit 0d116294) answers for a request with no hub,
+// recorded by running that handler with the same stubbed weather answers: three airports at T0, KLAS
+// cut off with no last-known-good; ten minutes later KBOS is cut off and backfilled from this
+// server's last-known-good, and KLAS fails again with none.
+const BEFORE_NO_HUB_FIRST = {
+  status: 200,
+  headers: LIVE_HEADERS,
+  body: [live('KBOS', 'METAR KBOS 121754Z A'), live('KMCO', 'METAR KMCO 121753Z A')],
+};
+const BEFORE_NO_HUB_SECOND = {
+  status: 200,
+  headers: LIVE_HEADERS,
+  body: [live('KMCO', 'METAR KMCO 121853Z B'), live('KBOS', 'METAR KBOS 121754Z A', true)],
+};
+
+async function runNoHubScenario() {
+  const fetchMock = stubFetch();
+  answers = { KBOS: obs('KBOS', 'METAR KBOS 121754Z A'), KMCO: obs('KMCO', 'METAR KMCO 121753Z A'), KLAS: 'abort' };
+  const first = await ask('KBOS,KMCO,KLAS');
+  await flushBackground();
+  vi.setSystemTime(T0 + 10 * MIN);
+  answers = { KBOS: 'abort', KMCO: obs('KMCO', 'METAR KMCO 121853Z B'), KLAS: '500' };
+  const second = await ask('KBOS,KMCO,KLAS');
+  await flushBackground();
+  const shape = (res) => ({ status: res.statusCode, headers: res.headers, body: wire(res.body) });
+  return { first: shape(first), second: shape(second), upstream: askedIds(fetchMock) };
+}
+
+describe('/api/metar keeps the shared copy for the nine hubs only', () => {
+  // Each arrangement returns the counting fake it installed (null when there is none).
+  const noHubStores = {
+    'the Runtime Cache (getCache hands back a counting fake)': () => {
+      __useMetarSharedStoreForTests(undefined);
+      const cache = fakeCache();
+      vi.mocked(getCache).mockImplementation(() => cache);
+      return cache;
+    },
+    'a counting fake handed in directly': () => {
+      const cache = fakeCache();
+      __useMetarSharedStoreForTests(cache);
+      return cache;
+    },
+    'getCache would throw': () => {
+      __useMetarSharedStoreForTests(undefined);
+      vi.mocked(getCache).mockImplementation(() => { throw new Error('no runtime cache'); });
+      return null;
+    },
+  };
+
+  for (const [name, arrange] of Object.entries(noHubStores)) {
+    it(`a request with no hub never opens, reads or saves the shared store, and answers exactly as before the shared copy (${name})`, async () => {
+      const cache = arrange();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const got = await runNoHubScenario();
+
+      expect(got.first).toEqual(BEFORE_NO_HUB_FIRST);
+      expect(got.second).toEqual(BEFORE_NO_HUB_SECOND);
+      expect(got.upstream).toEqual(['KBOS', 'KMCO', 'KLAS', 'KBOS', 'KMCO', 'KLAS']);
+      expect(getCache).not.toHaveBeenCalled();
+      if (cache) {
+        expect(cache.get).not.toHaveBeenCalled();
+        expect(cache.set).not.toHaveBeenCalled();
+      }
+      expect(waitUntil).not.toHaveBeenCalled();
+      // Not a failed read: nothing to warn about.
+      expect(sharedWarnings(warn)).toHaveLength(0);
+    });
+  }
+
+  it('a mixed request: hubs with a recent copy are not asked, every other airport is, only the hub that was asked is saved, and the answer keeps today\'s order', async () => {
+    const cache = fakeCache();
+    cache.put('KORD', { rec: rec('KORD', 'METAR KORD COPY'), savedAt: T0 - 2 * MIN });
+    cache.put('KDEN', { rec: rec('KDEN', 'METAR KDEN OLD'), savedAt: T0 - 10 * MIN });
+    cache.put('KEWR', { rec: rec('KEWR', 'METAR KEWR OLD'), savedAt: T0 - 20 * MIN });
+    __useMetarSharedStoreForTests(cache);
+    answers = {
+      KBOS: obs('KBOS', 'METAR KBOS NEW'), KMCO: obs('KMCO', 'METAR KMCO NEW'), KDEN: obs('KDEN', 'METAR KDEN NEW'),
+      KEWR: 'abort', KLAS: 'abort',
+    };
+    const fetchMock = stubFetch();
+
+    const res = await ask('KBOS,KORD,KEWR,KMCO,KDEN,KLAS');
+
+    // Only the hubs are read.
+    expect(cache.get.mock.calls.map(([k]) => k)).toEqual(['KORD', 'KEWR', 'KDEN']);
+    expect(askedIds(fetchMock)).toEqual(['KBOS', 'KEWR', 'KMCO', 'KDEN', 'KLAS']);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers).toEqual(LIVE_HEADERS);
+    // Answers in request order, then the fallbacks (KEWR from its older copy); KLAS has none.
+    expect(wire(res.body)).toEqual(wire([
+      rec('KBOS', 'METAR KBOS NEW'),
+      rec('KORD', 'METAR KORD COPY'),
+      rec('KMCO', 'METAR KMCO NEW'),
+      rec('KDEN', 'METAR KDEN NEW'),
+      { ...rec('KEWR', 'METAR KEWR OLD'), stale: true, cachedAt: T0 - 20 * MIN },
+    ]));
+
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+    await flushBackground();
+    expect(cache.set.mock.calls.map(([k, v, o]) => [k, wire(v), o])).toEqual([
+      ['KDEN', { rec: wire(rec('KDEN', 'METAR KDEN NEW')), savedAt: T0 }, { ttl: SIX_HOURS / 1000, name: 'metar KDEN' }],
+    ]);
+  });
+
+  it('a request whose only answers are from airports that are not hubs saves nothing and hands nothing to waitUntil', async () => {
+    const cache = fakeCache();
+    cache.put('KORD', { rec: rec('KORD', 'METAR KORD COPY'), savedAt: T0 - MIN });
+    __useMetarSharedStoreForTests(cache);
+    answers = { KBOS: obs('KBOS', 'METAR KBOS NEW') };
+    stubFetch();
+
+    const res = await ask('KORD,KBOS');
+
+    expect(wire(res.body)).toEqual(wire([rec('KORD', 'METAR KORD COPY'), rec('KBOS', 'METAR KBOS NEW')]));
+    await flushBackground();
+    expect(cache.set).not.toHaveBeenCalled();
+    expect(waitUntil).not.toHaveBeenCalled();
+  });
+
+  it('a mixed request whose shared read fails asks every airport and saves nothing, as before', async () => {
+    const cache = fakeCache({ get: async () => { throw new Error('cache down'); } });
+    __useMetarSharedStoreForTests(cache);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    answers = { KORD: obs('KORD', 'METAR KORD NEW'), KBOS: obs('KBOS', 'METAR KBOS NEW') };
+    const fetchMock = stubFetch();
+
+    const res = await ask('KBOS,KORD');
+
+    expect(askedIds(fetchMock)).toEqual(['KBOS', 'KORD']);
+    expect(wire(res.body)).toEqual(wire([rec('KBOS', 'METAR KBOS NEW'), rec('KORD', 'METAR KORD NEW')]));
+    await flushBackground();
+    expect(cache.set).not.toHaveBeenCalled();
+    expect(waitUntil).not.toHaveBeenCalled();
+    expect(sharedWarnings(warn)).toHaveLength(1);
+  });
+
+  it('an airport that is not a hub is never read from the store and never served from it, whether its entry there is recent or old', async () => {
+    const cache = fakeCache();
+    cache.put('KORD', { rec: rec('KORD', 'METAR KORD COPY'), savedAt: T0 - MIN });
+    cache.put('KBOS', { rec: rec('KBOS', 'METAR KBOS ENTRY'), savedAt: T0 - MIN }); // recent
+    cache.put('KMCO', { rec: rec('KMCO', 'METAR KMCO ENTRY'), savedAt: T0 - 120 * MIN }); // old, within 6 hours
+    __useMetarSharedStoreForTests(cache);
+    answers = { KBOS: obs('KBOS', 'METAR KBOS NEW'), KMCO: 'abort' };
+    const fetchMock = stubFetch();
+
+    // With a hub in the request: only the hub is read; KBOS is asked; KMCO, cut off, is left out.
+    let res = await ask('KORD,KBOS,KMCO');
+    expect(cache.get.mock.calls.map(([k]) => k)).toEqual(['KORD']);
+    expect(askedIds(fetchMock)).toEqual(['KBOS', 'KMCO']);
+    expect(wire(res.body)).toEqual(wire([rec('KORD', 'METAR KORD COPY'), rec('KBOS', 'METAR KBOS NEW')]));
+
+    // Ten minutes later the store holds a KBOS entry newer than this server's last-known-good, and
+    // both are cut off: KBOS comes from last-known-good, KMCO is left out, and the store is not read.
+    cache.put('KBOS', { rec: rec('KBOS', 'METAR KBOS NEWER ENTRY'), savedAt: T0 + 9 * MIN });
+    vi.setSystemTime(T0 + 10 * MIN);
+    answers = { KBOS: 'abort', KMCO: 'abort' };
+    res = await ask('KBOS,KMCO');
+    expect(wire(res.body)).toEqual(wire([{ ...rec('KBOS', 'METAR KBOS NEW'), stale: true, cachedAt: T0 }]));
+    expect(cache.get.mock.calls.map(([k]) => k)).toEqual(['KORD']);
+
+    await flushBackground();
+    expect(cache.set).not.toHaveBeenCalled();
+  });
 });

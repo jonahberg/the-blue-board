@@ -7,10 +7,12 @@ import {
   openMetarSharedStore,
   readMetarSharedCopies,
   saveMetarSharedCopies,
+  type MetarSharedCopy,
   type MetarSharedStore,
 } from './_metar-shared.js';
 import { normalizeMetarPayload, parseMetarStationIds } from '../src/lib/metar.js';
 import {
+  keepsSharedCopy,
   metarRecordKey,
   metarSharedFreshMs,
   metarSharedReadTimeoutMs,
@@ -43,8 +45,8 @@ const lastKnownGood = new Map<string, { rec: any; cachedAt: number }>();
 // omitted (the existing "weather unavailable" client fallback) rather than serve a stale marker
 // so old it approaches worthless.
 const BACKFILL_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h
-// The shared copy of an airport (api/_metar-shared.ts) is kept as long as it may be a fallback, in
-// the seconds the cache takes.
+// A hub's shared copy (api/_metar-shared.ts) is kept as long as it may be a fallback, in the seconds
+// the cache takes.
 const SHARED_COPY_TTL_SECONDS = BACKFILL_MAX_AGE_MS / 1000;
 
 // Ceiling on the last-known-good store. The `ids` param admits up to ~40 distinct valid ICAO
@@ -105,12 +107,14 @@ async function fetchOneStation(id: string): Promise<any[] | null> {
 
 /**
  * Ask the weather service for each id, exactly as a visitor's request always has (all at once, each
- * on its own time limit), and start saving each airport's answer to the shared copy. Used by the
- * handler for the airports without a recent copy, and by api/cron/refresh-metar.ts for the hubs.
+ * on its own time limit), and start saving each hub's answer to the shared copy (other airports'
+ * answers are not saved). Used by the handler for the airports without a recent copy, and by
+ * api/cron/refresh-metar.ts for the hubs.
  *
  * `results[i]` is ids[i]'s normalized records, or null when it did not answer. `answered` lists the
- * ids whose answer holds a record for that id: those are the ones saved. `saved` settles when every
- * save has and never rejects; the handler hands it to waitUntil, the job awaits it.
+ * ids whose answer holds a record for that id; of those, the hubs are the ones saved. `saved`
+ * settles when every save has and never rejects; the handler hands it to waitUntil, the job awaits
+ * it.
  */
 export async function fetchAndSaveStations(
   ids: string[],
@@ -153,12 +157,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'Invalid airport IDs' });
   }
 
-  // The shared copy (api/_metar-shared.ts): read every asked airport's copy at once, under one short
-  // time limit. An airport whose copy was saved within the freshness window is answered from it,
-  // with no request to the weather service. If the read fails or times out, or there is no cache,
-  // every airport is asked, exactly as before.
-  const store = openMetarSharedStore();
-  const copies = await readMetarSharedCopies(store, stations, metarSharedReadTimeoutMs(process.env));
+  // The shared copy (api/_metar-shared.ts) is kept for the nine hubs only. Read every asked hub's
+  // copy at once, under one short time limit. A hub whose copy was saved within the freshness window
+  // is answered from it, with no request to the weather service. If the read fails or times out, or
+  // there is no cache, every airport is asked, exactly as before. A request with no hub never opens
+  // the shared store: every airport in it is asked, with this server's last-known-good as the only
+  // fallback, exactly as before the shared copy (that is not a failed read).
+  const sharedIds = stations.filter(keepsSharedCopy);
+  const store = sharedIds.length ? openMetarSharedStore() : null;
+  const copies = sharedIds.length
+    ? await readMetarSharedCopies(store, sharedIds, metarSharedReadTimeoutMs(process.env))
+    : new Map<string, MetarSharedCopy>();
   const { fresh, ask } = planMetarAsks(stations, copies, Date.now(), metarSharedFreshMs(process.env));
 
   // Fan out: one independent, concurrently-timed fetch per station. A single slow/failed station
@@ -167,8 +176,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // shared read nothing is saved either, so that request is exactly as before.
   const saveTo = copies ? store : null;
   const fetched = await fetchAndSaveStations(ask, saveTo);
-  // Each fresh answer is saved after the response, never in front of it.
-  if (saveTo && fetched.answered.length) {
+  // Each fresh hub answer is saved after the response, never in front of it.
+  if (saveTo && fetched.answered.some(keepsSharedCopy)) {
     try {
       waitUntil(fetched.saved);
     } catch {
@@ -207,8 +216,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // that observation isn't older than BACKFILL_MAX_AGE_MS (F040). A backfill is additively marked
   // `stale: true` + `cachedAt` so the client CAN render an age signal; a too-old entry is dropped
   // instead of being backfilled — the station is simply omitted, same as the existing no-data case.
-  // A station's shared copy, if it is at most BACKFILL_MAX_AGE_MS old, is the other candidate: the
-  // newer of the two is served (last-known-good on a tie), marked with its own time.
+  // A hub's shared copy, if it is at most BACKFILL_MAX_AGE_MS old, is the other candidate: the newer
+  // of the two is served (last-known-good on a tie), marked with its own time. Only hubs were read,
+  // so any other airport has last-known-good alone, as before the shared copy.
   for (const id of stations) {
     if (byStation.has(id)) continue;
     const copy = copies?.get(id);
