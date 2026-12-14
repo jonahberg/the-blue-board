@@ -338,7 +338,7 @@ board's own inputs and checks the logged score, band and top factors are identic
 |---|---|---|
 | the row | `/api/schedule` board, ≤ 1 h CDN copy, re-overlaid with the browser's live feed | the leg's `flight_history` row = the cron's last fetch of that board (each today departures board is warmed ~every 3 h, so median age ~90 min) — `row_age_min` |
 | FAA (origin, dest) | `/api/faa` → `buildFaaIndex` | same request |
-| weather (origin, dest) | `/api/metar` for the hubs **and** the non-hub airports on loaded boards | `/api/metar` for the nine hubs — the exact URL `refresh-metar` warms every 5 min. **A non-hub destination's METAR is not cached anywhere the server can read** → `dest_weather` missing |
+| weather (origin, dest) | `/api/metar` for the hubs **and** the non-hub airports on loaded boards | `/api/metar` for the nine hubs — the exact URL `refresh-metar` warms every 5 min. **A non-hub destination's METAR is not in that answer** → `dest_weather` missing (the shared weather copy, `api/_metar-shared.ts`, holds the airports visitors asked for in the last 6 h, but the writer does not read it) |
 | origin OTP | `/api/irops` `serverOtpFromMetrics`, unless a loaded board is ≥ 30 min fresher (`arbitrateHubHealth`) | `/api/irops` only |
 | IROPS rates | `/api/irops` `iropsHubRates` | same |
 | NAS plan | `/api/nas` `planned` | same |

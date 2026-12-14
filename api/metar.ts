@@ -1,7 +1,22 @@
+import { waitUntil } from '@vercel/functions';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { createRateLimiter } from './_rate-limit.js';
+import {
+  __useMetarSharedStoreForTests,
+  openMetarSharedStore,
+  readMetarSharedCopies,
+  saveMetarSharedCopies,
+  type MetarSharedStore,
+} from './_metar-shared.js';
 import { normalizeMetarPayload, parseMetarStationIds } from '../src/lib/metar.js';
+import {
+  metarRecordKey,
+  metarSharedFreshMs,
+  metarSharedReadTimeoutMs,
+  planMetarAsks,
+  sharedCopyCanBackfill,
+} from '../src/lib/metar-shared.js';
 
 const isRateLimited = createRateLimiter('metar', 60);
 
@@ -28,6 +43,9 @@ const lastKnownGood = new Map<string, { rec: any; cachedAt: number }>();
 // omitted (the existing "weather unavailable" client fallback) rather than serve a stale marker
 // so old it approaches worthless.
 const BACKFILL_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h
+// The shared copy of an airport (api/_metar-shared.ts) is kept as long as it may be a fallback, in
+// the seconds the cache takes.
+const SHARED_COPY_TTL_SECONDS = BACKFILL_MAX_AGE_MS / 1000;
 
 // Ceiling on the last-known-good store. The `ids` param admits up to ~40 distinct valid ICAO
 // codes per request, and an entry is only ever evicted when its exact id is re-requested and
@@ -40,13 +58,18 @@ function lastKnownGoodMax(): number {
   return Number.isFinite(n) && n > 0 ? n : 500;
 }
 
-/** Test helper: clear the last-known-good cache so module state doesn't leak across tests. */
+/**
+ * Test helper: clear the last-known-good cache so module state doesn't leak across tests, and leave
+ * the handler with no shared copy (a test that wants one hands in a fake with
+ * __useMetarSharedStoreForTests from api/_metar-shared.ts).
+ */
 export function __resetMetarCacheForTests(): void {
   lastKnownGood.clear();
+  __useMetarSharedStoreForTests(null);
 }
 
 function stationKey(rec: any): string {
-  return String(rec?.icaoId || rec?.stationId || rec?.id || '').toUpperCase();
+  return metarRecordKey(rec);
 }
 
 // Fetch a single station with its own abort timer. Returns the normalized records (usually one),
@@ -66,6 +89,31 @@ async function fetchOneStation(id: string): Promise<any[] | null> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Ask the weather service for each id, exactly as a visitor's request always has (all at once, each
+ * on its own time limit), and start saving each airport's answer to the shared copy. Used by the
+ * handler for the airports without a recent copy, and by api/cron/refresh-metar.ts for the hubs.
+ *
+ * `results[i]` is ids[i]'s normalized records, or null when it did not answer. `answered` lists the
+ * ids whose answer holds a record for that id: those are the ones saved. `saved` settles when every
+ * save has and never rejects; the handler hands it to waitUntil, the job awaits it.
+ */
+export async function fetchAndSaveStations(
+  ids: string[],
+  store: MetarSharedStore | null,
+): Promise<{ results: Array<any[] | null>; answered: string[]; saved: Promise<void> }> {
+  const settled = await Promise.allSettled(ids.map(fetchOneStation));
+  const results = settled.map((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : null));
+  const savedAt = Date.now();
+  const answers: Array<{ id: string; rec: any }> = [];
+  ids.forEach((id, i) => {
+    const rec = (results[i] || []).filter((r) => stationKey(r) === id).pop();
+    if (rec) answers.push({ id, rec });
+  });
+  const saved = saveMetarSharedCopies(store, answers, savedAt, SHARED_COPY_TTL_SECONDS);
+  return { results, answered: answers.map((a) => a.id), saved };
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -93,16 +141,40 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'Invalid airport IDs' });
   }
 
+  // The shared copy (api/_metar-shared.ts): read every asked airport's copy at once, under one short
+  // time limit. An airport whose copy was saved within the freshness window is answered from it,
+  // with no request to the weather service. If the read fails or times out, or there is no cache,
+  // every airport is asked, exactly as before.
+  const store = openMetarSharedStore();
+  const copies = await readMetarSharedCopies(store, stations, metarSharedReadTimeoutMs(process.env));
+  const { fresh, ask } = planMetarAsks(stations, copies, Date.now(), metarSharedFreshMs(process.env));
+
   // Fan out: one independent, concurrently-timed fetch per station. A single slow/failed station
   // can no longer stall or 504 the whole batch — the rest still return, and the laggard falls back
   // to its last-known observation (or is omitted) rather than blanking every hub.
-  const settled = await Promise.allSettled(stations.map(fetchOneStation));
+  const fetched = await fetchAndSaveStations(ask, store);
+  // Each fresh answer is saved after the response, never in front of it.
+  if (fetched.answered.length) {
+    try {
+      waitUntil(fetched.saved);
+    } catch {
+      /* no request context: the save still runs in-process */
+    }
+  }
+  const resultsById = new Map(ask.map((id, i) => [id, fetched.results[i]]));
 
+  // Answers in request order, whether from a recent copy or from the weather service (with no copy
+  // this is exactly the order live answered in); fallbacks are appended after them, below.
   const byStation = new Map<string, any>();
   const now = Date.now();
-  for (const result of settled) {
-    if (result.status !== 'fulfilled' || !Array.isArray(result.value)) continue;
-    for (const rec of result.value) {
+  for (const id of stations) {
+    if (fresh.has(id)) {
+      byStation.set(id, fresh.get(id));
+      continue;
+    }
+    const records = resultsById.get(id);
+    if (!Array.isArray(records)) continue;
+    for (const rec of records) {
       const key = stationKey(rec);
       if (!key) continue;
       byStation.set(key, rec);
@@ -122,8 +194,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // that observation isn't older than BACKFILL_MAX_AGE_MS (F040). A backfill is additively marked
   // `stale: true` + `cachedAt` so the client CAN render an age signal; a too-old entry is dropped
   // instead of being backfilled — the station is simply omitted, same as the existing no-data case.
+  // A station asked for that did not answer falls back first to its shared copy, if that is at most
+  // BACKFILL_MAX_AGE_MS old (marked exactly as a last-known-good backfill), then to last-known-good.
   for (const id of stations) {
     if (byStation.has(id)) continue;
+    const copy = copies?.get(id);
+    if (copy && sharedCopyCanBackfill(copy, now, BACKFILL_MAX_AGE_MS)) {
+      byStation.set(id, { ...copy.rec, stale: true, cachedAt: copy.savedAt });
+      continue;
+    }
     const entry = lastKnownGood.get(id);
     if (!entry) continue;
     const age = now - entry.cachedAt;
