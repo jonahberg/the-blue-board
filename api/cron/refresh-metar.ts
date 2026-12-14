@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '../_types.js';
 import { isAuthorizedCronRequest } from '../_cron-auth.js';
-import { budgetWithin, withinBudget } from '../_bounded.js';
+import { budgetWithin } from '../_bounded.js';
 import { openMetarSharedStore } from '../_metar-shared.js';
 import { fetchAndSaveStations } from '../metar.js';
 
@@ -9,8 +9,6 @@ const HUB_ICAOS = 'KEWR,KIAH,KORD,KDEN,KSFO,KLAX,KIAD,RJAA,PGUM';
 // This job's maxDuration in vercel.json, and the most the edge-cache request may take within it.
 const JOB_MAX_DURATION_MS = 30_000;
 const WARM_TIMEOUT_MS = 25_000;
-// How long the job waits for the hub saves before making the edge-cache request anyway.
-const SAVE_WAIT_MS = 2_000;
 
 /**
  * Cron job that keeps the METAR weather copies recent, every 5 minutes.
@@ -35,10 +33,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const hubs = HUB_ICAOS.split(',');
     const fetched = await fetchAndSaveStations(hubs, openMetarSharedStore());
-    // Wait for the saves (bounded), so the request below is answered from them.
-    await withinBudget(fetched.saved, SAVE_WAIT_MS, undefined, () => {
-      console.warn(`METAR shared copy: hub saves still running after ${SAVE_WAIT_MS} ms; warming anyway`);
-    });
+    // Wait for the saves (at most METAR_SHARED_SAVE_BUDGET_MS), so the request below is answered
+    // from them.
+    await fetched.saved;
     const stationCount = fetched.answered.length;
     const missing = hubs.filter((id) => !fetched.answered.includes(id));
 

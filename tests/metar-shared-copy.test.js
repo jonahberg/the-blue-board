@@ -102,7 +102,7 @@ beforeEach(() => {
   background.tasks.length = 0;
   answers = {};
   vi.mocked(waitUntil).mockClear();
-  vi.mocked(getCache).mockClear();
+  vi.mocked(getCache).mockReset(); // back to the real getCache, whatever a test set
   vi.useFakeTimers({ toFake: ['Date'], now: T0 });
 });
 
@@ -157,9 +157,12 @@ describe('/api/metar answers from the shared copy', () => {
     ]));
   });
 
-  it('the save is not awaited: an answer is sent while the save is still running', async () => {
+  it('the save is not awaited, and what waitUntil is handed ends within 2 seconds even if the save never does', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ now: T0 });
     const cache = fakeCache({ set: () => new Promise(() => {}) });
     __useMetarSharedStoreForTests(cache);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     answers = { KORD: obs('KORD', 'METAR KORD NEW') };
     stubFetch();
 
@@ -168,6 +171,13 @@ describe('/api/metar answers from the shared copy', () => {
     expect(wire(res.body)).toEqual(wire([rec('KORD', 'METAR KORD NEW')]));
     expect(cache.set).toHaveBeenCalledTimes(1);
     expect(waitUntil).toHaveBeenCalledTimes(1);
+    let ended = false;
+    vi.mocked(waitUntil).mock.calls[0][0].then(() => { ended = true; });
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ended).toBe(true);
+    expect(sharedWarnings(warn)).toHaveLength(1);
   });
 
   it('a copy older than the freshness window is asked for; if that fails, the copy is served with stale and cachedAt', async () => {
@@ -316,22 +326,34 @@ async function runLiveScenario() {
 }
 
 describe('/api/metar when the shared read fails answers exactly as live', () => {
+  // Each returns the fake cache it installed (null when there is none).
   const failures = {
-    'the read rejects': () => __useMetarSharedStoreForTests(fakeCache({ get: async () => { throw new Error('cache down'); } })),
-    'the read throws at once': () => __useMetarSharedStoreForTests({ ...fakeCache(), get: () => { throw new Error('cache down'); } }),
+    'the read rejects': () => {
+      const cache = fakeCache({ get: async () => { throw new Error('cache down'); } });
+      __useMetarSharedStoreForTests(cache);
+      return cache;
+    },
+    'the read throws at once': () => {
+      const cache = { ...fakeCache(), get: () => { throw new Error('cache down'); } };
+      __useMetarSharedStoreForTests(cache);
+      return cache;
+    },
     'the read never settles (time limit)': () => {
       vi.stubEnv('METAR_SHARED_READ_TIMEOUT_MS', '25');
-      __useMetarSharedStoreForTests(fakeCache({ get: () => new Promise(() => {}) }));
+      const cache = fakeCache({ get: () => new Promise(() => {}) });
+      __useMetarSharedStoreForTests(cache);
+      return cache;
     },
     'getCache throws': () => {
       __useMetarSharedStoreForTests(undefined);
       vi.mocked(getCache).mockImplementation(() => { throw new Error('no runtime cache'); });
+      return null;
     },
   };
 
   for (const [name, arrange] of Object.entries(failures)) {
-    it(`${name}: same status, headers and body as live, every airport asked, one warning line per request`, async () => {
-      arrange();
+    it(`${name}: same status, headers and body as live, every airport asked, nothing saved, one warning line per request`, async () => {
+      const cache = arrange();
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       const got = await runLiveScenario();
@@ -339,6 +361,8 @@ describe('/api/metar when the shared read fails answers exactly as live', () => 
       expect(got.first).toEqual(LIVE_FIRST);
       expect(got.second).toEqual(LIVE_SECOND);
       expect(got.upstream).toBe(8);
+      if (cache) expect(cache.set).not.toHaveBeenCalled();
+      expect(waitUntil).not.toHaveBeenCalled();
       expect(sharedWarnings(warn)).toHaveLength(2);
     });
   }

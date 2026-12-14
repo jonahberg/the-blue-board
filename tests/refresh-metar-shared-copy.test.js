@@ -146,7 +146,7 @@ describe('refresh-metar job keeps the hubs\' shared copies recent', () => {
 
     expect(fetchMock.mock.calls.filter(([u]) => /\/api\/metar\?ids=/.test(String(u)))).toHaveLength(1);
     expect(res.body).toEqual({ ok: true, stations: 9, missing: [] });
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('hub saves still running'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('saves still running after 2000 ms'));
   });
 
   it('with no shared store the job still asks for the nine hubs and warms', async () => {

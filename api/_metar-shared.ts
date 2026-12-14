@@ -80,9 +80,13 @@ export async function readMetarSharedCopies(
   }
 }
 
+/** The longest anyone waits on a batch of saves (the handler's waitUntil, the job's await). */
+export const METAR_SHARED_SAVE_BUDGET_MS = 2_000;
+
 /**
  * Save each fresh answer as `{ rec, savedAt }`, kept `ttlSeconds`. The returned promise settles when
- * every write has, and never rejects: a failed write is one warning line for the whole batch.
+ * every write has, or after METAR_SHARED_SAVE_BUDGET_MS, whichever is first, and never rejects: a
+ * failed or unfinished batch is one warning line.
  */
 export function saveMetarSharedCopies(
   store: MetarSharedStore | null,
@@ -92,10 +96,13 @@ export function saveMetarSharedCopies(
 ): Promise<void> {
   if (!store || answers.length === 0) return Promise.resolve();
   const writes = answers.map(async ({ id, rec }) => store.set(id, { rec, savedAt }, { ttl: ttlSeconds, name: `metar ${id}` }));
-  return Promise.allSettled(writes).then((results) => {
+  const done = Promise.allSettled(writes).then((results) => {
     const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
     if (failed.length) {
       console.warn(`${WARN} ${failed.length} of ${answers.length} saves failed (${reasonOf(failed[0].reason)})`);
     }
+  });
+  return withinBudget(done, METAR_SHARED_SAVE_BUDGET_MS, undefined, () => {
+    console.warn(`${WARN} saves still running after ${METAR_SHARED_SAVE_BUDGET_MS} ms; no longer waiting`);
   }).catch(() => undefined);
 }

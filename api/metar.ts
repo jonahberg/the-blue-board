@@ -151,10 +151,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Fan out: one independent, concurrently-timed fetch per station. A single slow/failed station
   // can no longer stall or 504 the whole batch — the rest still return, and the laggard falls back
-  // to its last-known observation (or is omitted) rather than blanking every hub.
-  const fetched = await fetchAndSaveStations(ask, store);
+  // to its last-known observation (or is omitted) rather than blanking every hub. After a failed
+  // shared read nothing is saved either, so that request is exactly as before.
+  const saveTo = copies ? store : null;
+  const fetched = await fetchAndSaveStations(ask, saveTo);
   // Each fresh answer is saved after the response, never in front of it.
-  if (fetched.answered.length) {
+  if (saveTo && fetched.answered.length) {
     try {
       waitUntil(fetched.saved);
     } catch {
