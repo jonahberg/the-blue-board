@@ -144,7 +144,8 @@ async function fetchFr24Summary(
   // The limits on flight-summary calls (api/_cost-state.ts): the shared daily ceiling and the
   // per-address limit. With them enforced (FR24_SUMMARY_LIMIT_MODE=enforce), when either is reached
   // this tier steps aside and the boards answer alone, exactly as for an officialFallback=0 caller.
-  // In count mode (the default) the call is only counted.
+  // In ceiling mode only the daily ceiling does so. In count mode (the default) the call is only
+  // counted.
   const refusal: { refusedBy?: 'ceiling' | 'address' } = {};
   const booking = await reserveFr24SummaryCall(clientKey, refusal);
   if (!booking) {
@@ -629,9 +630,9 @@ async function respondFromChain(res: VercelResponse, flight: string, cacheKey: s
       reason: 'schedule boards did not answer in time',
     });
   }
-  // Count mode (the default): the answer as before this memory existed, kept nowhere and sent with no
-  // cache header. Only the answers enforce mode would have remembered (below: not after a failed
-  // call, nor one cut short for one address) are counted.
+  // Count mode (the default) and ceiling mode: the answer as before this memory existed, kept
+  // nowhere and sent with no cache header. Only the answers enforce mode would have remembered
+  // (below: not after a failed call, nor one cut short for one address) are counted.
   if (getFr24SummaryLimitMode() !== 'enforce') {
     if (!fr24Outcome.callFailed && !fr24Outcome.addressLimited) {
       countTally.add('remembered a not-found answer for a minute');

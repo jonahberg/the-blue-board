@@ -3,8 +3,8 @@
 // and how the limits on the paid flight-summary calls are read from the environment (the counters
 // themselves are in api/_cost-state.ts). Each input check matches what the site's own pages send.
 // With the limits enforced (FR24_SUMMARY_LIMIT_MODE=enforce) the function answers 400 for anything
-// else before any outside call; in count mode (the default) it answers by the earlier checks below
-// and only counts what the stricter check would refuse.
+// else before any outside call; in count mode (the default) and in ceiling mode it answers by the
+// earlier checks below and only counts what the stricter check would refuse.
 //
 // Pure: no network, no data imports, so api/ can import it. Tested in
 // tests/flight-lookup-checks.test.js.
@@ -87,15 +87,16 @@ export function isUsRegistration(reg) {
 
 /**
  * Whether the limits on the paid flight-summary calls refuse anything (FR24_SUMMARY_LIMIT_MODE).
- * Only the exact word "enforce" (surrounding spaces allowed) turns them on. Anything else, a blank,
- * an unknown word or "Enforce" in another case included, means "count": the calls are counted and
- * logged, and nothing is refused.
+ * The exact word "enforce" (surrounding spaces allowed) turns them all on; the exact word "ceiling"
+ * turns on the daily ceiling alone. Anything else, a blank, an unknown word or either word in
+ * another case included, means "count": the calls are counted and logged, and nothing is refused.
  *
  * @param {unknown} raw
- * @returns {'count' | 'enforce'}
+ * @returns {'count' | 'ceiling' | 'enforce'}
  */
 export function parseLimitMode(raw) {
-  return typeof raw === 'string' && raw.trim() === 'enforce' ? 'enforce' : 'count';
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  return value === 'enforce' || value === 'ceiling' ? value : 'count';
 }
 
 /**

@@ -321,8 +321,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // The limits on flight-summary calls (api/_cost-state.ts): the shared daily ceiling and the
   // per-address limit. With them enforced (FR24_SUMMARY_LIMIT_MODE=enforce), when either is reached
   // the whole lookup (live call included) answers like the kill switch, which the lookup dialog
-  // already shows as a failed lookup. In count mode (the default) the call is only counted. The place is held
-  // until the summary call is made, and given back if it is not.
+  // already shows as a failed lookup. In ceiling mode only the daily ceiling does so. In count mode
+  // (the default) the call is only counted. The place is held until the summary call is made, and
+  // given back if it is not.
   const booking = await reserveFr24SummaryCall(getClientIp(req));
   if (!booking) {
     res.setHeader('Cache-Control', 'no-store');
