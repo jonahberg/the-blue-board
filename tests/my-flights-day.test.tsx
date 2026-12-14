@@ -13,6 +13,8 @@
  * number: each day must raise the live site's alerts and send its requests (the live values below
  * were measured by running this file against the live code), and the card keeps the route it was
  * saved with, as on the live site. Requests differ only where a number is answered "not found".
+ * While the leg shown is not the saved route's, one line under the route says which leg it is
+ * (`notes`, Dec 2026); the requests and alerts around it are still the live values.
  *
  * Measuring another version: SIM_OUT=<file> writes each scenario's record there and skips the
  * assertions.
@@ -180,9 +182,18 @@ type Run = {
   asksByHour: Record<string, number>;
   askTimes: string[];
   stored: unknown;
+  /** The card's other-leg line each time it changes, "(no line)" when it has none. */
+  notes: string[];
 };
 
 const clock = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+
+/** The line a card shows when its status is another leg's, or '' (MyFlightsView: myFlightOtherLegNote). */
+function noteNow(flight: string): string {
+  const card = screen.getByRole('heading', { name: flight }).closest('[data-slot="card"]') as HTMLElement;
+  const line = Array.from(card.querySelectorAll('p')).find((p) => /^Status shown is for /.test(p.textContent || ''));
+  return line?.textContent || '';
+}
 
 /** The ask without the flight number, so the record reads "from=IAH&dep=…" or "(number)". */
 function askKind(query: string) {
@@ -224,7 +235,8 @@ async function runDay(entry: Record<string, unknown>, opts: { events?: Array<{ a
   });
   await act(async () => { await flush(); });
 
-  const run: Run = { timeline: [], alerts: [], toasts: [], asks: 0, askKinds: {}, asksByHour: {}, askTimes: [], stored: null };
+  const run: Run = { timeline: [], alerts: [], toasts: [], asks: 0, askKinds: {}, asksByHour: {}, askTimes: [], stored: null, notes: [] };
+  let lastNote: string | null = null;
   const end = Date.parse(opts.end || DAY_END);
   const pending = [...(opts.events || [])].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   let seenAlerts = 0;
@@ -242,6 +254,9 @@ async function runDay(entry: Record<string, unknown>, opts: { events?: Array<{ a
     if (!last || last.header !== shown.header || last.chip !== shown.chip || last.data !== shown.data || last.notFoundLine !== shown.notFoundLine) {
       run.timeline.push({ t: clock(Date.now()), ...shown });
     }
+    const note = noteNow(String(entry.flight));
+    if (note !== lastNote) run.notes.push(`${clock(Date.now())} ${note || '(no line)'}`);
+    lastNote = note;
     for (const call of ui.announce.mock.calls.slice(seenAlerts)) run.alerts.push({ t: clock(Date.now()), message: String(call[0]) });
     seenAlerts = ui.announce.mock.calls.length;
     for (const call of ui.showBmacToast.mock.calls.slice(seenToasts)) run.toasts.push(String(call[0]));
@@ -393,25 +408,40 @@ function asLive(name: string, run: Run, route: (e: Run['timeline'][number]) => s
 }
 
 
+/** The card's line while it shows leg 1 or leg 2 under another route. */
+const LINE_LEG1 = "Status shown is for UA1872's MCO → IAH leg.";
+const LINE_LEG2 = "Status shown is for UA1872's IAH → MSP leg.";
+
 describe('a day of UA1872 (MCO→IAH, then IAH→MSP) on My Flights', () => {
   scenario(NAMES.byNumber, () => runDay({ flight: 'UA1872', route: '', status: '', ts }), (run) => {
     asLive(NAMES.byNumber, run, () => 'MCO→IAH');
+    // Headed MCO→IAH all day: leg 2's status, from when it is answered, is named as leg 2's.
+    expect(run.notes).toEqual(['14:00 (no line)', `21:10 ${LINE_LEG2}`]);
     // The route it learned from its first answer is stored, as on the live site.
     expect(run.stored).toEqual([expect.objectContaining({ route: 'MCO→IAH' })]);
   });
 
-  scenario(NAMES.boardRow, () => runDay({ flight: 'UA1872', route: 'IAH→MSP', status: 'Scheduled', ts }), (run) =>
-    asLive(NAMES.boardRow, run, () => 'IAH→MSP'));
+  scenario(NAMES.boardRow, () => runDay({ flight: 'UA1872', route: 'IAH→MSP', status: 'Scheduled', ts }), (run) => {
+    asLive(NAMES.boardRow, run, () => 'IAH→MSP');
+    // Headed IAH→MSP: leg 1's status is named as leg 1's until leg 2 is answered.
+    expect(run.notes).toEqual([`14:00 ${LINE_LEG1}`, '21:10 (no line)']);
+  });
 
-  scenario(NAMES.pinnedLeg1, () => runDay({ flight: 'UA1872', route: 'IAH→MSP', status: 'Scheduled', ts, dep: LEG1_DEP }), (run) =>
-    asLive(NAMES.pinnedLeg1, run, () => 'IAH→MSP'));
+  scenario(NAMES.pinnedLeg1, () => runDay({ flight: 'UA1872', route: 'IAH→MSP', status: 'Scheduled', ts, dep: LEG1_DEP }), (run) => {
+    asLive(NAMES.pinnedLeg1, run, () => 'IAH→MSP');
+    expect(run.notes).toEqual([`14:00 ${LINE_LEG1}`, '21:10 (no line)']);
+  });
 
-  scenario(NAMES.link, () => runDay({ flight: 'UA1872', route: 'IAH→MSP', status: '', ts, dep: LEG2_DEP }), (run) =>
-    asLive(NAMES.link, run, () => 'IAH→MSP'));
+  scenario(NAMES.link, () => runDay({ flight: 'UA1872', route: 'IAH→MSP', status: '', ts, dep: LEG2_DEP }), (run) => {
+    asLive(NAMES.link, run, () => 'IAH→MSP');
+    expect(run.notes).toEqual([`14:00 ${LINE_LEG1}`, '21:10 (no line)']);
+  });
 
   scenario(NAMES.unknownEnd, () => runDay({ flight: 'UA1872', route: 'IAH→?', status: 'airborne', ts }), (run) => {
     // "IAH → ?" all day, as on the live site, and the stored route is left as it was saved.
     asLive(NAMES.unknownEnd, run, () => 'IAH→?');
+    // An end it does not know: no line, whichever leg it shows.
+    expect(run.notes).toEqual(['14:00 (no line)']);
     expect(run.stored).toEqual([expect.objectContaining({ route: 'IAH→?' })]);
   });
 
@@ -420,6 +450,7 @@ describe('a day of UA1872 (MCO→IAH, then IAH→MSP) on My Flights', () => {
     return runDay({ flight: 'UA1872', route: 'IAH→MSP', status: 'Scheduled', ts }, { end: '2026-12-12T19:00:00Z' });
   }, (run) => {
     asLive(NAMES.outage, run, () => 'IAH→MSP');
+    expect(run.notes).toEqual([`14:00 ${LINE_LEG1}`]);
     // A failed load is asked again on the live site's timing: every 15 s while the boards are down.
     expect(run.askTimes.filter((a) => a.slice(0, 8) >= '17:58:00' && a.slice(0, 8) <= '18:06:00')).toEqual(LIVE_OUTAGE_ASK_TIMES);
   });
@@ -428,6 +459,7 @@ describe('a day of UA1872 (MCO→IAH, then IAH→MSP) on My Flights', () => {
     // The card says so as soon as on the live site, and keeps saying it.
     expect(run.timeline.map((e) => `${e.t} ${e.chip}`)).toEqual(['14:00 LOADING...', '14:00 STATUS UNAVAILABLE']);
     expect(run.alerts).toEqual([]);
+    expect(run.notes).toEqual(['14:00 (no line)']);
     // The second "not found" in a row waits a minute, then 2, 4 and every 5 minutes (it was every
     // refresh, 15 s, until Dec 2026).
     expect(run.asksByHour).toEqual(NOT_FOUND_BY_HOUR);

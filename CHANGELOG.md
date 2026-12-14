@@ -4,6 +4,15 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.14] - 2026-12-14
+
+**A My Flights card says which leg its status is for, and alert texts name the route.**
+
+### Changed
+- **My Flights card.** One flight number often flies two legs a day. When the status, times and gates on a card come from another leg than the card's own route, the card now says so in one line: "Status shown is for UA794's EWR → SFO leg."
+- **Background alert texts.** A delay, gate-change or aircraft-swap alert leads with the leg's route when both airports are known: "ORD→SFO is now expected to leave at 1:47 PM (scheduled 1:00 PM)."
+- **Watch panel.** With background alerts on and more than 10 watched flights, the panel says so: "Background alerts cover up to 10 flights. You’re watching 12."
+
 ## [1.38.13] - 2026-12-13
 
 **The ops brief's second check now removes what it flags, for three kinds of claim.**
