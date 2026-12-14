@@ -32,6 +32,12 @@ describe('shared weather copy settings', () => {
     expect(metarSharedReadTimeoutMs({ METAR_SHARED_READ_TIMEOUT_MS: '150' })).toBe(150);
   });
 
+  it('the freshness window is capped at 30 minutes', () => {
+    expect(metarSharedFreshMs({ METAR_SHARED_FRESH_MS: String(7 * 60 * MIN) })).toBe(30 * MIN);
+    expect(metarSharedFreshMs({ METAR_SHARED_FRESH_MS: String(30 * MIN) })).toBe(30 * MIN);
+    expect(metarSharedFreshMs({ METAR_SHARED_FRESH_MS: String(30 * MIN - 1) })).toBe(30 * MIN - 1);
+  });
+
   it('a freshness window of 0 means no airport is ever answered from the copy', () => {
     expect(metarSharedFreshMs({ METAR_SHARED_FRESH_MS: '0' })).toBe(0);
     expect(sharedCopyIsFresh(copy('KORD', 1), NOW, 0)).toBe(false);

@@ -9,6 +9,9 @@
 /** A copy saved at most this long ago answers a request without asking the weather service. */
 export const METAR_SHARED_FRESH_MS_DEFAULT = 6 * 60 * 1000;
 
+/** The longest freshness window the setting may ask for; a larger value is this. */
+export const METAR_SHARED_FRESH_MS_MAX = 30 * 60 * 1000;
+
 /** One time limit on reading every asked airport's copy, together. */
 export const METAR_SHARED_READ_TIMEOUT_MS_DEFAULT = 300;
 
@@ -20,15 +23,17 @@ function envNumber(env, name) {
 }
 
 /**
- * The freshness window (`METAR_SHARED_FRESH_MS`, milliseconds). 0 turns answering from the copy
- * off; copies are still saved and still used as a fallback. Anything unusable is the default.
+ * The freshness window (`METAR_SHARED_FRESH_MS`, milliseconds), at most METAR_SHARED_FRESH_MS_MAX
+ * (a copy answered from carries no stale marker, so it must stay recent). 0 turns answering from
+ * the copy off; copies are still saved and still used as a fallback. Anything unusable is the
+ * default.
  *
  * @param {Record<string, string|undefined>|undefined} env
  * @returns {number}
  */
 export function metarSharedFreshMs(env) {
   const n = envNumber(env, 'METAR_SHARED_FRESH_MS');
-  return n !== null && n >= 0 ? n : METAR_SHARED_FRESH_MS_DEFAULT;
+  return n !== null && n >= 0 ? Math.min(n, METAR_SHARED_FRESH_MS_MAX) : METAR_SHARED_FRESH_MS_DEFAULT;
 }
 
 /**

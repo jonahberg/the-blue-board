@@ -1,8 +1,8 @@
 // The request's query string, read without touching the platform's lazy `req.query`.
 //
 // Production logs about 4,700 `[DEP0169] url.parse()` deprecation warnings a week, one per process,
-// and only on the routes whose handlers read `req.query` (/api/metar among them, which loads no
-// packages; routes that never read it log none). App code never calls url.parse, so the caller is
+// and only on the routes whose handlers read `req.query` (/api/metar among them, which then loaded no
+// packages; it now loads `@vercel/functions`; routes that never read it log none). App code never calls url.parse, so the caller is
 // the runtime's lazy `req.query` getter. The warning is harmless, but it buries real errors.
 //
 // This parses `req.url` with the WHATWG URL parser into the same shape the getter returns: every

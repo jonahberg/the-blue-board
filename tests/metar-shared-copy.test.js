@@ -21,6 +21,7 @@ import { normalizeMetarRecord } from '../src/lib/metar.js';
 const T0 = Date.UTC(2026, 11, 12, 18, 0, 0);
 const MIN = 60 * 1000;
 const SIX_HOURS = 6 * 60 * MIN;
+const HUBS = 'KEWR,KIAH,KORD,KDEN,KSFO,KLAX,KIAD,RJAA,PGUM'.split(',');
 
 async function flushBackground() {
   while (background.tasks.length) await Promise.all(background.tasks.splice(0));
@@ -210,7 +211,7 @@ describe('/api/metar answers from the shared copy', () => {
     expect(res.body).toEqual([]);
   });
 
-  it('an airport that did not answer falls back to the shared copy first, then to this server\'s last-known-good', async () => {
+  it('an airport that did not answer falls back to the newer of its shared copy and this server\'s last-known-good', async () => {
     const cache = fakeCache();
     __useMetarSharedStoreForTests(cache);
     answers = { KORD: obs('KORD', 'METAR KORD FIRST') };
@@ -273,9 +274,147 @@ describe('/api/metar answers from the shared copy', () => {
     vi.setSystemTime(T0 + MIN);
     const res = await ask('KXYZ');
 
-    expect(getCache).toHaveBeenCalledWith({ namespace: 'metar' });
+    expect(getCache).toHaveBeenCalledWith(expect.objectContaining({ namespace: 'metar' }));
     expect(askedIds(fetchMock)).toEqual(['KXYZ']);
     expect(wire(res.body)).toEqual(wire([rec('KXYZ', 'METAR KXYZ SAVED')]));
+  });
+
+  it('two airports whose keys collide under the package\'s default hash each keep their own copy (the real in-memory cache)', async () => {
+    // KEWR and KD51 hash to the same key under the package's default; each airport's own id is the key now.
+    __useMetarSharedStoreForTests(undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    answers = { KEWR: obs('KEWR', 'METAR KEWR SAVED'), KD51: obs('KD51', 'METAR KD51 SAVED') };
+    const fetchMock = stubFetch();
+
+    await ask('KEWR,KD51');
+    await flushBackground();
+    vi.setSystemTime(T0 + MIN);
+    const res = await ask('KEWR,KD51');
+
+    expect(askedIds(fetchMock)).toEqual(['KEWR', 'KD51']); // the first request only
+    expect(wire(res.body)).toEqual(wire([rec('KEWR', 'METAR KEWR SAVED'), rec('KD51', 'METAR KD51 SAVED')]));
+    const options = vi.mocked(getCache).mock.calls.at(-1)[0];
+    expect(options.namespace).toBe('metar');
+    expect(options.keyHashFunction('KEWR')).toBe('KEWR');
+  });
+
+  it('METAR_SHARED_FRESH_MS is capped at 30 minutes: a setting of 7 hours asks for a copy 31 minutes old', async () => {
+    vi.stubEnv('METAR_SHARED_FRESH_MS', String(7 * 60 * MIN));
+    const cache = fakeCache();
+    cache.put('KORD', { rec: rec('KORD', 'METAR KORD COPY'), savedAt: T0 - 31 * MIN });
+    cache.put('KDEN', { rec: rec('KDEN', 'METAR KDEN COPY'), savedAt: T0 - 29 * MIN });
+    __useMetarSharedStoreForTests(cache);
+    answers = { KORD: obs('KORD', 'METAR KORD NEW') };
+    const fetchMock = stubFetch();
+
+    const res = await ask('KORD,KDEN');
+
+    expect(askedIds(fetchMock)).toEqual(['KORD']);
+    expect(wire(res.body)).toEqual(wire([rec('KORD', 'METAR KORD NEW'), rec('KDEN', 'METAR KDEN COPY')]));
+  });
+});
+
+describe('/api/metar: this server\'s last-known-good and the shared copy together', () => {
+  const failingRead = () => fakeCache({ get: async () => { throw new Error('cache down'); } });
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('an airport answered from a recent copy is remembered: if the next shared read fails and its weather request fails, it is served stale with the copy\'s save time', async () => {
+    const savedAt = T0 - 2 * MIN;
+    const cache = fakeCache();
+    cache.put('KORD', { rec: rec('KORD', 'METAR KORD COPY'), savedAt });
+    __useMetarSharedStoreForTests(cache);
+    const fetchMock = stubFetch();
+    await ask('KORD');
+    expect(askedIds(fetchMock)).toEqual([]);
+
+    __useMetarSharedStoreForTests(failingRead());
+    vi.setSystemTime(T0 + 10 * MIN);
+    answers = { KORD: 'abort' };
+    const res = await ask('KORD');
+
+    expect(askedIds(fetchMock)).toEqual(['KORD']);
+    expect(wire(res.body)).toEqual(wire([{ ...rec('KORD', 'METAR KORD COPY'), stale: true, cachedAt: savedAt }]));
+  });
+
+  it('nine hubs answered from copies, then a failed shared read and one failed hub: nine records, that one stale', async () => {
+    const savedAt = T0 - 3 * MIN;
+    const cache = fakeCache();
+    for (const id of HUBS) cache.put(id, { rec: rec(id, `METAR ${id} COPY`), savedAt });
+    __useMetarSharedStoreForTests(cache);
+    const fetchMock = stubFetch();
+    await ask(HUBS.join(','));
+    expect(askedIds(fetchMock)).toEqual([]);
+
+    __useMetarSharedStoreForTests(failingRead());
+    vi.setSystemTime(T0 + 10 * MIN);
+    answers = Object.fromEntries(HUBS.map((id) => [id, obs(id, `METAR ${id} NEW`)]));
+    answers.KEWR = 'abort';
+    const res = await ask(HUBS.join(','));
+
+    expect(askedIds(fetchMock)).toEqual(HUBS);
+    expect(res.body).toHaveLength(9);
+    const others = HUBS.filter((id) => id !== 'KEWR');
+    expect(wire(res.body)).toEqual(wire([
+      ...others.map((id) => rec(id, `METAR ${id} NEW`)),
+      { ...rec('KEWR', 'METAR KEWR COPY'), stale: true, cachedAt: savedAt },
+    ]));
+  });
+
+  it('a recent-copy answer does not overwrite a newer last-known-good entry', async () => {
+    __useMetarSharedStoreForTests(fakeCache());
+    answers = { KORD: obs('KORD', 'METAR KORD NEW') };
+    stubFetch();
+    await ask('KORD'); // last-known-good: NEW, at T0
+    await flushBackground();
+
+    const older = fakeCache();
+    older.put('KORD', { rec: rec('KORD', 'METAR KORD OLDER COPY'), savedAt: T0 - 2 * MIN });
+    __useMetarSharedStoreForTests(older);
+    vi.setSystemTime(T0 + MIN);
+    let res = await ask('KORD');
+    expect(wire(res.body)).toEqual(wire([rec('KORD', 'METAR KORD OLDER COPY')]));
+
+    __useMetarSharedStoreForTests(failingRead());
+    vi.setSystemTime(T0 + 2 * MIN);
+    answers = { KORD: 'abort' };
+    res = await ask('KORD');
+    expect(wire(res.body)).toEqual(wire([{ ...rec('KORD', 'METAR KORD NEW'), stale: true, cachedAt: T0 }]));
+  });
+
+  it('a newer last-known-good is served instead of an older shared copy', async () => {
+    // Request 1: the shared read fails, the weather service answers: last-known-good is from T0.
+    __useMetarSharedStoreForTests(failingRead());
+    answers = { KORD: obs('KORD', 'METAR KORD LAST GOOD') };
+    stubFetch();
+    await ask('KORD');
+
+    // Request 2, ten minutes later: the read works and finds a copy two hours old; the weather request fails.
+    const cache = fakeCache();
+    cache.put('KORD', { rec: rec('KORD', 'METAR KORD TWO HOURS OLD'), savedAt: T0 - 120 * MIN });
+    __useMetarSharedStoreForTests(cache);
+    vi.setSystemTime(T0 + 10 * MIN);
+    answers = { KORD: 'abort' };
+    const res = await ask('KORD');
+
+    expect(wire(res.body)).toEqual(wire([{ ...rec('KORD', 'METAR KORD LAST GOOD'), stale: true, cachedAt: T0 }]));
+  });
+
+  it('a shared copy newer than last-known-good is served instead', async () => {
+    __useMetarSharedStoreForTests(failingRead());
+    answers = { KORD: obs('KORD', 'METAR KORD LAST GOOD') };
+    stubFetch();
+    await ask('KORD'); // last-known-good from T0
+
+    const cache = fakeCache();
+    cache.put('KORD', { rec: rec('KORD', 'METAR KORD NEWER COPY'), savedAt: T0 + 5 * MIN });
+    __useMetarSharedStoreForTests(cache);
+    vi.setSystemTime(T0 + 20 * MIN);
+    answers = { KORD: 'abort' };
+    const res = await ask('KORD');
+
+    expect(wire(res.body)).toEqual(wire([{ ...rec('KORD', 'METAR KORD NEWER COPY'), stale: true, cachedAt: T0 + 5 * MIN }]));
   });
 });
 

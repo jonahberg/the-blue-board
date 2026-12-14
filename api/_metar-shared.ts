@@ -40,7 +40,10 @@ function reasonOf(e: any): string {
 export function openMetarSharedStore(): MetarSharedStore | null {
   if (storeForTests !== undefined) return storeForTests;
   try {
-    return getCache({ namespace: NAMESPACE });
+    // The key is the airport's own four-character id (A-Z, 0-9), kept as it is: the package's
+    // default 32-bit hash makes some ids share one entry. The package uses the key only as a
+    // string (a map key in memory, a path segment on the remote cache).
+    return getCache({ namespace: NAMESPACE, keyHashFunction: (key) => key });
   } catch (e: any) {
     console.warn(`${WARN} no cache (${reasonOf(e)}); asking the weather service for every airport`);
     return null;

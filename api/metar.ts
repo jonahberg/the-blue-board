@@ -68,6 +68,18 @@ export function __resetMetarCacheForTests(): void {
   __useMetarSharedStoreForTests(null);
 }
 
+// Refresh last-known-good for one station. Re-insert (delete then set) so the key moves to the
+// most-recent position, and evict the oldest once the store is at capacity, bounding growth under
+// valid-ICAO enumeration.
+function rememberLastKnownGood(key: string, rec: any, cachedAt: number): void {
+  lastKnownGood.delete(key);
+  if (lastKnownGood.size >= lastKnownGoodMax()) {
+    const oldest = lastKnownGood.keys().next().value;
+    if (oldest !== undefined) lastKnownGood.delete(oldest);
+  }
+  lastKnownGood.set(key, { rec, cachedAt });
+}
+
 function stationKey(rec: any): string {
   return metarRecordKey(rec);
 }
@@ -171,7 +183,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const now = Date.now();
   for (const id of stations) {
     if (fresh.has(id)) {
-      byStation.set(id, fresh.get(id));
+      const rec = fresh.get(id);
+      byStation.set(id, rec);
+      // Remember it in last-known-good too, at the copy's own save time, unless this server holds a
+      // newer one: after a failed shared read, last-known-good is the only fallback.
+      const savedAt = copies!.get(id)!.savedAt;
+      const held = lastKnownGood.get(id);
+      if (!held || held.cachedAt <= savedAt) rememberLastKnownGood(id, rec, savedAt);
       continue;
     }
     const records = resultsById.get(id);
@@ -180,15 +198,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const key = stationKey(rec);
       if (!key) continue;
       byStation.set(key, rec);
-      // Refresh last-known-good with every fresh observation. Re-insert (delete then set) so the
-      // key moves to the most-recent position, and evict the oldest once the store is at capacity,
-      // bounding growth under valid-ICAO enumeration.
-      lastKnownGood.delete(key);
-      if (lastKnownGood.size >= lastKnownGoodMax()) {
-        const oldest = lastKnownGood.keys().next().value;
-        if (oldest !== undefined) lastKnownGood.delete(oldest);
-      }
-      lastKnownGood.set(key, { rec, cachedAt: now });
+      // Refresh last-known-good with every fresh observation.
+      rememberLastKnownGood(key, rec, now);
     }
   }
 
@@ -196,23 +207,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // that observation isn't older than BACKFILL_MAX_AGE_MS (F040). A backfill is additively marked
   // `stale: true` + `cachedAt` so the client CAN render an age signal; a too-old entry is dropped
   // instead of being backfilled — the station is simply omitted, same as the existing no-data case.
-  // A station asked for that did not answer falls back first to its shared copy, if that is at most
-  // BACKFILL_MAX_AGE_MS old (marked exactly as a last-known-good backfill), then to last-known-good.
+  // A station's shared copy, if it is at most BACKFILL_MAX_AGE_MS old, is the other candidate: the
+  // newer of the two is served (last-known-good on a tie), marked with its own time.
   for (const id of stations) {
     if (byStation.has(id)) continue;
     const copy = copies?.get(id);
-    if (copy && sharedCopyCanBackfill(copy, now, BACKFILL_MAX_AGE_MS)) {
-      byStation.set(id, { ...copy.rec, stale: true, cachedAt: copy.savedAt });
-      continue;
-    }
-    const entry = lastKnownGood.get(id);
-    if (!entry) continue;
-    const age = now - entry.cachedAt;
-    if (age > BACKFILL_MAX_AGE_MS) {
+    const usableCopy = copy && sharedCopyCanBackfill(copy, now, BACKFILL_MAX_AGE_MS) ? copy : null;
+    let entry = lastKnownGood.get(id);
+    if (entry && now - entry.cachedAt > BACKFILL_MAX_AGE_MS) {
       lastKnownGood.delete(id);
-      continue;
+      entry = undefined;
     }
-    byStation.set(id, { ...entry.rec, stale: true, cachedAt: entry.cachedAt });
+    if (usableCopy && (!entry || usableCopy.savedAt > entry.cachedAt)) {
+      byStation.set(id, { ...usableCopy.rec, stale: true, cachedAt: usableCopy.savedAt });
+    } else if (entry) {
+      byStation.set(id, { ...entry.rec, stale: true, cachedAt: entry.cachedAt });
+    }
   }
 
   res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
