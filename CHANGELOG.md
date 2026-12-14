@@ -4,6 +4,14 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.15] - 2026-12-14
+
+**A third setting for the flight-lookup limits, and an honest message when lookups are paused.**
+
+### Added
+- **`FR24_SUMMARY_LIMIT_MODE=ceiling`.** It applies the daily ceiling alone; everything else is only counted, as in `count`. Unset, `count` and `enforce` behave exactly as before.
+- **A paused lookup says so.** In `ceiling` mode, when live flight lookups are paused the lookup dialog reads "Live flight lookups are paused until 4:00 PM. Schedule times still work." (the visitor's own time, with "tomorrow" when that is the next day) instead of "Lookup failed … try again in a moment."
+
 ## [1.38.14] - 2026-12-14
 
 **A My Flights card says which leg its status is for, and alert texts name the route.**
