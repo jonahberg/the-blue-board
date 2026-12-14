@@ -4,6 +4,13 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.13] - 2026-12-13
+
+**The ops brief's second check now removes what it flags, for three kinds of claim.**
+
+### Changed
+- **The stricter second check acts instead of only recording.** When it flags a sentence for stating yesterday's figure as today's, for attaching a figure to the wrong airport, or for naming the wrong kind of FAA program, that sentence is removed before the brief is published. A flagged headline is replaced by the code-written headline. If no item is left, or the result does not pass both checks again, the code-written brief is published instead. The fourth kind (whether a program is in effect) is still only recorded. `BRIEF_STRICT_CHECK=shadow` goes back to recording only; `off` turns the check off.
+
 ## [1.38.12] - 2026-12-13
 
 **A dependency is updated to its patched release.**
