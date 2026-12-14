@@ -4,6 +4,7 @@
 // flight-number and registration checks and flight-times' memory of "not found" are only counted
 // and logged. Every request below runs on fresh modules, so the answers of the two modes can be
 // compared request by request.
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fakeSupabase } from './fixtures/fake-supabase.js';
@@ -178,6 +179,13 @@ describe('the setting', () => {
     expect(parseLimitMode('enforce')).toBe('enforce');
     const { limits } = await load('ceiling');
     expect(limits.getFr24SummaryLimitMode()).toBe('ceiling');
+  });
+
+  it('.env.example documents the value next to the other two', () => {
+    const envExample = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
+    expect(envExample).toMatch(/^# Unset \(or any value but enforce or ceiling\) means count: nothing a visitor sees changes/m);
+    expect(envExample).toMatch(/^# ceiling = apply the daily ceiling alone\b/m);
+    expect(envExample).toMatch(/^# FR24_SUMMARY_LIMIT_MODE=count$/m);
   });
 });
 
