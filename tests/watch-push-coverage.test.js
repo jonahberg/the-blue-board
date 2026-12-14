@@ -36,9 +36,9 @@ describe('backgroundAlertsLimitText', () => {
   });
 
   it('11, 12 and 20 watched flights: the limit and the count, no flight named', () => {
-    expect(backgroundAlertsLimitText(list(11))).toBe("Background alerts cover up to 10 flights. You're watching 11.");
-    expect(backgroundAlertsLimitText(list(12))).toBe("Background alerts cover up to 10 flights. You're watching 12.");
-    expect(backgroundAlertsLimitText(list(20))).toBe("Background alerts cover up to 10 flights. You're watching 20.");
+    expect(backgroundAlertsLimitText(list(11))).toBe("Background alerts cover up to 10 flights. You’re watching 11.");
+    expect(backgroundAlertsLimitText(list(12))).toBe("Background alerts cover up to 10 flights. You’re watching 12.");
+    expect(backgroundAlertsLimitText(list(20))).toBe("Background alerts cover up to 10 flights. You’re watching 20.");
   });
 
   it('nothing for a value that is not a list', () => {

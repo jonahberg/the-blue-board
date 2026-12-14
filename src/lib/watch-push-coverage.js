@@ -13,9 +13,9 @@ export const PUSH_MAX_WATCHES = 10;
  * otherwise.
  *
  * @param {unknown} watched  the tab's watch list.
- * @returns {string}  e.g. "Background alerts cover up to 10 flights. You're watching 12."
+ * @returns {string}  e.g. "Background alerts cover up to 10 flights. You’re watching 12."
  */
 export function backgroundAlertsLimitText(watched) {
   if (!Array.isArray(watched) || watched.length <= PUSH_MAX_WATCHES) return '';
-  return `Background alerts cover up to ${PUSH_MAX_WATCHES} flights. You're watching ${watched.length}.`;
+  return `Background alerts cover up to ${PUSH_MAX_WATCHES} flights. You’re watching ${watched.length}.`;
 }

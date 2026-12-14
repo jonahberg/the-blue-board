@@ -88,17 +88,17 @@ describe('background alerts on, and the server\'s limit', () => {
     WATCH.watched = list(11);
     mount();
     expect(panel().textContent).toContain(ON_TEXT);
-    expect(limitLine()?.textContent).toBe("Background alerts cover up to 10 flights. You're watching 11.");
+    expect(limitLine()?.textContent).toBe("Background alerts cover up to 10 flights. You’re watching 11.");
   });
 
   it('12 and 20 flights: the count is the list\'s length, and no flight is named', () => {
     WATCH.watched = list(12);
     mount();
-    expect(limitLine()?.textContent).toBe("Background alerts cover up to 10 flights. You're watching 12.");
+    expect(limitLine()?.textContent).toBe("Background alerts cover up to 10 flights. You’re watching 12.");
     cleanup();
     WATCH.watched = list(20);
     mount();
-    expect(limitLine()?.textContent).toBe("Background alerts cover up to 10 flights. You're watching 20.");
+    expect(limitLine()?.textContent).toBe("Background alerts cover up to 10 flights. You’re watching 20.");
     expect(limitLine()?.textContent).not.toMatch(/UA\d/);
   });
 
