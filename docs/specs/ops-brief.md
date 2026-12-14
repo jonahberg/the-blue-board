@@ -40,7 +40,7 @@ same CDN cache entries:
 |---|---|---|---|
 | `/api/irops` | `s-maxage=900` | `/api/schedule` ×9 with `officialFallback=0&providerFallback=0&scraperFallback=0` — its own CDN key, **not** the warm cron's (which adds `providerFallback=1&forceRefresh=1` and is `no-store`); it reads the boards the cron and visitors' loads last wrote to the shared memory and Supabase snapshot tiers, and can never refresh one itself | **no**: `providerFallback=0` keeps AeroDataBox off (`api/schedule.ts` `allowProviderFallback`), `officialFallback=0` keeps the paid FR24 API off |
 | `/api/faa`, `/api/nas` | `s-maxage=300` | `nasstatus.faa.gov` (free) | no |
-| `/api/metar?ids=KEWR,KIAH,KORD,KDEN,KSFO,KLAX,KIAD,RJAA,PGUM` | `s-maxage=300`, warmed every 5 min by `refresh-metar` with this exact query | `aviationweather.gov` (free) | no |
+| `/api/metar?ids=KEWR,KIAH,KORD,KDEN,KSFO,KLAX,KIAD,RJAA,PGUM` | `s-maxage=300`, warmed every 5 min by `refresh-metar` with this exact query | each hub's shared copy (`api/_metar-shared.ts`, saved by `refresh-metar` every run) when it is at most 6 min old, else `aviationweather.gov` (free) | no |
 | `/api/fr24-feed?airline=UAL` | `s-maxage=15` (the Live tab polls it every 30 s) | the free public FR24 feed | no |
 | `/api/starlink-data?fields=roster` | the dashboard's boot fetch; kept 1 h per warm instance | Supabase snapshot / `unitedstarlinktracker.com` (free) | no |
 | `/data/fleet.json` | static asset; kept 6 h per warm instance | none | no |
