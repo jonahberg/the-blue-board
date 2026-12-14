@@ -4,13 +4,29 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.38.16] - 2026-12-13
+## [1.38.15] - 2026-12-14
 
-**Hub weather answers from a shared saved copy.**
+**A third setting for the flight-lookup limits, and an honest message when lookups are paused.**
+
+### Added
+- **`FR24_SUMMARY_LIMIT_MODE=ceiling`.** It applies the daily ceiling alone; everything else is only counted, as in `count`. Unset, `count` and `enforce` behave exactly as before.
+- **A paused lookup says so.** In `ceiling` mode, when live flight lookups are paused the lookup dialog reads "Live flight lookups are paused until 4:00 PM. Schedule times still work." (the visitor's own time, with "tomorrow" when that is the next day) instead of "Lookup failed … try again in a moment."
+
+## [1.38.14] - 2026-12-14
+
+**A My Flights card says which leg its status is for, and alert texts name the route.**
 
 ### Changed
-- **Faster weather.** When the weather answer was not already cached at the edge, the server asked the aviation-weather service for every airport on every request. It now keeps one shared copy per airport and answers from it when it is recent, and the 5-minute weather job keeps the nine hubs' copies fresh. An airport without a recent copy is asked for as before.
-- **Same answer, same fallbacks.** The response, its headers and its checks are unchanged. If the shared copy cannot be read, the request runs exactly as before. An older copy is used only when the weather service does not answer, and is marked as such, as the per-server fallback already was.
+- **My Flights card.** One flight number often flies two legs a day. When the status, times and gates on a card come from another leg than the card's own route, the card now says so in one line: "Status shown is for UA794's EWR → SFO leg."
+- **Background alert texts.** A delay, gate-change or aircraft-swap alert leads with the leg's route when both airports are known: "ORD→SFO is now expected to leave at 1:47 PM (scheduled 1:00 PM)."
+- **Watch panel.** With background alerts on and more than 10 watched flights, the panel says so: "Background alerts cover up to 10 flights. You’re watching 12."
+
+## [1.38.13] - 2026-12-13
+
+**The ops brief's second check now removes what it flags, for three kinds of claim.**
+
+### Changed
+- **The stricter second check acts instead of only recording.** When it flags a sentence for stating yesterday's figure as today's, for attaching a figure to the wrong airport, or for naming the wrong kind of FAA program, that sentence is removed before the brief is published. A flagged headline is replaced by the code-written headline. If no item is left, or the result does not pass both checks again, the code-written brief is published instead. The fourth kind (whether a program is in effect) is still only recorded. `BRIEF_STRICT_CHECK=shadow` goes back to recording only; `off` turns the check off.
 
 ## [1.38.12] - 2026-12-13
 

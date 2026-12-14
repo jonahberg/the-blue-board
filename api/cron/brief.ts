@@ -20,8 +20,13 @@
 //      call, the cap, the switch, or no surviving item → the template brief (src/lib/brief-template.js).
 //   5a. Runs the stricter second check (src/lib/brief-strict.js: each figure with its own airport, a
 //      program's kind and state, yesterday's figure as yesterday's) on the brief about to be published,
-//      and records what it flags in the verifier report (`verifier.strict`). It only records: the
-//      brief is published exactly as it would be without it (BRIEF_STRICT_CHECK below).
+//      and records what it flags in the verifier report (`verifier.strict`). By default it also acts on
+//      a model brief (src/lib/brief-strict-act.js): an item or traveler note flagged by an acting code
+//      (yesterday_as_now, figure_wrong_airport, program_kind; never program_state) is removed, a flagged
+//      headline becomes the template's, and with no item left, or when the brief left fails either
+//      check again, the template brief is published. A template brief is never changed. The record
+//      keeps what was flagged before acting and says what was done (`acted`); `itemsKept` and
+//      `dropped` count the brief as published (BRIEF_STRICT_CHECK below).
 //   6. Stores the brief with its facts, hash, tone, source, model, tokens, cost and the verifier's
 //      report (ops_briefs), and once an hour deletes briefs older than 90 days in bounded batches.
 //
@@ -30,9 +35,10 @@
 //   BRIEF_GENERATION=off  no model calls; template briefs continue.
 //   BRIEF_DAILY_USD_CAP   the brief's own daily ceiling in USD (default 0.50; an explicit 0 = no model calls),
 //                         never more than AI_DAILY_USD_CAP (the site's ceiling, default 5).
-//   BRIEF_STRICT_CHECK=off  the stricter second check does not run and nothing is recorded. Any other
-//                         value, or none, records what it flags in `verifier.strict`; no published
-//                         brief changes either way.
+//   BRIEF_STRICT_CHECK    the stricter second check (step 5a). `off`: it does not run and nothing is
+//                         recorded. `shadow`: it records what it flags in `verifier.strict` and changes
+//                         nothing published. Unset, or any other value (0, false and no included): it
+//                         acts (`mode: 'enforce'`). A throw inside it publishes as `off`, with one warning.
 //   ENHANCED_RADAR_ENABLED=1  adds air traffic control radio facts for hubs under a ground stop or
 //                         ground delay program (api/_radio-status.ts; paid, capped, OFF by default).
 
@@ -56,6 +62,7 @@ import { BRIEF_MIN_HUB_READINGS, buildBriefFacts, computeTone, hubReadingCount, 
 import { buildTemplateBrief } from '../../src/lib/brief-template.js';
 import { verifyBrief } from '../../src/lib/brief-verify.js';
 import { strictCheckBrief } from '../../src/lib/brief-strict.js';
+import { actOnStrictCheck, reportAfterActing } from '../../src/lib/brief-strict-act.js';
 import { briefWorstCaseCostUsd, buildBriefRequest } from '../../src/lib/brief-prompt.js';
 
 // The brief's feature key, default and ceiling live with the site's ceiling (api/_feature-spend.ts);
@@ -102,26 +109,33 @@ async function radioExtraFacts(collected: CollectedSources, _facts: any[], nowMs
   return collectRadioFacts(collected.faa, nowMs);
 }
 
-export type BriefStrictMode = 'shadow' | 'off';
+export type BriefStrictMode = 'enforce' | 'shadow' | 'off';
 
-/** BRIEF_STRICT_CHECK, read once per run: `off`, or `shadow` (record) for any other value or none. */
+/** BRIEF_STRICT_CHECK, read once per run: `off`, `shadow` (record only), or `enforce` (act) for any other value or none. */
 export function briefStrictMode(): BriefStrictMode {
-  return String(process.env.BRIEF_STRICT_CHECK ?? '').trim().toLowerCase() === 'off' ? 'off' : 'shadow';
+  const v = String(process.env.BRIEF_STRICT_CHECK ?? '').trim().toLowerCase();
+  return v === 'off' ? 'off' : v === 'shadow' ? 'shadow' : 'enforce';
+}
+
+/** What acting did when it did nothing: a template brief, or a model brief no acting code flags. */
+const NOTHING_ACTED = Object.freeze({ headline: null, items: [], note: false, fellBack: false });
+
+function strictCheckFailed(e: any): void {
+  console.warn('brief strict check failed:', String(e?.message || e).slice(0, 200));
 }
 
 /**
  * What the stricter second check (src/lib/brief-strict.js) flags in the brief about to be published,
  * as it is stored (`verifier.strict`: how many sentences it flags, and where and why, never the
- * text). It only records; the brief is published exactly as it would be without it. A throw inside it
- * is logged once and recorded as `{ mode, error: true }`.
+ * text), when nothing acts on it: `shadow`, or a template brief under `enforce` (with nothing
+ * `acted`). A throw inside it is logged once and recorded as `{ mode, error: true }`.
  */
-function strictRecord(brief: ReturnType<typeof buildTemplateBrief>, facts: any[]): Record<string, unknown> {
-  const mode: BriefStrictMode = 'shadow';
+function strictRecord(brief: ReturnType<typeof buildTemplateBrief>, facts: any[], mode: BriefStrictMode): Record<string, unknown> {
   try {
     const result = strictCheckBrief(brief, facts);
-    return { mode, wouldDrop: result.wouldDrop, reasons: result.reasons };
+    return { mode, wouldDrop: result.wouldDrop, reasons: result.reasons, ...(mode === 'enforce' ? { acted: NOTHING_ACTED } : {}) };
   } catch (e: any) {
-    console.warn('brief strict check failed:', String(e?.message || e).slice(0, 200));
+    strictCheckFailed(e);
     return { mode, error: true };
   }
 }
@@ -204,9 +218,24 @@ export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronS
     }
   }
 
+  // The stricter second check acts on a verified model brief (step 5a above); a throw inside it
+  // publishes as `off`. A template brief is only checked and recorded, below.
+  const strictMode = briefStrictMode();
+  let acting: ReturnType<typeof actOnStrictCheck> | null = null;
+  let strictError = false;
+  if (strictMode === 'enforce' && !templateReason && verification?.ok && verification.brief) {
+    try {
+      acting = actOnStrictCheck(verification.brief, facts);
+      if (acting.fallback) templateReason = acting.fallback;
+    } catch (e: any) {
+      strictCheckFailed(e);
+      strictError = true;
+    }
+  }
+
   const useModel = !templateReason && verification?.ok && verification.brief;
-  const brief = useModel ? verification!.brief! : buildTemplateBrief(facts);
-  const verifierReport: Record<string, unknown> = verification ? { ...verification.report } : {};
+  const brief = useModel ? (acting ? acting.brief : verification!.brief!) : buildTemplateBrief(facts);
+  const verifierReport: Record<string, unknown> = verification ? { ...(acting ? reportAfterActing(verification.report, acting) : verification.report) } : {};
   if (!useModel) {
     verifierReport.fallback = templateReason;
     // The template is grounded by construction; check anyway, so a regression is visible in the row.
@@ -219,8 +248,9 @@ export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronS
   if (modelResult) {
     verifierReport.model = { stopReason: modelResult.stopReason, elapsedMs: modelResult.elapsedMs, failure: modelResult.failure, detail: modelResult.detail };
   }
-  // The stricter second check (step 5a above): recorded with the report, the brief unchanged.
-  if (briefStrictMode() !== 'off') verifierReport.strict = strictRecord(brief, facts);
+  // The stricter second check (step 5a above), recorded with the report: what it flagged in the model's
+  // brief before acting and what was done, or what it flags in the brief published.
+  if (strictMode !== 'off') verifierReport.strict = acting ? { mode: strictMode, wouldDrop: acting.check.wouldDrop, reasons: acting.check.reasons, acted: acting.acted } : strictError ? { mode: strictMode, error: true } : strictRecord(brief, facts, strictMode);
 
   const nowIso = new Date(nowMs).toISOString();
   const row: BriefRow = {
@@ -263,7 +293,8 @@ export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronS
     factCount: facts.length,
     itemsIn: verification?.report.itemsIn ?? null,
     itemsKept: row.items.length,
-    dropped: verification?.report.dropped.map((d) => ({ index: d.index, reasons: d.reasons })) ?? [],
+    // As stored: with the stricter check's removals when it acted.
+    dropped: verification ? (verifierReport.dropped as Array<{ index: number; reasons: string[] }>).map((d) => ({ index: d.index, reasons: d.reasons })) : [],
     model: modelResult ? modelResult.modelId : null,
     costUsd: row.cost_usd,
     cleanup,

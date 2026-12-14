@@ -192,6 +192,10 @@ type Leg = NonNullable<ReturnType<typeof resolveLegState>>;
 
 function copyFor(flight: string, kind: WatchAlertKind, leg: Leg, entry: WatchEntry, bucket: number): { title: string; body: string } {
   const route = routeText(leg.origin, leg.dest);
+  // One number often flies two legs a day, so a delay, gate or aircraft alert leads with the leg's
+  // route, as the canceled and diverted texts do. Both airports or none: one code alone does not say
+  // which leg, and the sentence then reads as it always has.
+  const legRoute = leg.origin && leg.dest ? `${leg.origin}→${leg.dest}` : '';
   switch (kind) {
     case 'departed':
       return {
@@ -221,14 +225,22 @@ function copyFor(flight: string, kind: WatchAlertKind, leg: Leg, entry: WatchEnt
       return {
         title: `${flight} delayed ${leg.delayMin} min`,
         body: now
-          ? `Now expected to leave${leg.origin ? ` ${leg.origin}` : ''} at ${now} (scheduled ${sched}).`
-          : `Running ${bucket}+ min behind its ${sched} departure.`,
+          ? legRoute
+            ? `${legRoute} is now expected to leave at ${now} (scheduled ${sched}).`
+            : `Now expected to leave${leg.origin ? ` ${leg.origin}` : ''} at ${now} (scheduled ${sched}).`
+          : `${legRoute ? `${legRoute} is running` : 'Running'} ${bucket}+ min behind its ${sched} departure.`,
       };
     }
     case 'gate':
-      return { title: `${flight}: gate ${leg.gate}`, body: `Departure gate changed from ${entry.lastGate} to ${leg.gate}.` };
+      return {
+        title: `${flight}: gate ${leg.gate}`,
+        body: `${legRoute ? `${legRoute} departure gate` : 'Departure gate'} changed from ${entry.lastGate} to ${leg.gate}.`,
+      };
     case 'equip':
-      return { title: `${flight}: aircraft swap`, body: `Aircraft changed from ${entry.reg} to ${leg.reg}.` };
+      return {
+        title: `${flight}: aircraft swap`,
+        body: `${legRoute ? `${legRoute} aircraft` : 'Aircraft'} changed from ${entry.reg} to ${leg.reg}.`,
+      };
   }
 }
 
