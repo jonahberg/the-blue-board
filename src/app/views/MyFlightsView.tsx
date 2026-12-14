@@ -35,6 +35,7 @@ import {
 } from '@/lib/connection-pairing.js';
 import { formatDelayExplainFAAStatus } from '@/lib/delay-explain-context.js';
 import { myFlightExplainFacts, myFlightRiskTimes } from '@/lib/delay-explain-inputs.js';
+import { myFlightOtherLegNote } from '@/lib/my-flight-leg-note.js';
 import { faaFeedCurrent } from '@/lib/faa-freshness.js';
 import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { HUB_COORDINATES, HUB_RISK_PROFILES, computeDelayRiskModel } from '@/lib/delay-risk.js';
@@ -308,6 +309,9 @@ export default function MyFlightsView() {
         // Either score (its own or the board's) was computed from this FAA picture.
         riskFaaMark: risk ? (myFlightRiskFaaMark(faaUnknownSince) as MyFlightCardModel['riskFaaMark']) : null,
         explainContext,
+        // Words only: the answer shown is another leg of this number (the score's own test, with
+        // the same route and payload), so the card says which. Nothing above reads it.
+        otherLegNote: myFlightOtherLegNote(entry.flight, origCode, destCode, td) as string,
       };
     });
   }, [

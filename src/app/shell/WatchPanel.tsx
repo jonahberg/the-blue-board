@@ -38,6 +38,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { flightLink } from '@/lib/flight-link.js';
 import { MY_FLIGHTS_HREF } from '@/lib/tab-links.js';
 import { cn } from '@/lib/utils';
+import { backgroundAlertsLimitText } from '@/lib/watch-push-coverage.js';
 import { notificationControlState } from '@/lib/watch-utils.js';
 import { dashLinkClick } from '../features/DashLink';
 import { FlightLink } from '../features/FlightLink';
@@ -78,6 +79,9 @@ export function WatchPanel({ open, onOpenChange }: { open: boolean; onOpenChange
   const [enabling, setEnabling] = useState(false);
   const env = useMemo(notificationEnv, []);
   const control = notificationControlState(watch.push, env) as { state: string; text: string; canEnable: boolean };
+  // With background alerts on and more than the server's 10 watched, say so (naming no flight: the
+  // tab cannot know which ten the server holds).
+  const limitText = control.state === 'on' ? (backgroundAlertsLimitText(watch.watched) as string) : '';
 
   // 500 ms after the first add: long enough that it reads as a consequence of the action
   // rather than an interruption of it, and gone again after fifteen seconds whether or
@@ -221,6 +225,9 @@ export function WatchPanel({ open, onOpenChange }: { open: boolean; onOpenChange
               >
                 {control.text}
               </p>
+              {/* Not a live region: the list it names changes only by the visitor's own add or
+                  remove, which is announced already. */}
+              {limitText ? <p className="text-[11px] leading-relaxed text-muted-foreground">{limitText}</p> : null}
               {control.canEnable ? (
                 <Button
                   size="sm"

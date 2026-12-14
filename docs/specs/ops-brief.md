@@ -296,7 +296,7 @@ so "what a fact allows" and "what a sentence claims" are measured with one ruler
 If no item survives → template (`no_items_survived`). The report (items in, items dropped with
 reasons, headline kept/replaced, traveler note, tone, warnings) is stored with every brief.
 
-**The stricter second check (Dec 2026, recorded only).** The checks above pool what a
+**The stricter second check (Dec 2026).** The checks above pool what a
 sentence's facts allow, so a sentence citing two airports' facts could give one airport's figures
 under the other's name, call a ground stop a delay program, or say a stop in effect was lifted.
 `strictCheckBrief` (`src/lib/brief-strict.js`) reads the brief about to be published airport by
@@ -312,15 +312,44 @@ condition; every such fact says "in effect", so the opposite direction has nothi
 `yesterday_as_now` (a hub's on-time figure, or the hub called behind, trailing or lowest, said as now
 while every on-time fact of that hub's own it cites is from yesterday's board; the other hubs' figure
 follows the fact's `othersDay`). Not read: a sentence that names no airport, and the words inside a
-radio quote. The cron stores what it flags in the verifier report, `verifier.strict = { mode,
-wouldDrop, reasons: [{ where, code }] }` (no sentence text), with every brief, and nothing else: the
-brief is published exactly as it would be without it (`BRIEF_STRICT_CHECK=off` stops the record;
-Switches). Known wrong flags on true sentences are pinned in `tests/brief-strict.test.js`. Over the
-56 saved samples and the 34 fixture templates it flags nothing, and with the record or without it
-every stored row, `/api/brief` body, cron summary, database call and log line matches what the same
-code without the check gives, apart from the record; so do model briefs it flags in each place, with
-each code (`tests/brief-strict-cron.test.js`). That reference is a pinned baseline: a change to what the
-brief cron stores, serves or logs regenerates it (`bun scripts/brief-stored-baseline.mjs <commit>`).
+radio quote.
+
+By default it acts on a model brief that passed the checks above (`src/lib/brief-strict-act.js`;
+a template brief is only checked and recorded, never changed). Three codes act
+(`STRICT_ACTING_CODES`): `yesterday_as_now`, `figure_wrong_airport` and `program_kind`.
+`program_state` only records, because known wrong flags of that rule on true sentences are pinned in
+`tests/brief-strict.test.js`. Acting:
+- removes a flagged item, listed in `verifier.dropped` with its codes (`strict:<code>`; its `index` is
+  its place in the brief the checks above passed, as in `where`);
+- removes a flagged traveler note (published as no note, `travelerNote: { status: 'dropped' }`);
+- swaps a flagged headline for the headline the template gives for the same facts, with the facts
+  that headline rests on (`headline: { status: 'replaced', reasons: ['strict:<code>'] }`). The items
+  stay the model's and the source stays `model`. The tone does not move: the verifier already set it
+  to the computed tone, which is the template's too;
+- publishes the template brief when no item is left (`no_items_survived`, as above);
+- then runs both checks again on the brief left. When the verifier refuses it, or would publish
+  anything different (for example, a headline that rested on a removed item), or an acting code still
+  flags a sentence, the template brief is published (`strict_recheck_failed`). Its items are listed in
+  `dropped`, the unflagged ones with that reason.
+
+`itemsKept`, `dropped` and the cron's summary line count the brief as published. No model call,
+database call or network request is added.
+
+The cron stores the record in the verifier report, with no sentence text: `verifier.strict = { mode,
+wouldDrop, reasons: [{ where, code }], acted }`. `wouldDrop` and `reasons` are what the check flagged in
+the brief the checks above passed, before anything acted. `acted` is `{ headline: 'template' | null,
+items: [indexes], note, fellBack }`, and is there only when the check acts. `mode` is `enforce` when
+the check acts and `shadow` when it only records (`BRIEF_STRICT_CHECK`; Switches). A throw inside the
+check publishes the brief as `off` would, records `{ mode, error: true }`, and logs one warning.
+
+Over the 56 saved samples and the 34 fixture templates the check flags nothing. In every setting,
+every stored row, `/api/brief` body, cron summary, database call and log line therefore matches what
+the same code without the check gives, apart from the record. `off` matches it byte for byte. For model
+briefs it flags in each place, with each code, `off` and `shadow` publish exactly what the code without
+the check publishes. The acting default changes such a brief only where an acting code flagged it, and
+only as above (`tests/brief-strict-cron.test.js`, `tests/brief-strict-act.test.js`). That reference is
+a pinned baseline. A change to what the brief cron stores, serves or logs regenerates it, run with the
+check `off` (`bun scripts/brief-stored-baseline.mjs <commit>`).
 
 Text it rejects, from `tests/brief-verify.test.js`:
 
@@ -464,7 +493,7 @@ count-only `flight_history` reads on the rare run when far fewer flights are fly
 | `AI_DAILY_USD_CAP` | `5` | USD per UTC day for both model features together (the brief and delay-explain); the brief's share is set aside first, delay-explain gets the rest; `0` = no model calls |
 | `BRIEF_MODEL_ID` | `claude-haiku-5-5` | override the model id without a deploy; a Claude API model id |
 | `ANTHROPIC_API_KEY` | — | shared with delay-explain; unset → templates only |
-| `BRIEF_STRICT_CHECK` | records | the stricter second check (above, "Verification"): records what it flags in `verifier.strict`; `off` stops it and the record. No published brief changes either way |
+| `BRIEF_STRICT_CHECK` | acts | the stricter second check (above, "Verification"). Unset, or any value but `shadow` and `off` (`0`, `false` and `no` included): it acts on a model brief (removes a flagged item or traveler note, swaps a flagged headline for the template's, publishes the template when nothing is left) and records it in `verifier.strict`. `shadow`: it records what it flags and no published brief changes. `off`: it does not run and nothing is recorded |
 | `ENHANCED_RADAR_ENABLED` | off | exactly `1` turns radio facts on |
 | `ENHANCED_RADAR_API_KEY` | — | the Enhanced Radar key (`sk_…`); unset → no calls |
 | `ENHANCED_RADAR_DAILY_USD_CAP` | `12` | radio spend per UTC day; `0` = no calls |
@@ -488,7 +517,8 @@ API's message on the detail line, and in production as that template reason.
 | `BRIEF_GENERATION=off`, no key, cap reached, counter unreadable | template | `generation_disabled`, `no_api_key`, `spend_cap`, `spend_unreadable` |
 | billing (402, or a 400 naming the credit balance) or a reached spend limit (the monthly limit's 429 `enforced_spend_limit_reached`, or a 400 for a limit the owner set) / 401·403 or a key the SDK could not use / other 429 / other 4xx / 5xx / timeout | template | `provider_billing`, `provider_forbidden`, `model_rate_limited`, `model_rejected`, `model_error`, `model_timeout` (rows written before v1.38.0 carry `gateway_budget` / `gateway_forbidden`) |
 | refusal, truncated output, empty text, unparseable JSON, wrong shape | template | `model_refusal`, `model_truncated`, `model_empty`, `invalid_json`, `invalid_shape` |
-| every item fails verification | template | `no_items_survived` |
+| every item fails verification, or the stricter check removes every item | template | `no_items_survived` |
+| the brief left after the stricter check acted fails verification or that check again | template | `strict_recheck_failed` |
 | the template itself fails verification (a bug) | the template, published anyway | `verifier.templateCheck`, error logged |
 | radio: switch off, no trigger, cap, recent attempt, ledger down, refusal, timeout | a brief without radio facts; the reason per hub in `collection.radio` | never a template reason; a radio failure never fails the brief |
 
@@ -642,6 +672,9 @@ and a stand-in model knows the exact reply shape (`fact_ids`, a nullable `travel
 JSON itself, and runs it through production's path (`briefFromSavedResponse` in
 `src/lib/brief-verify.js`: `readBriefResponse`, `verifyBrief`, else the template with the cron's
 reason), printing the verifier report and the brief that would be published (`--json` for one object).
+It stops before the stricter second check, which in production can still remove a flagged sentence or
+swap a flagged headline (above, "Verification"; `tests/brief-strict.test.js` runs it over every saved
+sample).
 
 With `ANTHROPIC_API_KEY` in the environment the default mode makes one call per fixture (nine today, ≈ $0.005 in
 all), sending the production request (`buildBriefRequest`, `generateBriefWithModel`) and running the
