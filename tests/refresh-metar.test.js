@@ -107,7 +107,9 @@ describe('refresh-metar cron', () => {
     expect(pageLoad).toBe(HUB_ICAOS);
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, json: async () => [] });
     await handler(makeReq(), createRes());
-    expect(String(globalThis.fetch.mock.calls[0][0])).toMatch(new RegExp(`ids=${pageLoad}$`));
+    // The job first asks the weather service for each hub itself; the warm is its /api/metar call.
+    const warm = globalThis.fetch.mock.calls.map(([url]) => String(url)).find((url) => url.includes('/api/metar?'));
+    expect(warm).toMatch(new RegExp(`ids=${pageLoad}$`));
   });
 
   it('names the stations the warm did not get back', async () => {
