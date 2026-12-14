@@ -4,6 +4,14 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.16] - 2026-12-13
+
+**Hub weather answers from a shared saved copy.**
+
+### Changed
+- **Faster weather.** When the weather answer was not already cached at the edge, the server asked the aviation-weather service for every airport on every request. It now keeps one shared copy per airport and answers from it when it is recent, and the 5-minute weather job keeps the nine hubs' copies fresh. An airport without a recent copy is asked for as before.
+- **Same answer, same fallbacks.** The response, its headers and its checks are unchanged. If the shared copy cannot be read, the request runs exactly as before. An older copy is used only when the weather service does not answer, and is marked as such, as the per-server fallback already was.
+
 ## [1.38.12] - 2026-12-13
 
 **A dependency is updated to its patched release.**
