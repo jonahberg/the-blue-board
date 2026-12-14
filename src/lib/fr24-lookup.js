@@ -126,3 +126,43 @@ export function fr24Attribution(cached) {
 export function fr24FailureMessage(query, error) {
   return `${error || `No data found for ${query}`} — the flight may not be active right now. Check the Schedule tab for gate status.`;
 }
+
+/**
+ * The `reason` /api/fr24-flight (and /api/aircraft-history) give with their 503 when live lookups
+ * are paused until the daily count resets (FR24_SUMMARY_LIMIT_MODE=ceiling); `resetsAt` (ISO) says
+ * when.
+ */
+export const FR24_LOOKUPS_PAUSED = 'daily-ceiling';
+
+/**
+ * Whether a lookup answer says live lookups are paused, with a reset time that can be read.
+ * @param {unknown} answer  the body /api/fr24-flight sent.
+ * @returns {boolean}
+ */
+export function isFr24LookupPaused(answer) {
+  const a = /** @type {{reason?: unknown, resetsAt?: unknown} | null} */ (answer && typeof answer === 'object' ? answer : null);
+  return Boolean(a && a.reason === FR24_LOOKUPS_PAUSED && typeof a.resetsAt === 'string' && Number.isFinite(Date.parse(a.resetsAt)));
+}
+
+/**
+ * The inline message when live lookups are paused: when they start again, on the visitor's own
+ * clock ("4:00 PM", the clock style of the site's other times), and that the schedule still
+ * answers. Null for any other answer, which keeps its usual message.
+ *
+ * @param {unknown} answer  the body /api/fr24-flight sent.
+ * @param {string} [timeZone]  for tests; the visitor's own zone when omitted.
+ * @returns {string|null}
+ */
+export function fr24PausedMessage(answer, timeZone) {
+  if (!isFr24LookupPaused(answer)) return null;
+  const resetsAt = /** @type {{resetsAt: string}} */ (answer).resetsAt;
+  try {
+    const clock = new Date(resetsAt)
+      .toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) })
+      // Newer ICU puts a narrow no-break space before AM/PM.
+      .replace(/[  ]/g, ' ');
+    return `Live flight lookups are paused until ${clock}. Schedule times still work.`;
+  } catch {
+    return null;
+  }
+}

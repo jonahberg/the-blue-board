@@ -48,6 +48,7 @@ import {
   fr24Attribution,
   fr24FailureMessage,
   fr24LegDisclaimer,
+  fr24PausedMessage,
   fr24StatusColor,
   fr24StatusLabel,
   normalizeFr24Query,
@@ -174,7 +175,8 @@ export default function Fr24LookupDialog() {
       (data) => {
         if (cancelled || generation.current !== run) return;
         if (!data.success || !data.flight) {
-          fail(fr24FailureMessage(normalised, data.error));
+          // Paused until the daily reset (ceiling mode) says so; anything else as before.
+          fail(fr24PausedMessage(data) ?? fr24FailureMessage(normalised, data.error));
           return;
         }
         setState({

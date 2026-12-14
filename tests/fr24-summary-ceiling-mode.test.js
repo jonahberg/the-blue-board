@@ -196,12 +196,17 @@ describe('ceiling mode: the daily ceiling', () => {
     expect(ceiling[2].outside).toEqual([]);
   });
 
-  it('aircraft history at the ceiling: the existing "temporarily unavailable" answer; an answer already cached is still served', async () => {
+  it('aircraft history at the ceiling: the same 503 as enforce mode, with the reason and reset time; an answer already cached is still served', async () => {
     const { ask } = await load('ceiling', { cap: 1 });
     expect((await ask('aircraft-history', '203.0.113.10', { reg: 'N37410' })).status).toBe(200);
     const refused = await ask('aircraft-history', '203.0.113.11', { reg: 'N37411' });
     expect(refused.status).toBe(503);
-    expect(refused.body).toEqual({ success: false, error: 'Aircraft history temporarily unavailable' });
+    expect(refused.body).toEqual({
+      success: false,
+      error: 'Aircraft history temporarily unavailable',
+      reason: 'daily-ceiling',
+      resetsAt: '2026-12-13T00:00:00.000Z',
+    });
     expect(refused.headers['Cache-Control']).toBe('no-store');
     expect(refused.outside).toEqual([]);
     const cached = await ask('aircraft-history', '203.0.113.12', { reg: 'N37410' });
@@ -370,5 +375,51 @@ describe('ceiling mode: everything else as in count mode', () => {
     const refused = {};
     expect(await limits.reserveFr24SummaryCall('203.0.113.96', refused)).toBeNull();
     expect(refused.refusedBy).toBe('ceiling');
+  });
+});
+
+describe('ceiling mode: the refusal says why, and when the count resets', () => {
+  it('fr24-flight: the same 503 and no-store, with the reason and the start of the next UTC day', async () => {
+    const { ask } = await load('ceiling', { cap: 1 });
+    expect((await ask('fr24-flight', '203.0.113.100', { flight: 'UA9500' })).status).toBe(200);
+    const refused = await ask('fr24-flight', '203.0.113.101', { flight: 'UA9501' });
+    expect(refused.status).toBe(503);
+    expect(refused.headers['Cache-Control']).toBe('no-store');
+    expect(refused.body).toEqual({
+      success: false,
+      error: 'Flight lookup temporarily unavailable',
+      reason: 'daily-ceiling',
+      resetsAt: '2026-12-13T00:00:00.000Z',
+    });
+    expect(refused.outside).toEqual([]);
+  });
+
+  it('the reset time is the end of the UTC day the count belongs to', async () => {
+    const { ask } = await load('ceiling', { cap: 1 });
+    mocks.getSupabaseAdmin = vi.fn(async () => null);
+    vi.setSystemTime(Date.parse('2026-12-13T23:59:00Z'));
+    await ask('fr24-flight', '203.0.113.102', { flight: 'UA9502' });
+    expect((await ask('fr24-flight', '203.0.113.103', { flight: 'UA9503' })).body.resetsAt).toBe('2026-12-14T00:00:00.000Z');
+  });
+
+  it('a daily ceiling of 0 never resets, so its answers name no reason or time', async () => {
+    const { ask } = await load('ceiling', { cap: 0 });
+    const refused = await ask('fr24-flight', '203.0.113.104', { flight: 'UA9504' });
+    expect(refused.status).toBe(503);
+    expect(refused.body).toEqual({ success: false, error: 'Flight lookup temporarily unavailable' });
+    const history = await ask('aircraft-history', '203.0.113.107', { reg: 'N37507' });
+    expect(history.status).toBe(503);
+    expect(history.body).toEqual({ success: false, error: 'Aircraft history temporarily unavailable' });
+  });
+
+  it('enforce mode answers its refusals as before, with no reason or time', async () => {
+    const { ask } = await load('enforce', { cap: 1 });
+    await ask('fr24-flight', '203.0.113.105', { flight: 'UA9505' });
+    const refused = await ask('fr24-flight', '203.0.113.106', { flight: 'UA9506' });
+    expect(refused.status).toBe(503);
+    expect(refused.body).toEqual({ success: false, error: 'Flight lookup temporarily unavailable' });
+    const history = await ask('aircraft-history', '203.0.113.108', { reg: 'N37508' });
+    expect(history.status).toBe(503);
+    expect(history.body).toEqual({ success: false, error: 'Aircraft history temporarily unavailable' });
   });
 });

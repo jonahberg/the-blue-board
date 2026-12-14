@@ -100,6 +100,19 @@ export function parseLimitMode(raw) {
 }
 
 /**
+ * When a count kept per UTC day starts again: the start of the UTC day after `day`, as an ISO
+ * string, or '' when `day` is not a YYYY-MM-DD date.
+ *
+ * @param {unknown} day  e.g. '2026-12-12'.
+ * @returns {string}  e.g. '2026-12-13T00:00:00.000Z'.
+ */
+export function nextUtcDayStart(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return '';
+  const start = Date.parse(`${day}T00:00:00Z`);
+  return Number.isFinite(start) ? new Date(start + 86_400_000).toISOString() : '';
+}
+
+/**
  * A daily call ceiling from an environment value. Unset or blank gives the default; an explicit 0
  * is honoured (a ceiling of 0, which refuses every call once the limits are enforced); anything
  * that is not a number at or above zero falls

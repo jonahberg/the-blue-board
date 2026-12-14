@@ -12,6 +12,7 @@
 
 import { faaAnswerAsOf } from '@/lib/faa-freshness.js';
 import { parseFr24Feed, parseStaleHeader } from '@/lib/feed-health.js';
+import { isFr24LookupPaused } from '@/lib/fr24-lookup.js';
 import { chunkMetarStationIds, normalizeMetarPayload } from '@/lib/metar.js';
 import type {
   AirborneHistory,
@@ -368,10 +369,25 @@ export type Fr24FlightLookup = {
   /** No leg is flying or just landed: `flight` is the most recent leg that operated (often
    *  yesterday's), to be shown as history, not as the flight (audit F0). */
   previousLeg?: boolean;
+  /** With a 503 when live lookups are paused until the daily reset (`FR24_LOOKUPS_PAUSED`), and
+   *  when that is (ISO). */
+  reason?: string;
+  resetsAt?: string;
 };
 
-export function fetchFr24Flight(flight: string): Promise<Fr24FlightLookup> {
-  return getJson<Fr24FlightLookup>(`/api/fr24-flight?flight=${encodeURIComponent(flight)}`);
+/**
+ * Like `getJson`, except that a 503 saying live lookups are paused until the daily reset is handed
+ * back as the answer, so the dialog can say so. Every other failure throws as before.
+ */
+export async function fetchFr24Flight(flight: string): Promise<Fr24FlightLookup> {
+  const path = `/api/fr24-flight?flight=${encodeURIComponent(flight)}`;
+  const res = await fetch(path, { headers: { Accept: 'application/json' } });
+  if (res.ok) return (await res.json()) as Fr24FlightLookup;
+  if (res.status === 503) {
+    const body: unknown = await res.json().catch(() => null);
+    if (isFr24LookupPaused(body)) return body as Fr24FlightLookup;
+  }
+  throw new ApiError(res.status, `${path} → HTTP ${res.status}`);
 }
 
 export type SupportStats = {

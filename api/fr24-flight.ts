@@ -9,7 +9,7 @@ import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { isOfficialFr24Enabled, isOfficialApiQuotaBlocked, recordOfficialApi402, fr24Datetime, pickFr24SummaryLeg } from './_official-fr24.js';
 import { icaoToIata } from '../src/lib/airport-metadata.js';
-import { getFr24SummaryLimitMode, reserveFr24SummaryCall } from './_cost-state.js';
+import { fr24SummaryPausedFields, getFr24SummaryLimitMode, reserveFr24SummaryCall } from './_cost-state.js';
 import { isBroadFlightNumberShape, isLookupFlightNumber } from '../src/lib/flight-lookup-checks.js';
 import { createCountTally } from '../src/lib/count-tally.js';
 
@@ -321,13 +321,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // The limits on flight-summary calls (api/_cost-state.ts): the shared daily ceiling and the
   // per-address limit. With them enforced (FR24_SUMMARY_LIMIT_MODE=enforce), when either is reached
   // the whole lookup (live call included) answers like the kill switch, which the lookup dialog
-  // already shows as a failed lookup. In ceiling mode only the daily ceiling does so. In count mode
-  // (the default) the call is only counted. The place is held until the summary call is made, and
-  // given back if it is not.
-  const booking = await reserveFr24SummaryCall(getClientIp(req));
+  // already shows as a failed lookup. In ceiling mode only the daily ceiling does so, and the answer
+  // also says why and when the count resets, so the dialog can say lookups are paused until then (a
+  // ceiling of 0 never resets and names neither). In count mode (the default) the call is only
+  // counted. The place is held until the summary call is made, and given back if it is not.
+  const refusal: { refusedBy?: 'ceiling' | 'address'; resetsAt?: string } = {};
+  const booking = await reserveFr24SummaryCall(getClientIp(req), refusal);
   if (!booking) {
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(503).json({ success: false, error: 'Flight lookup temporarily unavailable' });
+    return res.status(503).json({ success: false, error: 'Flight lookup temporarily unavailable', ...fr24SummaryPausedFields(refusal) });
   }
 
   try {
