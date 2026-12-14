@@ -74,6 +74,11 @@ export type MyFlightCardModel = {
    */
   riskFaaMark?: { text: string; srText: string; description: string } | null;
   explainContext: Record<string, unknown> | null;
+  /**
+   * Set when the status, times and gates shown are another leg of this flight number than the
+   * header's route (`myFlightOtherLegNote`): "Status shown is for UA794's EWR → SFO leg."
+   */
+  otherLegNote?: string;
 };
 
 /**
@@ -136,6 +141,7 @@ export function FlightCard({
     riskNA,
     riskFaaMark,
     explainContext,
+    otherLegNote,
   } = model;
 
   const hasPayload = Boolean(td && td.success !== false);
@@ -178,6 +184,9 @@ export function FlightCard({
           ) : !hasPayload && !terminalFailure ? (
             <Skeleton className="mt-1 h-3 w-36" />
           ) : null}
+          {/* One number, two legs a day: the status, times and gates come from the leg named here,
+              not the route above. Under that route, and before the status in reading order. */}
+          {otherLegNote ? <p className="text-[11px] text-muted-foreground">{otherLegNote}</p> : null}
         </div>
         <div className="text-right">
           {countdown.text ? (
