@@ -4,6 +4,13 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.12] - 2026-12-13
+
+**A dependency is updated to its patched release.**
+
+### Security
+- **`cross-spawn` 7.0.6 → 7.1.2.** It comes in through the shadcn command-line tool and Vercel's functions helper. The three advisories fixed between those versions apply to spawning commands on Windows; the site's servers run Linux and its own code does not call the package. Only the lockfile changes.
+
 ## [1.38.11] - 2026-12-13
 
 **The flight-watch alerts no longer start in the same minute as the site's other scheduled jobs.**
