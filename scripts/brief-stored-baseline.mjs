@@ -2,8 +2,8 @@
 // Regenerates tests/fixtures/brief-stored-baseline.json: what the brief cron gives WITHOUT the stricter
 // second check (api/cron/brief.ts, src/lib/brief-strict.js) for every fixture's template brief, every
 // saved sample's model brief and every case in tests/fixtures/brief-strict-cases.js. The cron's tests
-// (tests/brief-strict-cron.test.js) hold the code with the check to it: `off` byte for byte, every
-// recording setting apart from the record.
+// (tests/brief-strict-cron.test.js) hold the code with the check to it: `off` byte for byte, `shadow`
+// apart from the record, and the acting default apart from the record wherever no acting code flags.
 //
 //   bun scripts/brief-stored-baseline.mjs <commit>
 //
@@ -12,15 +12,17 @@
 // The script, with no network and nothing in this checkout changed but the baseline file:
 //   1. exports <commit> with `git archive` into a temporary folder;
 //   2. takes the check's one recording line (`verifierReport.strict = …`) out of the export's
-//      api/cron/brief.ts when it is there, so the export is the code without the check; it stops if
-//      there is more than one such line;
+//      api/cron/brief.ts when it is there; it stops if there is more than one such line;
 //   3. copies this checkout's inputs (the brief fixtures, saved samples, cases and test helpers) and the
-//      harness block of tests/brief-strict-cron.test.js into the export, and runs the harness there;
+//      harness block of tests/brief-strict-cron.test.js into the export, and runs the harness there
+//      with BRIEF_STRICT_CHECK=off. Since the check can act (Dec 2026), taking the recording line out
+//      no longer makes the export the code without the check; `off` does: the check does not run (a
+//      commit from before the check ignores the setting);
 //   4. writes the digests, the commit and what was done to this checkout's baseline, and prints how
 //      many rows and cases moved.
 // Then set the commit tests/brief-strict-cron.test.js expects to the one printed, run the brief tests,
-// and say in the commit message what moved and why. Never point it at code whose recording line could
-// not be taken out: the tests would compare the check with itself.
+// and say in the commit message what moved and why. Never point it at code where `off` does not stop
+// the check: the tests would compare the check with itself.
 
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -88,7 +90,8 @@ ${harness}
 
 it('writes the digests', async () => {
   harnessEnv();
-  delete process.env.BRIEF_STRICT_CHECK;
+  // The code without the check: it neither records nor acts.
+  process.env.BRIEF_STRICT_CHECK = 'off';
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => { throw new Error(\`unexpected fetch \${url}\`); });
   const runs = await allRuns();
   const cases = {};
@@ -105,7 +108,7 @@ it('writes the digests', async () => {
   const moved = (now, before) => Object.keys(now).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(before?.[k] ?? null));
   writeFileSync(BASELINE, `${JSON.stringify({
     commit,
-    about: `What one brief cron run gives without the stricter check: commit ${commit}${recording.length ? ', exported with the check’s recording line taken out of api/cron/brief.ts' : ', which has no check'}. For every fixture's template brief and every saved sample's model brief (rows) and every case in tests/fixtures/brief-strict-cases.js (cases): sha256 of JSON.stringify of the stored row without its id (row), its published fields (published), the run's summary, every database call, every log line, and the /api/brief body for the stored row. Made by scripts/brief-stored-baseline.mjs with the harness in tests/brief-strict-cron.test.js.`,
+    about: `What one brief cron run gives without the stricter check: commit ${commit}${recording.length ? ', exported with the check’s recording line taken out of api/cron/brief.ts and run with BRIEF_STRICT_CHECK=off' : ', which has no check'}. For every fixture's template brief and every saved sample's model brief (rows) and every case in tests/fixtures/brief-strict-cases.js (cases): sha256 of JSON.stringify of the stored row without its id (row), its published fields (published), the run's summary, every database call, every log line, and the /api/brief body for the stored row. Made by scripts/brief-stored-baseline.mjs with the harness in tests/brief-strict-cron.test.js.`,
     rows,
     cases,
   }, null, 1)}\n`);

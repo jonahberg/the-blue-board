@@ -50,7 +50,8 @@
 // have dropped the sentence).
 //
 // Pure, small and fast: it runs inside the brief cron's time limit, on a handful of sentences. It
-// changes nothing by itself: api/cron/brief.ts records what it says in the verifier report.
+// changes nothing by itself: api/cron/brief.ts records what it says in the verifier report and, by
+// default, acts on three of its codes in a model brief (brief-strict-act.js).
 
 import { allowanceFromValues, claimFailure, emptyAllowance, normalizeText, scanClaims } from './brief-claims.js';
 import { ON_TIME_GRACE_MIN } from './hub-health.js';
@@ -281,7 +282,7 @@ function figureWrongAirport(segment, cited) {
  * The stricter check over a brief that today's check passed (as it will be published): the headline
  * against every fact the brief cites (as today's headline check reads it), each item and the traveler
  * note against their own facts. `wouldDrop` is how many sentences it flags (the name the stored
- * record keeps); nothing is dropped.
+ * record keeps); nothing is dropped here (brief-strict-act.js acts on what it says).
  * @param {{headline?: string, headline_fact_ids?: string[], items?: Array<{text: string, fact_ids: string[]}>,
  *   traveler_note?: {text: string, fact_ids: string[]}|null}} brief
  * @param {Array<any>} facts

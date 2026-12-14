@@ -765,7 +765,8 @@ export function verifyBrief(candidate, facts) {
  * What the cron would publish for one saved model response, offline (the eval harness's --check;
  * the cron itself does not call this). The same steps as production: read the response as
  * api/_brief-model.ts does (readBriefResponse: stop reason, the text block, JSON), verify it, and
- * otherwise publish the template with api/cron/brief.ts's reason.
+ * otherwise publish the template with api/cron/brief.ts's reason. It stops before the stricter
+ * second check, which the cron then runs and by default acts on (brief-strict-act.js).
  * @param {string} raw  a Messages API response body ({ content, stop_reason }), or the brief JSON
  *   itself, which is read as the text of an end_turn response
  * @param {Array<import('./brief-facts.js').BriefFact>} facts
