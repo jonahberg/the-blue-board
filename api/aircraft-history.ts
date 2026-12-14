@@ -10,7 +10,7 @@ import { createRateLimiter, getClientIp } from './_rate-limit.js';
 import { isOfficialFr24Enabled, isOfficialApiQuotaBlocked, recordOfficialApi402, fr24Datetime } from './_official-fr24.js';
 import { icaoToIata } from '../src/lib/airport-metadata.js';
 import { isBroadRegistrationShape, isUsRegistration } from '../src/lib/flight-lookup-checks.js';
-import { getFr24SummaryLimitMode, reserveFr24SummaryCall } from './_cost-state.js';
+import { fr24SummaryPausedFields, getFr24SummaryLimitMode, reserveFr24SummaryCall } from './_cost-state.js';
 import { createCountTally } from '../src/lib/count-tally.js';
 
 const isRateLimited = createRateLimiter('aircraft-history', 15);
@@ -177,12 +177,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // The limits on flight-summary calls (api/_cost-state.ts): the shared daily ceiling and the
   // per-address limit (the same address as the rate limit above). With them enforced
   // (FR24_SUMMARY_LIMIT_MODE=enforce), when either is reached this answers like the kill switch;
-  // My Flights already shows that as "history unavailable". In count mode (the default) the call
-  // is only counted.
-  const booking = await reserveFr24SummaryCall(getClientIp(req));
+  // My Flights already shows that as "history unavailable". In ceiling mode only the daily ceiling
+  // does so, and the answer also says why and when the count resets. In count mode (the default)
+  // the call is only counted.
+  const refusal: { refusedBy?: 'ceiling' | 'address'; resetsAt?: string } = {};
+  const booking = await reserveFr24SummaryCall(getClientIp(req), refusal);
   if (!booking) {
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(503).json({ success: false, error: 'Aircraft history temporarily unavailable' });
+    return res.status(503).json({ success: false, error: 'Aircraft history temporarily unavailable', ...fr24SummaryPausedFields(refusal) });
   }
 
   try {

@@ -18,7 +18,8 @@ import { waitUntil } from '@vercel/functions';
 import { getSupabaseAdmin } from './_schedule-snapshots.js';
 import { boundedQuery } from './_bounded.js';
 import { FEATURE_SPEND_RPC, FEATURE_SPEND_TABLE, isMissingSpendSchema } from './_feature-spend.js';
-import { parseDailyCallCap, parseLimitMode } from '../src/lib/flight-lookup-checks.js';
+import { nextUtcDayStart, parseDailyCallCap, parseLimitMode } from '../src/lib/flight-lookup-checks.js';
+import { FR24_LOOKUPS_PAUSED } from '../src/lib/fr24-lookup.js';
 
 const COST_KEY = 'official_quota_block';
 const HYDRATE_TTL_MS = 10_000;
@@ -402,7 +403,9 @@ export function recordOfficialFr24Call(): void {
 // limited" line per UTC day for each limit the first time a call passes it. Only "enforce" makes
 // the limits refuse calls, as described below. The same setting decides whether flight-times
 // remembers "not found" answers and whether fr24-flight and aircraft-history apply their input
-// checks; in count mode each of those is only counted (see those files).
+// checks; in count mode each of those is only counted (see those files). "ceiling" applies the
+// daily ceiling exactly as "enforce" does and leaves everything else as in count mode: the
+// per-address limit, the "not found" memory and the input checks are only counted.
 // A caller reserves a call before making it (reserveFr24SummaryCall). The check and the count are
 // one synchronous step, so simultaneous requests cannot all pass on the last place. The caller then
 // settles the booking with FR24's status: a call FR24 answered (2xx or 4xx) is committed and written
@@ -411,9 +414,10 @@ export function recordOfficialFr24Call(): void {
 //
 // The shared count follows the AeroDataBox pattern above: count in memory at once, write through
 // with the atomic increment, and never adopt a total from a day that has rolled over. One read of
-// the shared total is in flight at a time per instance; with the limits enforced, every caller that
-// arrives meanwhile waits for it (in count mode none waits). A read that worked is not repeated for
-// a minute; one that failed is tried again after FR24_SUMMARY_READ_RETRY_MS.
+// the shared total is in flight at a time per instance; with the ceiling applied (enforce or
+// ceiling mode), every caller that arrives meanwhile waits for it (in count mode none waits). A
+// read that worked is not repeated for a minute; one that failed is tried again after
+// FR24_SUMMARY_READ_RETRY_MS.
 // increment_feature_spend returns the day's USD total, which is always 0 for this key, not the
 // calls total, so the shared total is learned only from those reads.
 //
@@ -455,8 +459,8 @@ function rollFr24SummaryDay(): void {
   }
 }
 
-/** FR24_SUMMARY_LIMIT_MODE: "enforce" turns the limits on; anything else (the default) only counts. */
-export function getFr24SummaryLimitMode(): 'count' | 'enforce' {
+/** FR24_SUMMARY_LIMIT_MODE: "enforce" turns the limits on, "ceiling" the daily ceiling alone; anything else (the default) only counts. */
+export function getFr24SummaryLimitMode(): 'count' | 'ceiling' | 'enforce' {
   return parseLimitMode(process.env.FR24_SUMMARY_LIMIT_MODE);
 }
 
@@ -621,18 +625,24 @@ export interface Fr24SummaryBooking {
  * use). With the limits enforced, null when the daily ceiling or this address's per-address limit
  * is reached; the caller then skips its call and answers as it does at the ceiling.
  * `outcome.refusedBy` says which, for a caller that must not share an answer cut short for one
- * address. In count mode (the default) it never returns null. Never throws.
+ * address. A refusal by a daily ceiling above 0 also sets `outcome.resetsAt`: the start of the next
+ * UTC day (ISO), when the count starts again. In ceiling mode only the daily ceiling refuses. In
+ * count mode (the default) it never returns null. Never throws.
  */
 export async function reserveFr24SummaryCall(
   clientKey: string,
-  outcome: { refusedBy?: 'ceiling' | 'address' } = {},
+  outcome: { refusedBy?: 'ceiling' | 'address'; resetsAt?: string } = {},
 ): Promise<Fr24SummaryBooking | null> {
   const key = String(clientKey || 'unknown');
   const cap = getFr24SummaryDailyCap();
   const perClient = getFr24SummaryPerClientDailyCap();
   const clientFull = () => perClient > 0 && getFr24SummaryCallsTodayFor(key) >= perClient;
-  const enforce = getFr24SummaryLimitMode() === 'enforce';
-  if (!enforce) {
+  const mode = getFr24SummaryLimitMode();
+  // "enforce" applies both limits; "ceiling" applies the daily ceiling alone and only counts the
+  // per-address limit, as count mode does.
+  const applyCeiling = mode !== 'count';
+  const applyAddress = mode === 'enforce';
+  if (!applyCeiling) {
     // Count mode: the shared total is refreshed in the background (for the log line only), so a
     // lookup never waits for the database. The read is handed to waitUntil so a frozen instance does
     // not cut it short and log a read timeout that did not happen.
@@ -644,24 +654,17 @@ export async function reserveFr24SummaryCall(
         // Outside a Vercel request (tests, local scripts) the read still runs in-process.
       }
     }
-  } else if (cap > 0 && !clientFull()) {
+  } else if (cap > 0 && !(applyAddress && clientFull())) {
     await hydrateFr24SummaryCalls();
   }
 
   // Nothing below awaits, so the check and the count happen in one step on this instance.
   rollFr24SummaryDay();
-  if (!enforce) {
-    if (fr24SummaryCalls >= cap && fr24SummaryCeilingWouldLogDay !== fr24SummaryDay) {
-      fr24SummaryCeilingWouldLogDay = fr24SummaryDay;
-      console.warn(`FR24 flight-summary daily ceiling would have limited calls (count mode): ${fr24SummaryCalls + 1} calls today, ceiling ${cap}, UTC ${fr24SummaryDay}`);
-    }
-    // The per-address count is local (see the header): this line fires only when one instance of
-    // one function has itself seen the whole limit from one address.
-    if (clientFull() && fr24SummaryClientWouldLogDay !== fr24SummaryDay) {
-      fr24SummaryClientWouldLogDay = fr24SummaryDay;
-      console.warn(`FR24 flight-summary per-address limit would have limited an address (count mode): ${getFr24SummaryCallsTodayFor(key) + 1} calls from one address today on this instance, limit ${perClient}, UTC ${fr24SummaryDay}`);
-    }
-  } else if (fr24SummaryCalls >= cap) {
+  if (!applyCeiling && fr24SummaryCalls >= cap && fr24SummaryCeilingWouldLogDay !== fr24SummaryDay) {
+    fr24SummaryCeilingWouldLogDay = fr24SummaryDay;
+    console.warn(`FR24 flight-summary daily ceiling would have limited calls (count mode): ${fr24SummaryCalls + 1} calls today, ceiling ${cap}, UTC ${fr24SummaryDay}`);
+  }
+  if (applyCeiling && fr24SummaryCalls >= cap) {
     if (fr24SummaryCeilingLoggedDay !== fr24SummaryDay) {
       fr24SummaryCeilingLoggedDay = fr24SummaryDay;
       console.warn(
@@ -669,9 +672,16 @@ export async function reserveFr24SummaryCall(
       );
     }
     outcome.refusedBy = 'ceiling';
+    if (cap > 0) outcome.resetsAt = nextUtcDayStart(fr24SummaryDay);
     return null;
   }
-  if (enforce && clientFull()) {
+  // The per-address count is local (see the header): this line fires only when one instance of
+  // one function has itself seen the whole limit from one address.
+  if (!applyAddress && clientFull() && fr24SummaryClientWouldLogDay !== fr24SummaryDay) {
+    fr24SummaryClientWouldLogDay = fr24SummaryDay;
+    console.warn(`FR24 flight-summary per-address limit would have limited an address (${mode} mode): ${getFr24SummaryCallsTodayFor(key) + 1} calls from one address today on this instance, limit ${perClient}, UTC ${fr24SummaryDay}`);
+  }
+  if (applyAddress && clientFull()) {
     if (fr24SummaryClientLimitLoggedDay !== fr24SummaryDay) {
       fr24SummaryClientLimitLoggedDay = fr24SummaryDay;
       console.warn(`FR24 flight-summary per-address limit reached by an address (UTC ${fr24SummaryDay}); this function on this instance answers that address as at the daily ceiling until the next UTC day`);
@@ -705,6 +715,19 @@ export async function reserveFr24SummaryCall(
       else void commit();
     },
   };
+}
+
+/**
+ * What fr24-flight and aircraft-history add to their 503 when the daily ceiling refused the call in
+ * ceiling mode: the reason, and when the count resets (`outcome` from reserveFr24SummaryCall).
+ * Nothing in enforce mode, which answers as it always has, and nothing for a ceiling of 0, which
+ * never resets.
+ */
+export function fr24SummaryPausedFields(
+  outcome: { refusedBy?: 'ceiling' | 'address'; resetsAt?: string },
+): { reason?: string; resetsAt?: string } {
+  if (getFr24SummaryLimitMode() !== 'ceiling' || outcome.refusedBy !== 'ceiling' || !outcome.resetsAt) return {};
+  return { reason: FR24_LOOKUPS_PAUSED, resetsAt: outcome.resetsAt };
 }
 
 /** Test helper: clear the flight-summary limits. Production never calls it. */
