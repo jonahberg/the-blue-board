@@ -146,22 +146,35 @@ export function isFr24LookupPaused(answer) {
 
 /**
  * The inline message when live lookups are paused: when they start again, on the visitor's own
- * clock ("4:00 PM", the clock style of the site's other times), and that the schedule still
- * answers. Null for any other answer, which keeps its usual message.
+ * clock ("4:00 PM", the clock style of the site's other times), with "tomorrow" when that falls on
+ * the next calendar day in the visitor's zone, and that the schedule still answers. Null for any
+ * other answer, which keeps its usual message, and for a reset already past or more than one
+ * calendar day ahead, which would name a wrong day.
  *
  * @param {unknown} answer  the body /api/fr24-flight sent.
- * @param {string} [timeZone]  for tests; the visitor's own zone when omitted.
+ * @param {{nowMs?: number, timeZone?: string}} [options]  now, and the zone (for tests; the
+ *   visitor's own when omitted).
  * @returns {string|null}
  */
-export function fr24PausedMessage(answer, timeZone) {
+export function fr24PausedMessage(answer, { nowMs = Date.now(), timeZone } = {}) {
   if (!isFr24LookupPaused(answer)) return null;
-  const resetsAt = /** @type {{resetsAt: string}} */ (answer).resetsAt;
+  const resetMs = Date.parse(/** @type {{resetsAt: string}} */ (answer).resetsAt);
+  if (!(resetMs > nowMs)) return null;
   try {
-    const clock = new Date(resetsAt)
-      .toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) })
+    const zone = timeZone ? { timeZone } : {};
+    const dayOf = (ms) =>
+      new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', ...zone }).format(new Date(ms));
+    const today = dayOf(nowMs);
+    const resetDay = dayOf(resetMs);
+    // The calendar day after today's local date, by the calendar rather than by adding 24 hours.
+    const [y, m, d] = today.split('-').map(Number);
+    const tomorrow = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+    if (resetDay !== today && resetDay !== tomorrow) return null;
+    const clock = new Date(resetMs)
+      .toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...zone })
       // Newer ICU puts a narrow no-break space before AM/PM.
-      .replace(/[  ]/g, ' ');
-    return `Live flight lookups are paused until ${clock}. Schedule times still work.`;
+      .replace(/[\u202f\u00a0]/g, ' ');
+    return `Live flight lookups are paused until ${clock}${resetDay === tomorrow ? ' tomorrow' : ''}. Schedule times still work.`;
   } catch {
     return null;
   }

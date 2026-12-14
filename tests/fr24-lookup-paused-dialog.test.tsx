@@ -6,7 +6,7 @@
  */
 
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const lookup = vi.hoisted(() => ({ answer: null as unknown, error: null as unknown }));
 const ui = vi.hoisted(() => ({ fr24Query: 'UA2278', openFr24: () => {}, openAircraft: () => {}, announce: vi.fn() }));
@@ -35,8 +35,15 @@ afterAll(() => {
   else process.env.TZ = deviceZone;
 });
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  // 10:00 AM in Honolulu on Dec 12: the 2:00 PM reset is later the same day.
+  vi.setSystemTime(Date.parse('2026-12-12T20:00:00Z'));
+});
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   lookup.answer = null;
   lookup.error = null;
   ui.announce.mockClear();
@@ -55,6 +62,33 @@ describe('Fr24LookupDialog when live lookups are paused', () => {
     expect(await screen.findByText(message)).toBeTruthy();
     expect(ui.announce).toHaveBeenCalledWith(message);
     expect(screen.queryByText(/try again/)).toBeNull();
+  });
+
+  it('says "tomorrow" when the reset falls on the next local day', async () => {
+    vi.setSystemTime(Date.parse('2026-12-13T01:00:00Z')); // 3:00 PM in Honolulu on Dec 12
+    lookup.answer = {
+      success: false,
+      error: 'Flight lookup temporarily unavailable',
+      reason: 'daily-ceiling',
+      resetsAt: '2026-12-14T00:00:00.000Z',
+    };
+    render(<Fr24LookupDialog />);
+    const message = 'Live flight lookups are paused until 2:00 PM tomorrow. Schedule times still work.';
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(ui.announce).toHaveBeenCalledWith(message);
+  });
+
+  it('a reset already past gets the plain failure line, not a wrong day', async () => {
+    vi.setSystemTime(Date.parse('2026-12-13T00:30:00Z'));
+    lookup.answer = {
+      success: false,
+      error: 'Flight lookup temporarily unavailable',
+      reason: 'daily-ceiling',
+      resetsAt: '2026-12-13T00:00:00.000Z',
+    };
+    render(<Fr24LookupDialog />);
+    expect(await screen.findByText('Lookup failed for UA2278 — try again in a moment.')).toBeTruthy();
+    expect(screen.queryByText(/paused/)).toBeNull();
   });
 
   it('any other failed request keeps the old message', async () => {

@@ -49,6 +49,7 @@ import {
   fr24FailureMessage,
   fr24LegDisclaimer,
   fr24PausedMessage,
+  isFr24LookupPaused,
   fr24StatusColor,
   fr24StatusLabel,
   normalizeFr24Query,
@@ -163,6 +164,7 @@ export default function Fr24LookupDialog() {
     setShareLabel('Share');
 
     let cancelled = false;
+    const lookupFailed = `Lookup failed for ${normalised} — try again in a moment.`;
     /** Close, say what happened, and get out of the way. */
     const fail = (message: string) => {
       if (cancelled || generation.current !== run) return;
@@ -175,8 +177,9 @@ export default function Fr24LookupDialog() {
       (data) => {
         if (cancelled || generation.current !== run) return;
         if (!data.success || !data.flight) {
-          // Paused until the daily reset (ceiling mode) says so; anything else as before.
-          fail(fr24PausedMessage(data) ?? fr24FailureMessage(normalised, data.error));
+          // Paused until the daily reset (ceiling mode) says so; a reset time that would name a wrong
+          // day gets the plain failure line. Anything else as before.
+          fail(isFr24LookupPaused(data) ? (fr24PausedMessage(data) ?? lookupFailed) : fr24FailureMessage(normalised, data.error));
           return;
         }
         setState({
@@ -191,7 +194,7 @@ export default function Fr24LookupDialog() {
           legDate: data.legDate,
         });
       },
-      () => fail(`Lookup failed for ${normalised} — try again in a moment.`),
+      () => fail(lookupFailed),
     );
     return () => {
       cancelled = true;

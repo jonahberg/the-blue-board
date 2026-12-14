@@ -32,18 +32,62 @@ describe('nextUtcDayStart', () => {
   });
 });
 
+/** The message for a refusal at `nowIso` (UTC), whose count resets at the start of the next UTC day. */
+function pausedAt(timeZone, nowIso) {
+  const answer = { ...PAUSED, resetsAt: nextUtcDayStart(nowIso.slice(0, 10)) };
+  return fr24PausedMessage(answer, { timeZone, nowMs: Date.parse(nowIso) });
+}
+
 describe('the paused message', () => {
   it('names the reset in the visitor\'s own time and nothing more', () => {
     expect(FR24_LOOKUPS_PAUSED).toBe('daily-ceiling');
-    expect(fr24PausedMessage(PAUSED, 'America/Los_Angeles')).toBe(
+    const nowMs = Date.parse('2026-12-12T18:00:00Z');
+    expect(fr24PausedMessage(PAUSED, { timeZone: 'America/Los_Angeles', nowMs })).toBe(
       'Live flight lookups are paused until 4:00 PM. Schedule times still work.',
     );
-    expect(fr24PausedMessage(PAUSED, 'America/New_York')).toBe(
+    expect(fr24PausedMessage(PAUSED, { timeZone: 'America/New_York', nowMs })).toBe(
       'Live flight lookups are paused until 7:00 PM. Schedule times still work.',
     );
-    expect(fr24PausedMessage(PAUSED, 'Asia/Tokyo')).toBe(
+    expect(fr24PausedMessage(PAUSED, { timeZone: 'Asia/Tokyo', nowMs })).toBe(
       'Live flight lookups are paused until 9:00 AM. Schedule times still work.',
     );
+  });
+
+  it('says "tomorrow" when the reset falls on the next calendar day in the visitor\'s zone, and only then', () => {
+    const tomorrow = (clock) => `Live flight lookups are paused until ${clock} tomorrow. Schedule times still work.`;
+    const today = (clock) => `Live flight lookups are paused until ${clock}. Schedule times still work.`;
+    // Los Angeles (reset 4:00 PM): reached at 6:00 PM and at 9:00 AM local.
+    expect(pausedAt('America/Los_Angeles', '2026-12-13T02:00:00Z')).toBe(tomorrow('4:00 PM'));
+    expect(pausedAt('America/Los_Angeles', '2026-12-12T17:00:00Z')).toBe(today('4:00 PM'));
+    // Honolulu (reset 2:00 PM): reached at 3:00 PM and at 10:00 AM local.
+    expect(pausedAt('Pacific/Honolulu', '2026-12-13T01:00:00Z')).toBe(tomorrow('2:00 PM'));
+    expect(pausedAt('Pacific/Honolulu', '2026-12-12T20:00:00Z')).toBe(today('2:00 PM'));
+    // Tokyo (reset 9:00 AM): reached at 8:00 PM and at 7:00 AM local.
+    expect(pausedAt('Asia/Tokyo', '2026-12-12T11:00:00Z')).toBe(tomorrow('9:00 AM'));
+    expect(pausedAt('Asia/Tokyo', '2026-12-12T22:00:00Z')).toBe(today('9:00 AM'));
+    // London in winter (reset at local midnight): reached at 3:00 PM local.
+    expect(pausedAt('Europe/London', '2026-12-12T15:00:00Z')).toBe(tomorrow('12:00 AM'));
+  });
+
+  it('is null for a reset already past or more than one calendar day ahead', () => {
+    const resetMs = Date.parse(PAUSED.resetsAt);
+    for (const nowMs of [resetMs, resetMs + 60_000]) {
+      expect(fr24PausedMessage(PAUSED, { timeZone: 'America/Los_Angeles', nowMs }), String(nowMs)).toBeNull();
+    }
+    const twoDaysOn = { ...PAUSED, resetsAt: '2026-12-15T00:00:00.000Z' };
+    expect(fr24PausedMessage(twoDaysOn, { timeZone: 'America/Los_Angeles', nowMs: Date.parse('2026-12-12T17:00:00Z') })).toBeNull();
+  });
+
+  it('measures from the current time when none is given', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.parse('2026-12-13T02:00:00Z'));
+      expect(fr24PausedMessage({ ...PAUSED, resetsAt: '2026-12-14T00:00:00.000Z' }, { timeZone: 'America/Los_Angeles' })).toBe(
+        'Live flight lookups are paused until 4:00 PM tomorrow. Schedule times still work.',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('only for that reason with a readable reset time', () => {
@@ -59,7 +103,10 @@ describe('the paused message', () => {
       { reason: 'daily-ceiling' },
     ]) {
       expect(isFr24LookupPaused(answer), JSON.stringify(answer)).toBe(false);
-      expect(fr24PausedMessage(answer, 'America/Los_Angeles'), JSON.stringify(answer)).toBeNull();
+      expect(
+        fr24PausedMessage(answer, { timeZone: 'America/Los_Angeles', nowMs: Date.parse('2026-12-12T17:00:00Z') }),
+        JSON.stringify(answer),
+      ).toBeNull();
     }
   });
 });
