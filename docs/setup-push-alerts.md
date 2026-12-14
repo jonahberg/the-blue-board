@@ -42,7 +42,7 @@ not yet enabled on this deployment."* Nothing errors. These are one-time owner a
 4. **Confirm the cron is wired** — `vercel.json` already contains:
 
    ```json
-   { "path": "/api/cron/watch-alerts", "schedule": "*/5 * * * *" }
+   { "path": "/api/cron/watch-alerts", "schedule": "2,7,12,17,22,27,32,37,42,47,52,57 * * * *" }
    ```
 
    (Added with this feature; no action needed beyond confirming it survived the deploy.)

@@ -1,5 +1,9 @@
 // Vercel Cron Job: server-side flight-watch alerts + Web Push delivery.
-// Config in vercel.json: { "path": "/api/cron/watch-alerts", "schedule": "*/5 * * * *" }
+// Config in vercel.json: { "path": "/api/cron/watch-alerts", "schedule": "2,7,12,17,22,27,32,37,42,47,52,57 * * * *" }
+// (every 5 minutes, starting two minutes past, so this job never starts in the same minute as
+// another scheduled job; tests/cron-stagger.test.js. The brief stays on the 10-minute mark its
+// "next check" time is worked out from, and the Starlink sync on the hour, ahead of the warm-up's
+// refresh of the Starlink answer.)
 //
 // Background flight alerts that survive the tab closing. The in-tab watch engine only runs while the
 // dashboard is open; this cron resolves every watched leg server-side every 5 minutes and pushes a
