@@ -66,7 +66,7 @@ describe('push text names the leg: both airports known', () => {
     const r = evaluateWatch(pinnedTo(payload()), payload({ estDep: iso(SCHED_DEP_MS + 47 * MIN) }), NOW + MIN);
     expect(r.kind).toBe('delay');
     expect(r.title).toBe('UA123 delayed 47 min');
-    expect(r.body).toBe('ORD→SFO is now expected to leave ORD at 1:47 PM (scheduled 1:00 PM).');
+    expect(r.body).toBe('ORD→SFO is now expected to leave at 1:47 PM (scheduled 1:00 PM).');
   });
 
   it('delayed, with no estimate to quote (a gate departure on record that is still ahead)', () => {
@@ -234,8 +234,8 @@ describe('the decisions over a two-leg day are the live code\'s, word changes as
     run('afternoon', '21:08', leg2({ estDep: iso(at('21:10') + 40 * MIN), gate: 'C31' }));
     run('afternoon', '21:09', leg2({ estDep: iso(at('21:10') + 40 * MIN), gate: 'C31', registration: 'N22222' }));
     expect(bodies).toEqual([
-      'morning delay: MCO→IAH is now expected to leave MCO at 12:20 PM (scheduled 12:00 PM).',
-      'afternoon delay: IAH→MSP is now expected to leave IAH at 3:50 PM (scheduled 3:10 PM).',
+      'morning delay: MCO→IAH is now expected to leave at 12:20 PM (scheduled 12:00 PM).',
+      'afternoon delay: IAH→MSP is now expected to leave at 3:50 PM (scheduled 3:10 PM).',
       'afternoon gate: IAH→MSP departure gate changed from C30 to C31.',
       'afternoon equip: IAH→MSP aircraft changed from N12345 to N22222.',
     ]);

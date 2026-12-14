@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
- * An in-tab alert names the leg it is about (Dec 2026).
+ * The route an in-tab alert line names, as on the live site (Dec 2026).
  *
- * UA1872 flies MCO→IAH, then IAH→MSP. A watch saved as IAH→MSP follows the number, so its alerts
- * are often about the other leg. The alert line names the route of the observation itself (the
- * board row's airports, or the /api/flight-times answer's), never the route the watch was saved
- * with: an observation that names no airports names no route, rather than the saved one.
- * Which alerts fire, and when, is unchanged (tests/my-flights-day.test.tsx holds a whole day).
+ * UA1872 flies MCO→IAH, then IAH→MSP. The alert line names the observation's own route (the board
+ * row's airports, or the /api/flight-times answer's) when it has both; when it has none, the route
+ * the watch was saved with. That fallback is kept as the live site has it: it is right for a
+ * one-leg flight, and can name the other leg of a two-leg number. Which alerts fire, and when, is
+ * pinned by tests/my-flights-day.test.tsx.
  */
 
 import { act, cleanup, render } from '@testing-library/react';
@@ -72,6 +72,9 @@ async function mount(saved: WatchedFlight) {
   return handle;
 }
 
+/** A Schedule-board observation of UA1872's leg 1 departing, with `route` as the row gives it. */
+const departed = (route: string) => ({ flight: 'UA1872', phase: 'departed' as const, key: 'departed', text: 'Departed', dep: LEG1_DEP, delayMin: 5, route });
+
 beforeEach(() => {
   localStorage.clear();
   clearFlightTimesCache();
@@ -82,7 +85,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe('in-tab alerts name the observed leg', () => {
+describe('the route an in-tab alert names, as on the live site', () => {
   it('the polling path: a watch saved IAH→MSP, answered about MCO→IAH landing, says MCO→IAH', async () => {
     api.fetchFlightTimes.mockResolvedValue(leg1Landed());
     const handle = await mount({ flight: 'UA1872', route: 'IAH→MSP', status: 'En Route', ts: Date.now(), dep: LEG1_DEP });
@@ -95,20 +98,37 @@ describe('in-tab alerts name the observed leg', () => {
     api.fetchFlightTimes.mockImplementation(() => new Promise(() => {}));
     const handle = await mount({ flight: 'UA1872', route: 'IAH→MSP', status: 'Scheduled', ts: Date.now() });
     await act(async () => {
-      handle.current?.observe([{ flight: 'UA1872', phase: 'departed', key: 'departed', text: 'Departed', dep: LEG1_DEP, delayMin: 5, route: 'MCO→IAH' }]);
+      handle.current?.observe([departed('MCO→IAH')]);
     });
     expect(ui.announce.mock.calls).toEqual([['🔔 UA1872 MCO→IAH: Departed (was: Scheduled)']]);
   });
 
-  it('an observation that names no airports names no route, never the saved one', async () => {
+  it('an observation that names no airports falls back to the saved route', async () => {
     api.fetchFlightTimes.mockImplementation(() => new Promise(() => {}));
     const handle = await mount({ flight: 'UA1872', route: 'IAH→MSP', status: 'Scheduled', ts: Date.now() });
     await act(async () => {
-      handle.current?.observe([{ flight: 'UA1872', phase: 'departed', key: 'departed', text: 'Departed', dep: LEG1_DEP, delayMin: 5, route: '' }]);
+      handle.current?.observe([departed('')]);
     });
-    // The alert itself fires exactly as before; only its words change.
-    expect(ui.announce.mock.calls).toEqual([['🔔 UA1872: Departed (was: Scheduled)']]);
-    expect(handle.current?.alert?.message).toBe('🔔 UA1872: Departed (was: Scheduled)');
+    expect(ui.announce.mock.calls).toEqual([['🔔 UA1872 IAH→MSP: Departed (was: Scheduled)']]);
+    expect(handle.current?.alert?.message).toBe('🔔 UA1872 IAH→MSP: Departed (was: Scheduled)');
     expect((JSON.parse(localStorage.getItem(KEY) || '[]') as WatchedFlight[])[0]).toMatchObject({ route: 'IAH→MSP', status: 'Departed', dep: LEG1_DEP });
+  });
+
+  it('…including a saved route with an end unknown', async () => {
+    api.fetchFlightTimes.mockImplementation(() => new Promise(() => {}));
+    const handle = await mount({ flight: 'UA1872', route: 'DEN→?', status: 'Scheduled', ts: Date.now() });
+    await act(async () => {
+      handle.current?.observe([departed('')]);
+    });
+    expect(ui.announce.mock.calls).toEqual([['🔔 UA1872 DEN→?: Departed (was: Scheduled)']]);
+  });
+
+  it('no airports and no saved route: no route', async () => {
+    api.fetchFlightTimes.mockImplementation(() => new Promise(() => {}));
+    const handle = await mount({ flight: 'UA1872', route: '', status: 'Scheduled', ts: Date.now() });
+    await act(async () => {
+      handle.current?.observe([departed('')]);
+    });
+    expect(ui.announce.mock.calls).toEqual([['🔔 UA1872: Departed (was: Scheduled)']]);
   });
 });

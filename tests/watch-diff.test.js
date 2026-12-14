@@ -281,19 +281,19 @@ describe('delay alerts from minutes, not words (finding 3)', () => {
   it('says when it is now expected to leave, in the origin\'s local time', () => {
     const r = evaluateWatch(pinned(at(0)), at(47), NOW + min(1));
     expect(r.title).toBe('UA123 delayed 47 min');
-    expect(r.body).toBe('ORD→SFO is now expected to leave ORD at 1:47 PM (scheduled 1:00 PM).');
+    expect(r.body).toBe('ORD→SFO is now expected to leave at 1:47 PM (scheduled 1:00 PM).');
   });
 
   it('says UTC after each time, never local, when the origin\'s zone is unknown', () => {
     const noZone = (estMin) => ({ ...at(estMin), origin: { iata: 'ORD', gate: 'C12', tz: '' } });
     const r = evaluateWatch(pinned(noZone(0)), noZone(47), NOW + min(1));
-    expect(r.body).toBe('ORD→SFO is now expected to leave ORD at 6:47 PM UTC (scheduled 6:00 PM UTC).');
+    expect(r.body).toBe('ORD→SFO is now expected to leave at 6:47 PM UTC (scheduled 6:00 PM UTC).');
   });
 
   it('a zone name the runtime does not know reads as unknown: UTC, labelled', () => {
     const badZone = (estMin) => ({ ...at(estMin), origin: { iata: 'ORD', gate: 'C12', tz: 'Not/AZone' } });
     const r = evaluateWatch(pinned(badZone(0)), badZone(47), NOW + min(1));
-    expect(r.body).toBe('ORD→SFO is now expected to leave ORD at 6:47 PM UTC (scheduled 6:00 PM UTC).');
+    expect(r.body).toBe('ORD→SFO is now expected to leave at 6:47 PM UTC (scheduled 6:00 PM UTC).');
   });
 
   it('no delay alert once the flight has left — the departure alert covers it', () => {

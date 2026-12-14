@@ -79,7 +79,8 @@ export function WatchPanel({ open, onOpenChange }: { open: boolean; onOpenChange
   const [enabling, setEnabling] = useState(false);
   const env = useMemo(notificationEnv, []);
   const control = notificationControlState(watch.push, env) as { state: string; text: string; canEnable: boolean };
-  // With background alerts on, the flights past the server's 10 are not covered by them: say which.
+  // With background alerts on and more than the server's 10 watched, say so (naming no flight: the
+  // tab cannot know which ten the server holds).
   const limitText = control.state === 'on' ? (backgroundAlertsLimitText(watch.watched) as string) : '';
 
   // 500 ms after the first add: long enough that it reads as a consequence of the action

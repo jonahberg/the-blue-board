@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 /**
- * The watch panel says which flights background alerts do not cover (Dec 2026).
+ * The watch panel says background alerts cover up to 10 flights (Dec 2026).
  *
  * "Background alerts on — you'll be notified even when this tab is closed." was untrue past 10
- * watched flights: the browser keeps 20, the server follows the 10 the tab lists first (newest
- * first; src/lib/watch-push-coverage.js). With alerts on and a longer list, one sentence under it
- * names the others. Ten or fewer, or alerts not on: the panel is as before. It is not a live
- * region (DESIGN.md: no new one); the panel's existing line keeps its own.
+ * watched flights: the browser keeps 20, the server follows at most 10 (src/lib/watch-push-coverage.js).
+ * With alerts on and a longer list, one sentence under it gives the limit and the count. It names
+ * no flight: which ten the server holds depends on the last post that reached it, which the tab
+ * cannot know. Ten or fewer, or alerts not on: the panel is as before. It is not a live region
+ * (DESIGN.md: no new one); the panel's existing line keeps its own.
  */
 
 import { cleanup, render } from '@testing-library/react';
@@ -58,7 +59,7 @@ function mount() {
 const list = (n: number) => Array.from({ length: n }, (_, i) => ({ flight: `UA${101 + i}`, route: 'ORD→DEN', status: 'Scheduled' }));
 const panel = () => document.getElementById('watch-panel') as HTMLElement;
 const ON_TEXT = 'Background alerts on — you’ll be notified even when this tab is closed.';
-const limitLine = () => Array.from(panel().querySelectorAll('p')).find((p) => /^Background alerts follow /.test(p.textContent || '')) ?? null;
+const limitLine = () => Array.from(panel().querySelectorAll('p')).find((p) => /^Background alerts cover up to /.test(p.textContent || '')) ?? null;
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
@@ -83,19 +84,22 @@ describe('background alerts on, and the server\'s limit', () => {
     expect(limitLine()).toBeNull();
   });
 
-  it('11 flights: one sentence names the one not covered', () => {
+  it('11 flights: one sentence with the limit and the count', () => {
     WATCH.watched = list(11);
     mount();
     expect(panel().textContent).toContain(ON_TEXT);
-    expect(limitLine()?.textContent).toBe('Background alerts follow 10 flights. Not covered: UA111 (followed while this tab is open).');
+    expect(limitLine()?.textContent).toBe("Background alerts cover up to 10 flights. You're watching 11.");
   });
 
-  it('20 flights: names exactly the ten not covered', () => {
+  it('12 and 20 flights: the count is the list\'s length, and no flight is named', () => {
+    WATCH.watched = list(12);
+    mount();
+    expect(limitLine()?.textContent).toBe("Background alerts cover up to 10 flights. You're watching 12.");
+    cleanup();
     WATCH.watched = list(20);
     mount();
-    expect(limitLine()?.textContent).toBe(
-      'Background alerts follow 10 flights. Not covered: UA111, UA112, UA113, UA114, UA115, UA116, UA117, UA118, UA119, UA120 (followed while this tab is open).',
-    );
+    expect(limitLine()?.textContent).toBe("Background alerts cover up to 10 flights. You're watching 20.");
+    expect(limitLine()?.textContent).not.toMatch(/UA\d/);
   });
 
   it('it follows the "on" line in the Notifications section, outside its live region', () => {

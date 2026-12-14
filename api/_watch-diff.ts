@@ -225,7 +225,9 @@ function copyFor(flight: string, kind: WatchAlertKind, leg: Leg, entry: WatchEnt
       return {
         title: `${flight} delayed ${leg.delayMin} min`,
         body: now
-          ? `${legRoute ? `${legRoute} is now` : 'Now'} expected to leave${leg.origin ? ` ${leg.origin}` : ''} at ${now} (scheduled ${sched}).`
+          ? legRoute
+            ? `${legRoute} is now expected to leave at ${now} (scheduled ${sched}).`
+            : `Now expected to leave${leg.origin ? ` ${leg.origin}` : ''} at ${now} (scheduled ${sched}).`
           : `${legRoute ? `${legRoute} is running` : 'Running'} ${bucket}+ min behind its ${sched} departure.`,
       };
     }

@@ -184,10 +184,14 @@ export function FlightCard({
           ) : !hasPayload && !terminalFailure ? (
             <Skeleton className="mt-1 h-3 w-36" />
           ) : null}
-          {/* One number, two legs a day: the status, times and gates come from the leg named here,
-              not the route above. Under that route, and before the status in reading order. */}
-          {otherLegNote ? <p className="text-[11px] text-muted-foreground">{otherLegNote}</p> : null}
         </div>
+        {/* One number, two legs a day: the status, times and gates come from the leg named here, not
+            the route above. Read after the route and before the status (DOM order), drawn as the
+            header's own last row (`order-last basis-full`) so the countdown, chip and badge stay
+            where they are; `-mt-2` takes back the row gap, so the header grows by this line alone. */}
+        {otherLegNote ? (
+          <p className="order-last -mt-2 basis-full text-[11px] text-muted-foreground">{otherLegNote}</p>
+        ) : null}
         <div className="text-right">
           {countdown.text ? (
             <div

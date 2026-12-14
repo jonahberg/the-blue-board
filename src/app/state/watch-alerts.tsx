@@ -79,9 +79,7 @@ export function WatchAlertsProvider({ children }: { children: ReactNode }) {
 
   const raise = useCallback(
     ({ entry, obs, kind }: Pending) => {
-      // The observed leg's own route, never the one the watch was saved with: one number often
-      // flies two legs a day, and the saved route may be the other leg. No airports, no route.
-      const route = obs.route || '';
+      const route = obs.route || entry.route || '';
       const what = kind === 'delay' ? `Delayed ${obs.delayMin} min` : obs.text;
       const was = kind === 'status' && entry.status ? ` (was: ${entry.status})` : '';
       const message = `🔔 ${obs.flight}${route ? ` ${route}` : ''}: ${what}${was}`;

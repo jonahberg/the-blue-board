@@ -168,6 +168,23 @@ describe('My Flights: a card says when its status is another leg\'s', () => {
     }
   });
 
+  it('its own full-width row of the header, drawn last, so the status block stays where it was', async () => {
+    // A line inside the route's column widened it and pushed the countdown, chip and badge onto a
+    // second row on phones (89 → 181 px). As the header's last row it moves nothing: measured with
+    // the built CSS at 320–1280 px (DESIGN.md 2026-12-13).
+    await view(saved('IAH→MSP'), leg('MCO', 'IAH'));
+    const line = note()!;
+    const header = card().firstElementChild as HTMLElement;
+    const [routeColumn, ...rest] = Array.from(header.children);
+    expect(line.parentElement).toBe(header);
+    expect(routeColumn.querySelector('h2')?.textContent).toBe('UA1872');
+    // DOM order, which a screen reader follows: route column, the line, the status block.
+    expect(rest[0]).toBe(line);
+    expect(rest[1].textContent).toContain('DELAYED');
+    expect(rest).toHaveLength(2);
+    expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(['order-last', 'basis-full']));
+  });
+
   it('no line when the answer is the card\'s own leg', async () => {
     await view(saved('IAH→MSP'), leg('IAH', 'MSP'));
     expect(card().textContent).toContain('DELAYED');
