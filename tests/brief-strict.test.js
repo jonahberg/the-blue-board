@@ -2,7 +2,8 @@
 // every number, time and name in a sentence against everything the sentence's facts allow together, so
 // a sentence can carry one airport's figures under another's name. This pass reads a sentence airport
 // by airport and reports, for a brief today's verifier already passed, which sentences it flags and
-// why. It changes nothing: the cron only records what it says (api/cron/brief.ts).
+// why. It changes nothing by itself: the cron records what it says and, by default, acts on three of
+// its codes (api/cron/brief.ts, src/lib/brief-strict-act.js; tests/brief-strict-act.test.js).
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -380,9 +381,11 @@ describe('strictCheckBrief', () => {
 
 // KNOWN WRONG FLAGS. True sentences the rules flag today, in the shapes an independent review found
 // (Dec 12 2026: 11 of its 66 true sentences). Each test pins what the rule does TODAY, so a change is
-// seen; each is a known wrong flag to fix before any mode that acts on the record exists. The record
-// changes nothing published. Invented sentences, not stored briefs.
-describe('known wrong flags: true sentences the rules flag today (fix before anything acts on them)', () => {
+// seen. The program_state ones are why that rule only records. The yesterday_as_now and
+// figure_wrong_airport ones are true sentences the cron's acting default removes from a model brief
+// (src/lib/brief-strict-act.js STRICT_ACTING_CODES): fix them to stop that. Invented sentences, not
+// stored briefs.
+describe('known wrong flags: true sentences the rules flag today', () => {
   const NIGHT = factsOf(scenario({ nowIso: '2026-11-11T07:30:00Z', otp: { EWR: 45 } }));
   const NIGHT_INDEX = indexOf(NIGHT);
   const KNOWN_WRONG = [
