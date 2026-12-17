@@ -4,6 +4,16 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.18] - 2026-12-17
+
+**The automated pull-request review posts what it finds.**
+
+### Fixed
+- **Review comments.** The Claude review ran on every pull request and passed, but was never told to comment and did not have the tool for comments on a line. It now has both. The review still does not block a merge. Nothing on the site changes.
+
+### Changed
+- `CLAUDE.md`: the testing note says why bare `bun test` is wrong here, and no longer refers to a global rule that is gone.
+
 ## [1.38.17] - 2026-12-14
 
 **The shared weather copy is kept for the nine hubs only.**
