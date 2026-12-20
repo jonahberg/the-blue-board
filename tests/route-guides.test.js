@@ -25,7 +25,7 @@ describe('published route evidence', () => {
     expect(r.windows[0].rate).toBeNull();
     expect(r.reliable.period).toBe(2);
     expect(r.flexible.period).toBe(1);
-    expect(guideSummary(r)).toContain('38 of 40');
+    expect(guideSummary(r)).toContain('Of 40 timed flights scheduled to leave ORD between noon and 4 pm, 38 left');
     expect(guideSummary(r)).toContain('4 later nonstops');
     expect(rangeLabel(r)).toBe('Dec 10, 2026 – Jan 6, 2027');
   });

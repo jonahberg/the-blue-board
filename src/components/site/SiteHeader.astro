@@ -6,7 +6,7 @@
  * from the request path, so pages rendered through BaseLayout need not pass it.
  */
 
-export type NavKey = 'dashboard' | 'flight' | 'connections' | 'hubs' | 'fleet' | 'news';
+export type NavKey = 'dashboard' | 'flight' | 'routes' | 'connections' | 'hubs' | 'fleet' | 'news';
 
 interface Props {
   current?: NavKey;
@@ -15,6 +15,7 @@ interface Props {
 const LINKS: ReadonlyArray<{ key: NavKey; label: string; href: string }> = [
   { key: 'dashboard', label: 'Dashboard', href: '/' },
   { key: 'flight', label: 'Flight status', href: '/flight' },
+  { key: 'routes', label: 'Routes', href: '/routes' },
   { key: 'connections', label: 'Connections', href: '/connections' },
   { key: 'hubs', label: 'Hubs', href: '/hubs' },
   { key: 'fleet', label: 'Fleet', href: '/fleet' },

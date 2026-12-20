@@ -140,9 +140,13 @@ it('handles an unavailable database and aborts a stalled read with a bounded num
   answer.mockImplementation(() => new Promise(() => {}));
   const pending = ['DEN', 'SFO', 'IAD', 'EWR'].map(hub => request(hub));
   expect((await request('IAH')).code).toBe(429);
-  await vi.advanceTimersByTimeAsync(4100);
-  expect((await Promise.all(pending)).every(r => r.code === 503)).toBe(true);
+  await vi.advanceTimersByTimeAsync(3500);
   expect(reads).toHaveLength(4);
+  expect(reads.every(r => r.signal.aborted)).toBe(true);
+  expect((await request('IAH')).code).toBe(429);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect((await Promise.all(pending)).every(r => r.code === 503)).toBe(true);
+  expect(reads).toHaveLength(8);
   expect(reads.every(r => r.signal.aborted)).toBe(true);
 });
 
@@ -157,4 +161,23 @@ it('rejects malformed, duplicate, same-airport and non-hub pairs before reading'
   expect(response.code).toBe(429);
   expect(response.headers['Cache-Control']).toBe('no-store');
   expect(client).not.toHaveBeenCalled();
+});
+
+it('shares a single recovery read and caches its successful result', async () => {
+  answer.mockResolvedValueOnce({ status: 503, error: { code: 'temporarily_unavailable' } });
+  const requests = [request(), request()];
+  await vi.advanceTimersByTimeAsync(250);
+  expect((await Promise.all(requests)).map(r => r.code)).toEqual([200, 200]);
+  expect((await request()).code).toBe(200);
+  expect(reads).toHaveLength(2);
+});
+
+it('does not amplify upstream rate limiting and allows a manual retry after a second', async () => {
+  answer.mockResolvedValueOnce({ status: 429, error: { code: 'busy' } });
+  expect((await request()).code).toBe(503);
+  expect((await request()).code).toBe(503);
+  expect(reads).toHaveLength(1);
+  vi.advanceTimersByTime(1100);
+  expect((await request()).code).toBe(200);
+  expect(reads).toHaveLength(2);
 });

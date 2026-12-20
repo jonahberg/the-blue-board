@@ -29,13 +29,15 @@ export function rangeLabel({ start, end }) {
 }
 
 export function guideSummary({ reliable, flexible, from }) {
-  const { label, rate, prompt, timed } = reliable;
-  const first = 'In the ' + label.toLowerCase() + ' window, ' + prompt + ' of ' + timed + ' timed departures from ' + from +
-    ' left within 30 minutes of schedule (' + rate + '%).';
+  const { rate, prompt, timed } = reliable;
+  const when = w => ['before 9 am', 'between 9 am and noon', 'between noon and 4 pm',
+    'between 4 and 8 pm', 'at 8 pm or later'][w.period];
+  const first = 'Of ' + timed + ' timed flights scheduled to leave ' + from + ' ' + when(reliable) +
+    ', ' + prompt + ' left within 30 minutes of schedule (' + rate + '%).';
   const count = flexible.later;
   if (!count) return first + ' Later flights were scarce across the day.';
   const later = count + ' later nonstop' + (count === 1 ? '' : 's');
   return first + (reliable.period === flexible.period
     ? ' That window also had a median of ' + later + '.'
-    : ' For more backup options, the ' + flexible.label.toLowerCase() + ' window had a median of ' + later + '.');
+    : ' Flights scheduled ' + when(flexible) + ' had a median of ' + later + '.');
 }

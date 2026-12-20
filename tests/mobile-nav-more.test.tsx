@@ -75,9 +75,12 @@ describe('MobileNav More sheet', () => {
     expect(credit.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('links the news, which the phone Live tab no longer shows as a strip (Nov 2026)', () => {
+  it('links directly to route planning and the news from the phone menu', () => {
     mount();
     const sheet = openMore();
+    const routes = within(sheet).getByRole('link', { name: 'Compare flights' });
+    expect(routes.getAttribute('href')).toBe('/routes');
+    expect(routes.className).toMatch(/\bmin-h-11\b/);
     const news = within(sheet).getByRole('link', { name: 'News' });
     expect(news.getAttribute('href')).toBe('/news');
     expect(news.className).toMatch(/\bmin-h-11\b/);
