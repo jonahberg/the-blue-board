@@ -237,12 +237,15 @@ describe('privacy page: the code it describes', () => {
       'bb_sched_preload_ts', 'bb_tips_dismissed', 'bb_waitlist_dismissed', 'bb_waitlist_submitted',
       'bb_watched_flights', 'news_dismissed_slug', 'watchedFlights',
     ]);
-    // Two kept outside that list: the month's count of flights opened, and each board's aircraft.
+    // Other local keys live with the features that own them.
+    const { SAVED_ROUTES_KEY } = await import('../src/lib/saved-routes.js');
+    expect(SAVED_ROUTES_KEY).toBe('bb-saved-routes');
+    expect(text).toContain('routes you choose to save stay in this browser');
     const { FLIGHT_COUNT_STORAGE_KEY } = await import('../src/lib/usage-count.js');
     expect(FLIGHT_COUNT_STORAGE_KEY).toBe('bb_flights_opened');
     const { swapStorageKey } = await import('../src/lib/schedule-load.js');
     expect(swapStorageKey('ORD', 'departures', 1)).toBe('bb_sched_ORD_departures_1');
-    // A third, in session storage: whether this tab has already reloaded once after a file failed to load.
+    // In session storage: whether this tab has already reloaded once after a file failed to load.
     const { CHUNK_RELOAD_KEY } = await import('../src/lib/chunk-reload.js');
     expect(CHUNK_RELOAD_KEY).toBe('bb_chunk_reload');
     // The service worker's caches: copies of pages and data.
@@ -255,7 +258,7 @@ describe('privacy page: the code it describes', () => {
       'src/app/features/WaitlistStrip.tsx', 'src/app/state/feed.tsx', 'src/app/state/schedule.tsx',
       'src/app/state/storage.ts', 'src/app/state/watch.tsx', 'src/lib/chunk-reload.js', 'src/lib/engagement.js',
       'src/lib/equipment-swaps.js',
-      'src/lib/home-airport.js', 'src/lib/usage-count.js', 'src/lib/watch-utils.js',
+      'src/lib/home-airport.js', 'src/lib/saved-routes.js', 'src/lib/usage-count.js', 'src/lib/watch-utils.js',
     ]);
   });
 });

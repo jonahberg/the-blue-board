@@ -22,7 +22,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { JSDOM } from 'jsdom';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import * as words from '../src/lib/donations.js';
 import { SUPPORTERS } from '../src/data/supporters.js';
@@ -262,9 +262,13 @@ const DIST = resolve(ROOT, 'dist');
 const hasDist = existsSync(join(DIST, 'flight.html'));
 if (!hasDist && process.env.CI) throw new Error('dist/ is missing in CI — run `bun run build` before `bun run test`');
 
+// These checks read static HTML. Parse independent documents in one window so
+// hundreds of pending window load events cannot keep whole page trees alive.
+const dom = hasDist ? new JSDOM() : null;
+const parser = dom && new dom.window.DOMParser();
+afterAll(() => dom?.window.close());
 function page(rel) {
-  const html = readFileSync(join(DIST, rel), 'utf8');
-  return new JSDOM(html).window.document;
+  return parser.parseFromString(readFileSync(join(DIST, rel), 'utf8'), 'text/html');
 }
 const squash = (s) => (s || '').replace(/\s+/g, ' ').trim();
 function builtPages(dir = DIST) {
@@ -276,44 +280,34 @@ function builtPages(dir = DIST) {
 }
 
 describe.skipIf(!hasDist)('the built pages', () => {
-  it('label every payment link with one of the allowed labels, and say nothing an ask may not around it', () => {
-    let links = 0;
-    for (const rel of builtPages()) {
-      const doc = page(rel);
-      for (const a of doc.querySelectorAll('[data-support]')) {
-        links += 1;
-        expect(BUTTONS.has(squash(a.textContent)), `${rel} ${a.getAttribute('data-support')}: ${squash(a.textContent)}`).toBe(true);
-        const block = a.closest('p, aside, li, div');
-        expect(squash(block?.textContent), `${rel} ${a.getAttribute('data-support')} (block)`).not.toMatch(NOT_IN_AN_ASK);
-      }
-    }
-    expect(links).toBeGreaterThan(100);
-  });
-
   /** Every link that asks opens the payment page in a new tab. */
   const expectNewTab = (a, where) => {
     expect(a.getAttribute('target'), where).toBe('_blank');
     expect(a.getAttribute('rel'), where).toBe('noopener noreferrer');
   };
 
-  it('every footer: "Donate", on the any-amount link', () => {
-    let n = 0;
+  it('checks every payment label, surrounding copy and link in a single pass over the site', () => {
+    const OLD = /one day at a time|Help cover a day|Cover today|Cover tomorrow|Readers cover the cost|Any amount counts toward a day|It takes about 30 people|\$17 · one day|nearly six days/;
+    let payments = 0;
+    let footers = 0;
+    let notes = 0;
+    let cards = 0;
+    let articles = 0;
     for (const rel of builtPages()) {
-      for (const a of page(rel).querySelectorAll('a[data-support="footer"]')) {
-        n += 1;
+      const doc = page(rel);
+      expect(squash(doc.body.textContent), rel).not.toMatch(OLD);
+      for (const a of doc.querySelectorAll('[data-support]')) {
+        payments += 1;
+        expect(BUTTONS.has(squash(a.textContent)), `${rel} ${a.getAttribute('data-support')}: ${squash(a.textContent)}`).toBe(true);
+        const block = a.closest('p, aside, li, div');
+        expect(squash(block?.textContent), `${rel} ${a.getAttribute('data-support')} (block)`).not.toMatch(NOT_IN_AN_ASK);
+      }
+      for (const a of doc.querySelectorAll('a[data-support="footer"]')) {
+        footers += 1;
         expect(squash(a.textContent), rel).toBe(DONATE_LABEL);
         expect(a.getAttribute('href'), rel).toBe(supportUrl('footer'));
         expectNewTab(a, rel);
       }
-    }
-    expect(n).toBeGreaterThan(20);
-  });
-
-  it('every content page: the sentence and "Donate" under the header, and the card after the content', () => {
-    let notes = 0;
-    let cards = 0;
-    for (const rel of builtPages()) {
-      const doc = page(rel);
       for (const note of doc.querySelectorAll('[data-support-note="inline"]')) {
         notes += 1;
         const a = note.querySelector('a[data-support]');
@@ -337,26 +331,22 @@ describe.skipIf(!hasDist)('the built pages', () => {
         // The ladder is the card's only row of buttons, so the day amount is the filled one.
         expect(links.map((a) => a.className.includes('bg-primary-fill')), rel).toEqual([false, false, true, false, false]);
       }
-    }
-    expect(notes).toBeGreaterThan(20);
-    expect(cards).toBeGreaterThan(20);
-    // The fleet index's card keeps its page's own line on how its facts are checked.
-    expect(squash(page('fleet.html').querySelector('[data-support-note="card"] p').textContent)).toBe(
-      `Fleet data is cross-checked against the FAA registry and United's own announcements. ${ASK_LINE}`,
-    );
-  });
-
-  it('every news article: the sentence, then "Donate"', () => {
-    let n = 0;
-    for (const rel of builtPages()) {
-      for (const a of page(rel).querySelectorAll('a[data-support="news-article"]')) {
-        n += 1;
+      for (const a of doc.querySelectorAll('a[data-support="news-article"]')) {
+        articles += 1;
         expect(squash(a.parentElement.textContent), rel).toBe(`${ASK_LINE} ${DONATE_LABEL}`);
         expect(a.getAttribute('href'), rel).toBe(supportUrl('news-article'));
         expectNewTab(a, rel);
       }
     }
-    expect(n).toBeGreaterThan(5);
+    expect(payments).toBeGreaterThan(100);
+    expect(footers).toBeGreaterThan(20);
+    expect(notes).toBeGreaterThan(20);
+    expect(cards).toBeGreaterThan(20);
+    expect(articles).toBeGreaterThan(5);
+    // The fleet index's card keeps its page's own line on how its facts are checked.
+    expect(squash(page('fleet.html').querySelector('[data-support-note="card"] p').textContent)).toBe(
+      `Fleet data is cross-checked against the FAA registry and United's own announcements. ${ASK_LINE}`,
+    );
   });
 
   it('the flight page ships the whole line: the sentence and "Donate $17" on the fixed $17 link', () => {
@@ -379,10 +369,5 @@ describe.skipIf(!hasDist)('the built pages', () => {
     expect(body[body.length - 1]).toBe('— Jonah');
     expect(squash(doc.querySelector('main').textContent)).not.toMatch(WE);
     expect(squash(doc.querySelector('h1').textContent)).toBe('Thank you.');
-  });
-
-  it('no page carries an ask in the old words', () => {
-    const OLD = /one day at a time|Help cover a day|Cover today|Cover tomorrow|Readers cover the cost|Any amount counts toward a day|It takes about 30 people|\$17 · one day|nearly six days/;
-    for (const rel of builtPages()) expect(squash(page(rel).body.textContent), rel).not.toMatch(OLD);
   });
 });

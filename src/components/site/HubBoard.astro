@@ -83,6 +83,10 @@ const titleId = `hub-board-title-${hubLower}`;
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
       <a
         class="inline-flex min-h-11 items-center text-xs font-semibold text-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-foreground focus-visible:decoration-foreground"
+        href={`/routes?from=${iata}`}
+      >Compare departures from {iata}</a>
+      <a
+        class="inline-flex min-h-11 items-center text-xs font-semibold text-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-foreground focus-visible:decoration-foreground"
         href={`/connections?hub=${iata}`}
       >Plan a layover at {iata}</a>
       {

@@ -1,6 +1,7 @@
 import { fleetOrder, fleetTypes } from '../data/fleet/index.js';
 import { hubOrder } from '../data/hubs/index.js';
 import { articles } from '../data/news/index.js';
+import { ROUTE_EVIDENCE } from '../data/route-evidence.js';
 import {
   aboutLastmodPaths,
   contactLastmodPaths,
@@ -15,6 +16,7 @@ import {
   newarkLastmodPaths,
   newsIndexLastmodPaths,
   privacyLastmodPaths,
+  routeLastmodPaths,
   xmlEscape,
 } from '../lib/buildMetadata.js';
 import { SITE_URL as BASE_URL } from '../lib/site.js';
@@ -32,9 +34,13 @@ function renderUrl(path: string, lastmod: string, changefreq: string, priority: 
 
 export function GET() {
   const fleetKeys = fleetOrder as Array<keyof typeof fleetTypes>;
+  const routeLastmod = getLastModified(routeLastmodPaths);
   const urls = [
     renderUrl('/', getLastModified(homeLastmodPaths), 'daily', '1.0'),
     renderUrl('/flight', getLastModified(flightIndexLastmodPaths), 'weekly', '0.9'),
+    renderUrl('/routes', routeLastmod, 'weekly', '0.9'),
+    renderUrl('/routes/compare', routeLastmod, 'weekly', '0.8'),
+    ...ROUTE_EVIDENCE.map(({ slug }) => renderUrl(`/routes/${slug}`, routeLastmod, 'weekly', '0.8')),
     renderUrl('/connections', getLastModified(connectionsLastmodPaths), 'weekly', '0.9'),
     renderUrl('/fleet', getLastModified(fleetIndexLastmodPaths), 'daily', '0.9'),
     ...fleetKeys.map((key) =>

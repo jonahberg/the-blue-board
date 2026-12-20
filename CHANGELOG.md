@@ -4,6 +4,18 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.41.0] - 2026-12-20
+
+### Added
+
+- Compare upcoming United departures by arrival time, aircraft, recent delays and later same-day options. Save up to five routes on this device.
+- Compare two U.S. layovers against recorded arrival delays and onward schedules. Read dated, direction-specific guides for 52 routes.
+- Watched connections now show recent changes, one-stop alternatives and nearby arrival airports. The checker can resolve both numbers when each still shows a previous leg.
+
+### Changed
+
+- Simplified donation choices and retired the daily calendar, public status endpoint and background requests for day credits.
+
 ## [1.40.1] - 2026-12-20
 
 ### Fixed

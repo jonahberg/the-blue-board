@@ -1,0 +1,99 @@
+---
+import BaseLayout from '../../components/site/BaseLayout.astro';
+import Breadcrumbs from '../../components/site/Breadcrumbs.astro';
+import RouteComparison from '../../components/site/RouteComparison.astro';
+import SavedRoutes from '../../components/site/SavedRoutes.astro';
+import { ROUTE_EVIDENCE } from '../../data/route-evidence.js';
+import { IATA_CITIES } from '../../lib/airports.js';
+import { rangeLabel } from '../../lib/route-guide.js';
+import { HUB_TZ } from '../../lib/hubTz.js';
+import { withBrand } from '../../lib/page-seo.js';
+import { SITE_URL } from '../../lib/site.js';
+
+const title = 'Compare United flights by route';
+const description = 'Compare United departures, aircraft, delays and later nonstops. Try two connecting itineraries or see which departure times worked best on popular routes.';
+const airports = Object.entries({ ...IATA_CITIES, COS: 'Colorado Springs' }).sort(([a], [b]) => a.localeCompare(b));
+const hubs = Object.keys(HUB_TZ);
+const routes = ROUTE_EVIDENCE;
+const origins = [...new Set(routes.map(r => r.from))];
+const schema = {
+  '@context':'https://schema.org', '@type':'ItemList', name: 'United route guides',
+  itemListElement: routes.map(({from,to,slug},i)=>({
+    '@type':'ListItem',position:i+1,name:from+' to '+to,url:SITE_URL+'/routes/'+slug
+  })),
+};
+---
+<BaseLayout title={withBrand(title)} canonical="/routes" description={description} jsonLd={[schema]}>
+  <div class="mx-auto max-w-5xl px-4 pb-12 pt-6 md:pt-10">
+    <Breadcrumbs items={[{label:'Routes'}]} />
+    <h1 class="mt-4 text-balance text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
+    <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+      Which departure leaves you the most options? Check today and tomorrow against the past 28 days of United flights.
+    </p>
+    <section id="route-search" role="search" aria-label="Compare nonstop flights" class="mt-5 rounded-lg border bg-card p-4 sm:p-5">
+      <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2 sm:grid-cols-[1fr_auto_1fr_auto] sm:gap-3">
+        {['from','to'].map((name,i) => (
+          <>
+            {i === 1 && <button id="swap-airports" type="button" aria-label="Swap airports" title="Swap airports"
+              class="inline-flex size-12 items-center justify-center rounded-md border text-xl hover:bg-accent">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 7h17l-5-5M21 17H4l5 5"/>
+              </svg>
+            </button>}
+            <label class="min-w-0 text-sm font-medium">
+              {i === 0 ? 'From' : 'To'}
+              <input required name={name} list="route-airports" autocomplete="off" spellcheck="false" autocapitalize="characters"
+                aria-describedby="airport-help route-error" pattern="[a-zA-Z]{3}" title="Enter a three-letter airport code"
+                placeholder={i===0?'ORD':'LGA'} class="mt-1.5 h-12 w-full min-w-0 rounded-md border border-input bg-background px-3 font-mono text-lg uppercase tracking-wide placeholder:text-muted-foreground" />
+            </label>
+          </>
+        ))}
+        <button class="col-span-3 mt-1 min-h-12 rounded-md bg-primary-fill px-5 text-sm font-semibold text-primary-foreground hover:bg-primary-fill/90 sm:col-span-1 sm:mt-0" type="button" data-compare disabled>
+          Compare flights
+        </button>
+      </div>
+      <datalist id="route-airports">
+        {airports.map(([code,city])=><option value={code}>{city}</option>)}
+      </datalist>
+      <p id="airport-help" class="mt-3 text-xs leading-relaxed text-muted-foreground">
+        Use airport codes. One end of the nonstop must be {hubs.slice(0,-1).join(', ')} or {hubs.at(-1)}.
+      </p>
+      <p id="route-error" role="alert" class="mt-2 text-sm text-bb-warn empty:hidden"></p>
+      <a id="guide-shortcut" class="mt-2 inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4" hidden></a>
+      <SavedRoutes />
+    </section>
+    <RouteComparison />
+    <a class="mt-5 flex min-h-11 items-center justify-between gap-4 border-y py-4 text-sm hover:bg-accent" href="/routes/compare">
+      <span>
+        <span class="block font-semibold">Choosing between two layovers?</span>
+        <span class="mt-1 block text-muted-foreground">Compare time at the gate, past arrival delays and backup flights at two hubs.</span>
+      </span>
+      <span class="shrink-0 text-primary underline underline-offset-4">Compare <span aria-hidden="true">→</span></span>
+    </a>
+    <section class="mt-8" aria-labelledby="guide-list">
+      <h2 class="text-xl font-semibold tracking-tight" id="guide-list">When to fly</h2>
+      <p class="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+        Explore {routes.length} routes by departure airport. Each guide compares the share of flights leaving within 30 minutes of schedule with the number of later nonstops.
+      </p>
+      <p class="mt-2 text-xs text-muted-foreground">Observed {rangeLabel(routes[0])} · Airport local time</p>
+      <div class="mt-4 divide-y rounded-lg border">
+        {origins.map(from => (
+          <div class="grid gap-x-6 gap-y-2 px-4 py-3 md:grid-cols-[14rem_1fr] md:items-center">
+            <h3 class="text-sm font-medium"><span class="mr-2 font-mono text-base font-semibold">{from}</span>{airports.find(([iata])=>iata===from)?.[1]}</h3>
+            <div class="flex flex-wrap gap-x-2 gap-y-1">
+              {routes.filter(r=>r.from===from).map(r=> (
+                <a data-route-guide={r.from+r.to} href={'/routes/'+r.slug}
+                  class="inline-flex min-h-11 items-center gap-2 rounded-md border bg-card px-3 text-sm hover:bg-accent">
+                  <span class="sr-only">{from} to </span>
+                  <span class="font-mono font-medium text-primary">{r.to}</span>
+                  <span class="text-xs tabular-nums text-muted-foreground">{r.rate}%<span class="sr-only"> within 30 minutes</span></span>
+                </a>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  </div>
+  <script src="../../scripts/route-search.ts"></script>
+</BaseLayout>

@@ -18,6 +18,9 @@ export const connectionsLastmodPaths = [
   'src/lib/connection-risk.js',
 ];
 
+// A sample's end date describes the observations, not the publication date.
+export const routeLastmodPaths = ['src/pages/routes', 'src/data/route-evidence.js'];
+
 export const flightIndexLastmodPaths = [
   'src/pages/flight/index.astro',
   'src/scripts/flight-page.ts',

@@ -62,6 +62,8 @@ Everything below is a plain HTTPS GET. There is no API key and no authentication
 | --- | --- |
 | Live dashboard | \`https://theblueboard.co/\` |
 | United flight status and departure history | \`https://theblueboard.co/flight\` · \`https://theblueboard.co/flight/UA1234\` |
+| Compare United departures before booking | \`https://theblueboard.co/routes\` |
+| Compare two connecting itineraries | \`https://theblueboard.co/routes/compare\` |
 | Plan a layover | \`https://theblueboard.co/connections\` |
 | Check two flights on travel day | \`https://theblueboard.co${CHECK_CONNECTION_HREF}\` |
 | Locate a flight on the map | \`https://theblueboard.co/?flight=UA1234\` |
@@ -132,8 +134,27 @@ ${FLIGHT_GUIDE.map(({ question, answer }) => `## ${question}\n\n${answer}`).join
 ## More tools
 
 - Find departures by airport: https://theblueboard.co/hubs
+- Compare departures before booking: https://theblueboard.co/routes
 - Plan a layover: https://theblueboard.co/connections
 - Check two flights on travel day: https://theblueboard.co${CHECK_CONNECTION_HREF}
+
+${DISCLAIMER}
+`;
+
+// The build adds the dated airport pairs here without bundling the observations in middleware.
+const ROUTES = `# Compare United flights before booking
+
+Choose an airport pair in the direction you plan to fly. Each page shows the dates
+covered by its observations. Cite those dates when comparing past results. Check the
+return trip separately, since departure patterns can differ by direction.
+
+Live departures load with JavaScript. Past results cannot predict a specific flight.
+Confirm current schedules, fares and availability with United.
+
+- Compare routes: https://theblueboard.co/routes
+- Compare two connecting itineraries: https://theblueboard.co/routes/compare
+- Look up a flight: https://theblueboard.co/flight
+- Test a layover: https://theblueboard.co/connections
 
 ${DISCLAIMER}
 `;
@@ -193,6 +214,7 @@ ${DISCLAIMER}
 export const agentMarkdown = Object.freeze({
   '/': HOME,
   '/flight': FLIGHT,
+  '/routes': ROUTES,
   '/fleet': FLEET,
   '/hubs': HUBS,
   '/news': NEWS,
@@ -244,6 +266,7 @@ export function notFoundMarkdown(pathname) {
 ## Common shapes
 
 - A flight: https://theblueboard.co/flight/UA1234
+- Compare departures: https://theblueboard.co/routes
 - A layover: https://theblueboard.co/connections
 - A hub: https://theblueboard.co/hubs/{ord|den|iah|ewr|sfo|iad|lax|nrt|gum}
 - A fleet type: https://theblueboard.co/fleet/{slug}

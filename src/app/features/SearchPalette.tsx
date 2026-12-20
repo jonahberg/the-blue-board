@@ -32,6 +32,7 @@ import {
 import {
   FR24_LOOKUP_RE,
   classifyEmptyState,
+  comparisonQuery,
   connectionQuery,
   matchScheduleFlights,
   normalizeQuery,
@@ -75,9 +76,11 @@ export function SearchPalette() {
 
   const pair = connectionQuery(debounced);
   const hub = hubLink(qNorm, 'site');
+  const route = comparisonQuery(qNorm);
   const tools = [
     { id: 'connect', title: 'Check a connection', hint: 'Two flight numbers', terms: 'connection transfer layover connecting' },
     { id: 'plan', title: 'Plan a layover', hint: 'Try a delay', terms: 'connection transfer calculator layover minimum connecting time' },
+    { id: 'compare', title: 'Compare departures', hint: 'On-time history & backups', terms: 'compare comparedepartures routes departures reliability backups booking' },
     { id: 'find', title: 'Find a flight', hint: 'Status & gates', terms: 'status gate flight tracker flight number' },
     { id: 'weather', title: 'Weather & delays', hint: 'Radar & FAA', terms: 'weather radar ground stop faa delays disruption airports' },
     { id: 'starlink', title: 'Find Starlink', hint: 'Onboard Wi-Fi', terms: 'internet starlink wifi onboard satellite' },
@@ -132,10 +135,10 @@ export function SearchPalette() {
    * later can answer — `preload()` is itself TTL-guarded, so this cannot stampede.
    */
   useEffect(() => {
-    if (direct || hub || qNorm.length < 2) return;
+    if (direct || hub || route?.href || qNorm.length < 2) return;
     if (matches.length || scheduleMatches.length) return;
     preload();
-  }, [qNorm, direct, hub?.code, matches.length, scheduleMatches.length, preload]);
+  }, [qNorm, direct, hub?.code, route?.href, matches.length, scheduleMatches.length, preload]);
 
   /**
    * A bare number means a UA flight number — "1234" and "UA1234" are the same query.
@@ -158,6 +161,7 @@ export function SearchPalette() {
   // The row Enter acts on: always the first result of the CURRENT result set (F7).
   const firstValue =
     (pair ? 'pair' : tools[0]?.id) ??
+    (route ? 'route' : null) ??
     matches[0]?.fr24id ??
     scheduleMatches[0]?.key ??
     (hub ? 'hub-board' : null) ??
@@ -242,6 +246,7 @@ export function SearchPalette() {
                 <CommandItem key={id} value={id} className="min-h-11 [&>svg:last-child]:hidden" onSelect={() => {
                   setSearchOpen(false);
                   if (id === 'connect') setTab('myflight', { scrollTo: 'myflight-check' });
+                  if (id === 'compare') window.location.assign('/routes');
                   if (id === 'plan') window.location.assign('/connections');
                   if (id === 'find') window.location.assign('/flight');
                   if (id === 'weather' || id === 'starlink') setTab(id);
@@ -265,11 +270,22 @@ export function SearchPalette() {
                 setTab('weather', { scrollTo: `hub-card-${hub.code}` });
                 setSearchOpen(false);
               }}>{hub.code} weather and FAA delays</CommandItem>
+              <CommandItem value="hub-compare" className="min-h-11" onSelect={() => window.location.assign(`/routes?from=${hub.code}`)}>
+                Compare departures from {hub.code}
+              </CommandItem>
               <CommandItem value="hub-plan" className="min-h-11" onSelect={() => window.location.assign(`/connections?hub=${hub.code}`)}>
                 Plan a layover at {hub.code}
               </CommandItem>
               <CommandItem value="hub-guide" className="min-h-11" onSelect={() => window.location.assign(hub.href)}>
                 {hub.code} airport guide
+              </CommandItem>
+            </CommandGroup>
+          ) : null}
+
+          {route ? (
+            <CommandGroup heading="Plan this route">
+              <CommandItem value="route" className="min-h-11" onSelect={() => window.location.assign(route.href)}>
+                Compare departures <span className="font-mono">{route.from} → {route.to}</span>
               </CommandItem>
             </CommandGroup>
           ) : null}
@@ -328,7 +344,7 @@ export function SearchPalette() {
             </CommandGroup>
           ) : null}
 
-          {!direct && !hub && qNorm.length >= 2 && matches.length === 0 && scheduleMatches.length === 0 ? (
+          {!direct && !hub && !route && qNorm.length >= 2 && matches.length === 0 && scheduleMatches.length === 0 ? (
             <>
               {/* role=presentation for the same reason cmdk gives its own CommandEmpty one:
                   this sits inside the list's role="listbox" and is not an option. */}

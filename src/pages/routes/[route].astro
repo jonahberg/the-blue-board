@@ -1,0 +1,111 @@
+---
+import BaseLayout from '../../components/site/BaseLayout.astro';
+import Breadcrumbs from '../../components/site/Breadcrumbs.astro';
+import RouteComparison from '../../components/site/RouteComparison.astro';
+import SavedRoutes from '../../components/site/SavedRoutes.astro';
+import { ROUTE_EVIDENCE } from '../../data/route-evidence.js';
+import { GUIDE_MIN_TIMED, guideSummary, rangeLabel } from '../../lib/route-guide.js';
+import { cityFor } from '../../lib/airports.js';
+import { HUB_TZ } from '../../lib/hubTz.js';
+import { SITE_URL } from '../../lib/site.js';
+import { withBrand } from '../../lib/page-seo.js';
+
+export function getStaticPaths() {
+  return ROUTE_EVIDENCE.map(guide => ({params:{route:guide.slug}, props:{guide}}));
+}
+interface Props { guide: typeof ROUTE_EVIDENCE[number] }
+const {guide} = Astro.props;
+const {from,to,slug,windows} = guide;
+const name = (iata: string) => cityFor(iata) || (iata==='COS' ? 'Colorado Springs' : iata);
+const label = from + ' to ' + to;
+const reverse = '/routes/' + (to+'-'+from).toLowerCase();
+const title = 'United ' + label + ' flights by time of day';
+const description = 'Compare United flights from ' + label + ' by delays, aircraft and later nonstops. See 28 days of departure records and check today’s options.';
+const statement = guideSummary(guide);
+const schema = {
+  '@context':'https://schema.org','@type':'WebPage',name:title,description,
+  url:SITE_URL+'/routes/'+slug, mainEntity:{
+    '@type':'Dataset', name:'United '+label+' departure comparison',
+    description:statement, temporalCoverage:guide.start+'/'+guide.end,
+    variableMeasured:['Scheduled departures','Departures within 30 minutes of schedule','Median later nonstops'],
+    creator:{'@type':'Organization',name:'The Blue Board',url:SITE_URL}
+  }
+};
+const destinations = ROUTE_EVIDENCE.filter(r=>r.from===from && r.to!==to);
+---
+<BaseLayout title={withBrand(title)} description={description} canonical={'/routes/'+slug} jsonLd={[schema]}>
+  <div class="mx-auto max-w-4xl px-4 pb-12 pt-6 md:pt-10">
+    <Breadcrumbs items={[{label:'Routes',href:'/routes'},{label}]} />
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+      <h1 class="text-balance text-2xl font-bold tracking-tight sm:text-3xl">United flights from {from} to {to}</h1>
+      <a class="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4" href={reverse}>Reverse route <span class="ml-1" aria-hidden="true">⇄</span></a>
+    </div>
+    <p class="text-sm text-muted-foreground">{name(from)} to {name(to)} · Nonstop</p>
+    <div class="mt-3 flex flex-wrap items-center gap-x-5">
+      <a class="inline-flex min-h-11 items-center rounded-md bg-primary-fill px-4 text-sm font-medium text-primary-foreground hover:bg-primary-fill/90" href="#departure-comparison">Compare upcoming flights</a>
+      <SavedRoutes from={from} to={to} />
+    </div>
+    <section class="mt-5 rounded-lg border bg-card p-4 sm:p-6" aria-labelledby="evidence">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 id="evidence" class="text-lg font-semibold tracking-tight">When to leave {from}</h2>
+        <p class="text-xs text-muted-foreground">{rangeLabel(guide)}</p>
+      </div>
+      <p class="mt-2 max-w-2xl text-pretty text-sm leading-relaxed">{statement}</p>
+      <table class="mt-5 w-full table-fixed border-collapse text-left text-sm tabular-nums">
+        <caption class="sr-only">United {label} by scheduled departure time at {from}. Within 30 minutes as a share of timed flights and median same-day backup count.</caption>
+        <thead class="text-xs text-muted-foreground">
+          <tr class="border-b">
+            <th scope="col" class="w-[32%] pb-2 font-medium sm:w-1/4">{from} local</th>
+            <th scope="col" class="pb-2 font-medium">Within 30 min</th>
+            <th scope="col" class="w-[25%] pb-2 text-right font-medium sm:w-1/5">Later flights</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y">
+          {windows.map(w=>(
+            <tr>
+              <th scope="row" class="py-3 pr-2 text-xs font-medium sm:text-sm">{w.label}</th>
+              <td class="py-3">
+                <div class="flex flex-wrap items-baseline gap-x-2">
+                  <span class="font-mono font-semibold">{w.rate !== null ? w.rate+'%' : 'Small sample'}</span>
+                  <span class="text-xs text-muted-foreground">{w.prompt} of {w.timed}</span>
+                </div>
+                {w.rate !== null && <div class="mt-1.5 h-1.5 overflow-hidden rounded-sm bg-muted" aria-hidden="true">
+                  <div class="h-full rounded-sm bg-primary" style={{width:w.rate+'%'}}></div>
+                </div>}
+              </td>
+              <td class="py-3 text-right font-mono font-semibold">{w.later}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="mt-3 text-xs leading-relaxed text-muted-foreground">
+        Later flights are the median number of nonstops scheduled at least 90 minutes later on the same day.
+        United must confirm seats and ticket changes.
+      </p>
+      <details class="mt-2 border-t text-xs leading-relaxed text-muted-foreground">
+        <summary class="flex min-h-11 cursor-pointer items-center font-medium text-primary underline underline-offset-4">How these flights were counted</summary>
+        <p>The Blue Board recorded {guide.total} scheduled flights, including {guide.canceled} confirmed cancellations and {guide.diverted} diversions.
+          {guide.prompt} of {guide.timed} timed departures left no more than 30 minutes late ({guide.rate}%).
+          Counts include recorded gate, actual and runway times. We exclude estimates, missing times, cancellations and diversions from that percentage.</p>
+        <p class="mt-2">We group departures by scheduled time in {name(from)}. A percentage requires {GUIDE_MIN_TIMED} timed flights.
+          We highlight the highest rounded percentage, breaking ties by the number of later flights and then sample size.
+          Backup counts exclude reported cancellations and diversions. Missing records can lower those counts.</p>
+        <p class="mt-2">This is a fixed 28-day snapshot of the flight archive. The comparison below uses a rolling window and may differ as schedules change.</p>
+      </details>
+    </section>
+    <RouteComparison from={from} to={to} />
+    <nav class="mt-6 flex flex-wrap gap-x-5 gap-y-1 border-t pt-2 text-sm" aria-label="Plan the rest of the trip">
+      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes">All routes</a>
+      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes/compare">Compare two layovers</a>
+      {[from,to].filter(c=>Object.hasOwn(HUB_TZ,c)).map(c=>(
+        <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href={'/hubs/'+c.toLowerCase()}>{c} airport guide</a>
+      ))}
+    </nav>
+    {destinations.length > 0 && <div class="mt-2 text-sm">
+      <h2 class="font-semibold">More flights from {name(from)}</h2>
+      <div class="flex flex-wrap gap-x-5">
+        {destinations.map(r=><a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href={'/routes/'+r.slug}>{r.from} to {r.to}</a>)}
+      </div>
+    </div>}
+  </div>
+</BaseLayout>

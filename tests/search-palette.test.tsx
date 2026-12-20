@@ -110,6 +110,7 @@ describe('SearchPalette', () => {
   it('offers useful destinations on open, then hands off a pasted pair without warming boards', async () => {
     render(<SearchPalette />);
     expect(screen.getByText('Plan a layover')).toBeTruthy();
+    expect(screen.getByText('Compare departures')).toBeTruthy();
     await type('UA 708 / UA43');
     expect(screen.getAllByRole('option')).toHaveLength(1);
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
@@ -118,9 +119,21 @@ describe('SearchPalette', () => {
     expect(ctl.preload).not.toHaveBeenCalled();
   });
 
+  it('offers a typed route without warming boards or hiding reverse-direction live flights', async () => {
+    ctl.flights = [flight(12, { origin: 'ORD', dest: 'LGA' })];
+    render(<SearchPalette />);
+    await type('lga to ord');
+    expect(screen.getByRole('option', { name: /Compare departures LGA → ORD/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('UA12')).toBeTruthy();
+    await type('ord den');
+    expect(screen.getByRole('option', { name: /Compare departures ORD → DEN/ }).getAttribute('aria-selected')).toBe('true');
+    expect(ctl.preload).not.toHaveBeenCalled();
+  });
+
   it('gives an exact hub a local airport menu even when no flights are in the air', async () => {
     render(<SearchPalette />);
     await type('EWR');
+    expect(screen.getByText('Compare departures from EWR')).toBeTruthy();
     fireEvent.click(screen.getByText('EWR weather and FAA delays'));
     expect(ctl.setTab).toHaveBeenCalledWith('weather', { scrollTo: 'hub-card-EWR' });
     expect(ctl.preload).not.toHaveBeenCalled();
