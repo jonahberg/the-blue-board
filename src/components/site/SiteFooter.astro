@@ -13,7 +13,7 @@
  */
 import { normalizePathname } from '../../lib/site-routes.js';
 import { supportUrl } from '../../lib/support-link.js';
-import { DONATE_LABEL } from '../../lib/cover-a-day.js';
+import { DONATE_LABEL } from '../../lib/donations.js';
 
 // Astro's file build supplies /flight.html while the dev server uses /flight.
 const currentPath = normalizePathname(Astro.url.pathname).replace(/\.html$/, '');

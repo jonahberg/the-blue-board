@@ -1,7 +1,7 @@
 /**
  * One simple ask everywhere (Dec 12 2026): one sentence and one button, the same in every placement
  * and every state. This is the one test that pins the words themselves; every other test imports
- * them from src/lib/cover-a-day.js, so changing a word is one line there and one here.
+ * them from src/lib/donations.js, so changing a word is one line there and one here.
  *
  *   - the sentence, everywhere an ask speaks: ASK_LINE;
  *   - a button that goes to the fixed $17 link says "Donate $17", in every state; one that goes to
@@ -24,26 +24,23 @@ import { join, resolve } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
-import * as words from '../src/lib/cover-a-day.js';
+import * as words from '../src/lib/donations.js';
 import { SUPPORTERS } from '../src/data/supporters.js';
 import { SUPPORT_AMOUNTS, supportAmountUrl, supportUrl } from '../src/lib/support-link.js';
 import { personalCountLine } from '../src/lib/usage-count.js';
 
 const {
   ASK_LINE,
-  DAILY_COST_USD,
-  DONATE_DAY_LABEL,
+  SUGGESTED_DONATION_USD,
+  SUGGESTED_DONATION_LABEL,
   DONATE_LABEL,
   OTHER_AMOUNT_LABEL,
-  UNCONFIGURED_STATUS,
   aboutLadder,
-  coverButtonLabel,
+  donationLabel,
   flightPageSupportCopy,
-  parseSupportStatus,
   supportCardCopy,
   supportLadder,
   supportSheetCopy,
-  supportStatusFromRows,
   supportStripCopy,
 } = words;
 
@@ -52,7 +49,7 @@ const {
 describe('the words', () => {
   it('are one constant each', () => {
     expect(words.ASK_LINE).toBe('No ads, no paywall, just me. Please donate.');
-    expect(words.DONATE_DAY_LABEL).toBe('Donate $17');
+    expect(words.SUGGESTED_DONATION_LABEL).toBe('Donate $17');
     expect(words.DONATE_LABEL).toBe('Donate');
     expect(words.SUPPORT_SHEET_TITLE).toBe('Donate');
     expect(words.OTHER_AMOUNT_LABEL).toBe('Other amount');
@@ -60,18 +57,18 @@ describe('the words', () => {
     expect(SUPPORT_AMOUNTS.map(words.amountLabel)).toEqual(['$5', '$10', '$17', '$100']);
   });
 
-  it('build the day button\'s price from the daily cost, and keep the lines the brief keeps around the sentence', () => {
-    expect(DONATE_DAY_LABEL).toBe(`${DONATE_LABEL} $${DAILY_COST_USD}`);
+  it('build the donation button\'s price from the suggested amount, and keep the lines the brief keeps around the sentence', () => {
+    expect(SUGGESTED_DONATION_LABEL).toBe(`${DONATE_LABEL} $${SUGGESTED_DONATION_USD}`);
     expect(ASK_LINE).toHaveLength(43);
     expect(words.LANDED_TOAST_LINE).toBe(`Glad you landed ✈️ ${ASK_LINE}`);
-    expect(words.ABOUT_INTRO_LINE).toBe(`${ASK_LINE} It costs about $500 a month to run, about $17 a day.`);
+    expect(words.ABOUT_INTRO_LINE).toBe(`${ASK_LINE} It costs about $500 a month to run.`);
     // /about keeps what the money pays for: the sentence, then the full cost sentence, as /thanks
     // says it (a fact about costs, the same in every state; not a second ask).
     expect(words.ABOUT_PAGE_LINE).toBe(
-      `${ASK_LINE} It costs about $500 a month to run, about $17 a day: the live flight and schedule data, the servers, and the AI delay explanations.`,
+      `${ASK_LINE} Live flight data, schedules, servers and AI delay explanations cost about $500 a month.`,
     );
     expect(words.THANKS_COST_LINE).toBe(
-      "You just helped keep The Blue Board free, with no ads. It costs about $500 a month to run, about $17 a day: the live flight and schedule data, the servers, and the AI delay explanations. I'm one person, and this is how it gets paid for.",
+      "Thanks for keeping The Blue Board free and ad-free. Live flight data, schedules, servers and AI delay explanations cost about $500 a month. Your donation helps me pay those bills.",
     );
   });
 });
@@ -81,29 +78,19 @@ describe('the words', () => {
 /** Every exported string, by what it is. An export in neither list fails the test below. */
 const ASK_CONSTANTS = [
   'ASK_LINE',
-  'DONATE_DAY_LABEL',
+  'SUGGESTED_DONATION_LABEL',
   'DONATE_LABEL',
   'SUPPORT_SHEET_TITLE',
   'DONATE_MONTHLY_LABEL',
   'OTHER_AMOUNT_LABEL',
-  'SUPPORT_SHEET_ABOUT_LABEL',
   'ABOUT_INTRO_LINE',
   'ABOUT_PAGE_LINE',
   'LANDED_TOAST_LINE',
 ];
 const RECORD_CONSTANTS = [
-  'COVER_RULE_LINE',
-  'CENTRAL_TIME_LINE',
-  'TODAY_OPEN_LINE',
-  'NAME_LINE',
   'WALL_CAPTION_LINE',
   'THANKS_COST_LINE',
-  'THANKS_COUNT_LINE',
-  'THANKS_WHERE_LINE',
 ];
-/** Not words a visitor reads. */
-const OTHER_CONSTANTS = ['COVER_TIME_ZONE', 'COUNTED_CURRENCY'];
-
 const MONTHS = 'January|February|March|April|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec';
 /** What no ask may say. ("May" is left out: it is also an ordinary word.) */
 const NOT_IN_AN_ASK = new RegExp(
@@ -114,21 +101,7 @@ const NOT_IN_AN_ASK = new RegExp(
 const WE = /\b(?:we|we're|we've|our|ours|us)\b/i;
 const NAMES = ['Dana R.', ...SUPPORTERS];
 /** The labels a payment button or link may carry. */
-const BUTTONS = new Set([DONATE_DAY_LABEL, DONATE_LABEL, OTHER_AMOUNT_LABEL, words.DONATE_MONTHLY_LABEL, ...SUPPORT_AMOUNTS.map(words.amountLabel)]);
-
-let id = 1;
-const NOW = Date.parse('2026-11-10T18:00:00Z');
-const at = (day) => `2026-11-${String(day).padStart(2, '0')}T15:00:00Z`;
-const pay = (dollars, paidAt) => ({ id: id++, amount_cents: dollars * 100, currency: 'usd', paid_at: paidAt, refunded: false, amount_refunded_cents: 0, display_name: 'Dana R.', hidden: false });
-const status = (rows) => parseSupportStatus(supportStatusFromRows(rows, NOW), NOW);
-const STATES = {
-  unknown: UNCONFIGURED_STATUS,
-  'today open': status([]),
-  'covered, tomorrow open': status([pay(17, at(10))]),
-  'covered, a later day open': status([pay(17 * 5, at(10))]),
-  'nothing open within a year': status([pay(17 * 400, at(10))]),
-  'month full': status([pay(17 * 30, at(1))]),
-};
+const BUTTONS = new Set([SUGGESTED_DONATION_LABEL, DONATE_LABEL, OTHER_AMOUNT_LABEL, words.DONATE_MONTHLY_LABEL, ...SUPPORT_AMOUNTS.map(words.amountLabel)]);
 
 /** [where, value, kind]: every ask string the library makes, in every state. */
 function askStrings() {
@@ -137,19 +110,16 @@ function askStrings() {
   out.push(['card.heading', card.heading, 'line'], ['card.intro', card.intro, 'line'], ['card.button', card.button, 'button']);
   for (const step of supportLadder('fleet-end', { other: 'fleet-end' }).amounts) out.push([`ladder ${step.amount}`, step.text, 'button']);
   for (const step of aboutLadder().amounts) out.push([`about ladder ${step.amount}`, step.text, 'button']);
-  out.push(['coverButtonLabel', coverButtonLabel(), 'button']);
+  out.push(['donationLabel', donationLabel(), 'button']);
   const flight = flightPageSupportCopy();
   out.push(['flight.text', flight.text, 'line'], ['flight.link', flight.link, 'button']);
   const strip = supportStripCopy();
   out.push(['strip.text', strip.text, 'line'], ['strip.button', strip.button, 'button']);
-  for (const [state, s] of Object.entries(STATES)) {
-    for (const placement of ['mobile-header', 'mobile-more', 'desktop-header']) {
-      const sheet = supportSheetCopy(s, placement);
-      out.push([`sheet.core(${state})`, sheet.core, 'line']);
-      if (sheet.about) out.push([`sheet.about(${state})`, sheet.about, 'line']);
-      for (const step of sheet.ladder.amounts) out.push([`sheet ${step.amount}(${state})`, step.text, 'button']);
-      out.push([`sheet other(${state})`, sheet.ladder.other.text, 'button']);
-    }
+  for (const placement of ['mobile-header', 'mobile-more', 'desktop-header']) {
+    const sheet = supportSheetCopy(placement);
+    out.push([`sheet.core(${placement})`, sheet.core, 'line']);
+    for (const step of sheet.ladder.amounts) out.push([`sheet ${step.amount}(${placement})`, step.text, 'button']);
+    out.push([`sheet other(${placement})`, sheet.ladder.other.text, 'button']);
   }
   return out;
 }
@@ -157,7 +127,7 @@ function askStrings() {
 describe('the strings the library makes', () => {
   it('sorts every exported string into the ask, the record or neither', () => {
     const exported = Object.entries(words).filter(([, v]) => typeof v === 'string').map(([k]) => k).sort();
-    expect(exported).toEqual([...ASK_CONSTANTS, ...RECORD_CONSTANTS, ...OTHER_CONSTANTS].sort());
+    expect(exported).toEqual([...ASK_CONSTANTS, ...RECORD_CONSTANTS].sort());
   });
 
   it('say none of what an ask may not say, in any state', () => {
@@ -174,7 +144,7 @@ describe('the strings the library makes', () => {
     }
     expect(supportStripCopy().text).toBe(ASK_LINE);
     expect(flightPageSupportCopy().text).toBe(ASK_LINE);
-    for (const s of Object.values(STATES)) expect(supportSheetCopy(s, 'mobile-header').core).toBe(ASK_LINE);
+    expect(supportSheetCopy('mobile-header').core).toBe(ASK_LINE);
     expect(supportCardCopy({ checkedAgainst: 'Checked.' }).intro).toBe(`Checked. ${ASK_LINE}`);
     expect(supportCardCopy({}).intro).toBe(ASK_LINE);
   });
@@ -185,11 +155,6 @@ describe('the strings the library makes', () => {
     expect(supportStripCopy({ flightsThisMonth: 0 }).lead).toBeNull();
   });
 
-  it('keep the record in its own words: it says which days are covered and by whom', () => {
-    for (const name of RECORD_CONSTANTS) expect(words[name], name).toMatch(/\S/);
-    expect(words.monthLine(STATES['month full'])).toBe('Every day in November is covered. Thank you.');
-    expect(words.todayLine(STATES['covered, tomorrow open'])).toBe('Today is covered by Dana R.');
-  });
 });
 
 describe('the README', () => {
@@ -259,7 +224,7 @@ describe('the source around every element that carries data-support', () => {
     for (const file of [
       'src/app/features/SupportStrip.tsx',
       'src/app/features/BmacToast.tsx',
-      'src/app/features/CoverADay.tsx',
+      'src/app/features/AboutSupport.tsx',
       'src/app/features/SupportAmounts.tsx',
       'src/app/features/DisclaimerDialog.tsx',
       'src/app/features/LegalPopover.tsx',
@@ -396,8 +361,8 @@ describe.skipIf(!hasDist)('the built pages', () => {
 
   it('the flight page ships the whole line: the sentence and "Donate $17" on the fixed $17 link', () => {
     const line = page('flight.html').querySelector('[data-fp-support]');
-    expect(squash(line.textContent)).toBe(`${ASK_LINE} ${DONATE_DAY_LABEL}`);
-    expect(line.querySelector('a').getAttribute('href')).toBe(supportAmountUrl(DAILY_COST_USD, 'flight-page'));
+    expect(squash(line.textContent)).toBe(`${ASK_LINE} ${SUGGESTED_DONATION_LABEL}`);
+    expect(line.querySelector('a').getAttribute('href')).toBe(supportAmountUrl(SUGGESTED_DONATION_USD, 'flight-page'));
   });
 
   it('/about: the sentence, then what the site costs and what that pays for; the footer\'s "Donate" serves the page', () => {
@@ -406,11 +371,11 @@ describe.skipIf(!hasDist)('the built pages', () => {
     expect(squash(heading.nextElementSibling.textContent)).toBe(words.ABOUT_PAGE_LINE);
   });
 
-  it('/thanks is the record: it speaks as Jonah, in days', () => {
+  it('/thanks explains the costs without promising daily credit', () => {
     const doc = page('thanks.html');
     const body = [...doc.querySelectorAll('main p')].map((p) => squash(p.textContent));
     expect(body).toContain(words.THANKS_COST_LINE);
-    expect(body).toContain(`${words.THANKS_COUNT_LINE} ${words.THANKS_WHERE_LINE}`);
+    expect(body.join(' ')).not.toMatch(/day|calendar|display name/i);
     expect(body[body.length - 1]).toBe('— Jonah');
     expect(squash(doc.querySelector('main').textContent)).not.toMatch(WE);
     expect(squash(doc.querySelector('h1').textContent)).toBe('Thank you.');

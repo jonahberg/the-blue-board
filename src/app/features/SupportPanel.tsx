@@ -3,12 +3,8 @@
  * control opens, from `md`, anchored under it. The control is the `PopoverTrigger` in
  * `shell/Header.tsx`; this is the content, placed inside the same `Popover`.
  *
- * Until now that control was a link straight to the any-amount Stripe page (`desktop-header`).
- * From Nov 22 to Dec 2 2026 it took about 8 tracked clicks and no payment, while on a phone the
- * same slot opens the amounts first (`features/SupportSheet.tsx`), and that sheet took a payment on
- * Nov 30. So the desktop gets the same amounts (`features/SupportAmounts.tsx`, labelled
- * `desktop-header-<amount>` and `desktop-header-other`), as a surface that suits a wide screen: a
- * Popover, aligned to the control's end, about 22rem wide and never wider than the window.
+ * It shares the phone sheet’s amounts, labelled `desktop-header-<amount>` or
+ * `desktop-header-other`, in a popover aligned to the end of the control.
  *
  * It opens only on the visitor's own click (`openSupportSheet('desktop-header', control)`, one
  * `support_open` per open). The control again, Escape or a click outside closes it. On open the
@@ -16,8 +12,7 @@
  * back to the control when it would otherwise be lost (Escape, the control, a click on nothing
  * focusable), and stays where the visitor put it when a click outside landed on something that
  * takes focus (the map, the search field): `src/lib/focus-return.js`, the rule every sheet uses.
- * The control's tooltip does not open for that handed-back focus (`QUIET_FOCUS_ATTR`): at the
- * icon-only widths it popped up "Help cover a day" after a click elsewhere on the page.
+ * The tooltip stays closed during this focus handoff (`QUIET_FOCUS_ATTR`).
  *
  * It is not modal. While it is open the email strip does not arrive (its pause rule waits while any
  * `role="dialog"` is on the page, this panel included) and the support strip waits

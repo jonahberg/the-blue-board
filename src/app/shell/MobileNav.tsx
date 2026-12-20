@@ -7,7 +7,7 @@
  * lighting up two buttons at once and none for Fleet or Starlink.
  *
  * Below the tabs the sheet carries About and a Support row (v1.11.3; since Nov 22 2026 the row
- * opens the "Cover a day" sheet, `features/SupportSheet.tsx`, instead of a link). The ⓘ menu
+ * opens the "Donate" sheet, `features/SupportSheet.tsx`, instead of a link). The ⓘ menu
  * that holds them on desktop sits in the attribution strip, hidden below `md:`, so on a phone the
  * About dialog — the independence statement, the "not for operational or safety-critical
  * decisions" line and the Supporters Wall — and every donate link were unreachable. Both rows
@@ -33,7 +33,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { DONATE_LABEL } from '@/lib/cover-a-day.js';
+import { DONATE_LABEL } from '@/lib/donations.js';
 import { HOME_HUB_OPTIONS } from '@/lib/home-hub-options.js';
 import { cn } from '@/lib/utils';
 import { usePrefs } from '../state/prefs';
@@ -188,7 +188,7 @@ export function MobileNav({
               </button>
             </li>
             <li>
-              {/* Since Nov 22 2026 it opens the "Cover a day" sheet (features/SupportSheet.tsx),
+              {/* Since Nov 22 2026 it opens the "Donate" sheet (features/SupportSheet.tsx),
                   amounts first; focus comes back to More when it closes. */}
               <button
                 type="button"

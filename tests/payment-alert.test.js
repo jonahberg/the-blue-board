@@ -29,7 +29,7 @@ import {
   stripePaymentUrl,
   subjectPlacement,
 } from '../src/lib/payment-alert.js';
-import { supportLadder, supportSheetCopy } from '../src/lib/cover-a-day.js';
+import { supportLadder, supportSheetCopy } from '../src/lib/donations.js';
 import {
   ALERT_FROM,
   ALERT_SEND_BUDGET_MS,
@@ -133,7 +133,7 @@ describe('where the click came from', () => {
     ];
     // The labels the ladders actually build, so a new surface without a phrase fails here.
     for (const placement of ['mobile-header', 'mobile-more']) {
-      const copy = supportSheetCopy(null, placement, { links: { 5: 'https://buy.stripe.com/t5', 17: 'https://buy.stripe.com/t17' } });
+      const copy = supportSheetCopy(placement, { links: { 5: 'https://buy.stripe.com/t5', 17: 'https://buy.stripe.com/t17' } });
       live.push(...copy.ladder.amounts.map((step) => step.placement), copy.ladder.other.placement);
     }
     for (const placement of ['fleet-end', 'hub-end', 'about']) {

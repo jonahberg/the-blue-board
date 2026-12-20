@@ -10,12 +10,6 @@
  * The cooldown (`bmacEligible`) and the three-second delay live in `state/ui.tsx` behind
  * `showBmacToast()`, so `state/schedule.tsx` can call it with just an ident.
  *
- * It says what every ask says (src/lib/cover-a-day.js, Dec 12 2026): "Glad you landed ✈️", then the
- * one sentence, and "Donate $17" to the fixed $17 link. Neither depends on the support status. While
- * the toast is up it starts the shared status read (`useStartSupportStatus`), as it always has, so
- * About opened next, once that read has answered, has its calendar in its first frame; it never
- * receives the answer.
- *
  * Positioned bottom-LEFT. The legacy toast sat at `bottom:16px; right:16px`, directly on
  * top of Leaflet's zoom-out button — the same corner that swallowed the About popover and
  * that `tests/leaflet-required-styles.test.js` now guards.
@@ -24,18 +18,15 @@
 import { X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { LANDED_TOAST_LINE, coverButtonHref, coverButtonLabel } from '@/lib/cover-a-day.js';
+import { LANDED_TOAST_LINE, donationHref, donationLabel } from '@/lib/donations.js';
 import { useQuietVisit } from '../state/deep-use';
 import { STORAGE_KEYS, writeString } from '../state/storage';
-import { useStartSupportStatus } from '../state/support-status';
 import { useUi } from '../state/ui';
 
 export default function BmacToast() {
   const { tab, bmacToast, dismissBmacToast } = useUi();
   const quiet = useQuietVisit(tab);
-  const visible = !quiet && !!bmacToast;
-  useStartSupportStatus(visible);
-  if (!visible) return null;
+  if (quiet || !bmacToast) return null;
 
   const dismiss = () => {
     writeString(STORAGE_KEYS.bmacDismissed, String(Date.now()));
@@ -65,7 +56,7 @@ export default function BmacToast() {
       </Button>
       <p className="text-xs leading-relaxed">{LANDED_TOAST_LINE}</p>
       <a
-        href={coverButtonHref('landed-toast')}
+        href={donationHref('landed-toast')}
         target="_blank"
         rel="noopener noreferrer"
         data-support="landed-toast"
@@ -73,7 +64,7 @@ export default function BmacToast() {
         onAuxClick={middleClicked}
         className="mt-2.5 inline-flex min-h-11 items-center rounded-md bg-primary-fill px-4 text-xs font-semibold text-primary-foreground pointer-fine:md:min-h-9"
       >
-        {coverButtonLabel()}
+        {donationLabel()}
       </a>
     </div>
   );

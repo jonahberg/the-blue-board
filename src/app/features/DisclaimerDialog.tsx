@@ -16,15 +16,6 @@
  * Coffee, where the existing members are, until there is a Stripe monthly link. They are people who paid for this to exist; dropping or
  * misspelling one in a rewrite is not a cosmetic bug.
  *
- * Since Nov 2026 the support section is "cover a day" (`CoverADay.tsx`): this month's calendar
- * of covered days and the truth about today (the record), and the ask every placement makes,
- * "Donate $17" (Dec 12 2026). Once
- * `STRIPE_MONTHLY_URL` is set it offers "Donate every month" and the Buy Me a Coffee
- * membership link here steps aside.
- *
- * The wall is a static list from before Stripe, so its caption says so and promises no place on
- * it: "These readers backed The Blue Board before days were counted." Its link says "Donate", as
- * every link to the any-amount page does (src/lib/cover-a-day.js WALL_CAPTION_LINE, DONATE_LABEL).
  */
 
 import { Button } from '@/components/ui/button';
@@ -35,10 +26,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { SUPPORTERS } from '@/data/supporters.js';
-import { DONATE_LABEL, WALL_CAPTION_LINE } from '@/lib/cover-a-day.js';
+import { DONATE_LABEL, WALL_CAPTION_LINE } from '@/lib/donations.js';
 import { hasMonthlySupport, supportUrl } from '@/lib/support-link.js';
 import { useUi } from '../state/ui';
-import { CoverADay } from './CoverADay';
+import { AboutSupport } from './AboutSupport';
 
 
 const SOURCES: { href: string; label: string; rest: React.ReactNode }[] = [
@@ -158,10 +149,9 @@ export default function DisclaimerDialog() {
             <Ext href="https://github.com/jonahberg/the-blue-board/issues">Suggest a feature →</Ext>
           </p>
 
-          <CoverADay active={disclaimerOpen} />
+          <AboutSupport />
 
           <div className="rounded-md border border-primary/15 bg-primary/5 p-3.5">
-            {/* The same quiet label as "Cover a day" above it: amber is status only (DESIGN.md). */}
             <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
               Supporters
             </p>

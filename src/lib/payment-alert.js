@@ -77,7 +77,7 @@ export function formatPacificTime(instant) {
 
 /**
  * The placement labels the site puts on its donate links (`data-support`, src/lib/support-link.js
- * and src/lib/cover-a-day.js), as a phrase. A rule matches the label itself or the label followed
+ * and src/lib/donations.js), as a phrase. A rule matches the label itself or the label followed
  * by `-…` (an amount or `-other`), first match wins, so the longer prefix comes first.
  */
 const PLACEMENT_PHRASES = [

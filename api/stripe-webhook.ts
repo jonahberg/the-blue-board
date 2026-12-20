@@ -1,4 +1,4 @@
-// Stripe → supporter_payments, for "cover a day" (src/lib/cover-a-day.js, sql/023).
+// Stripe → supporter_payments, donation records (sql/023).
 // POST /api/stripe-webhook   (called by Stripe only; every request must carry a valid signature)
 //
 // EVENTS

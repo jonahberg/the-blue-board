@@ -13,7 +13,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it } from 'vitest';
 
 import DisclaimerDialog from '../src/app/features/DisclaimerDialog';
-import { DONATE_LABEL } from '../src/lib/cover-a-day.js';
+import { DONATE_LABEL } from '../src/lib/donations.js';
 import { MobileNav } from '../src/app/shell/MobileNav';
 import { PrefsProvider } from '../src/app/state/prefs';
 import { UiProvider } from '../src/app/state/ui';
@@ -44,7 +44,7 @@ describe('MobileNav More sheet', () => {
     expect(within(sheet).getByRole('button', { name: 'Sources' })).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: 'About' })).toBeTruthy();
 
-    // Since Nov 22 2026 the row opens the "Cover a day" sheet (amounts first) instead of linking
+    // Since Nov 22 2026 the row opens the "Donate" sheet (amounts first) instead of linking
     // to Stripe; tests/support-sheet.test.tsx follows it into the sheet.
     expect(within(sheet).queryByRole('link', { name: DONATE_LABEL })).toBeNull();
     const support = within(sheet).getByRole('button', { name: DONATE_LABEL });

@@ -1,6 +1,6 @@
 // ═══ THE SUPPORT STRIP'S EARLY MOMENTS (Nov 22 2026) ═══
 // The deep-use trigger (`state/deep-use.ts`: T1, five minutes of use; T2, 20/30 engagement
-// clicks) latches ONE ask per page load: the "cover a day" support strip or the
+// clicks) latches ONE ask per page load: the donation strip or the
 // email strip (`chooseDeepUseAsk`, src/lib/deep-use-ask.js). From Nov 12 to Nov 22 2026 about
 // 4,100 visitors came; the strip was shown to 374 of them (9%), tapped 4 times, and 2 paid, both
 // $17, both during a network meltdown, when the site was most useful: the five-minute and click

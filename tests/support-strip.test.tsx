@@ -1,21 +1,5 @@
 // @vitest-environment jsdom
-/**
- * The deep-use support ask, a STRIP in the engagement slot, with the real store, trigger, latch,
- * email strip and UI provider, and a stubbed /api/support-status:
- *   1. the deep-use moment and latch, the `bb_donate_prompt` quiet periods (the email strip counts
- *      as asked once it has arrived; the money strip does not: nothing is stored when it appears,
- *      30 days after a dismiss, 90 after a tap), the `donate_prompt` events (`shown` when it
- *      appears, a flight panel open or not) and the `deep-use-prompt` label; a quiet outline button;
- *   2. its words are the one ask, the same in every state, and it is never held back because days
- *      are covered; it starts the shared support-status read when it asks, and never uses the
- *      answer (Dec 12 2026);
- *   3. the personal count: counted from flight-panel opens, deduped per page load, shown only
- *      from five up, never sent to analytics;
- *   4. quiet: inline, no live region, a plain "Dismiss", buttons outside the click counter;
- *   5. the early moments (Nov 22 2026): after the second flight's panel is closed, and 60 s after a
- *      social post, only on a visit whose latch is the strip, each reported as the event's
- *      `trigger`; never while a flight panel is open, where the strip would be shown unseen.
- */
+/** The inline donation prompt, its cooldowns, analytics and coordination with other surfaces. */
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useEffect } from 'react';
@@ -33,11 +17,10 @@ import { T2_SETTLE_MS, deepUseAskThisVisit, resetDeepUseAsk } from '../src/app/s
 import { resetEngagement } from '../src/app/state/engagement';
 import { STORAGE_KEYS } from '../src/app/state/storage';
 import { closeSupportSheet, openSupportSheet } from '../src/app/state/support-sheet';
-import { resetSupportStatus } from '../src/app/state/support-status';
 import { UiProvider, useUi } from '../src/app/state/ui';
 import type { Selection } from '../src/app/state/ui';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../src/components/ui/sheet';
-import { ASK_LINE, DAILY_COST_USD, DONATE_DAY_LABEL, supportStatusFromRows } from '../src/lib/cover-a-day.js';
+import { ASK_LINE, SUGGESTED_DONATION_USD, SUGGESTED_DONATION_LABEL } from '../src/lib/donations.js';
 import {
   DONATE_LATER_COOLDOWN_MS,
   DONATE_PROMPT_STORAGE_KEY,
@@ -55,22 +38,7 @@ const DAY = 24 * 60 * 60 * 1000;
 // Nov 10 2026, noon Central.
 const NOW = Date.parse('2026-11-10T18:00:00Z');
 
-const pay = (dollars: number, extra: Record<string, unknown> = {}) => ({
-  id: Math.random(),
-  amount_cents: dollars * 100,
-  currency: 'usd',
-  paid_at: '2026-11-02T15:00:00Z',
-  refunded: false,
-  amount_refunded_cents: 0,
-  display_name: null,
-  hidden: false,
-  ...extra,
-});
-
-let statusBody: unknown = { configured: false };
-let statusOk = true;
-const fetchMock = vi.fn(async (_url: string) => ({ ok: statusOk, status: statusOk ? 200 : 500, json: async () => statusBody }));
-const statusFetches = () => fetchMock.mock.calls.filter(([url]) => url === '/api/support-status').length;
+const fetchMock = vi.fn();
 
 let selectFlight: (s: Selection) => void = () => {};
 let ui: ReturnType<typeof useUi>;
@@ -107,7 +75,7 @@ async function flush() {
   }
 }
 
-/** T1, then let the status request resolve. */
+/** Let the five-minute trigger fire. */
 async function reachDeepUse() {
   act(() => vi.advanceTimersByTime(TRIGGER_TIME_MS as number));
   await flush();
@@ -119,7 +87,7 @@ async function emailPause() {
   await flush();
 }
 
-/** The strip's button. Its words name the day it would cover, so find it by its placement. */
+/** Find the strip’s donation button by placement. */
 const ask = () => document.querySelector<HTMLAnchorElement>('a[data-support="deep-use-prompt"]');
 const emailStrip = () => screen.queryByRole('button', { name: 'Get updates' });
 const stripText = () => ask()?.closest('[data-no-engagement]')?.querySelector('p')?.textContent ?? '';
@@ -147,11 +115,8 @@ beforeEach(() => {
   trip.alert = null;
   resetDeepUseAsk(() => 0);
   resetEngagement();
-  resetSupportStatus();
   track.mockClear();
   fetchMock.mockClear();
-  statusBody = { configured: false };
-  statusOk = true;
 });
 
 afterEach(() => {
@@ -164,7 +129,6 @@ afterEach(() => {
   delete (document as { referrer?: string }).referrer;
   resetDeepUseAsk();
   resetEngagement();
-  resetSupportStatus();
   localStorage.clear();
 });
 
@@ -181,7 +145,6 @@ describe('quiet visits', () => {
     fireEvent.click(screen.getByText('Switch tab'));
     await reachDeepUse();
     expect(ask()).toBeNull();
-    expect(statusFetches()).toBe(0);
     fireEvent.click(document.getElementById('content')!);
     act(() => vi.advanceTimersByTime(ms - 1));
     expect(ask()).toBeNull();
@@ -200,7 +163,6 @@ describe('quiet visits', () => {
     await reachDeepUse();
     expect(document.querySelector('[data-support]')).toBeNull();
     expect(donateEvents()).toEqual([]);
-    expect(statusFetches()).toBe(0);
   });
 
   it('retires a visible prompt when a trip alert arrives on another tab', async () => {
@@ -240,15 +202,14 @@ describe('SupportStrip — the moment and the manners it kept', () => {
     act(() => vi.advanceTimersByTime((TRIGGER_TIME_MS as number) - 1000));
     await flush();
     expect(ask()).toBeNull();
-    // Nothing is fetched on page load: only once the ask is due.
-    expect(statusFetches()).toBe(0);
     await reachDeepUse();
-    // Once it is asking it starts the shared status read, as live does, so About opens complete;
-    // its words and its link do not use the answer and are the same in every state.
-    expect(statusFetches()).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(wideText()).toBe(ASK_LINE);
+    expect(phoneText()).toBe(ASK_LINE);
+    expect(ask()!.textContent).toBe(SUGGESTED_DONATION_LABEL);
     const link = ask()!;
     expect(link).not.toBeNull();
-    expect(link.getAttribute('href')).toBe(supportAmountUrl(DAILY_COST_USD, 'deep-use-prompt'));
+    expect(link.getAttribute('href')).toBe(supportAmountUrl(SUGGESTED_DONATION_USD, 'deep-use-prompt'));
     expect(link.getAttribute('data-support')).toBe('deep-use-prompt');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
@@ -294,7 +255,6 @@ describe('SupportStrip — the moment and the manners it kept', () => {
     cleanup();
     resetDeepUseAsk(() => 0);
     resetEngagement();
-    resetSupportStatus();
     render(tree());
     await reachDeepUse();
     expect(ask()).not.toBeNull();
@@ -315,7 +275,6 @@ describe('SupportStrip — the moment and the manners it kept', () => {
     await reachDeepUse();
     expect(ask()).toBeNull();
     expect(donateEvents()).toEqual([]);
-    expect(statusFetches()).toBe(0);
     await act(async () => modal.unmount());
     await flush();
     expect(ask()).not.toBeNull();
@@ -355,13 +314,12 @@ describe('SupportStrip — the moment and the manners it kept', () => {
     expect(ask()!.getAttribute('data-variant')).toBe('outline');
   });
 
-  it('waits for the reader to return before asking, counting an impression or fetching status', async () => {
+  it('waits for the reader to return before showing and counting the prompt', async () => {
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     render(tree());
     await reachDeepUse();
     expect(ask()).toBeNull();
     expect(donateEvents()).toEqual([]);
-    expect(statusFetches()).toBe(0);
     hidden.mockReturnValue(false);
     fireEvent(document, new Event('visibilitychange'));
     expect(ask()).not.toBeNull();
@@ -433,33 +391,6 @@ describe('SupportStrip — the moment and the manners it kept', () => {
   });
 });
 
-describe('SupportStrip — one ask, the same in every state', () => {
-  const ANSWERS: Array<[string, () => void]> = [
-    ['the read fails', () => { statusOk = false; }],
-    ['status unknown', () => { statusBody = { configured: false }; }],
-    ['today open (an earlier day covered)', () => { statusBody = supportStatusFromRows([pay(17)], NOW); }],
-    ['today covered', () => { statusBody = supportStatusFromRows([pay(17, { display_name: 'Dana R.', paid_at: '2026-11-10T15:00:00Z' })], NOW); }],
-    ['today and tomorrow covered', () => { statusBody = supportStatusFromRows([pay(17 * 3, { paid_at: '2026-11-10T15:00:00Z' })], NOW); }],
-    // The strip stayed down here until Dec 12 2026: the next open day 15 days out, and none in a year.
-    ['today and the next 14 days covered', () => { statusBody = supportStatusFromRows([pay(17 * 15, { paid_at: '2026-11-10T15:00:00Z' })], NOW); }],
-    ['nothing open within a year', () => { statusBody = supportStatusFromRows([pay(17 * 400, { paid_at: '2026-11-10T15:00:00Z' })], NOW); }],
-    ['a cached answer for another Central date', () => { statusBody = supportStatusFromRows([pay(17 * 10)], NOW - DAY); }],
-  ];
-  for (const [name, arrange] of ANSWERS) {
-    it(`${name}: the sentence and "Donate $17" on the fixed $17 link, shown and counted`, async () => {
-      arrange();
-      render(tree());
-      await reachDeepUse();
-      expect(wideText()).toBe(ASK_LINE);
-      expect(phoneText()).toBe(ASK_LINE);
-      expect(ask()!.textContent).toBe(DONATE_DAY_LABEL);
-      expect(ask()!.getAttribute('href')).toBe(supportAmountUrl(DAILY_COST_USD, 'deep-use-prompt'));
-      expect(ask()!.getAttribute('data-support')).toBe('deep-use-prompt');
-      expect(donateEvents()).toEqual(['shown']);
-    });
-  }
-});
-
 describe('SupportStrip — the personal count', () => {
   const flight = (n: number): Selection => ({ kind: 'ident', ident: `UA${n}` });
 
@@ -490,7 +421,7 @@ describe('SupportStrip — the personal count', () => {
     await reachDeepUse();
     fireEvent.click(ask()!);
     expect(JSON.stringify(track.mock.calls)).not.toMatch(/23|flights|count/);
-    expect(JSON.stringify(fetchMock.mock.calls)).not.toMatch(/23|flights/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('ignores last month\'s count', async () => {
@@ -517,13 +448,12 @@ describe('SupportStrip — the early moments (Nov 22 2026)', () => {
     act(() => vi.advanceTimersByTime(POST_TRIGGER_TIME_MS - 1000));
     await flush();
     expect(ask()).toBeNull();
-    expect(statusFetches()).toBe(0);
     act(() => vi.advanceTimersByTime(1000));
     await flush();
     expect(ask()).not.toBeNull();
     // Same strip, same label, same link as at five minutes.
     expect(ask()!.getAttribute('data-support')).toBe('deep-use-prompt');
-    expect(ask()!.getAttribute('href')).toBe(supportAmountUrl(DAILY_COST_USD, 'deep-use-prompt'));
+    expect(ask()!.getAttribute('href')).toBe(supportAmountUrl(SUGGESTED_DONATION_USD, 'deep-use-prompt'));
     expect(donateData()).toEqual([{ action: 'shown', trigger: 'post' }]);
   });
 
@@ -599,7 +529,6 @@ describe('SupportStrip — the early moments (Nov 22 2026)', () => {
     await flush();
     expect(ask()).toBeNull();
     expect(donateEvents()).toEqual([]);
-    expect(statusFetches()).toBe(0);
     act(() => selectFlight(null));
     act(() => vi.advanceTimersByTime(T2_SETTLE_MS - 1));
     await flush();

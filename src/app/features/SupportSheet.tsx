@@ -4,12 +4,7 @@
  * It never opens for the desktop header's control (`desktop-header`, from `md`), which opens the
  * same amounts as a panel under it (`features/SupportPanel.tsx`, Dec 2 2026).
  *
- * The icon used to go straight to the any-amount Stripe page: from Nov 12 to Nov 22 2026 it was
- * tapped 11 times and nobody paid. Now the amounts come first: the body is
- * `features/SupportAmounts.tsx`, shared with the desktop panel (the one sentence every ask says; the
- * amount ladder; and, when the status is known, a way to this month's calendar in About, its row held
- * from the first frame). The About section's calendar
- * (`CoverADay`) is not reused here: with it the sheet measured taller than a 390×659 phone screen.
+ * Both surfaces share the donation amounts and copy in `features/SupportAmounts.tsx`.
  *
  * The open itself is `support_open` (`state/support-sheet.ts`). It opens only on the visitor's own
  * tap, so it is not an engagement surface that pounces; being modal, it also keeps the deep-use

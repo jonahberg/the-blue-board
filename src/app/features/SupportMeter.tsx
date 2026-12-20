@@ -7,18 +7,13 @@
  * Defensive by design, and the failure mode is the point — a network error, a non-200, an
  * unexpected shape or a `configured:false` live feed all render NOTHING. This widget may
  * only ever add to the popover; a broken cost meter must never be why the About links
- * stop working. Since Dec 12 2026 it shows the bars alone: no line about today (an ask says nothing
- * that depends on the support status) and no sentence of its own (the menu says the one sentence
- * itself). While the menu is open it still starts the shared status read (`useStartSupportStatus`),
- * as it always has, so About opened from the menu, once that read has answered, has its calendar in
- * its first frame; it never receives the answer. The shaping rules live in `src/lib/support-meter.js` with tests.
+ * stop working. The shaping rules live in `src/lib/support-meter.js`.
  */
 
 import { useEffect, useState } from 'react';
 
 import { supportMeterModel } from '@/lib/support-meter.js';
 import { fetchSupportStats } from '../data/api';
-import { useStartSupportStatus } from '../state/support-status';
 
 type Row = { key: string; label: string; valueLabel: string; pct: number; warn: boolean };
 type Model = { rows: Row[] } | null;
@@ -26,7 +21,6 @@ type Model = { rows: Row[] } | null;
 export function SupportMeter({ active }: { active: boolean }) {
   const [model, setModel] = useState<Model>(null);
   const [asked, setAsked] = useState(false);
-  useStartSupportStatus(active);
 
   useEffect(() => {
     if (!active || asked) return;

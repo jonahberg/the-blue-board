@@ -7,7 +7,7 @@ import { buildEmailFooterHtml, listUnsubscribeHeaders } from './_email-footer.js
 import { SOCIAL_PROOF_USERS, HUB_LINE_LONG } from '../src/data/facts.js';
 import { escapeHtml } from '../src/lib/escape.js';
 import { supportUrl } from '../src/lib/support-link.js';
-import { ASK_LINE, DONATE_LABEL } from '../src/lib/cover-a-day.js';
+import { ASK_LINE, DONATE_LABEL } from '../src/lib/donations.js';
 import { UNSUPPORTED_EMAIL_MESSAGE, waitlistEmailVerdict } from '../src/lib/waitlist-email.js';
 
 // 5 submissions per IP per hour. Each new address that passes here triggers a welcome email
@@ -174,7 +174,6 @@ function buildWelcomeEmail(): string {
 
     <hr style="${divider}">
 
-    <!-- The ask every placement makes (src/lib/cover-a-day.js, Dec 12 2026): the sentence, then "Donate". -->
     <p style="${p}">
       ${escapeHtml(ASK_LINE)}
     </p>

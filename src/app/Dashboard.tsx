@@ -209,7 +209,7 @@ function DashboardShell() {
           the ticker and the hub strip.
 
           The slot shows ONE line at a time, at every width, the first one present in this
-          order: the "cover a day" support strip and the "Stay in the loop" waitlist strip (the
+          order: the donation strip and the "Stay in the loop" waitlist strip (the
           two deep-use asks, one per visit), the news, the tip. The others wait their turn and
           come back as the one above is dismissed. Three stacked lines were ~100 px of a 780 px phone (audit
           Oct 3 2026), so phones got the rule first; on a 900 px desktop the news, the tip and

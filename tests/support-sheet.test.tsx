@@ -1,16 +1,5 @@
 // @vitest-environment jsdom
-/**
- * The phone's amounts sheet, titled "Donate" (Nov 22 2026). The header's support icon went straight to the
- * any-amount Stripe page: 11 taps from Nov 12 to Nov 22, no payment. It now opens a sheet with the
- * amounts first, in the site's existing words, with the real header, More sheet, About dialog and
- * UI store, and a stubbed /api/support-status:
- *   1. a tap opens it (a button, not a link): `support_open` once, never a `mobile-header` click;
- *   2. its words are the one ask, the same in every state; only the way to About waits for the status;
- *   3. every link is labelled by amount (`mobile-header-5` … `mobile-header-other`), one $17 link;
- *   4. 44 px targets; Escape closes it and focus goes back to the icon; About is one tap away;
- *   5. the More sheet's "Donate" row opens the same sheet, labelled `mobile-more`.
- * No Stripe URL is typed here: every expected href comes from the helpers that build them.
- */
+/** Both phone placements open the amount picker, track the selection and restore focus. */
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,32 +18,14 @@ vi.mock('../src/app/state/watch', () => ({
 const { Header } = await import('../src/app/shell/Header');
 const { MobileNav } = await import('../src/app/shell/MobileNav');
 const { default: SupportSheet } = await import('../src/app/features/SupportSheet');
-const { default: DisclaimerDialog } = await import('../src/app/features/DisclaimerDialog');
 const { UiProvider } = await import('../src/app/state/ui');
 const { PrefsProvider } = await import('../src/app/state/prefs');
 const { resetSupportSheet } = await import('../src/app/state/support-sheet');
-const { resetSupportStatus } = await import('../src/app/state/support-status');
-const { ASK_LINE, DONATE_LABEL, OTHER_AMOUNT_LABEL, SUPPORT_SHEET_ABOUT_LABEL, SUPPORT_SHEET_TITLE, amountLabel, supportStatusFromRows } = await import('../src/lib/cover-a-day.js');
+const { ASK_LINE, DONATE_LABEL, OTHER_AMOUNT_LABEL, SUPPORT_SHEET_TITLE, amountLabel } = await import('../src/lib/donations.js');
 const { SUPPORT_AMOUNTS, supportAmountUrl, supportUrl } = await import('../src/lib/support-link.js');
 const { SUPPORT_CLICK_EVENT, installSupportClickTracking } = await import('../src/lib/support-tracking.js');
 
-// Nov 10 2026, noon Central.
-const NOW = Date.parse('2026-11-10T18:00:00Z');
-const pay = (dollars: number, extra: Record<string, unknown> = {}) => ({
-  id: Math.random(),
-  amount_cents: dollars * 100,
-  currency: 'usd',
-  paid_at: '2026-11-02T15:00:00Z',
-  refunded: false,
-  amount_refunded_cents: 0,
-  display_name: null,
-  hidden: false,
-  ...extra,
-});
-
-let statusBody: unknown = { configured: false };
-const fetchMock = vi.fn(async (_url: string) => ({ ok: true, status: 200, json: async () => statusBody }));
-const statusFetches = () => fetchMock.mock.calls.filter(([url]) => url === '/api/support-status').length;
+const fetchMock = vi.fn();
 
 const clicks = vi.fn();
 beforeAll(() => {
@@ -77,7 +48,6 @@ function mount() {
           <Header onOpenWatch={() => {}} watchOpen={false} onOpenHelp={() => {}} />
           <MobileNav tab="live" onSelect={() => {}} />
           <SupportSheet />
-          <DisclaimerDialog />
         </UiProvider>
       </PrefsProvider>
     </TooltipProvider>,
@@ -117,63 +87,46 @@ async function openFromHeader() {
 }
 
 beforeEach(() => {
-  vi.setSystemTime(NOW);
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockClear();
   track.mockClear();
   clicks.mockClear();
   resetSupportSheet();
-  resetSupportStatus();
-  statusBody = { configured: false };
 });
 
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
   vi.unstubAllGlobals();
   resetSupportSheet();
-  resetSupportStatus();
 });
 
 describe('SupportSheet — opened by the phone header\'s icon', () => {
-  it('opens on a tap, titled "Donate", reports support_open once, and reads the status only then', async () => {
+  it('opens on a tap, titled "Donate", reports support_open once, and makes no status request', async () => {
     mount();
     expect(sheet()).toBeNull();
-    expect(statusFetches()).toBe(0);
     const dialog = await openFromHeader();
     expect(dialog).not.toBeNull();
     expect(within(dialog).getByText(SUPPORT_SHEET_TITLE)).toBeTruthy();
-    expect(statusFetches()).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(opens()).toEqual([{ from: 'mobile-header' }]);
     // The icon is not a support link, so the delegated listener counted nothing.
     expect(clicks).not.toHaveBeenCalled();
   });
 
-  // Dec 12 2026: the one ask in every state; nothing in the sheet but the way to About depends on
-  // the status.
-  for (const [name, body, about] of [
-    ['status unknown', () => ({ configured: false }), false],
-    ['today open', () => supportStatusFromRows([pay(17)], NOW), true],
-    ['today covered', () => supportStatusFromRows([pay(17, { display_name: 'Dana R.', paid_at: '2026-11-10T15:00:00Z' })], NOW), true],
-    ['today and the next 14 days covered', () => supportStatusFromRows([pay(17 * 15, { paid_at: '2026-11-10T15:00:00Z' })], NOW), true],
-  ] as const) {
-    it(`${name}: the sentence, every amount labelled by amount, ${about ? 'and' : 'no'} way to About`, async () => {
-      statusBody = body();
-      mount();
-      const dialog = await openFromHeader();
-      expect(dialog.textContent).toContain(ASK_LINE);
-      expect(dialog.textContent).not.toMatch(/covered|Dana/);
-      expect(links()).toEqual([
-        ...SUPPORT_AMOUNTS.map((a) => [amountLabel(a), `mobile-header-${a}`, supportAmountUrl(a, `mobile-header-${a}`)]),
-        [OTHER_AMOUNT_LABEL, 'mobile-header-other', supportUrl('mobile-header-other')],
-      ]);
-      expect(within(dialog).queryByRole('button', { name: SUPPORT_SHEET_ABOUT_LABEL }) !== null).toBe(about);
-      for (const a of within(dialog).getAllByRole('link')) {
-        expect(a.getAttribute('target')).toBe('_blank');
-        expect(a.getAttribute('rel')).toBe('noopener noreferrer');
-      }
-    });
-  }
+  it('labels each amount and opens checkout in a new tab', async () => {
+    mount();
+    const dialog = await openFromHeader();
+    expect(dialog.textContent).toContain(ASK_LINE);
+    expect(within(dialog).queryByRole('button', { name: /About/ })).toBeNull();
+    expect(links()).toEqual([
+      ...SUPPORT_AMOUNTS.map((a) => [amountLabel(a), `mobile-header-${a}`, supportAmountUrl(a, `mobile-header-${a}`)]),
+      [OTHER_AMOUNT_LABEL, 'mobile-header-other', supportUrl('mobile-header-other')],
+    ]);
+    for (const a of within(dialog).getAllByRole('link')) {
+      expect(a.getAttribute('target')).toBe('_blank');
+      expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    }
+  });
 
   it('a tap on an amount is a support_click with its amount\'s label; no link says bare "mobile-header"', async () => {
     mount();
@@ -190,11 +143,10 @@ describe('SupportSheet — opened by the phone header\'s icon', () => {
     expect(clicks.mock.calls).toEqual([[SUPPORT_CLICK_EVENT, { from: 'mobile-header-10' }]]);
   });
 
-  it('gives every link and the About button a 44 px target', async () => {
-    statusBody = supportStatusFromRows([pay(17)], NOW);
+  it('gives every donation link a 44 px target', async () => {
     mount();
     const dialog = await openFromHeader();
-    const targets = [...within(dialog).getAllByRole('link'), within(dialog).getByRole('button', { name: "See this month's days in About" })];
+    const targets = within(dialog).getAllByRole('link');
     for (const el of targets) {
       const classes = el.className.split(/\s+/);
       expect(classes, el.textContent ?? '').toContain('min-h-11');
@@ -218,17 +170,6 @@ describe('SupportSheet — opened by the phone header\'s icon', () => {
     await escape();
     await openFromHeader();
     expect(opens()).toEqual([{ from: 'mobile-header' }, { from: 'mobile-header' }]);
-  });
-
-  it('"See this month\'s days in About" closes the sheet and opens About, where the calendar is', async () => {
-    statusBody = supportStatusFromRows([pay(17)], NOW);
-    mount();
-    const dialog = await openFromHeader();
-    fireEvent.click(within(dialog).getByRole('button', { name: "See this month's days in About" }));
-    await flush();
-    expect(sheet()).toBeNull();
-    const about = screen.getByRole('dialog', { name: /About The Blue Board/ });
-    expect(within(about).getByRole('heading', { name: 'Cover a day' })).toBeTruthy();
   });
 });
 
