@@ -190,6 +190,15 @@ describe('My Flights: the right leg, and no ETA on the ground (phone QA, items e
     const wrong = ua1872('IAH', 'MSP');
     expect(reconcileLiveArrival(wrong, cruising, NOW_MS)).toBe(wrong);
   });
+  it('keeps today’s aircraft off tomorrow’s same-number, same-route ETA and alerts', () => {
+    const booked = td({ status: 'scheduled', actualDep: '' });
+    const now = (DEP - 21 * 3600) * 1000;
+    const priorDay = live({ onGround: false, alt: 10000, spd: 230, lat: 42.5, lon: -85 });
+    expect(liveFlightForLeg([priorDay], booked.flight, booked, now)).toBeNull();
+    expect(reconcileLiveArrival(booked, priorDay, now)).toBe(booked);
+    expect(observationFromFlightTimes(booked, live(), now).phase).toBe('scheduled');
+    expect(liveFlightForLeg([priorDay], booked.flight, booked, (DEP + 1200) * 1000)).toBe(priorDay);
+  });
   it('on the ground at the destination: landed, ETA clamped to now', () => {
     const out = reconcileLiveArrival(td(), live(), NOW_MS);
     expect(out.status).toBe('landed');

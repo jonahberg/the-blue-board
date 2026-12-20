@@ -248,6 +248,18 @@ describe('<Dashboard/> smoke', () => {
     expect(consoleErrors.filter((e) => e.includes('[ErrorBoundary]'))).toEqual([]);
   }, 20000);
 
+  it('opens search from the first shortcut and transfers focus to the chosen flight on demand', async () => {
+    render(<Dashboard />);
+    fireEvent.keyDown(document.body, { ctrlKey: true, key: 'k' });
+    const input = await screen.findByRole('combobox', {}, { timeout: 4000 });
+    fireEvent.change(input, { target: { value: 'UA123' } });
+    await screen.findByRole('option', { name: /UA123.*ORD/ });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const title = await screen.findByRole('heading', { name: 'UA123' }, { timeout: 4000 });
+    expect(document.activeElement).toBe(title);
+    expect(screen.queryByRole('combobox')).toBeNull();
+  }, 12000);
+
   it('a crashing view takes down only its own tab, not the dashboard', async () => {
     ctl.statsThrows = true;
     await act(async () => {

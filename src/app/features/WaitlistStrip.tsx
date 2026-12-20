@@ -28,22 +28,23 @@ import type { MouseEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { emailStripMayArrive, emailStripSeenRecords } from '@/lib/email-prompt.js';
 import { track } from '@/lib/track.js';
-import { deepUseAskThisVisit, useDeepUsePause, useDeepUseTrigger } from '../state/deep-use';
+import { deepUseAskThisVisit, useDeepUseMoment, useDeepUsePause, useQuietVisit } from '../state/deep-use';
 import { engagementSnapshot, setWaitlistSource, useEngagement } from '../state/engagement';
 import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
 import { useUi } from '../state/ui';
 import { ENGAGEMENT_BAND } from './engagement-band';
 
 export default function WaitlistStrip() {
-  const { setWaitlistOpen } = useUi();
+  const { tab, setWaitlistOpen } = useUi();
+  const quiet = useQuietVisit(tab);
   const engagement = useEngagement();
-  const triggered = useDeepUseTrigger();
+  const triggered = useDeepUseMoment(engagement);
   // null while it may still come; 'arrived' or 'not' once the pause has ended.
   const [arrival, setArrival] = useState<'arrived' | 'not' | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
   // `triggered` first: the latch is decided when the moment fires, never before.
-  const ask = triggered ? deepUseAskThisVisit() : null;
+  const ask = !quiet && triggered ? deepUseAskThisVisit() : null;
   // Decided once: polls can run again before the state below has re-rendered.
   const decided = useRef(false);
   useDeepUsePause(arrival === null && (ask === 'email' || ask === 'waitlist'), () => {
@@ -58,7 +59,7 @@ export default function WaitlistStrip() {
     track('email_prompt', { action: 'shown' });
     setArrival('arrived');
   });
-  const visible = arrival === 'arrived' && !dismissed && !engagement.submitted;
+  const visible = !quiet && arrival === 'arrived' && !dismissed && !engagement.submitted;
 
   const openTracked = useRef(false);
   const open = useCallback(

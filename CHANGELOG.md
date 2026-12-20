@@ -4,6 +4,19 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.40.0] - 2026-12-20
+
+### Added
+
+- **My Flights.** Watch a pair of United flights to see the current layover, time lost, estimated walk and the reason a connection is at risk. Open the trip from a warning on any dashboard tab.
+- **Later nonstops.** Compare departure boards for today and tomorrow, then copy a message for United. Only United can confirm seats and rebooking.
+- **Optional connection alert.** On supported browsers, choose one saved pair for a warning if fresh estimates show a worsening high-risk connection. The privacy page explains what is shared and how to switch it off.
+
+### Changed
+
+- Search and flight details load on demand. Automatic donation and waitlist prompts stay out of travel disruptions. The first visit waits for a useful interaction.
+- Live aircraft checks now distinguish the same route on different days.
+
 ## [1.39.2] - 2026-12-20
 
 ### Security

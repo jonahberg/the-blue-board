@@ -9,7 +9,7 @@
 import { isLikelyCanceledText } from './cancellation.js';
 import { resolveFlightStatus } from './flight-status-resolve.js';
 import { isOnGround } from './flight-phase.js';
-import { liveFlightMatchesLeg, onGroundAt } from './my-flights.js';
+import { liveFlightMatchesTimes, onGroundAt } from './my-flights.js';
 import { resolveLegState } from './watch-leg.js';
 import { NO_UPDATE } from './schedule-status.js';
 import {
@@ -201,11 +201,11 @@ export function observationFromFlightTimes(td, liveFlight, nowMs = Date.now()) {
   if (!state || !td?.flight) return null;
   let phase = state.phase;
   let text = '';
-  const live = liveFlightMatchesLeg(liveFlight, state.origin, state.dest) ? liveFlight : null;
+  const live = liveFlightMatchesTimes(liveFlight, td, nowMs) ? liveFlight : null;
   if (live) {
     const pre = phase === 'scheduled' || phase === 'likely_canceled';
     if ((pre || phase === 'departed') && onGroundAt(live, state.dest)) phase = 'landed';
-    else if (pre && !isOnGround(live) && nowMs >= state.schedDepMs - 15 * 60000) {
+    else if (pre && !isOnGround(live)) {
       phase = 'departed';
       text = 'En Route';
     }

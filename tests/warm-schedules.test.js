@@ -137,7 +137,9 @@ describe('warm-schedules buildWarmPlan — production default stride (4)', () =>
     const counts = new Map();
     const start = new Date('2026-04-03T00:00:00Z').getTime();
     for (let i = 0; i < RING_SIZE / 4; i++) {
-      for (const task of buildWarmPlan(start + i * SLOT_MS)) {
+      const plan = buildWarmPlan(start + i * SLOT_MS);
+      for (const task of plan) {
+        expect(plan.some(other => other.hub === task.hub && other.dayOffset === task.dayOffset && other.dir !== task.dir)).toBe(true);
         const key = `${task.hub}-${task.dir}-${task.label}`;
         counts.set(key, (counts.get(key) || 0) + 1);
       }

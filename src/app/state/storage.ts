@@ -14,6 +14,8 @@ export const STORAGE_KEYS = {
   regLedger: 'bb_reg_ledger_v1',
   watchedFlights: 'bb_watched_flights',
   pushPrompted: 'bb_push_prompted',
+  /** An explicitly selected pair of timed legs, or 'off' until its removal is acknowledged. */
+  pushConnection: 'bb_push_connection',
   /**
    * After the last watched flight is removed: the alert record's address and when the request to
    * delete it was first sent, until the server settles it or a flight is watched again; otherwise

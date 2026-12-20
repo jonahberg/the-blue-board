@@ -43,10 +43,12 @@ import { useDeepLinks } from './state/deep-links';
 import { FeedProvider, useFeed } from './state/feed';
 import { FleetProvider } from './state/fleet';
 import { FollowProvider } from './state/follow-link';
+import { useOpeningInput } from './state/hooks';
 import { IropsProvider } from './state/irops';
 import { PrefsProvider, usePrefs } from './state/prefs';
 import { ScheduleProvider, useSchedule } from './state/schedule';
 import { closeSupportSheet, isPhoneSheetFrom, useSupportSheet } from './state/support-sheet';
+import { TripAlertProvider, TripBanner } from './state/trip-alert';
 import { UiProvider, useUi } from './state/ui';
 import { WatchProvider, useWatch } from './state/watch';
 import { WatchAlertsProvider, useWatchAlerts } from './state/watch-alerts';
@@ -54,8 +56,10 @@ import { WeatherProvider } from './state/weather';
 import { TABS } from './tabs';
 import type { TabId } from './tabs';
 
-// Warm search and the flight sheet for the first keypress or map tap. Other overlays
-// load on demand, including when the initial address opens one directly.
+// Warm search on intent. Only surface a load error if the dialog actually opens.
+function warmSearch() {
+  void import('./features/SearchPalette').catch(() => {});
+}
 const AircraftDetailDialog = lazy(() => import('./features/AircraftDetailDialog'));
 const DelayExplainDialog = lazy(() => import('./features/DelayExplainDialog'));
 const DisclaimerDialog = lazy(() => import('./features/DisclaimerDialog'));
@@ -86,6 +90,8 @@ function ViewSkeleton() {
 function DashboardShell() {
   const {
     tab,
+    selection,
+    searchOpen,
     aircraftReg,
     delayExplain,
     fr24Query,
@@ -103,12 +109,13 @@ function DashboardShell() {
     setSearchOpen,
     announce,
   } = useUi();
+  const openingInput = useOpeningInput();
   const { sheetOpen, setSheetOpen } = useBrief();
   const supportFrom = useSupportSheet();
   const { flights } = useFeed();
   const { setCurrent } = useSchedule();
   const { alert: watchAlert, clearAlert: clearWatchAlert } = useWatchAlerts();
-  const { add: addWatch } = useWatch();
+  const { add: addWatch, watched } = useWatch();
   const [watchOpen, setWatchOpen] = useState(false);
   // Views stay mounted once visited. Radix unmounts inactive TabsContent by default, which
   // would tear the Leaflet map down and rebuild it on every tab switch — losing the pan,
@@ -152,6 +159,7 @@ function DashboardShell() {
     <div className="flex h-[100svh] flex-col bg-background pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-foreground">
       <OfflineBanner />
       <Header
+        onSearchIntent={warmSearch}
         onOpenWatch={() => setWatchOpen(true)}
         watchOpen={watchOpen}
         onOpenHelp={() => setOnboardingOpen(true)}
@@ -160,6 +168,7 @@ function DashboardShell() {
       <HubHealthStrip />
       {/* Relocated from inside ScheduleView: a watched flight can change status while the
           viewer is on any tab, and the banner has to be where they are. */}
+      <TripBanner />
       <WatchBanner alert={watchAlert} onDismiss={clearWatchAlert} />
 
       <Tabs
@@ -170,7 +179,7 @@ function DashboardShell() {
         <div className="hidden lg:block">
           <TabBar />
         </div>
-        {TABS.filter(({ id }) => visited.has(id)).map(({ id, View }) => (
+        {TABS.filter(({ id }) => visited.has(id) || (id === 'myflight' && watched.length >= 2)).map(({ id, View }) => (
           <TabsContent
             key={id}
             value={id}
@@ -221,10 +230,10 @@ function DashboardShell() {
       <Attribution />
       <MobileNav tab={tab} onSelect={(id) => setTab(id)} onOpenHelp={() => setOnboardingOpen(true)} />
 
-      <ErrorBoundary scope="The overlays" quiet>
-        <Suspense fallback={null}><FlightSheet /></Suspense>
-        <Suspense fallback={null}><SearchPalette /></Suspense>
-      </ErrorBoundary>
+      <AfterFirstOpen open={!!selection} onDismiss={() => select(null)}>
+        <FlightSheet openingInput={openingInput} />
+      </AfterFirstOpen>
+      <AfterFirstOpen open={searchOpen} onDismiss={() => setSearchOpen(false)}><SearchPalette /></AfterFirstOpen>
       <WatchPanel open={watchOpen} onOpenChange={setWatchOpen} />
       <AfterFirstOpen open={sheetOpen} onDismiss={() => setSheetOpen(false)}><BriefSheet /></AfterFirstOpen>
       <AfterFirstOpen open={isPhoneSheetFrom(supportFrom)} onDismiss={closeSupportSheet}><SupportSheet /></AfterFirstOpen>
@@ -251,7 +260,7 @@ function ShellWithPrefs() {
     <ScheduleProvider defaultHub={homeAirport || 'ORD'} defaultHubSaved={Boolean(homeAirport)}>
       <FollowProvider>
         <WeatherProvider>
-          <DashboardShell />
+          <TripAlertProvider><DashboardShell /></TripAlertProvider>
         </WeatherProvider>
       </FollowProvider>
     </ScheduleProvider>

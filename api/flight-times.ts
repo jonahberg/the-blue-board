@@ -267,7 +267,7 @@ class BoardsUnavailableError extends Error {
 }
 
 export type ScheduleLegPhase = 'active' | 'recent' | 'upcoming' | 'landed';
-export interface ScheduleLeg { row: any; dir: 'departures' | 'arrivals'; schedDep: number; off: number; }
+export interface ScheduleLeg { row: any; boardUpdatedAt?: number; dir: 'departures' | 'arrivals'; schedDep: number; off: number; }
 
 /** Where a board row's leg is at `nowSec`. Boards can be an hour stale, so a leg whose times say
  *  it should be flying counts as active even before a real departure lands in the snapshot. */
@@ -382,6 +382,7 @@ async function collectScheduleLegs(
     return {
       dir,
       off,
+      boardUpdatedAt: snapshot?.refreshedAt || 0,
       // v1.11.3: these rows come straight from the persisted snapshot — /api/schedule's serve
       // pass never sees them, and the watch-alerts cron reads them through here. A real time
       // still in the future is not an arrival, and a date-shifted earlier leg is not this
@@ -412,18 +413,24 @@ async function collectScheduleLegs(
   // lends its arrival times, its further-along status and its destination gate (mergeLegRows).
   // Before Oct 4 2026 it lent only the gate, so a hub-to-hub watch never saw "landed".
   const byDep = new Map<number, ScheduleLeg>();
-  for (const { rows, dir, off } of reads.sort((a, b) => (a.dir === b.dir ? 0 : a.dir === 'departures' ? -1 : 1))) {
+  for (const { rows, dir, off, boardUpdatedAt } of reads.sort((a, b) => (a.dir === b.dir ? 0 : a.dir === 'departures' ? -1 : 1))) {
     for (const row of rows) {
       const schedDep = row?.time?.scheduled?.departure || 0;
       const existing = byDep.get(schedDep);
-      if (!existing) { byDep.set(schedDep, { row, dir, schedDep, off }); continue; }
-      if (dir === 'arrivals' && existing.dir === 'departures') existing.row = mergeLegRows(existing.row, row);
+      if (!existing) { byDep.set(schedDep, { row, dir, schedDep, off, boardUpdatedAt }); continue; }
+      if (dir === 'arrivals' && existing.dir === 'departures') {
+        // A merged time is only as fresh as its oldest contributing board.
+        const sameRoute = existing.row?.airport?.destination?.code?.iata === row?.airport?.destination?.code?.iata &&
+          existing.row?.airport?.origin?.code?.iata === row?.airport?.origin?.code?.iata;
+        existing.boardUpdatedAt = sameRoute ? Math.min(existing.boardUpdatedAt || 0, boardUpdatedAt) : 0;
+        existing.row = mergeLegRows(existing.row, row);
+      }
     }
   }
   return [...byDep.values()];
 }
 
-function scheduleLegPayload(flightNum: string, match: any) {
+function scheduleLegPayload(flightNum: string, { row: match, boardUpdatedAt }: ScheduleLeg) {
   const time = match.time || {};
   const generic = match.status?.generic?.status || {};
   const originIata = match.airport?.origin?.code?.iata || '';
@@ -467,6 +474,7 @@ function scheduleLegPayload(flightNum: string, match: any) {
     cancelled: match.status?.generic?.type === 'canceled' || generic.text === 'canceled',
     diverted: !!generic.diverted,
     source: 'schedule-cache',
+    boardUpdatedAt,
     cached: false,
   };
 }
@@ -489,7 +497,7 @@ async function fetchScheduleCacheTimes(
       legs = (await collectScheduleLegs(flightNum, pinnedLegReads(depSec), origin, nowSec, sightings))
         .filter((leg) => Math.abs(leg.schedDep - depSec) <= PINNED_LEG_TOLERANCE_SEC)
         .sort((a, b) => Math.abs(a.schedDep - depSec) - Math.abs(b.schedDep - depSec));
-      return answer(legs.length ? scheduleLegPayload(flightNum, legs[0].row) : null);
+      return answer(legs.length ? scheduleLegPayload(flightNum, legs[0]) : null);
     }
     if (dateParam) {
       // F005/F013: each hub reads only the offset whose hub-local date is the one asked for.
@@ -515,7 +523,7 @@ async function fetchScheduleCacheTimes(
       }
     }
     const best = pickScheduleLeg(legs, nowSec, sighting);
-    return answer(best ? scheduleLegPayload(flightNum, best.row) : null);
+    return answer(best ? scheduleLegPayload(flightNum, best) : null);
   } catch (e: any) {
     // The failed read already logged its one line (loadBoardsListingFlight).
     if (e instanceof BoardsUnavailableError) return { sched: null, unavailable: true };

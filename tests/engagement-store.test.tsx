@@ -67,6 +67,7 @@ describe('initEngagement: what it reads, and in what order', () => {
     expect(engagementSnapshot()).toEqual({
       clicks: 0,
       triggerClicks: 30,
+      isNewVisitor: true,
       shownThisSession: false,
       submitted: false,
       ready: false,
@@ -80,7 +81,7 @@ describe('initEngagement: what it reads, and in what order', () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
     initEngagement();
 
-    expect(engagementSnapshot()).toMatchObject({ ready: true, triggerClicks: 20, submitted: false });
+    expect(engagementSnapshot()).toMatchObject({ ready: true, isNewVisitor: true, triggerClicks: 20, submitted: false });
     expect(localStorage.getItem('bb-visited')).toBe('1');
     const firstRead = getItem.mock.calls.findIndex(([key]) => key === 'bb-visited');
     const write = setItem.mock.calls.findIndex(([key]) => key === 'bb-visited');
@@ -93,7 +94,7 @@ describe('initEngagement: what it reads, and in what order', () => {
     localStorage.setItem('bb-visited', '1');
     localStorage.setItem('bb_waitlist_submitted', 'true');
     initEngagement();
-    expect(engagementSnapshot()).toMatchObject({ ready: true, triggerClicks: 30, submitted: true });
+    expect(engagementSnapshot()).toMatchObject({ ready: true, isNewVisitor: false, triggerClicks: 30, submitted: true });
   });
 
   it('runs once per page: a second call reads nothing, so a first-timer stays at 20', () => {

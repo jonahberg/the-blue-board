@@ -64,6 +64,12 @@ describe('privacy page', () => {
     expect(text).not.toContain('several failed sends in a row');
   });
 
+  it('explains the separate connection opt-in and how to turn it off', () => {
+    expect(text).toContain('both routes and scheduled departure times');
+    expect(text).toContain('your selected connection alert or a pending request to turn it off');
+    expect(text).toContain('Turn off connection alert');
+  });
+
   it('says the IP address limits calls to the data endpoints, in memory, and is not kept', () => {
     expect(text).toContain("to limit how often one visitor can call the site's data endpoints");
     expect(text).toContain('our code does not log or store it');
@@ -102,7 +108,7 @@ describe('privacy page', () => {
 
   it('says when it was last updated, beside when it took effect', () => {
     expect(text).toContain('Effective November 10, 2026');
-    expect(text).toContain('Last updated December 12, 2026');
+    expect(text).toContain('Last updated December 20, 2026');
   });
 
   it('says a donor display name reaches the owner by email', () => {
@@ -124,7 +130,7 @@ describe('privacy page', () => {
 describe('privacy page: the code it describes', () => {
   it('a flight-alert record holds the push address, its two keys and the watches, nothing else', () => {
     const api = read('api/push-subscribe.ts');
-    const upsert = /\.upsert\(\s*\{([\s\S]*?)\}\s*,\s*\{ onConflict/.exec(api)?.[1] ?? '';
+    const upsert = /const row = \{([\s\S]*?)\};[\s\S]*?\.upsert\(row,/.exec(api)?.[1] ?? '';
     const columns = [...upsert.matchAll(/^\s*([a-z_0-9]+)\s*[:,]/gm)].map((m) => m[1]);
     // last_seen_at and failed_count are the record's own bookkeeping, not anything about the visitor.
     expect(columns).toEqual(['endpoint', 'p256dh', 'auth', 'watches', 'last_seen_at', 'failed_count']);
@@ -227,7 +233,7 @@ describe('privacy page: the code it describes', () => {
     // If a key is added, the page's "In your browser" paragraph has to say what it holds.
     expect(Object.values(STORAGE_KEYS).sort()).toEqual([
       'bb-bmac-dismissed', 'bb-bmac-tapped', 'bb-onboarded', 'bb-visited', 'bb_donate_prompt', 'bb_email_prompt',
-      'bb_home_airport', 'bb_onboarding_dismissed', 'bb_push_delete_owed', 'bb_push_prompted', 'bb_reg_ledger_v1',
+      'bb_home_airport', 'bb_onboarding_dismissed', 'bb_push_connection', 'bb_push_delete_owed', 'bb_push_prompted', 'bb_reg_ledger_v1',
       'bb_sched_preload_ts', 'bb_tips_dismissed', 'bb_waitlist_dismissed', 'bb_waitlist_submitted',
       'bb_watched_flights', 'news_dismissed_slug', 'watchedFlights',
     ]);

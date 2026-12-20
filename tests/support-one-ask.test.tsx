@@ -92,6 +92,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   localStorage.clear();
+  localStorage.setItem('bb-visited', '1'); // Returning visit for the timed strip.
   resetSupportStatus();
   resetSupportSheet();
   track.mockClear();

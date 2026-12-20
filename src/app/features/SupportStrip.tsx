@@ -21,9 +21,8 @@
  * Since Nov 22 2026 it may also come sooner than T1/T2 (`useSupportStripMoment`, rules in
  * src/lib/support-moment.js): two seconds after the second flight's panel is closed (two or
  * more distinct flights opened on this page load, none open now), or after 60 s on a visit that
- * arrived from a social post. The latch is rolled at that
- * moment, the same dice as ever; on a visit it picks the email ask or the email strip, nothing
- * shows early and those wait for T1/T2. Each `donate_prompt` event says which moment brought the
+ * arrived from a social post. A first visit starts both clocks on the first content click or
+ * flight open. The email ask still waits for T1/T2. Each `donate_prompt` event says which moment brought the
  * strip up: `trigger` is 'time', 'clicks', 'flights' or 'post', never a URL or a flight number.
  *
  * What it says comes from src/lib/cover-a-day.js (`supportStripCopy`), the same in every state
@@ -41,7 +40,7 @@
  * The same page-load count is the second-flight moment above.
  *
  * It waits for a visible tab and for the amount picker, a modal, or the phone flight sheet to
- * close. Only then is `shown` counted. A strip already on screen stays in place.
+ * close. Only then is `shown` counted. My Flights, Weather and trip alerts retire the ask for this visit.
  *
  * No live region: a strip arriving below the board is not news (DESIGN.md's inventory).
  * `data-no-engagement` keeps its buttons from advancing the click counter that summoned it.
@@ -56,7 +55,7 @@ import { donatePromptRecord } from '@/lib/donate-prompt.js';
 import { supportStripMayShow } from '@/lib/support-moment.js';
 import { track } from '@/lib/track.js';
 import { readFlightCount, recordFlightOpen } from '@/lib/usage-count.js';
-import { deepUseAskThisVisit, useSupportStripMoment } from '../state/deep-use';
+import { deepUseAskThisVisit, useQuietVisit, useSupportStripMoment } from '../state/deep-use';
 import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
 import { useBrief } from '../state/brief';
 import { useMediaQuery, usePageVisible } from '../state/hooks';
@@ -92,16 +91,17 @@ function useFlightOpenCount(): { distinct: number; open: boolean } {
 }
 
 export default function SupportStrip() {
+  const { tab, searchOpen, bmacToast, waitlistOpen, onboardingOpen, disclaimerOpen, aircraftReg, delayExplain, fr24Query } = useUi();
+  const quiet = useQuietVisit(tab);
   const flights = useFlightOpenCount();
   const trigger = useSupportStripMoment(flights.distinct, flights.open);
   const [answered, setAnswered] = useState(false);
 
   // `trigger` first: the latch is decided when a moment fires, never before.
-  const asking = trigger !== null && !answered && supportStripMayShow({ ask: deepUseAskThisVisit(), trigger });
+  const asking = !quiet && trigger !== null && !answered && supportStripMayShow({ ask: deepUseAskThisVisit(), trigger });
   const visible = usePageVisible();
   const { sheetOpen } = useBrief();
   const narrow = useMediaQuery('(max-width: 1023px)');
-  const { searchOpen, bmacToast, waitlistOpen, onboardingOpen, disclaimerOpen, aircraftReg, delayExplain, fr24Query } = useUi();
   const blocked = !visible || sheetOpen || (narrow && flights.open) || searchOpen || !!bmacToast ||
     waitlistOpen || onboardingOpen || disclaimerOpen || !!aircraftReg || !!delayExplain || !!fr24Query;
   const show = useSupportStripVisible(asking, blocked);

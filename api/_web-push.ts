@@ -81,14 +81,14 @@ export interface PushSendResult {
  * request, which is how such a failure is told apart from a network error. web-push builds it again
  * inside sendNotification; the cost is one more key agreement per send.
  */
-export async function sendPush(target: PushTarget, payload: object): Promise<PushSendResult> {
+export async function sendPush(target: PushTarget, payload: object, ttlSeconds = 3600): Promise<PushSendResult> {
   if (!isAllowedPushEndpoint(target?.endpoint)) {
     console.warn(`sendPush: skipped an endpoint that is not a known push service (host: ${endpointHostForLog(target?.endpoint)})`);
     return { ok: false, statusCode: 0, gone: false, stage: 'endpoint' };
   }
   const subscription = { endpoint: target.endpoint, keys: target.keys };
   const body = JSON.stringify(payload);
-  const options = { TTL: 3600, timeout: PUSH_SEND_TIMEOUT_MS };
+  const options = { TTL: ttlSeconds, timeout: PUSH_SEND_TIMEOUT_MS };
   try {
     webpush.generateRequestDetails(subscription, body, options);
   } catch {

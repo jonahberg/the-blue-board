@@ -25,15 +25,18 @@ describe('the Dashboard chunk that gates the map stays lean (F53)', () => {
     'WaitlistDialog',
     // The full ops brief (the header row that opens it is in the first-paint chunk).
     'BriefSheet',
+    'SupportSheet',
   ];
 
   it.each(LAZY)('%s is loaded with a dynamic import, never a static one', (name) => {
     expect(dashboard).not.toMatch(new RegExp(`^import[^;]*from '\\./features/${name}'`, 'm'));
     expect(dashboard).toMatch(new RegExp(`lazy\\(\\(\\) =>\\s*import\\('\\./features/${name}'\\)`));
+    expect(dashboard).toMatch(new RegExp('<AfterFirstOpen open=\\{[^}]+\\} onDismiss=\\{[^}]+\\}>\\s*<' + name + '(?: [^>]*)? />'));
   });
 
   it('mounts the lazy overlays inside Suspense boundaries', () => {
-    expect(dashboard.match(/<Suspense fallback=\{null\}>/g)?.length).toBeGreaterThanOrEqual(2);
+    const boundary = read('src/app/features/AfterFirstOpen.tsx');
+    expect(boundary).toContain('<Suspense fallback={null}>{children}</Suspense>');
   });
 });
 
@@ -47,18 +50,6 @@ describe('content pages preload the body font (F54)', () => {
     expect(layout).toMatch(/<link rel="preload" href=\{geistLatin\} as="font" type="font\/woff2" crossorigin \/>/);
   });
 });
-
-describe('first-visit requests', () => {
-  const dashboard = read('src/app/Dashboard.tsx');
-
-  it.each(['AircraftDetailDialog', 'DelayExplainDialog', 'Fr24LookupDialog', 'Onboarding',
-    'WaitlistDialog', 'DisclaimerDialog', 'BriefSheet', 'SupportSheet'])(
-    '%s waits for first use instead of executing its import at startup', (name) => {
-      expect(dashboard).toMatch(new RegExp('<AfterFirstOpen open=\\{[^}]+\\} onDismiss=\\{[^}]+\\}>\\s*<' + name + ' />'));
-    },
-  );
-});
-
 
 it.skipIf(!existsSync(resolve(ROOT, 'dist/index.html')))('preloads the two actual dashboard entries once and keeps them off content pages', () => {
   const html = read('dist/index.html');

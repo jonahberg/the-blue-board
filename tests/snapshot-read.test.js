@@ -40,9 +40,9 @@ describe('boardsFromRows', () => {
     expect(boards.get('agg:ORD:departures:1').refreshedAt).toBe(Date.parse('2026-11-18T12:00:00Z'));
   });
 
-  it('falls back to now for a refreshed_at that does not parse', () => {
-    const boards = boardsFromRows([{ cache_key: 'k', payload: { flights: [row('UA1')] }, refreshed_at: 'later' }], 'UA1', 42);
-    expect(boards.get('k').refreshedAt).toBe(42);
+  it('marks the snapshot stale for a refreshed_at that does not parse', () => {
+    const boards = boardsFromRows([{ cache_key: 'k', payload: { flights: [row('UA1')] }, refreshed_at: 'later' }], 'UA1');
+    expect(boards.get('k').refreshedAt).toBe(0);
   });
 
   it('treats a missing or odd result as no boards', () => {

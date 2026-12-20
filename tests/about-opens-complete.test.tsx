@@ -191,6 +191,7 @@ beforeEach(() => {
   pending = [];
   track.mockClear();
   localStorage.clear();
+  localStorage.setItem('bb-visited', '1'); // Returning visit for the timed strip.
   resetDeepUseAsk(() => 0);
   resetEngagement();
   resetSupportStatus();

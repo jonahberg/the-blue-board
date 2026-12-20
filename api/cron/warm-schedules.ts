@@ -69,8 +69,10 @@ type WarmTask = {
 // each hub's yesterday DEPARTURES board just after local midnight (applyRolloverPriority, Nov 2026).
 function windowTasks(dayOffset: 0 | 1, label: 'today' | 'tomorrow'): WarmTask[] {
   const tasks: WarmTask[] = [];
-  for (const dir of ['departures', 'arrivals'] as const) {
-    for (const hub of HUBS) tasks.push({ hub, dir, dayOffset, label });
+  // A connection needs recent observations in both directions. Pair them in
+  // the same default four-slot run without adding provider calls or slots.
+  for (const hub of HUBS) {
+    for (const dir of ['departures', 'arrivals'] as const) tasks.push({ hub, dir, dayOffset, label });
   }
   return tasks;
 }

@@ -23,6 +23,8 @@ import { planConnectionWatch } from '@/lib/connection-watch.js';
 import { MAX_WATCHED, applyWatchChanges, readWatched, writeWatched } from '@/lib/watch-utils.js';
 import { deleteSettled, owedDelete, owedDeleteOver, readOwedDelete } from '@/lib/push-delete.js';
 import { fetchPushConfig, postPushSubscribe } from '../data/api';
+import type { PushConnection } from '../data/api';
+import { checkedTrip, tripWatches } from './trip-alerts';
 import type { WatchedFlight } from '../data/types';
 import { STORAGE_KEYS, readString, removeKey, safeLocalStorage, writeString } from './storage';
 
@@ -55,6 +57,13 @@ export type PushState = {
    */
   enable: () => Promise<NotificationPermission | 'unsupported'>;
   dismissPrompt: () => void;
+  trip: {
+    available: boolean;
+    selected: string | null;
+    confirmed: boolean;
+    busy: boolean;
+    change: (pair: PushConnection | null) => Promise<string | null>;
+  };
 };
 
 /**
@@ -137,6 +146,18 @@ function vapidKeyToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
+async function readyWorker(ready: Promise<ServiceWorkerRegistration>) {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      ready,
+      new Promise<null>((resolve) => { timeout = setTimeout(() => resolve(null), 10000); }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export function WatchProvider({ children }: { children: ReactNode }) {
   const [watched, setWatched] = useState<WatchedFlight[]>([]);
   const [configured, setConfigured] = useState(false);
@@ -145,6 +166,18 @@ export function WatchProvider({ children }: { children: ReactNode }) {
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(
     'unsupported',
   );
+  const [tripChoice, setTripChoice] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  const [tripBusy, setTripBusy] = useState(false);
+  const changingTrip = useRef(false);
+  const storeTrip = useCallback((raw: string | null) => {
+    if (raw) writeString(STORAGE_KEYS.pushConnection, raw);
+    else removeKey(STORAGE_KEYS.pushConnection);
+    const stored = readString(STORAGE_KEYS.pushConnection);
+    setTripChoice(stored);
+    setConfirmed(null);
+    return stored === raw;
+  }, []);
   const [prompted, setPrompted] = useState(true);
   const [justAddedFirst, setJustAddedFirst] = useState(false);
   const watchedRef = useRef<WatchedFlight[]>([]);
@@ -152,6 +185,7 @@ export function WatchProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setWatched(readWatched(safeLocalStorage() ?? NULL_STORAGE) as WatchedFlight[]);
+    setTripChoice(readString(STORAGE_KEYS.pushConnection));
     setPrompted(readString(STORAGE_KEYS.pushPrompted) === '1');
     if (typeof Notification !== 'undefined') setPermission(Notification.permission);
     // `fetchPushConfig()` never rejects — a deployment without VAPID keys reports
@@ -172,6 +206,10 @@ export function WatchProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     function onStorage(event: StorageEvent) {
+      if (event.key === null || event.key === STORAGE_KEYS.pushConnection) {
+        setTripChoice(readString(STORAGE_KEYS.pushConnection));
+        setConfirmed(null);
+      }
       if (event.key !== null && event.key !== STORAGE_KEYS.watchedFlights) return;
       setWatched(readWatched(safeLocalStorage() ?? NULL_STORAGE) as WatchedFlight[]);
     }
@@ -195,6 +233,7 @@ export function WatchProvider({ children }: { children: ReactNode }) {
   const commit = useCallback((storage: Storage | null, list: WatchedFlight[]) => {
     const written = list.slice(0, MAX_WATCHED);
     writeWatched(storage ?? NULL_STORAGE, written);
+    watchedRef.current = written;
     setWatched(written);
     return written;
   }, []);
@@ -218,8 +257,14 @@ export function WatchProvider({ children }: { children: ReactNode }) {
    * honestly: it is remembered and the latest list is mirrored once the answer arrives (the
    * `?watch=` deep link adds a flight on mount, a few hundred ms before that).
    */
-  const syncSubscription = useCallback(
+  const sendSubscription = useCallback(
     async (list: WatchedFlight[]) => {
+      // Forget the selected pair when either watch leaves, including an eviction at the cap.
+      const choice = readString(STORAGE_KEYS.pushConnection);
+      if (choice && !checkedTrip(choice, list)) {
+        if (!list.length) storeTrip(null);
+        else if (choice !== 'off') storeTrip('off');
+      }
       if (!bootstrapped) {
         syncPending.current = true;
         return;
@@ -228,7 +273,10 @@ export function WatchProvider({ children }: { children: ReactNode }) {
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
       if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
       try {
-        const registration = await navigator.serviceWorker.ready;
+        // A supported browser can still fail to install its worker. Don't hold the opt-in
+        // button (and every later removal queued behind it) indefinitely in that case.
+        const registration = await readyWorker(navigator.serviceWorker.ready);
+        if (!registration) return false;
         const existing = await registration.pushManager.getSubscription();
         if (list.length === 0) {
           if (existing) {
@@ -254,16 +302,65 @@ export function WatchProvider({ children }: { children: ReactNode }) {
             applicationServerKey: vapidKeyToBytes(vapidKey) as BufferSource,
           }));
         const json = subscription.toJSON() as { endpoint?: string; keys?: Record<string, string> };
-        await postPushSubscribe({
-          subscription: { endpoint: json.endpoint ?? subscription.endpoint, keys: json.keys ?? {} },
-          watches: list.map((entry) => ({ flight: entry.flight })),
-        });
+        // Re-read after the permission and service-worker awaits. Another tab may have
+        // withdrawn consent or removed a leg in the meantime.
+        const snapshot = () => {
+          const latest = readLatest(safeLocalStorage());
+          const raw = readString(STORAGE_KEYS.pushConnection);
+          const pair = Notification.permission === 'granted' ? checkedTrip(raw, latest) : null;
+          return { raw, pair, watches: tripWatches(latest, pair) };
+        };
+        const post = ({ raw, pair, watches }: ReturnType<typeof snapshot>, reconcile = false) =>
+          postPushSubscribe({
+            subscription: { endpoint: json.endpoint ?? subscription.endpoint, keys: json.keys ?? {} },
+            watches,
+            ...(raw || reconcile ? { connections: pair ? [pair] : [] } : {}),
+          });
+        let sent = snapshot();
+        if (!sent.watches.length) return;
+        let answer = await post(sent);
+        // A conflicting cron write is safe to retry only while the requested state still matches.
+        if (answer?.error === 'Subscription changed' && JSON.stringify(sent) === JSON.stringify(snapshot())) {
+          answer = await post(sent);
+        }
+        // Another tab may have finished opting out before our earlier POST reached the
+        // server. Repair a successful stale write once, even if the other tab has already
+        // removed the "off" marker. Never replay the old pins or loop on another change.
+        const current = snapshot();
+        const stale = JSON.stringify(sent) !== JSON.stringify(current);
+        if (stale) {
+          if (!answer?.success) return;
+          sent = current;
+          answer = await post(sent, true);
+          if (JSON.stringify(sent) !== JSON.stringify(snapshot())) return;
+        }
+        const { raw, pair } = sent;
+        if (!answer?.success || (pair && answer.connections !== 1)) {
+          setConfirmed(null);
+          if (stale && !raw && sent.watches.length) storeTrip('off');
+          return false;
+        }
+        if (pair) {
+          setTripChoice(raw);
+          setConfirmed(raw);
+        } else if (raw || stale) storeTrip(null);
+        return true;
       } catch {
         /* push is best-effort */
       }
     },
-    [bootstrapped, configured, vapidKey, settleOwedDelete],
+    [bootstrapped, configured, vapidKey, settleOwedDelete, readLatest, storeTrip],
   );
+  // A late subscribe cannot undo a newer removal. Re-read before each queued request.
+  const queue = useRef(Promise.resolve());
+  const syncSubscription = useCallback((list: WatchedFlight[]) => {
+    const task = queue.current.then(() => {
+      const storage = safeLocalStorage();
+      return sendSubscription(storage ? readLatest(storage) : list);
+    });
+    queue.current = task.then(() => {}, () => {});
+    return task;
+  }, [sendSubscription, readLatest]);
   /** The latest `syncSubscription`, so the retry below keeps one identity and runs once per visit. */
   const syncRef = useRef(syncSubscription);
   syncRef.current = syncSubscription;
@@ -324,10 +421,26 @@ export function WatchProvider({ children }: { children: ReactNode }) {
   }, [retryOwedDelete]);
 
   useEffect(() => {
-    if (!bootstrapped || !syncPending.current) return;
-    syncPending.current = false;
-    void syncSubscription(readLatest(safeLocalStorage()));
-  }, [bootstrapped, syncSubscription, readLatest]);
+    if (!bootstrapped) return;
+    function resume() {
+      if (typeof Notification !== 'undefined') setPermission(Notification.permission);
+      const choice = readString(STORAGE_KEYS.pushConnection);
+      if (choice && typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
+        if (choice !== 'off') storeTrip('off');
+        return;
+      }
+      if (syncPending.current || choice) {
+        syncPending.current = false;
+        void syncSubscription(readLatest(safeLocalStorage()));
+      }
+    }
+    resume();
+    function onVisible() {
+      if (document.visibilityState === 'visible' && !changingTrip.current) resume();
+    }
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [bootstrapped, syncSubscription, readLatest, storeTrip]);
 
   /** The one add path, shared by the eye buttons, links and connection checks. */
   const addTo = useCallback(
@@ -423,16 +536,48 @@ export function WatchProvider({ children }: { children: ReactNode }) {
     setJustAddedFirst(false);
   }, []);
 
-  const enable = useCallback(async (): Promise<NotificationPermission | 'unsupported'> => {
-    // Recorded BEFORE the browser prompt: a viewer who dismisses the native dialog has
-    // still been asked, and must not be asked again on the next add.
+  const requesting = useRef<Promise<NotificationPermission> | null>(null);
+  const askPermission = useCallback(async () => {
     markPrompted();
-    if (typeof Notification === 'undefined') return 'unsupported';
-    const result = await Notification.requestPermission();
-    setPermission(result);
-    if (result === 'granted') await syncSubscription(watchedRef.current);
+    if (typeof Notification === 'undefined') return 'unsupported' as const;
+    // Keep the native prompt inside the initiating gesture, even on Safari. The ordinary
+    // watch panel and this card share a single permission request.
+    try {
+      const result = Notification.permission !== 'default' ? Notification.permission
+        : await (requesting.current ??= Notification.requestPermission());
+      setPermission(result);
+      return result;
+    } catch {
+      return 'unsupported' as const;
+    } finally {
+      requesting.current = null;
+    }
+  }, [markPrompted]);
+
+  const enable = useCallback(async () => {
+    const result = await askPermission();
+    if (result === 'granted' && !changingTrip.current) await syncSubscription(watchedRef.current);
     return result;
-  }, [markPrompted, syncSubscription]);
+  }, [askPermission, syncSubscription]);
+
+  const changeTrip = useCallback(async (pair: PushConnection | null) => {
+    if (changingTrip.current) return null;
+    changingTrip.current = true;
+    setTripBusy(true);
+    try {
+      const raw = pair ? JSON.stringify(pair) : 'off';
+      if (pair && (await askPermission()) !== 'granted') return 'Notifications weren’t allowed. Alerts stay in this tab.';
+      const list = readLatest(safeLocalStorage());
+      if (pair && !checkedTrip(raw, list)) return 'Check and watch both flights again before turning on alerts.';
+      if (!storeTrip(raw)) return 'Your browser couldn’t save this change.';
+      const ok = await syncSubscription(list);
+      if (!ok) return 'The server hasn’t confirmed this change. Try again when connected.';
+      return null;
+    } finally {
+      changingTrip.current = false;
+      setTripBusy(false);
+    }
+  }, [askPermission, readLatest, storeTrip, syncSubscription]);
 
   /**
    * Background push is only REAL when every link in the chain holds: the deployment has
@@ -467,6 +612,13 @@ export function WatchProvider({ children }: { children: ReactNode }) {
         prompted,
         enable,
         dismissPrompt: markPrompted,
+        trip: {
+          available: !!vapidKey,
+          selected: tripChoice,
+          confirmed: !!tripChoice && confirmed === tripChoice,
+          busy: tripBusy,
+          change: changeTrip,
+        },
       },
     }),
     [
@@ -487,6 +639,11 @@ export function WatchProvider({ children }: { children: ReactNode }) {
       prompted,
       enable,
       markPrompted,
+      changeTrip,
+      vapidKey,
+      tripChoice,
+      confirmed,
+      tripBusy,
     ],
   );
 

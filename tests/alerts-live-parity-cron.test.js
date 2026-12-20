@@ -29,10 +29,11 @@ vi.mock('../api/_airborne-samples.js', () => ({ recordAirborneSample: vi.fn(asyn
 vi.mock('../api/_express-tails.js', () => ({ recordExpressTails: vi.fn(async () => ({ skipped: true })) }));
 vi.mock('../api/_reg-sightings.js', () => ({ recordFeedSightings: vi.fn(async () => 0) }));
 
+import subscribe from '../api/push-subscribe.js';
 import cron from '../api/cron/watch-alerts.js';
 import { getSupabase } from '../api/_supabase.js';
 import { sendPush } from '../api/_web-push.js';
-import { cronRequest, fakeTable, makeRes, serveFlightTimes } from './helpers/alerts-harness.js';
+import { subscribeRequest, cronRequest, fakeTable, makeRes, serveFlightTimes } from './helpers/alerts-harness.js';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -117,7 +118,7 @@ describe('the alert cron, as it runs on the live site', () => {
       runs.push({
         lookups: seen.lookups.map((p) => p.toString()).sort(),
         pushes: sendPush.mock.calls.map(([target, m]) => [target.endpoint.split('/').pop(), m.title, m.tag, m.url]),
-        updates: ops.filter((o) => o.op === 'update').map((o) => o.conds.map(([, , v]) => v).join()),
+        updates: ops.filter((o) => o.op === 'update').map((o) => o.conds.find(([, col]) => col === 'id')[2]),
         deleted: ops.filter((o) => o.op === 'delete').map((o) => o.conds.find(([op]) => op === 'eq')[2]),
       });
     }
@@ -157,5 +158,91 @@ describe('the alert cron, as it runs on the live site', () => {
     for (const r of runs) expect(r.deleted).toEqual([]);
     expect([...db.rows.values()].map((r) => r.id).sort()).toEqual(ROWS.map((r) => r.id).sort());
     expect(stored('finished-long-ago')).toEqual(ROWS[4].watches);
+  });
+});
+
+describe('one opted-in connection warning', () => {
+  const onward = DEP1 + 6 * H;
+  const selected = {
+    inbound: { flight: 'UA1', route: 'ORD→SFO', dep: DEP1 / 1000 },
+    outbound: { flight: 'UA2', route: 'SFO→PDX', dep: onward / 1000 },
+  };
+  const post = async (connections = [selected]) => {
+    const req = subscribeRequest([{ flight: 'UA1' }, { flight: 'UA2' }]);
+    req.body.connections = connections;
+    const res = makeRes();
+    await subscribe(req, res);
+    return res;
+  };
+  const run = () => cron(cronRequest(), makeRes());
+  let a, b;
+  beforeEach(async () => {
+    db.rows.clear();
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    a = { ...leg('UA1', DEP1, 'ORD', 'SFO', 'America/Chicago'), boardUpdatedAt: NOW };
+    b = { ...leg('UA2', onward, 'SFO', 'PDX', 'America/Los_Angeles'), boardUpdatedAt: NOW };
+    expect((await post())._json.connections).toBe(1);
+    const seen = serveFlightTimes(p => p.get('flight') === 'UA1' ? a : b);
+    await run();
+    expect(seen.lookups.map(p => p.get('dep'))).toEqual([String(DEP1 / 1000), String(onward / 1000)]);
+    expect(sendPush).not.toHaveBeenCalled();
+    a.arrival.gate.estimated = iso(onward - 20 * MIN);
+  });
+
+  it('uses the scheduled gap when the first fresh pair already shows lost time', async () => {
+    db.rows.clear();
+    await post();
+    await run();
+    expect(sendPush).toHaveBeenCalledTimes(1);
+    expect(sendPush.mock.calls[0][1].title).toBe('SFO connection at risk');
+  });
+
+  it('claims once even across simultaneous runs, an ambiguous delivery failure and a list sync', async () => {
+    sendPush.mockResolvedValueOnce({ ok: false, statusCode: 0, stage: 'network' });
+    await Promise.all([run(), run()]);
+    expect((await post())._json.connections).toBe(1);
+    await run();
+    expect(sendPush).toHaveBeenCalledTimes(1);
+    expect(sendPush.mock.calls[0][1]).toMatchObject({ title: 'SFO connection at risk', url: '/#myflight' });
+    expect(sendPush.mock.calls[0][2]).toBe(300);
+  });
+
+  it('does not send if an opt-out wins while flight lookups are in progress', async () => {
+    const stored = [...db.rows.values()][0];
+    serveFlightTimes(p => {
+      stored.watches[0].revision = 'changed';
+      delete stored.watches[0].connection;
+      return p.get('flight') === 'UA1' ? a : b;
+    });
+    await run();
+    expect(sendPush).not.toHaveBeenCalled();
+    expect(stored.watches[0].connection).toBeUndefined();
+  });
+
+  it('combines a new inbound delay with the warning', async () => {
+    a.departure.gate.estimated = iso(DEP1 + 90 * MIN);
+    await run();
+    expect(sendPush).toHaveBeenCalledTimes(1);
+    expect(sendPush.mock.calls[0][1].body).toContain('UA1 delayed');
+  });
+
+  it('rejects mismatched pairs and suppresses the signal after opt-out', async () => {
+    expect((await post([{ ...selected, outbound: { ...selected.outbound, route: 'LAX→PDX' } }]))._status).toBe(400);
+    expect((await post([]))._json.connections).toBe(0);
+    await run();
+    expect(sendPush).not.toHaveBeenCalled();
+  });
+
+  it('holds stale, missing, wrong-time and diverted legs, even when the number matches', async () => {
+    const saved = b;
+    b = { ...saved, boardUpdatedAt: NOW - 16 * MIN };
+    await run();
+    b = null;
+    await run();
+    b = { ...saved, departure: { gate: { scheduled: iso(onward + MIN) } } };
+    await run();
+    b = { ...saved, diverted: true };
+    await run();
+    expect(sendPush.mock.calls.every(([, msg]) => msg.url !== '/#myflight')).toBe(true);
   });
 });

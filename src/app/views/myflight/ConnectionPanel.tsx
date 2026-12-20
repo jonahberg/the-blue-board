@@ -20,12 +20,14 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { planConnectionWatch } from '@/lib/connection-watch.js';
+import { legDay, legDayWords } from '@/lib/flight-leg.js';
 import { FLIGHT_IDENT_RE } from '@/lib/flight-page.js';
 import { cityFor } from '@/lib/airports.js';
 import {
   computeConnectionRisk,
   connectionCardNames,
   connectionDetailLine,
+  findWatchedConnections,
   manualConnectionOutcome,
   normalizeConnectionFlight,
   outboundNeedsOriginHint,
@@ -58,6 +60,13 @@ export type ConnectionPair = {
   outbound: { w: { flight: string }; td: { destination?: { iata?: string } } };
 };
 
+export function legPin(td: FlightTimes) {
+  const from = td.origin?.iata;
+  const to = td.destination?.iata;
+  const date = from && legDay(from, Date.parse(td.departure?.gate?.scheduled ?? '') / 1000);
+  return from && to && date ? { from, to, date } : null;
+}
+
 type CardNames = {
   hub: string;
   inbound: { flight: string; origin: string; originLinks: boolean };
@@ -82,6 +91,8 @@ const LEG_ARROW = 'mx-3 pointer-fine:md:mx-1';
 export function ConnectionCard({ conn, risk }: { conn: ConnectionPair; risk: ConnectionRisk }) {
   const detail = connectionDetailLine(risk) as { tone: string; text: string };
   const names = connectionCardNames(conn) as CardNames;
+  const arriving = legPin(conn.inbound.td as FlightTimes);
+  const departing = legPin(conn.outbound.td as FlightTimes);
   return (
     <Card
       className="gap-2 border-l-4 p-3 text-[11px]"
@@ -101,23 +112,25 @@ export function ConnectionCard({ conn, risk }: { conn: ConnectionPair; risk: Con
       </div>
       <div className="space-y-0.5 font-mono">
         <div data-link-row="" className={LEG_LINE}>
-          <FlightLink ident={names.inbound.flight} />
+          <FlightLink ident={names.inbound.flight} leg={arriving} />
           <span>
             {names.inbound.originLinks ? <HubLink code={names.inbound.origin} /> : names.inbound.origin}
             <span className={LEG_ARROW}>→</span>
             <strong>{names.hub}</strong>
           </span>
+          {arriving && <span className="text-muted-foreground">{legDayWords(arriving.date)}</span>}
         </div>
         <div data-link-row="" className={LEG_LINE}>
-          <FlightLink ident={names.outbound.flight} />
+          <FlightLink ident={names.outbound.flight} leg={departing} />
           <span>
             <strong>{names.hub}</strong>
             <span className={LEG_ARROW}>→</span>
             {names.outbound.destinationLinks ? <HubLink code={names.outbound.destination} /> : names.outbound.destination}
           </span>
+          {departing && <span className="text-muted-foreground">{legDayWords(departing.date)}</span>}
         </div>
       </div>
-      <p className={detail.tone === 'muted' ? 'text-muted-foreground' : 'text-muted-foreground'}>
+      <p className="text-muted-foreground">
         {detail.text}
       </p>
       <p style={{ color: risk.color }}>{risk.label}</p>
@@ -168,9 +181,9 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
     setState({ phase: 'checking' });
 
     /** null means the REQUEST failed — a feed outage, not a bad flight number. */
-    const lookup = async (flight: string, from?: string): Promise<FlightTimes | null> => {
+    const lookup = async (flight: string, from?: string, boardsOnly = false): Promise<FlightTimes | null> => {
       try {
-        return await fetchFlightTimes(flight, controller.signal, from);
+        return await fetchFlightTimes(flight, controller.signal, from, undefined, boardsOnly);
       } catch (error) {
         if (error instanceof ApiError || error instanceof Error) return null;
         return null;
@@ -178,16 +191,31 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
     };
 
     try {
-      const [inboundTd, first] = await Promise.all([lookup(inFlight), lookup(outFlight)]);
+      const [incoming, first] = await Promise.all([lookup(inFlight), lookup(outFlight)]);
+      let inboundTd = incoming;
       if (controller.signal.aborted) return;
       // D2: a multi-leg flight number answers with whichever leg is flying. Before saying the
       // flights don't connect, ask for the leg departing where the inbound lands.
       let r2 = first;
       const hint = outboundNeedsOriginHint(inboundTd, first) as string;
       if (hint) {
+        // The inbound may also be on its preceding leg (e.g. ORD–EGE–DEN).
+        // Look for a continuation from its current destination using only the
+        // schedule cache. Require a real, chronological pair before offering it.
+        const hub = first?.origin?.iata;
         const pinned = await lookup(outFlight, hint);
         if (controller.signal.aborted) return;
-        if (pinned && pinned.success !== false) r2 = pinned;
+        if (pinned && pinned.success !== false && pinned.origin?.iata === hint) {
+          r2 = pinned;
+        } else if (hub && hub !== hint) {
+          const continuation = await lookup(inFlight, hint, true);
+          if (controller.signal.aborted) return;
+          if (continuation?.origin?.iata === hint && continuation.destination?.iata === hub &&
+              findWatchedConnections([{ flight: inFlight }, { flight: outFlight }], [continuation, first], [hub])
+                .some((pair) => pair.inbound.td === continuation)) {
+            inboundTd = continuation;
+          }
+        }
       }
       // D1: an airborne inbound is scored against its live-position ETA.
       const r1 = reconcileLiveArrival(inboundTd, liveFlightForLeg(flights, inFlight, inboundTd), Date.now()) as FlightTimes | null;

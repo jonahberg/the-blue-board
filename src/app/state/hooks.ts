@@ -5,6 +5,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { modalityOf } from '@/lib/input-modality.js';
+
 /**
  * Fetch once, optionally on an interval. `key` identifies the request: when it changes the
  * previous data stays visible until the new request settles, so a refresh never flashes the
@@ -120,4 +122,22 @@ export function useLatest<T>(value: T): { readonly current: T } {
   const ref = useRef(value);
   ref.current = value;
   return ref;
+}
+
+/** Record the opening gesture even when the panel chunk arrives after the tap. */
+export function useOpeningInput(owner?: { current: 'keyboard' | 'pointer' | null }) {
+  const lastInput = useRef<'keyboard' | 'pointer' | null>(null);
+  useEffect(() => {
+    if (owner) return undefined;
+    const note = (event: Event) => {
+      lastInput.current = modalityOf(event.type) ?? lastInput.current;
+    };
+    document.addEventListener('pointerdown', note, true);
+    document.addEventListener('keydown', note, true);
+    return () => {
+      document.removeEventListener('pointerdown', note, true);
+      document.removeEventListener('keydown', note, true);
+    };
+  }, [owner]);
+  return owner ?? lastInput;
 }

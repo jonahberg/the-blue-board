@@ -233,7 +233,11 @@ describe('the answers in the modes that existed before "ceiling"', () => {
   it('unset, "count", an unknown word and "enforce" answer every request exactly as recorded', async () => {
     const answers = {};
     for (const [name, mode] of [['unset', undefined], ['count', 'count'], ['Ceiling', 'Ceiling'], ['enforce', 'enforce']]) {
-      answers[name] = await runRequests(mode);
+      const result = await runRequests(mode);
+      // These two modes share every baseline answer. Compare all requests in
+      // each mode without storing the same response transcript three times.
+      if (name === 'count' || name === 'Ceiling') expect(result, name).toEqual(answers.unset);
+      else answers[name] = result;
     }
     await expect(`${JSON.stringify(answers, null, 2)}\n`).toMatchFileSnapshot('./fixtures/fr24-summary-modes-answers.json');
   }, 60_000);

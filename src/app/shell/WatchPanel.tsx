@@ -247,7 +247,7 @@ export function WatchPanel({ open, onOpenChange }: { open: boolean; onOpenChange
           The full-width positioning wrapper lets taps through (`pointer-events-none`); only
           the card itself blocks them, so the My Flights card actions either side of it stay
           reachable while the prompt is up. */}
-      {showPushPrompt ? (
+      {showPushPrompt && !watch.push.prompted && watch.push.permission === 'default' ? (
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex justify-center px-4">
           <div className="pointer-events-auto max-w-md rounded-md border bg-card p-3 text-sm shadow-lg">
             <p className="mb-2">Get a notification when a watched flight changes?</p>

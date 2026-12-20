@@ -34,6 +34,7 @@ import { isHost } from './helpers/url-host.js';
 //   persist:              from().delete().eq()  /  from().update(payload).eq()  → { error }
 function makeSupabase({ rows = [], loadError = null, writeError = null } = {}) {
   const calls = { deletes: [], updates: [] };
+  const guarded = () => ({ select: async () => ({ data: [{ id: 's1' }], error: writeError }) });
   const client = {
     from: vi.fn(() => ({
       select: vi.fn(() => ({
@@ -46,13 +47,13 @@ function makeSupabase({ rows = [], loadError = null, writeError = null } = {}) {
       delete: vi.fn(() => ({
         eq: vi.fn((col, val) => {
           calls.deletes.push({ col, val });
-          return Promise.resolve({ error: writeError });
+          return { is: guarded, eq: guarded };
         }),
       })),
       update: vi.fn((payload) => ({
         eq: vi.fn((col, val) => {
           calls.updates.push({ payload, col, val });
-          return Promise.resolve({ error: writeError });
+          return { is: guarded, eq: guarded };
         }),
       })),
     })),
@@ -382,7 +383,7 @@ describe('watch-alerts cron', () => {
     expect(calls.updates).toHaveLength(1);
     expect(calls.updates[0].payload.failed_count).toBe(1); // passing never raises it past 1
     // The alert was not delivered, so the watch still reads as before it: the next run sends it.
-    expect(calls.updates[0].payload.watches).toEqual([PINNED()]);
+    expect(calls.updates[0].payload.watches).toEqual([{ ...PINNED(), revision: expect.any(String) }]);
   });
 
   describe('a send the push service refuses for a passing reason (503, 429, a timeout)', () => {
@@ -424,7 +425,7 @@ describe('watch-alerts cron', () => {
         expect(sendPush).toHaveBeenCalledTimes(run); // one attempt per run: the alert is retried
         row = out.row;
       }
-      expect(row.watches).toEqual([PINNED()]);
+      expect(row.watches).toEqual([{ ...PINNED(), revision: expect.any(String) }]);
     });
 
     it('holds back the same subscription\'s other alerts for the rest of the run', async () => {
@@ -436,7 +437,7 @@ describe('watch-alerts cron', () => {
       expect(sendPush).toHaveBeenCalledTimes(1);
       expect(out.res._json.sends).toBe(1);
       expect(out.res._json.sendCapReached).toBe(false);
-      expect(out.row.watches).toEqual([PINNED('UA1'), PINNED('UA2')]);
+      expect(out.row.watches).toEqual([{ ...PINNED('UA1'), revision: expect.any(String) }, PINNED('UA2')]);
     });
 
     it.each([
@@ -453,7 +454,7 @@ describe('watch-alerts cron', () => {
       const out = await runOnce(row);
       expect(out.calls.deletes).toHaveLength(0);
       expect(out.row.failed_count).toBe(10);
-      expect(out.row.watches).toEqual([PINNED()]);
+      expect(out.row.watches).toEqual([{ ...PINNED(), revision: expect.any(String) }]);
     });
 
     it('stops being retried when the watch retires on its normal schedule (36 h after departure)', async () => {
