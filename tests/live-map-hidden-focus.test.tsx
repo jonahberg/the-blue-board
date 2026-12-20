@@ -20,6 +20,7 @@ import { cleanup, render } from '@testing-library/react';
 import L from 'leaflet';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as basemap from '../src/app/map/basemap';
 import { LiveMap } from '../src/app/map/LiveMap';
 import { regionBounds } from '../src/lib/map-regions.js';
 import type { LiveMapProps } from '../src/app/map/LiveMap';
@@ -73,6 +74,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 function fireResize() {
@@ -193,5 +195,61 @@ describe('LiveMap focus while the Live panel is hidden', () => {
     expect(target.lat).toBeLessThan(north);
     expect(target.lng).toBeGreaterThan(west);
     expect(target.lng).toBeLessThan(east);
+  });
+});
+
+describe('Live NEXRAD overlay', () => {
+  const wx = { hubs: false, wx: true, longhaul: false };
+
+  it('refreshes one visible layer every five minutes, catches up once on return and stops on disable', () => {
+    vi.useFakeTimers();
+    let hidden = false;
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    const factory = vi.spyOn(basemap, 'makeRadarLayer');
+    hostSize = { w: 800, h: 600 };
+    const view = render(<LiveMap {...props({ layers: wx })} />);
+    const layer = factory.mock.results[0].value as L.TileLayer;
+    const redraw = vi.spyOn(layer, 'redraw');
+    view.rerender(<LiveMap {...props({ layers: wx, onRadarStatus: vi.fn() })} />);
+    expect(factory).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(300_000);
+    expect(redraw).toHaveBeenCalledOnce();
+    hidden = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(610_000);
+    expect(redraw).toHaveBeenCalledOnce();
+    hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    fireResize();
+    expect(redraw).toHaveBeenCalledTimes(2);
+    hostSize = { w: 0, h: 0 };
+    fireResize();
+    vi.advanceTimersByTime(300_000);
+    expect(redraw).toHaveBeenCalledTimes(2);
+    hostSize = { w: 800, h: 600 };
+    fireResize();
+    expect(redraw).toHaveBeenCalledTimes(3);
+    view.rerender(<LiveMap {...props()} />);
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(300_000);
+    expect(redraw).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports partial tile failures until a clean refresh, without duplicate status changes', () => {
+    vi.useFakeTimers();
+    hostSize = { w: 800, h: 600 };
+    const factory = vi.spyOn(basemap, 'makeRadarLayer');
+    const onRadarStatus = vi.fn();
+    const view = render(<LiveMap {...props({ layers: wx, onRadarStatus })} />);
+    const layer = factory.mock.results[0].value as L.TileLayer;
+    layer.fire('tileerror', { tile: new Image() });
+    layer.fire('tileerror', { tile: new Image() });
+    layer.fire('load');
+    expect(onRadarStatus.mock.calls).toEqual([['loading'], ['unavailable']]);
+    vi.advanceTimersByTime(300_000);
+    layer.fire('load');
+    view.unmount();
+    layer.fire('tileerror', { tile: new Image() });
+    expect(onRadarStatus.mock.calls).toEqual([['loading'], ['unavailable'], ['loading'], ['ready']]);
   });
 });

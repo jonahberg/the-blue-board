@@ -91,6 +91,7 @@ export default function LiveView() {
   const [hubFilter, setHubFilter] = useState(deepLinkHub ?? '');
   const [phaseFilter, setPhaseFilter] = useState('');
   const [aircraftFilter, setAircraftFilter] = useState('');
+  const [radarStatus, setRadarStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const desktop = useMediaQuery('(min-width: 1024px)');
   const short = useMediaQuery('(max-height: 540px)');
@@ -279,6 +280,7 @@ export default function LiveView() {
               longhaul: layers.includes('longhaul'),
               starlink: starlinkHighlight,
             }}
+            onRadarStatus={setRadarStatus}
             regionRequest={regionRequest}
             homeAirport={homeAirport}
           />
@@ -350,7 +352,8 @@ export default function LiveView() {
           {/* The map key replaces the old desktop-only "Starlink-equipped" chip. */}
           <MapLegend
             watching={!monitor}
-            className="pointer-events-none absolute bottom-2 left-2 z-[500] max-sm:bottom-6"
+            weather={layers.includes('wx') ? radarStatus : undefined}
+            className={cn('pointer-events-none absolute bottom-2 left-2 z-[500] max-sm:bottom-6', layers.includes('wx') && 'max-lg:bottom-11')}
             longhaulLayer={layers.includes('longhaul')}
             starlinkLayer={starlinkHighlight}
             hubsLayer={layers.includes('hubs')}

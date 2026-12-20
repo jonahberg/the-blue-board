@@ -4,6 +4,13 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.44.0] - 2026-12-20
+
+### Changed
+
+- Turn on Weather in Live Ops or Ops Monitor for U.S. precipitation radar and observed flight conditions at the hubs. Hide Hubs to see just the radar.
+- Radar refreshes every five minutes while the map is visible. Failed tiles trigger an incomplete radar warning. Missing, undated and stale observations use neutral labels.
+
 ## [1.43.1] - 2026-12-20
 
 ### Changed
