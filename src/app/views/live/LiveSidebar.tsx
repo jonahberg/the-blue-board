@@ -18,7 +18,7 @@
 
 import { Building2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { MouseEvent, ReactNode } from 'react';
+import type { MouseEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -63,8 +63,6 @@ export type LiveSidebarProps = {
   onPhaseFilter: (group: string) => void;
   onClearFilters: () => void;
   onSelect: (flight: Flight) => void;
-  /** Rendered in the scroll region, under the type selector (the brief, at `lg`+ only). */
-  lead?: ReactNode;
   /**
    * Set when the sidebar is the Filters sheet (below `lg`): called after a link inside it was
    * followed in place, to close the sheet. Its links are then followed as from an overlay.
@@ -93,7 +91,6 @@ export function LiveSidebar({
   onPhaseFilter,
   onClearFilters,
   onSelect,
-  lead,
   onFollowInPlace,
 }: LiveSidebarProps) {
   const inSheet = Boolean(onFollowInPlace);
@@ -244,7 +241,6 @@ export function LiveSidebar({
               </select>
             </label>
           ) : null}
-          {lead}
           <section>
             <div className="mb-1.5 flex items-center justify-between">
               <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">

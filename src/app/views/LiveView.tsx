@@ -32,7 +32,7 @@ import { useMediaQuery } from '../state/hooks';
 import { usePrefs } from '../state/prefs';
 import { useUi } from '../state/ui';
 import { useWatch } from '../state/watch';
-import { BriefSidebarPanel } from '../features/BriefPanel';
+import { LiveRail } from './live/LiveRail';
 import { cn } from '@/lib/utils';
 import { AirborneHistoryDialog, useAirborneHistory } from './live/AirborneHistory';
 import { LiveSidebar } from './live/LiveSidebar';
@@ -247,9 +247,6 @@ export default function LiveView() {
       }}
       onClearFilters={clearFilters}
       onSelect={onSelect}
-      // The brief sits open in the desktop sidebar only; below `lg` the header row opens it
-      // as a sheet, and the phone Filters sheet stays filters.
-      lead={desktop && !monitor ? <BriefSidebarPanel /> : null}
       // Below `lg` the sidebar is the Filters sheet: a link followed in place from it (a hub, a
       // tail, "Check the Schedule tab") closes it, or it would stay open over where it went.
       onFollowInPlace={desktop && !monitor ? undefined : closeSidebar}
@@ -392,9 +389,11 @@ export default function LiveView() {
           </Suspense>
         )}
         {desktop && !monitor ? (
-          <aside className="hidden w-80 shrink-0 flex-col overflow-hidden border-l bg-background p-3 lg:flex xl:w-[22rem]">
-            {!alert && (compact ? <OpenTripTools controls={tools} /> : <TripTools controls={tools} />)}
-            <div className="min-h-0 flex-1">{sidebar}</div>
+          <aside className="hidden w-80 shrink-0 flex-col overflow-hidden border-l bg-background lg:flex xl:w-[22rem]">
+            <LiveRail count={[hubFilter, phaseFilter, aircraftFilter].filter(Boolean).length}>{sidebar}</LiveRail>
+            {!alert && (compact
+              ? <div className="shrink-0 border-t px-3 py-2"><OpenTripTools controls={tools} /></div>
+              : <TripTools controls={tools} />)}
           </aside>
         ) : (
           <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>

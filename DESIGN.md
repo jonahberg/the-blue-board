@@ -376,8 +376,12 @@ attribution strip; the basemap credit stays on the map.
 
 ## Trip tools on Live Ops
 
-Keep the live map visible on arrival. Use the top of the desktop sidebar or a short strip
-between the phone map and navigation for the same three tasks. “Compare flights” is for
+The desktop sidebar opens with the current Network brief. Keep the headline and analysis in
+view on arrival. Filters share the same space and preserve selections. While filtering, put
+the headline above the map with a way back to the report. Emergency squawks always retain
+their place. If the brief is unavailable, offer the filters and the fallback ticker.
+
+Pin trip tools below the desktop brief or between the phone map and navigation. “Compare flights” is for
 one route, “Compare layovers” for two itineraries, and “Check my connection” for a pair of
 flight numbers. Use those labels on the guides and in search. Preserve direct flight, route,
 registration and airport lookups. Label the local live filter separately.
@@ -515,3 +519,4 @@ record when the open board observed a change. Never infer takeoff or landing fro
 | 2026-12-13 | With background alerts on and more watched flights than the server follows, the watch panel's Notifications section says so in one sentence under "Background alerts on": "Background alerts cover up to 10 flights. You’re watching 12." (the count is the tab's list; `backgroundAlertsLimitText`, `src/lib/watch-push-coverage.js`, whose 10 a test reads from `api/push-subscribe.ts`). It names no flight: which ten the server holds depends on the last list post that reached it, and the tab cannot know that (a post can fail, and the tab posts again only on its next add or remove, when notifications are turned on, or when it retries a removal it owes). Same style as the line above it, `text-[11px] text-muted-foreground`, and not a live region. Ten or fewer, or alerts not on: no sentence. What is posted, and in what order, is unchanged | Its job: keep "you'll be notified even when this tab is closed" from promising more than the server gives. The browser keeps 20 watched flights, background alerts follow 10, and nothing said so |
 | 2026-12-20 | Live Ops keeps the map and adds collapsible trip tools, an aircraft picker and a direct link to backups. | A traveler can find the next step on arrival. A fleet watcher can keep the whole map between visits. |
 | 2026-12-20 | A compact Ops Monitor button opens a dedicated display with four panels and optional fullscreen. | The live map can stay up on a desktop or TV while viewers dig into aircraft and weather. |
+| 2026-12-20 | Network brief opens above compact trip actions, with Filters alongside its label. | The headline and analysis are visible immediately, and filter controls no longer crowd them out. |
