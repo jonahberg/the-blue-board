@@ -5,7 +5,7 @@
 // footer and bundled scripts, no inline script — and api/flight-page.ts serves those exact bytes
 // for /flight/:ident with the per-flight head substituted in here.
 //
-// Only attribute values and text are replaced, never markup: every value is HTML-escaped, the tags
+// The static finder guide is omitted. Only attribute values and text are inserted: the tags
 // themselves are the ones Seo.astro wrote, and the shell gains no <script>. The CSP hashes Astro's
 // inline scripts only, and this file adds none, so a served flight page is exactly as allowed as
 // the built shell (tests/flight-page-shell.test.js checks the served bytes against vercel.json).
@@ -107,7 +107,9 @@ function substitutions(meta, ident) {
  */
 export function renderFlightShell(html, ident, leg = null) {
   const meta = flightPageMeta(ident, leg);
-  let out = String(html || '');
+  // The finder guide belongs to /flight alone. Drop this single, non-nested aside from
+  // numbered pages so a shared flight never repeats the search examples and hub directory.
+  let out = String(html || '').replace(/<aside\b[^>]*\bdata-fp-guide\b[^>]*>[\s\S]*?<\/aside>/, '');
   const missing = [];
   for (const [name, pattern, value] of substitutions(meta, ident)) {
     const global = new RegExp(pattern.source, 'g');

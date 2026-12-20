@@ -4,6 +4,19 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.39.0] - 2026-12-20
+
+### Added
+
+- **United layover calculator.** Compare nine airports before booking. Change the arrival delay or the domestic and international legs to see the time left after walking. The targets are The Blue Board’s estimates.
+- **Check and watch a connection.** Paste two flight numbers into search, check the pairing, then watch both flights together. My Flights keeps the selected legs through a reload. Background push notifications still follow flight numbers.
+- **Airport shortcuts.** Search for a hub code to find departures, weather, FAA delays, the local guide and the layover calculator.
+
+### Changed
+
+- **Flight finder.** The public finder explains repeated flight numbers, coverage and on-time history. The site navigation, airport guides, sitemap and machine-readable guides now link to the travel tools.
+- **Connection checks.** Missing gate times and missing airport codes no longer produce a reassuring verdict.
+
 ## [1.38.19] - 2026-12-20
 
 ### Fixed

@@ -32,12 +32,13 @@
  * once per origin per five minutes, so a leg the boards do not know cannot loop.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { connectionPin, currentConnectionDeparture, matchesConnectionPin } from '@/lib/connection-watch.js';
 import { findLiveFlight, liveLegOrigin } from '@/lib/my-flights.js';
 import { flightTimesCacheTtl, flightTimesNotFoundWaitMs } from '@/lib/watch-utils.js';
 import { ApiError, fetchFlightTimes } from '../../data/api';
-import type { Flight, FlightTimes } from '../../data/types';
+import type { Flight, FlightTimes, WatchedFlight } from '../../data/types';
 
 export type FlightTimesEntry = { data: FlightTimes | null; failures: number };
 export type FlightTimesMap = Record<string, FlightTimesEntry>;
@@ -59,6 +60,17 @@ const LEG_RETRY_MS = 5 * 60000;
 const inFlight = new Set<string>();
 /** One `publish` per mounted instance, each told about every flight whose request settles. */
 const subscribers = new Set<(flight: string) => void>();
+
+/** The manual check already fetched these legs. Start the usual TTL at the check, not the click. */
+export function primeConnectionLeg(flight: string, data: FlightTimes, checkedAt: number) {
+  const route = `${data.origin.iata}→${data.destination.iata}`;
+  const connectionDep = Math.floor(Date.parse(data.departure.gate.scheduled ?? '') / 1000);
+  const key = connectionPin({ flight, route, connectionDep });
+  if (key === flight || (cache.get(key)?.ts ?? 0) >= checkedAt) return;
+  cache.set(key, { data, ts: checkedAt });
+  failures.delete(key);
+  notFound.delete(key);
+}
 
 /** Exported for the view's "force a refresh" control and for test isolation. */
 export function clearFlightTimesCache(): void {
@@ -89,7 +101,19 @@ async function fetchOne(flight: string, from?: string): Promise<void> {
   if (inFlight.has(flight)) return;
   inFlight.add(flight);
   try {
-    const data = await fetchFlightTimes(flight, undefined, from);
+    // Connection watches opt in to a precise departure. A number-only request already in
+    // flight cannot overwrite this result, even when a watch is changed mid-request.
+    const [ident, dep, route] = flight.split('@');
+    // An expired pin would make the endpoint return a different day's leg.
+    if (dep && !currentConnectionDeparture(Number(dep))) {
+      throw new ApiError(404, 'The checked leg has expired');
+    }
+    const data = dep
+      ? await fetchFlightTimes(ident, undefined, route?.slice(0, 3), Number(dep))
+      : await fetchFlightTimes(flight, undefined, from);
+    if (dep && !matchesConnectionPin(data, ident, Number(dep), route)) {
+      throw new ApiError(404, 'The checked leg is no longer available');
+    }
     cache.set(flight, { data, ts: Date.now(), ...(from ? { from } : {}) });
     failures.set(flight, 0);
     notFound.delete(flight);
@@ -115,14 +139,27 @@ async function fetchOne(flight: string, from?: string): Promise<void> {
   }
 }
 
-export function useFlightTimes(flights: string[], live?: Flight[]): {
+export function useFlightTimes(flights: string[], live?: Flight[], watched?: WatchedFlight[]): {
   times: FlightTimesMap;
   /** True until every watched flight has been asked about at least once. */
   loading: boolean;
   refresh: () => void;
 } {
-  const key = flights.join(',');
-  const [times, setTimes] = useState<FlightTimesMap>(() => snapshot(flights));
+  // Both the My Flights view and its alerts provider pass the same list. A plain number
+  // keeps its existing cache and retry policy unless the user selected an exact connection.
+  const key = useMemo(() => flights.map((flight) => {
+    const entry = watched?.find((item) => item.flight === flight);
+    return entry ? connectionPin(entry) : flight;
+  }).join(','), [flights, watched]);
+  const [byKey, setTimes] = useState<FlightTimesMap>(() => snapshot(key ? key.split(',') : []));
+  const times = useMemo(() => {
+    if (!key.includes('@')) return byKey;
+    const records: FlightTimesMap = {};
+    for (const id of key.split(',')) {
+      records[id.split('@')[0]] = byKey[id] ?? snapshot([id])[id];
+    }
+    return records;
+  }, [key, byKey]);
   const [version, setVersion] = useState(0);
   const mounted = useRef(true);
   /** This instance's last list, so a flight that leaves it has its misses forgotten. */
@@ -181,14 +218,14 @@ export function useFlightTimes(flights: string[], live?: Flight[]): {
       for (const flight of list) {
         const entry = cache.get(flight);
         // The live aircraft is flying another leg of this number: ask for that one.
-        const legFrom = entry ? (liveLegOrigin(entry.data, findLiveFlight(liveRef.current ?? [], flight)) as string) : '';
+        const legFrom = entry && !flight.includes('@') ? (liveLegOrigin(entry.data, findLiveFlight(liveRef.current ?? [], flight)) as string) : '';
         const tried = legRetries.get(flight);
         if (legFrom && entry?.from !== legFrom && !(tried && tried.from === legFrom && now - tried.ts < LEG_RETRY_MS)) {
           legRetries.set(flight, { from: legFrom, ts: now });
           void fetchOne(flight, legFrom);
           continue;
         }
-        const ttl = flightTimesCacheTtl(entry?.data ?? null, flight, now);
+        const ttl = flightTimesCacheTtl(entry?.data ?? null, flight.split('@')[0], now);
         if (!entry || now - entry.ts >= ttl) {
           // A number the server answered "not found" for waits before it is asked by number again
           // (only a definite one; a failure does not). An ask for a leg (`from`) never waits, and nor
@@ -215,6 +252,6 @@ export function useFlightTimes(flights: string[], live?: Flight[]): {
     };
   }, [key, version]);
 
-  const loading = flights.length > 0 && flights.every((flight) => !cache.has(flight));
+  const loading = flights.length > 0 && key.split(',').every((flight) => !cache.has(flight));
   return { times, loading, refresh };
 }

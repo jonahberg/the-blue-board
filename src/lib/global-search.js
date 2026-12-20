@@ -142,3 +142,10 @@ export function classifyEmptyState(normalizedQ) {
   if (TAIL_RE.test(q)) return { kind: 'tail', display: q };
   return { kind: 'generic', display: q };
 }
+
+/** A pasted pair is explicit. Keep a single spaced number (UA 123) and city pairs unambiguous. */
+export function connectionQuery(query) {
+  const pair = String(query ?? '').trim().match(/^(?:UAL?\s*)?(\d{1,4})(?:\s+(?:to\s+)?|\s*[,/+→>–-]\s*)(?:UAL?\s*)?(\d{1,4})$/i);
+  if (!pair || !Number(pair[1]) || !Number(pair[2]) || Number(pair[1]) === Number(pair[2])) return null;
+  return { inbound: 'UA' + Number(pair[1]), outbound: 'UA' + Number(pair[2]) };
+}

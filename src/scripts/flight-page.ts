@@ -175,12 +175,17 @@ if (root) {
         lookupError.textContent = 'That is not a United flight number. Try one like UA929 or 5103.';
         lookupError.hidden = false;
       }
+      lookupInput?.setAttribute('aria-invalid', 'true');
       lookupInput?.focus();
       return;
     }
     window.location.assign(flightPagePath(next.ident));
   };
   q<HTMLButtonElement>(root, '[data-fp-lookup-go]')?.addEventListener('click', go);
+  lookupInput?.addEventListener('input', () => {
+    if (lookupError) lookupError.hidden = true;
+    lookupInput.removeAttribute('aria-invalid');
+  });
   lookupInput?.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -570,6 +575,10 @@ if (root) {
   if (!ident) {
     showLookup();
   } else {
+    if (lookup) lookup.hidden = true;
+    // The static ?f= fallback uses the finder document without the server's substitutions.
+    const guide = q<HTMLElement>(root, '[data-fp-guide]');
+    if (guide) guide.hidden = true;
     root.dataset.state = 'loading';
     if (title) title.textContent = ident;
     if (verdictEl) setVerdict([{ text: `Loading the latest on ${ident}…` }]);

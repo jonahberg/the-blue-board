@@ -22,9 +22,10 @@
  * inputs by the time anyone reaches this tab.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { scrollBehavior } from '@/lib/motion.js';
 import { cityFor } from '@/lib/airports.js';
 import { findBoardRiskEntryForFlight } from '@/lib/board-risk.js';
 import {
@@ -33,6 +34,7 @@ import {
   connectionContextStr,
   findWatchedConnections,
 } from '@/lib/connection-pairing.js';
+import { connectionPin } from '@/lib/connection-watch.js';
 import { formatDelayExplainFAAStatus } from '@/lib/delay-explain-context.js';
 import { myFlightExplainFacts, myFlightRiskTimes } from '@/lib/delay-explain-inputs.js';
 import { myFlightOtherLegNote } from '@/lib/my-flight-leg-note.js';
@@ -52,7 +54,7 @@ import {
   resolveMyFlightRoute,
 } from '@/lib/my-flights.js';
 import { providerTypeText } from '@/lib/name-links.js';
-import type { Flight } from '../data/types';
+import type { Flight, FlightTimes, WatchedFlight } from '../data/types';
 import { useFeed } from '../state/feed';
 import { useFleet } from '../state/fleet';
 import { useIrops } from '../state/irops';
@@ -73,9 +75,15 @@ const HUB_CODES = HUB_ORDER as string[];
 /** A board's score for a watched flight, with the row it scored (board-risk.js findBoardRiskEntryForFlight). */
 type BoardRiskEntry = { risk: RiskModel; row: object; hub: string; dir: string };
 
+/** Do not guess the live aircraft while the explicitly selected leg is unavailable. */
+function watchedLiveFlight(flights: Flight[], entry: WatchedFlight, td?: FlightTimes | null) {
+  if (!td && connectionPin(entry) !== entry.flight) return null;
+  return liveFlightForLeg(flights, entry.flight, td) as Flight | null;
+}
+
 export default function MyFlightsView() {
   const watch = useWatch();
-  const { tab, select, focusOn, setTab, openAircraft, openDelayExplain, announce } = useUi();
+  const { tab, select, focusOn, setTab, openAircraft, openDelayExplain, announce, pendingScroll, clearPendingScroll, connectionSeed } = useUi();
   const { flights } = useFeed();
   const { fleetByReg, starlink } = useFleet();
   const weather = useWeather();
@@ -90,10 +98,21 @@ export default function MyFlightsView() {
 
   const watched = watch.watched;
   const idents = useMemo(() => watched.map((entry) => entry.flight), [watched]);
-  const { times } = useFlightTimes(idents, flights);
+  const { times } = useFlightTimes(idents, flights, watch.watched);
 
   // ── The 1 s countdown, only while this tab is looked at (inventory §30) ──
   const active = tab === 'myflight';
+  useEffect(() => {
+    if (!active || pendingScroll !== 'myflight-check') return;
+    // Wait for the tab to lay out and the search dialog to release focus.
+    const frame = requestAnimationFrame(() => {
+      const checker = document.getElementById('myflight-check');
+      checker?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
+      checker?.focus({ preventScroll: true });
+      clearPendingScroll();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, pendingScroll, clearPendingScroll, connectionSeed]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active || watched.length === 0) return undefined;
@@ -108,7 +127,7 @@ export default function MyFlightsView() {
       watched
         .map((entry) => {
           const td = times[entry.flight]?.data;
-          const live = liveFlightForLeg(flights, entry.flight, td) as Flight | null;
+          const live = watchedLiveFlight(flights, entry, td);
           // F001: the live-feed tail first, then flight-times' `registration`.
           // `td.aircraft` is the TYPE string and is never a tail — deriving one from it
           // used to fail aircraft-history's own format check and kill the journey chain.
@@ -132,7 +151,7 @@ export default function MyFlightsView() {
   const { connections, connRisks, connectionIndex } = useMemo(() => {
     const nowMs = Date.now();
     const tds = watched.map((entry) =>
-      reconcileLiveArrival(times[entry.flight]?.data ?? null, liveFlightForLeg(flights, entry.flight, times[entry.flight]?.data), nowMs),
+      reconcileLiveArrival(times[entry.flight]?.data ?? null, watchedLiveFlight(flights, entry, times[entry.flight]?.data), nowMs),
     );
     const found = findWatchedConnections(watched, tds, HUB_CODES) as unknown as ConnectionPair[];
     const risks = found.map((conn) => computeConnectionRisk(conn) as ConnectionRisk);
@@ -143,12 +162,24 @@ export default function MyFlightsView() {
     };
   }, [watched, times, flights]);
 
+  // A save can insert two tall flight cards above the checker. Bring the live verdict
+  // into view once, without moving focus again on subsequent flight-time refreshes.
+  const savedPair = useRef<string | null>(null);
+  useEffect(() => {
+    const id = savedPair.current;
+    if (!id) return;
+    savedPair.current = null;
+    const card = document.getElementById(id);
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView?.({ block: 'center' });
+  }, [watched]);
+
   // ── One model per card ──
   const cards = useMemo<MyFlightCardModel[]>(() => {
     return watched.map((entry) => {
       const record = times[entry.flight];
       // Only the live row for THIS leg: a through flight's other leg must not drive the card.
-      const liveFlight = liveFlightForLeg(flights, entry.flight, record?.data) as Flight | null;
+      const liveFlight = watchedLiveFlight(flights, entry, record?.data);
       // D1: live data wins while airborne — `arrival.etaSource === 'live'` marks the swap.
       const td = reconcileLiveArrival(record?.data ?? null, liveFlight, Date.now());
       const failures = record?.failures ?? 0;
@@ -404,11 +435,15 @@ export default function MyFlightsView() {
           {connections.length > 0 ? (
             <div className="space-y-2">
               {connections.map((conn, index) => (
-                <ConnectionCard
+                <div
                   key={`${conn.inbound.w.flight}-${conn.outbound.w.flight}`}
-                  conn={conn}
-                  risk={connRisks[index]}
-                />
+                  id={`connection-${conn.inbound.w.flight}-${conn.outbound.w.flight}`}
+                  tabIndex={-1}
+                  role="group"
+                  aria-label={`Watching ${conn.inbound.w.flight} to ${conn.outbound.w.flight} at ${conn.hub}`}
+                >
+                  <ConnectionCard conn={conn} risk={connRisks[index]} />
+                </div>
               ))}
             </div>
           ) : null}
@@ -429,7 +464,16 @@ export default function MyFlightsView() {
 
       {/* Beside the centred empty state a full-width card read as a separate page (F77). */}
       <div className={watched.length === 0 ? 'mx-auto max-w-xl' : undefined}>
-        <ManualConnectionCheck flights={flights} />
+        <ManualConnectionCheck
+          key={connectionSeed?.seq ?? 0}
+          initial={connectionSeed}
+          flights={flights}
+          watch={watch}
+          onSaved={({ inbound, outbound, hub }) => {
+            savedPair.current = `connection-${inbound.w.flight}-${outbound.w.flight}`;
+            announce(`Watching ${inbound.w.flight} and ${outbound.w.flight} via ${hub}`);
+          }}
+        />
       </div>
     </div>
   );

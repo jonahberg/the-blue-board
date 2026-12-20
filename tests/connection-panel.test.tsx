@@ -43,6 +43,14 @@ function payload(o: {
 afterEach(() => cleanup());
 
 describe('ManualConnectionCheck', () => {
+  it('accepts the selected pair from search and explains incomplete edits', () => {
+    render(<ManualConnectionCheck initial={{ inbound: 'UA1215', outbound: 'UA786' }} />);
+    expect(screen.getByDisplayValue('UA1215')).toBeTruthy();
+    fireEvent.change(screen.getByDisplayValue('UA786'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(screen.getByText(/Enter both United flight numbers/)).toBeTruthy();
+  });
+
   it('answers the audit repro with a verdict, not NO DATA (F1)', async () => {
     // Values from the real board rows in tests/fixtures/schedule-board-rows.json.
     payloads.byFlight = {

@@ -21,6 +21,7 @@ import { SearchPalette } from '../src/app/features/SearchPalette';
 const ctl = vi.hoisted(() => ({
   flights: [] as unknown[],
   select: vi.fn(),
+  seed: vi.fn(), setTab: vi.fn(), preload: vi.fn(),
   setSearchOpen: vi.fn(),
   openAircraft: vi.fn(),
 }));
@@ -34,7 +35,8 @@ vi.mock('../src/app/state/ui', async (importOriginal) => ({
       select: ctl.select,
       openFr24: () => {},
       openAircraft: ctl.openAircraft,
-      setTab: () => {},
+      setTab: ctl.setTab,
+      seedConnection: ctl.seed,
       focusOn: () => {},
     }) as unknown as UiValue,
 }));
@@ -46,7 +48,7 @@ vi.mock('../src/app/state/feed', async (importOriginal) => ({
 
 vi.mock('../src/app/state/schedule', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/app/state/schedule')>()),
-  useSchedule: () => ({ boards: {}, goto: () => {}, preload: () => {} }) as unknown as ScheduleValue,
+  useSchedule: () => ({ boards: {}, goto: () => {}, preload: ctl.preload }) as unknown as ScheduleValue,
 }));
 
 const flight = (n: number | string, over: Record<string, unknown> = {}) => ({
@@ -83,6 +85,9 @@ beforeAll(() => {
 beforeEach(() => {
   vi.useFakeTimers();
   ctl.select.mockReset();
+  ctl.seed.mockReset();
+  ctl.setTab.mockReset();
+  ctl.preload.mockReset();
   ctl.setSearchOpen.mockReset();
   ctl.openAircraft.mockReset();
   ctl.flights = [];
@@ -102,6 +107,33 @@ async function type(value: string) {
 }
 
 describe('SearchPalette', () => {
+  it('offers useful destinations on open, then hands off a pasted pair without warming boards', async () => {
+    render(<SearchPalette />);
+    expect(screen.getByText('Plan a layover')).toBeTruthy();
+    await type('UA 708 / UA43');
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    expect(ctl.seed).toHaveBeenCalledWith('UA708', 'UA43');
+    expect(ctl.setTab).toHaveBeenCalledWith('myflight', { scrollTo: 'myflight-check' });
+    expect(ctl.preload).not.toHaveBeenCalled();
+  });
+
+  it('gives an exact hub a local airport menu even when no flights are in the air', async () => {
+    render(<SearchPalette />);
+    await type('EWR');
+    fireEvent.click(screen.getByText('EWR weather and FAA delays'));
+    expect(ctl.setTab).toHaveBeenCalledWith('weather', { scrollTo: 'hub-card-EWR' });
+    expect(ctl.preload).not.toHaveBeenCalled();
+  });
+
+  it('keeps a quick Enter on a new query from activating a previous travel tool', () => {
+    render(<SearchPalette />);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'UA1' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(ctl.setTab).not.toHaveBeenCalled();
+  });
+
   it('lists an airborne exact match first even when 25 longer idents precede it in the feed', async () => {
     ctl.flights = [...Array.from({ length: 25 }, (_, i) => flight(200 + i)), flight(2)];
     render(<SearchPalette />);

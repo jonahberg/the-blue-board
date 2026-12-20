@@ -18,6 +18,7 @@ import {
 } from '../src/lib/home-seo.js';
 import { ASSET_PATHS, isKnownRoutePath, normalizePathname } from '../src/lib/site-routes.js';
 import { GET as getSitemap } from '../src/pages/sitemap.xml.ts';
+import { FLIGHT_GUIDE, FLIGHT_EXAMPLES } from '../src/lib/flight-guide.js';
 import { hubs } from '../src/data/hubs/index.js';
 
 // Agent-readiness pins (Ora "Is Agentic" audit, Aug 2026). Each block below guards one
@@ -189,10 +190,20 @@ describe('2b. the route surface stays in step with the sitemap', () => {
     }
   });
 
-  it('knows the flight pages, which are served by a rewrite and never in the sitemap', () => {
+  it('serves the finder guide as Markdown and individual flight pages as HTML', () => {
+    for (const path of ['/flight', '/flight/']) {
+      expect(resolveAgentResponse({ pathname: path, accept: 'text/markdown' }), path)
+        .toEqual({ kind: 'markdown-asset', assetPath: '/_agent/flight.md' });
+    }
+    for (const { question, answer } of FLIGHT_GUIDE) {
+      expect(agentMarkdown['/flight']).toContain(question);
+      expect(agentMarkdown['/flight']).toContain(answer);
+    }
+    for (const id of FLIGHT_EXAMPLES) expect(agentMarkdown['/flight']).toContain(`/flight/${id}`);
+    expect(agentMarkdown['/flight']).toContain('Flight status loads with JavaScript');
     // /flight/UA929 is api/flight-page.ts behind a vercel.json rewrite. Without the /flight
     // prefix a Markdown client was told every flight page was a 404.
-    for (const path of ['/flight', '/flight/', '/flight/UA929', '/flight/ua929']) {
+    for (const path of ['/flight/UA929', '/flight/ua929', '/connections']) {
       expect(isKnownRoutePath(path), path).toBe(true);
       expect(resolveAgentResponse({ pathname: path, accept: 'text/markdown' }), path).toEqual({ kind: 'html' });
     }
@@ -429,6 +440,11 @@ describe('4. agent instruction / when-to-use', () => {
       expect(source).toContain('## How An Agent Should Call It');
       // Specific jobs, not marketing copy.
       expect(source).toContain('?flight=UA1234');
+      for (const path of ['/flight', '/flight/UA1234', '/connections', '/?tab=myflight&section=connection']) {
+        expect(source).toContain(`https://theblueboard.co${path}\``);
+        expect(agentMarkdown['/']).toContain(`https://theblueboard.co${path}\``);
+      }
+      expect(source).toContain('Live times load with');
       expect(source).toContain('https://theblueboard.co/hubs/{ord');
       expect(source).toContain('Accept: text/markdown');
       // And an explicit statement of what it is NOT for.
@@ -512,7 +528,9 @@ describe('5. Organization schema completeness', () => {
   });
 
   it('leaves every other JSON-LD block parseable', () => {
-    expect(jsonLdBlocks().length).toBeGreaterThanOrEqual(6);
+    expect(jsonLdBlocks().map((node) => node['@type'])).toEqual(
+      expect.arrayContaining(['Organization', 'WebPage', 'WebApplication', 'Dataset', 'WebSite']),
+    );
     for (const node of jsonLdBlocks()) {
       expect(() => JSON.parse(JSON.stringify(node)), String(node['@type'])).not.toThrow();
     }

@@ -14,11 +14,13 @@
  *    months flight-times was down.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { planConnectionWatch } from '@/lib/connection-watch.js';
+import { FLIGHT_IDENT_RE } from '@/lib/flight-page.js';
 import { cityFor } from '@/lib/airports.js';
 import {
   computeConnectionRisk,
@@ -28,11 +30,13 @@ import {
   normalizeConnectionFlight,
   outboundNeedsOriginHint,
 } from '@/lib/connection-pairing.js';
-import { findLiveFlight, reconcileLiveArrival } from '@/lib/my-flights.js';
+import { liveFlightForLeg, reconcileLiveArrival } from '@/lib/my-flights.js';
 import { ApiError, fetchFlightTimes } from '../../data/api';
 import type { Flight, FlightTimes } from '../../data/types';
 import { HubLink } from '../../features/EntityLinks';
 import { FlightLink } from '../../features/FlightLink';
+import type { WatchValue } from '../../state/watch';
+import { primeConnectionLeg } from './useFlightTimes';
 
 export type ConnectionRisk = {
   state: 'scored' | 'insufficient' | 'disrupted';
@@ -121,28 +125,52 @@ export function ConnectionCard({ conn, risk }: { conn: ConnectionPair; risk: Con
   );
 }
 
+type CheckedPair = ConnectionPair & { inbound: { td: FlightTimes }; outbound: { td: FlightTimes } };
+
 type ManualState =
   | { phase: 'idle' }
   | { phase: 'checking' }
   | { phase: 'message'; tone: 'muted' | 'error'; text: string }
-  | { phase: 'result'; conn: ConnectionPair; risk: ConnectionRisk };
+  | { phase: 'result'; conn: CheckedPair; risk: ConnectionRisk; rawInbound: FlightTimes; checkedAt: number };
 
 /** `flights` is the live feed, so an airborne inbound is scored on its live ETA (D1). */
-export function ManualConnectionCheck({ flights = [] }: { flights?: Flight[] }) {
-  const [inbound, setInbound] = useState('');
-  const [outbound, setOutbound] = useState('');
+export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }: {
+  initial?: { inbound: string; outbound: string } | null;
+  flights?: Flight[];
+  watch?: Pick<WatchValue, 'watched' | 'addConnection'>;
+  onSaved?: (conn: ConnectionPair) => void;
+}) {
+  const [inbound, setInbound] = useState(initial?.inbound ?? '');
+  const [outbound, setOutbound] = useState(initial?.outbound ?? '');
   const [state, setState] = useState<ManualState>({ phase: 'idle' });
+
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  function reset() {
+    request.current?.abort();
+    request.current = null;
+    setState({ phase: 'idle' });
+  }
 
   async function check() {
     const inFlight = normalizeConnectionFlight(inbound) as string;
     const outFlight = normalizeConnectionFlight(outbound) as string;
-    if (!inFlight || !outFlight) return;
+    if (state.phase === 'checking') return;
+    if (!FLIGHT_IDENT_RE.test(inFlight) || !FLIGHT_IDENT_RE.test(outFlight)) {
+      setState({ phase: 'message', tone: 'error', text: 'Enter both United flight numbers, like UA708 and UA43.' });
+      return;
+    }
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const checkedAt = Date.now();
     setState({ phase: 'checking' });
 
     /** null means the REQUEST failed — a feed outage, not a bad flight number. */
     const lookup = async (flight: string, from?: string): Promise<FlightTimes | null> => {
       try {
-        return await fetchFlightTimes(flight, undefined, from);
+        return await fetchFlightTimes(flight, controller.signal, from);
       } catch (error) {
         if (error instanceof ApiError || error instanceof Error) return null;
         return null;
@@ -151,26 +179,28 @@ export function ManualConnectionCheck({ flights = [] }: { flights?: Flight[] }) 
 
     try {
       const [inboundTd, first] = await Promise.all([lookup(inFlight), lookup(outFlight)]);
+      if (controller.signal.aborted) return;
       // D2: a multi-leg flight number answers with whichever leg is flying. Before saying the
       // flights don't connect, ask for the leg departing where the inbound lands.
       let r2 = first;
       const hint = outboundNeedsOriginHint(inboundTd, first) as string;
       if (hint) {
         const pinned = await lookup(outFlight, hint);
+        if (controller.signal.aborted) return;
         if (pinned && pinned.success !== false) r2 = pinned;
       }
       // D1: an airborne inbound is scored against its live-position ETA.
-      const r1 = reconcileLiveArrival(inboundTd, findLiveFlight(flights, inFlight), Date.now()) as FlightTimes | null;
+      const r1 = reconcileLiveArrival(inboundTd, liveFlightForLeg(flights, inFlight, inboundTd), Date.now()) as FlightTimes | null;
       const outcome = manualConnectionOutcome(r1, r2, inFlight, outFlight) as {
         kind: string;
         message?: string;
-        conn?: ConnectionPair;
+        conn?: CheckedPair;
       };
       if (outcome.kind === 'outage') {
         setState({ phase: 'message', tone: 'muted', text: outcome.message ?? '' });
         return;
       }
-      if (outcome.kind !== 'ok' || !outcome.conn) {
+      if (outcome.kind !== 'ok' || !outcome.conn || !inboundTd) {
         setState({ phase: 'message', tone: 'error', text: outcome.message ?? '' });
         return;
       }
@@ -178,11 +208,30 @@ export function ManualConnectionCheck({ flights = [] }: { flights?: Flight[] }) 
       setState({
         phase: 'result',
         conn,
+        rawInbound: inboundTd,
+        checkedAt,
         risk: computeConnectionRisk(conn) as ConnectionRisk,
       });
     } catch {
+      if (controller.signal.aborted) return;
       setState({ phase: 'message', tone: 'error', text: 'Error checking connection. Try again.' });
     }
+  }
+
+  const plan = state.phase === 'result' && watch ? planConnectionWatch(state.conn, watch.watched) : null;
+  function save() {
+    if (state.phase !== 'result' || !watch) return;
+    const { conn, checkedAt, rawInbound } = state;
+    const message = watch.addConnection(conn);
+    if (message) {
+      setState({ phase: 'message', tone: 'muted', text: message });
+      return;
+    }
+    // Seed the raw times, so a live ETA is always recomputed from the latest position.
+    primeConnectionLeg(conn.inbound.w.flight, rawInbound, checkedAt);
+    primeConnectionLeg(conn.outbound.w.flight, conn.outbound.td, checkedAt);
+    reset();
+    onSaved?.(conn);
   }
 
   const onEnter = (event: React.KeyboardEvent) => {
@@ -193,9 +242,9 @@ export function ManualConnectionCheck({ flights = [] }: { flights?: Flight[] }) 
   };
 
   return (
-    <section id="myflight-check" className="rounded-md border p-3.5">
+    <section id="myflight-check" tabIndex={-1} aria-labelledby="connection-heading" className="rounded-md border p-3.5 focus-visible:ring-2 focus-visible:ring-ring">
       {/* Body colour: a heading, not a link. */}
-      <h3 className="mb-2.5 text-[10px] font-medium uppercase tracking-widest text-foreground">
+      <h3 id="connection-heading" className="mb-2.5 text-[10px] font-medium uppercase tracking-widest text-foreground">
         Check a Connection
       </h3>
       <div className="flex flex-wrap gap-2">
@@ -206,7 +255,7 @@ export function ManualConnectionCheck({ flights = [] }: { flights?: Flight[] }) 
           // 16px below md: iOS Safari zooms into any focused input smaller than that (F63).
           className="min-h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] font-mono text-base pointer-fine:md:min-h-9 sm:basis-32 md:text-[11px]"
           value={inbound}
-          onChange={(event) => setInbound(event.target.value)}
+          onChange={(event) => { reset(); setInbound(event.target.value); }}
           onKeyDown={onEnter}
         />
         <Input
@@ -216,7 +265,7 @@ export function ManualConnectionCheck({ flights = [] }: { flights?: Flight[] }) 
           // 16px below md: iOS Safari zooms into any focused input smaller than that (F63).
           className="min-h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] font-mono text-base pointer-fine:md:min-h-9 sm:basis-32 md:text-[11px]"
           value={outbound}
-          onChange={(event) => setOutbound(event.target.value)}
+          onChange={(event) => { reset(); setOutbound(event.target.value); }}
           onKeyDown={onEnter}
         />
         {/* Below `sm` the two fields share a row and the button takes the next: three in one
@@ -230,7 +279,7 @@ export function ManualConnectionCheck({ flights = [] }: { flights?: Flight[] }) 
         </Button>
       </div>
 
-      <div id="conn-manual-result" className="mt-2.5">
+      <div id="conn-manual-result" aria-live="polite" className="mt-2.5 space-y-2">
         {state.phase === 'message' ? (
           <p
             className={`text-[11px] ${state.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}`}
@@ -239,7 +288,16 @@ export function ManualConnectionCheck({ flights = [] }: { flights?: Flight[] }) 
           </p>
         ) : null}
         {state.phase === 'result' ? <ConnectionCard conn={state.conn} risk={state.risk} /> : null}
+        {plan?.label ? (
+          <Button variant="outline" className="min-h-11 w-full text-xs pointer-fine:md:min-h-9 sm:w-auto" onClick={save}>
+            {plan.label}
+          </Button>
+        ) : null}
+        {plan?.message ? <p className="text-[11px] text-muted-foreground">{plan.message}</p> : null}
       </div>
+      <a href="/connections" className="inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-4 pointer-fine:md:min-h-7">
+        Still booking? Compare layovers at nine airports
+      </a>
     </section>
   );
 }

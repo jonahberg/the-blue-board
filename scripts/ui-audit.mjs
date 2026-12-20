@@ -46,6 +46,7 @@ const PAGES = [
   { name: 'contact',    path: '/contact' },
   { name: 'privacy',    path: '/privacy' },
   { name: 'flight',     path: '/flight' },
+  { name: 'layovers',   path: '/connections' },
   { name: 'thanks',     path: '/thanks' },
   { name: '404',      path: '/this-page-does-not-exist' },
 ];

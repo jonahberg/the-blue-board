@@ -32,10 +32,12 @@ import {
 import {
   FR24_LOOKUP_RE,
   classifyEmptyState,
+  connectionQuery,
   matchScheduleFlights,
   normalizeQuery,
   rankLiveFlights,
 } from '@/lib/global-search.js';
+import { hubLink } from '@/lib/hub-link.js';
 import { boardIsForDay } from '@/lib/schedule-load.js';
 import { FR24_LOOKUP_AVAILABLE } from '@/lib/fr24-lookup.js';
 import { useFeed } from '../state/feed';
@@ -54,9 +56,9 @@ type ScheduleMatch = {
 };
 
 export function SearchPalette() {
-  const { searchOpen, setSearchOpen, select, openFr24, openAircraft, setTab, focusOn } = useUi();
+  const { searchOpen, setSearchOpen, select, openFr24, openAircraft, setTab, focusOn, seedConnection, followScheduleLink } = useUi();
   const { flights } = useFeed();
-  const { boards, goto, preload } = useSchedule();
+  const { boards, goto, preload, setCurrent } = useSchedule();
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
 
@@ -66,15 +68,26 @@ export function SearchPalette() {
   }, [query]);
 
   useEffect(() => {
-    if (!searchOpen) setQuery('');
+    if (!searchOpen) { setQuery(''); setDebounced(''); }
   }, [searchOpen]);
 
   const { qNorm } = normalizeQuery(debounced) as { q: string; qNorm: string };
 
+  const pair = connectionQuery(debounced);
+  const hub = hubLink(qNorm, 'site');
+  const tools = [
+    { id: 'connect', title: 'Check a connection', hint: 'Two flight numbers', terms: 'connection transfer layover connecting' },
+    { id: 'plan', title: 'Plan a layover', hint: 'Try a delay', terms: 'connection transfer calculator layover minimum connecting time' },
+    { id: 'find', title: 'Find a flight', hint: 'Status & gates', terms: 'status gate flight tracker flight number' },
+    { id: 'weather', title: 'Weather & delays', hint: 'Radar & FAA', terms: 'weather radar ground stop faa delays disruption airports' },
+    { id: 'starlink', title: 'Find Starlink', hint: 'Onboard Wi-Fi', terms: 'internet starlink wifi onboard satellite' },
+  ].filter((item) => !pair && !hub && (!qNorm || (qNorm.length >= 3 && item.terms.split(' ').some((word) => word.startsWith(qNorm.toLowerCase())))));
+  const direct = Boolean(pair || tools.length);
+
   const matches = useMemo(() => {
-    if (qNorm.length < 2) return [];
+    if (direct || qNorm.length < 2) return [];
     return (rankLiveFlights(flights, qNorm) as typeof flights).slice(0, MAX_RESULTS);
-  }, [flights, qNorm]);
+  }, [direct, flights, qNorm]);
 
   /**
    * Scheduled-but-not-airborne matches (inventory §4). A flight that has not taken off yet
@@ -82,7 +95,7 @@ export function SearchPalette() {
    * are searched too and each hit navigates to its row rather than just to the tab.
    */
   const scheduleMatches = useMemo(() => {
-    if (qNorm.length < 2)
+    if (direct || qNorm.length < 2)
       return [] as { key: string; label: string; hub: string; day: number; flight: string }[];
     const seen = new Set<string>();
     const found: { key: string; label: string; hub: string; day: number; flight: string }[] = [];
@@ -111,7 +124,7 @@ export function SearchPalette() {
       }
     }
     return found;
-  }, [boards, qNorm]);
+  }, [direct, boards, qNorm]);
 
   /**
    * F043: the boards only populate once someone opens the Schedule tab or the idle warm-up
@@ -119,10 +132,10 @@ export function SearchPalette() {
    * later can answer — `preload()` is itself TTL-guarded, so this cannot stampede.
    */
   useEffect(() => {
-    if (qNorm.length < 2) return;
+    if (direct || hub || qNorm.length < 2) return;
     if (matches.length || scheduleMatches.length) return;
     preload();
-  }, [qNorm, matches.length, scheduleMatches.length, preload]);
+  }, [qNorm, direct, hub?.code, matches.length, scheduleMatches.length, preload]);
 
   /**
    * A bare number means a UA flight number — "1234" and "UA1234" are the same query.
@@ -144,8 +157,10 @@ export function SearchPalette() {
 
   // The row Enter acts on: always the first result of the CURRENT result set (F7).
   const firstValue =
+    (pair ? 'pair' : tools[0]?.id) ??
     matches[0]?.fr24id ??
     scheduleMatches[0]?.key ??
+    (hub ? 'hub-board' : null) ??
     (qNorm.length >= 2
       ? tailReg
         ? `aircraft-${tailReg}`
@@ -191,12 +206,73 @@ export function SearchPalette() {
         label="Find a flight"
       >
         <CommandInput
-          placeholder="UA1234, N12345, or ORD-DEN…"
+          placeholder="Flight, tail, route, or two flight numbers…"
           value={query}
-          onValueChange={setQuery}
+          onValueChange={(value) => {
+            setQuery(value);
+            if (!value || connectionQuery(value)) setDebounced(value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && query !== debounced) {
+              event.preventDefault();
+              event.stopPropagation();
+              setDebounced(query);
+            }
+          }}
         />
         <CommandList>
           <CommandEmpty>{emptyMessage}</CommandEmpty>
+
+          {pair ? (
+            <CommandGroup heading="Connecting flights">
+              <CommandItem value="pair" className="min-h-11" onSelect={() => {
+                seedConnection(pair.inbound, pair.outbound);
+                setTab('myflight', { scrollTo: 'myflight-check' });
+                setSearchOpen(false);
+              }}>
+                <Plane aria-hidden="true" />
+                Check connection <span className="font-mono">{pair.inbound} → {pair.outbound}</span>
+              </CommandItem>
+            </CommandGroup>
+          ) : null}
+
+          {tools.length ? (
+            <CommandGroup heading="Travel tools">
+              {tools.map(({ id, title, hint }) => (
+                <CommandItem key={id} value={id} className="min-h-11 [&>svg:last-child]:hidden" onSelect={() => {
+                  setSearchOpen(false);
+                  if (id === 'connect') setTab('myflight', { scrollTo: 'myflight-check' });
+                  if (id === 'plan') window.location.assign('/connections');
+                  if (id === 'find') window.location.assign('/flight');
+                  if (id === 'weather' || id === 'starlink') setTab(id);
+                }}>
+                  {title}
+                  <span className="ml-auto text-right text-xs text-muted-foreground">{hint}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+
+          {hub ? (
+            <CommandGroup heading={hub.code}>
+              <CommandItem value="hub-board" className="min-h-11" onSelect={() => {
+                setCurrent({ hub: hub.code, dir: 'departures' }, 'link');
+                followScheduleLink(hub.code);
+                setTab('schedule');
+                setSearchOpen(false);
+              }}>Departures at {hub.code}</CommandItem>
+              <CommandItem value="hub-weather" className="min-h-11" onSelect={() => {
+                setTab('weather', { scrollTo: `hub-card-${hub.code}` });
+                setSearchOpen(false);
+              }}>{hub.code} weather and FAA delays</CommandItem>
+              <CommandItem value="hub-plan" className="min-h-11" onSelect={() => window.location.assign(`/connections?hub=${hub.code}`)}>
+                Plan a layover at {hub.code}
+              </CommandItem>
+              <CommandItem value="hub-guide" className="min-h-11" onSelect={() => window.location.assign(hub.href)}>
+                {hub.code} airport guide
+              </CommandItem>
+            </CommandGroup>
+          ) : null}
 
           {matches.length > 0 ? (
             <CommandGroup heading="Airborne now">
@@ -252,7 +328,7 @@ export function SearchPalette() {
             </CommandGroup>
           ) : null}
 
-          {qNorm.length >= 2 && matches.length === 0 && scheduleMatches.length === 0 ? (
+          {!direct && !hub && qNorm.length >= 2 && matches.length === 0 && scheduleMatches.length === 0 ? (
             <>
               {/* role=presentation for the same reason cmdk gives its own CommandEmpty one:
                   this sits inside the list's role="listbox" and is not an option. */}

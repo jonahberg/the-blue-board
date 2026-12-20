@@ -19,7 +19,7 @@ import {
 // crawler, an AI extractor or a no-JS visitor reads on the homepage comes from this module.
 // These pins guard the four things that broke before:
 //   1. the agent-readiness audit values (Organization @id / contactPoint / address, SearchAction)
-//   2. the six JSON-LD blocks all being present and parseable
+//   2. the JSON-LD blocks all being present and parseable
 //   3. figures coming from data, never hand-typed (the old page carried a literal "425+"
 //      that a build script had to rewrite in dist/)
 //   4. the TSA checkpoint guide staying deleted from the copy
@@ -81,14 +81,15 @@ describe('crawlable page brief', () => {
     expect(HOME_BRIEF.howToUseHtml).toContain('Accept: text/markdown');
   });
 
-  it('deep-links the flight query parameter the SearchAction advertises', () => {
+  it('distinguishes a flight status page from the map query', () => {
+    expect(crawlableText()).toContain('/flight/UA1234');
     expect(crawlableText()).toContain('/?flight=UA1234');
   });
 });
 
 describe('crawlable navigation', () => {
-  it('publishes 12 site links, all site-root paths', () => {
-    expect(HOME_NAV_LINKS).toHaveLength(12);
+  it('publishes 14 site links, all site-root paths', () => {
+    expect(HOME_NAV_LINKS).toHaveLength(14);
     for (const link of HOME_NAV_LINKS) {
       expect(link.href, link.label).toMatch(/^\/[a-z0-9/-]*$/);
       expect(link.label.length).toBeGreaterThan(3);
@@ -100,15 +101,15 @@ describe('crawlable navigation', () => {
     for (const hub of ['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax', 'nrt', 'gum']) {
       expect(hrefs, hub).toContain(`/hubs/${hub}`);
     }
-    for (const index of ['/hubs', '/fleet', '/news']) {
+    for (const index of ['/flight', '/connections', '/hubs', '/fleet', '/news']) {
       expect(hrefs, index).toContain(index);
     }
   });
 
-  it('the noscript block carries prose, the nine hubs, two resources and the byline', () => {
+  it('the noscript block carries prose, the nine hubs, flight tools and the byline', () => {
     expect(NOSCRIPT_LINKS.intro.length).toBeGreaterThan(500);
     expect(NOSCRIPT_LINKS.hubs).toHaveLength(9);
-    expect(NOSCRIPT_LINKS.resources).toHaveLength(2);
+    expect(NOSCRIPT_LINKS.resources.map(({ href }) => href)).toEqual(['/flight', '/connections', '/fleet', '/hubs']);
     expect(NOSCRIPT_LINKS.bylineLink.label).toBe('Jonah Berg');
     // The byline is the homepage's static-HTML author credit: it links the author's site,
     // like every other "Built by" credit, not the GitHub profile.
@@ -162,12 +163,11 @@ describe('TSA checkpoint guide is gone from the homepage copy', () => {
 });
 
 describe('JSON-LD', () => {
-  it('publishes exactly the six blocks, in order', () => {
+  it('publishes only the five blocks supported by the dashboard', () => {
     expect(jsonLd.map((node) => node['@type'])).toEqual([
       'Organization',
       'WebPage',
       'WebApplication',
-      'FAQPage',
       'Dataset',
       'WebSite',
     ]);
@@ -197,11 +197,11 @@ describe('JSON-LD', () => {
     });
   });
 
-  it('WebSite advertises the ?flight= SearchAction', () => {
+  it('WebSite SearchAction points directly at a numbered flight', () => {
     const site = block('WebSite');
     expect(site['@id']).toBe('https://theblueboard.co/#website');
     expect(site.potentialAction.target.urlTemplate).toBe(
-      'https://theblueboard.co/?flight={flight_number}',
+      'https://theblueboard.co/flight/{flight_number}',
     );
     expect(site.potentialAction['query-input']).toBe('required name=flight_number');
   });
@@ -212,14 +212,10 @@ describe('JSON-LD', () => {
     expect(JSON.stringify(jsonLd)).not.toContain('__HOME_LASTMOD__');
   });
 
-  it('WebApplication lists 14 features and FAQPage answers 8 questions', () => {
-    expect(block('WebApplication').featureList).toHaveLength(14);
-    expect(block('FAQPage').mainEntity).toHaveLength(8);
-    for (const entry of block('FAQPage').mainEntity) {
-      expect(entry['@type']).toBe('Question');
-      expect(entry.acceptedAnswer['@type']).toBe('Answer');
-      expect(entry.acceptedAnswer.text.length).toBeGreaterThan(80);
-    }
+  it('describes the app without advertising an invisible FAQ', () => {
+    expect(block('WebApplication').featureList).toContain('Scheduled layover calculator and day-of-travel connection check');
+    expect(block('WebApplication').featureList).toHaveLength(15);
+    expect(jsonLd.some((node) => node['@type'] === 'FAQPage')).toBe(false);
   });
 
   it('Dataset names the four variables it measures', () => {

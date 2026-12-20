@@ -1,0 +1,148 @@
+---
+import BaseLayout from '../components/site/BaseLayout.astro';
+import Breadcrumbs from '../components/site/Breadcrumbs.astro';
+import ContentSection from '../components/site/ContentSection.astro';
+import ScrollRegion from '../components/site/ScrollRegion.astro';
+import { hubNavLabels, hubOrder } from '../data/hubs/index.js';
+import { LEGS, MAX_DELAY, MAX_LAYOVER, planConnection } from '../lib/connection-planner.js';
+import { hubLink } from '../lib/hub-link.js';
+import { withBrand } from '../lib/page-seo.js';
+
+const title = 'United layover calculator';
+const description = 'Compare connection times across eight United hubs and Tokyo Narita. Try a late arrival to see how much time you’d have left after the walk to your next gate.';
+const airports = hubOrder.map((key) => {
+  const { code, href } = hubLink(key, 'site')!;
+  const target = (legs: string) => planConnection(code, legs, 90, 0)!.target;
+  return { code, href, name: hubNavLabels[key], domestic: target('dd'), mixed: target('di'), intl: target('ii') };
+});
+// Render a complete worked example before the small client script enables changes.
+const example = planConnection('ORD', 'dd', 90, 0)!;
+const control = 'mt-1 min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-2 text-base text-foreground md:text-sm';
+---
+<BaseLayout title={withBrand(title)} description={description} canonical="/connections" ogTitle={title}>
+  <div class="mx-auto max-w-4xl px-4 pt-6 pb-12 md:pt-10">
+    <Breadcrumbs items={[{ label: title }]} />
+    <h1 class="mt-4 text-2xl font-bold tracking-tight text-balance">{title}</h1>
+    <p class="mt-1 max-w-prose text-sm leading-relaxed text-muted-foreground">
+      How late can your first flight arrive before a connection gets tight?
+      Try a delay and compare the same layover at nine airports.
+    </p>
+
+    <section id="planner" aria-label="Plan a layover" class="mt-5 grid gap-4 rounded-lg border bg-card p-4 md:grid-cols-2 md:gap-6 md:p-6">
+      <fieldset id="scenario" disabled class="min-w-0 space-y-3">
+        <legend class="sr-only">Your itinerary</legend>
+        <label class="block text-sm font-medium">
+          Connecting airport
+          <select id="airport" class={control}>
+            {airports.map(({ code, name }) => <option value={code} selected={code === 'ORD'}>{name}</option>)}
+          </select>
+        </label>
+        <label class="block text-sm font-medium">
+          Arriving and departing flights
+          <select id="legs" class={control}>
+            {Object.entries(LEGS).map(([key, name]) => <option value={key}>{name}</option>)}
+          </select>
+        </label>
+        <div class="grid grid-cols-2 gap-3 text-sm font-medium">
+          <label>Layover (min)
+            <input id="layover" type="number" min="1" max={MAX_LAYOVER} required inputmode="numeric" value="90" class:list={[control, 'font-mono']} />
+          </label>
+          <label>Arrival delay (min)
+            <input id="delay" type="number" min="0" max={MAX_DELAY} required inputmode="numeric" value="0" class:list={[control, 'font-mono']} />
+          </label>
+        </div>
+        <div class="flex items-center gap-3">
+          <button id="on-time" type="button" class="min-h-11 shrink-0 rounded-md border px-3 text-xs font-medium hover:bg-accent">On time</button>
+          <input id="slide" type="range" aria-label="Simulate arrival delay in minutes" min="0" max={MAX_DELAY} value="0" class="h-11 min-w-0 flex-1 accent-primary" />
+          <span class="font-mono text-xs text-muted-foreground">+{MAX_DELAY}</span>
+        </div>
+      </fieldset>
+      <div class="min-w-0 border-t pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+        <div aria-live="polite" aria-atomic="true">
+          <p id="invalid" class="text-sm text-bb-warn" hidden></p>
+          <div id="result">
+            <h2 id="verdict" data-risk={example.risk} class="text-base font-semibold data-[risk=SAFE]:text-bb-ok data-[risk=MODERATE]:text-bb-warn data-[risk=HIGH]:text-destructive data-[risk=MISSED]:text-destructive">{example.label}</h2>
+            <p id="after-walk" class="mt-1 text-lg font-semibold">{example.timeLeft}</p>
+            <dl class="my-3 divide-y border-y text-sm">
+              {[
+                ['gap', 'Gate to gate after delay', example.remaining],
+                ['walk', 'Estimated walk', example.walk],
+                ['target', 'Our target including walk', example.target],
+              ].map(([id, label, value]) => (
+                <div class="flex justify-between gap-2 py-2">
+                  <dt class="text-muted-foreground">{label}</dt>
+                  <dd class="shrink-0 font-mono tabular-nums" id={String(id)}>{value} min</dd>
+                </div>
+              ))}
+            </dl>
+            <p id="advice" class="text-sm leading-relaxed">{example.advice}</p>
+          </div>
+        </div>
+        <noscript><p>This example shows a 90-minute layover at Chicago O’Hare. Enable JavaScript to try your own itinerary.</p></noscript>
+        <p class="mt-3 text-xs leading-relaxed text-muted-foreground">
+          These are The Blue Board’s estimates. United sets its own minimums. Check your boarding deadline and allow extra time for customs, security and bag recheck.
+        </p>
+      </div>
+    </section>
+
+    <nav class="mt-4 flex flex-wrap gap-3 text-sm" aria-label="Day of travel">
+      <a class="inline-flex min-h-11 items-center rounded-md bg-primary-fill px-4 font-semibold text-primary-foreground hover:bg-primary-fill/90" href="/?tab=myflight&section=connection">Check two flights live</a>
+      <a class="inline-flex min-h-11 items-center rounded-md border px-4 font-medium hover:bg-accent" href="/flight">Look up a flight</a>
+    </nav>
+
+    <ContentSection id="compare" heading="How much time should I allow between United flights?">
+      <p>
+        Compare the scheduled time from gate arrival to the next departure.
+        Our planning targets below include the estimated walk, in minutes. Add any delay you want to allow for.
+      </p>
+      <p id="comparison" hidden></p>
+      <ScrollRegion label="Connection targets by airport">
+        <table>
+          <caption class="sr-only">Planning targets in minutes by number of international flights</caption>
+          <thead>
+            <tr>
+              <th scope="col">Airport</th>
+              <th scope="col">Both domestic</th>
+              <th scope="col">One intl.</th>
+              <th scope="col">Both intl.</th>
+              <th scope="col" id="margin-header" hidden>Your margin</th>
+            </tr>
+          </thead>
+          <tbody>
+            {airports.map(({ code, href, name, domestic, mixed, intl }) => (
+              <tr class="data-[selected=true]:bg-muted/50">
+                <th scope="row" class="bg-transparent py-0 tracking-normal normal-case">
+                  <a href={href} class="inline-flex min-h-11 min-w-11 items-center gap-2 text-xs">
+                    <span class="font-mono">{code}</span><span class="hidden md:inline">{name.split(' · ')[1]}</span>
+                  </a>
+                </th>
+                {[domestic, mixed, intl].map((value) => (
+                  <td class="align-middle font-mono tabular-nums">{value}</td>
+                ))}
+                <td class="align-middle font-mono tabular-nums text-foreground" data-margin={code} hidden></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollRegion>
+    </ContentSection>
+
+    <ContentSection id="method" heading="How the calculator works">
+      <p>
+        Start with the scheduled layover. Subtract the inbound delay and our estimate for the walk between gates.
+        We compare what remains with the same comfort guidelines used in My Flights. Less than half that time counts as very tight.
+        The second flight always leaves on schedule in this scenario.
+      </p>
+      <p>
+        For example, a 90-minute domestic connection at Chicago O’Hare allows for a 12-minute walk plus our 75-minute cushion.
+        That leaves 3 minutes above our target. A 15-minute delay would put you 12 minutes below it.
+      </p>
+      <p>
+        A specific gate change, a shuttle or a long immigration line can make a connection harder.
+        Before booking, check the transfer requirements for your itinerary with United.
+      </p>
+    </ContentSection>
+  </div>
+</BaseLayout>
+
+<script src="../scripts/connection-planner.ts"></script>

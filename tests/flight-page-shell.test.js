@@ -1,7 +1,7 @@
 // /flight/:ident — the static shell Astro builds (dist/flight.html), served per flight by
 // api/flight-page.ts with its head substituted. What this file proves:
 //   - the served page is the built shell with the per-flight title, description, canonical, Open
-//     Graph and Twitter tags, and nothing else changed;
+//     Graph and Twitter tags, without the static finder guide;
 //   - it carries no inline script the CSP in vercel.json does not already allow (the build's own
 //     hash check, run on the SERVED bytes);
 //   - vercel.json routes /flight/:ident and its card to the functions, the page gets the site-wide
@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTransformedRoutes, pathToRegexp } from '@vercel/routing-utils';
 
+import { GET as getSitemap } from '../src/pages/sitemap.xml.ts';
 import { inlineScripts, sha256 } from '../scripts/lib/csp-hashes.mjs';
 import { flightPageMeta, renderFlightShell, renderMissingFlightShell } from '../src/lib/flight-page-seo.js';
 import { DESCRIPTION_MAX, SHARE_TITLE_MAX, TITLE_MAX } from '../src/lib/page-seo.js';
@@ -120,6 +121,11 @@ describe.skipIf(!hasDist)('GET /flight/:ident on the built shell', () => {
     expect(res.headers['Content-Type']).toBe('text/html; charset=utf-8');
     expect(res.headers['Cache-Control']).toBe(PAGE_CACHE_CONTROL);
     const html = res.body;
+    expect(shell).toContain('data-fp-guide');
+    expect(html).not.toContain('data-fp-guide');
+    expect(html).not.toContain('Find departures by airport');
+    expect(html).toContain('data-fp-lookup');
+    expect(html).toContain('data-fp-trip');
     expect(tag(html, /<title>([^<]*)<\/title>/)).toBe('UA929 flight status and on-time history | The Blue Board');
     expect(tag(html, /<link rel="canonical" href="([^"]*)"/)).toBe('https://theblueboard.co/flight/UA929');
     expect(tag(html, /<meta property="og:url" content="([^"]*)"/)).toBe('https://theblueboard.co/flight/UA929');
@@ -281,7 +287,8 @@ describe('vercel.json routing for flight pages', () => {
     // Only the exact card file is excluded: a look-alike path is still a page path.
     expect(matches('/flight/UA929/card.png.html')).toBe(true);
     expect(resolveAgentResponse({ pathname: '/flight/UA929', accept: 'text/markdown' })).toEqual({ kind: 'html' });
-    expect(resolveAgentResponse({ pathname: '/flight', accept: 'text/markdown' })).toEqual({ kind: 'html' });
+    expect(resolveAgentResponse({ pathname: '/flight', accept: 'text/markdown' }))
+      .toEqual({ kind: 'markdown-asset', assetPath: '/_agent/flight.md' });
   });
 
   it('…and Vercel compiles the matcher the same way (path-to-regexp, as @vercel/build-utils does)', async () => {
@@ -300,9 +307,13 @@ describe('vercel.json routing for flight pages', () => {
     expect(grid).not.toMatch(/grid-cols-\d/);
   });
 
-  it('keeps flight pages out of the sitemap', () => {
-    const sitemap = readFileSync(join(ROOT, 'src/pages/sitemap.xml.ts'), 'utf8');
-    expect(sitemap).not.toMatch(/flight/i);
+  it('lists the finder and planner once, without flight numbers or query variants', async () => {
+    const sitemap = await getSitemap().text();
+    const paths = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+    for (const page of ['flight', 'connections']) {
+      const root = `https://theblueboard.co/${page}`;
+      expect(paths.filter((url) => url.startsWith(root))).toEqual([root]);
+    }
   });
 });
 

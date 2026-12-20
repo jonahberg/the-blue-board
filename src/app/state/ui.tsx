@@ -71,6 +71,9 @@ export type UiValue = {
   /** Set when a tab change asked for a scroll target (e.g. `?tab=irops`). */
   pendingScroll: string | null;
   clearPendingScroll: () => void;
+  /** A pair explicitly picked in search stays in this tab, outside URLs and storage. */
+  connectionSeed: { inbound: string; outbound: string; seq: number } | null;
+  seedConnection: (inbound: string, outbound: string) => void;
 
   selection: Selection;
   select: (selection: Selection) => void;
@@ -198,6 +201,10 @@ function initialFleetLink(): FleetDeepLinks {
 
 export function UiProvider({ children }: { children: ReactNode }) {
   const [tab, setTabState] = useState<TabId>(initialTab);
+  const [connectionSeed, setConnectionSeed] = useState<UiValue['connectionSeed']>(null);
+  const seedConnection = useCallback((inbound: string, outbound: string) => {
+    setConnectionSeed((prev) => ({ inbound, outbound, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
   const [pendingScroll, setPendingScroll] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const [focus, setFocus] = useState<MapFocus>(null);
@@ -239,7 +246,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
       // link up (`arrivalSearch`); asking for the tab already showing does not.
       if (landed.current && id !== previousTab) setArrivalSearch('');
       if (countingTabs.current) trackTabOpen(id);
-      if (options?.scrollTo) setPendingScroll(options.scrollTo);
+      if (options?.scrollTo || previousTab !== id) setPendingScroll(options?.scrollTo ?? null);
       // `replaceState`: the tab bar is navigation within one page and must not fill the visitor's
       // back button with eight entries. A followed link that changes the tab pushes its one entry
       // itself and calls this with `hash: false` (state/follow-link.tsx).
@@ -352,6 +359,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
       setTab,
       pendingScroll,
       clearPendingScroll,
+      connectionSeed,
+      seedConnection,
       selection,
       select: setSelection,
       focus,
@@ -389,6 +398,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
       setTab,
       pendingScroll,
       clearPendingScroll,
+      connectionSeed,
+      seedConnection,
       selection,
       focus,
       focusOn,

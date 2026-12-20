@@ -97,17 +97,17 @@ export function computeConnectionRisk(conn) {
     outTd.origin?.terminal || getUnitedTerminal(hub, hub, outTd.destination?.iata || '') || '?';
   const walkKey = [inTerminal, outTerminal].sort().join('-');
   const walkTime =
-    inTerminal === outTerminal
+    inTerminal !== '?' && inTerminal === outTerminal
       ? 5
       : TERMINAL_WALK_TIMES[hub]?.[walkKey] || TERMINAL_WALK_TIMES[hub]?.default || 10;
 
   // `new Date('')`/`new Date(undefined)` → NaN, which classifyConnection reads as
   // "insufficient" rather than falling through to a green verdict (F003/F055).
   const arrMs = new Date(
-    inTd.arrival?.gate?.estimated || inTd.arrival?.gate?.scheduled,
+    inTd.arrival?.gate?.estimated || inTd.arrival?.gate?.scheduled || '',
   ).getTime();
   const depMs = new Date(
-    outTd.departure?.gate?.estimated || outTd.departure?.gate?.scheduled,
+    outTd.departure?.gate?.estimated || outTd.departure?.gate?.scheduled || '',
   ).getTime();
 
   const result = classifyConnection({
@@ -243,7 +243,7 @@ export function manualConnectionOutcome(r1, r2, inFlight, outFlight) {
   }
   const arrHub = r1.destination?.iata;
   const depHub = r2.origin?.iata;
-  if (arrHub !== depHub) {
+  if (!arrHub || !depHub || arrHub !== depHub) {
     return {
       kind: 'not-connecting',
       message: `These flights don't connect — ${inFlight} arrives at ${arrHub || '?'}, ${outFlight} departs from ${depHub || '?'}.`,
