@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { HUB_PROXIMITY_NM, filterLiveFlights, hubTraffic } from '../src/lib/live-filters.js';
+import { HUB_PROXIMITY_NM, filterLiveFlights, hubTraffic, liveAircraftTypes, mapMarkerFlights } from '../src/lib/live-filters.js';
 
 const HUBS = [
   { iata: 'ORD', lat: 41.9742, lon: -87.9073 },
@@ -125,5 +125,48 @@ describe('hubTraffic', () => {
   it('marks exactly one hub busiest when there is traffic', () => {
     const { rows } = hubTraffic(flights, codes);
     expect(rows.filter((r) => r.busiest)).toHaveLength(1);
+  });
+});
+
+
+describe('live aircraft designators', () => {
+  const flights = [
+    cruising({ fr24id: 'a', origin: 'ORD', dest: 'EWR', acType: 'B77W' }),
+    cruising({ fr24id: 'b', origin: 'EWR', dest: 'ORD', acType: ' b77w ', onGround: true }),
+    cruising({ fr24id: 'c', origin: 'LAX', dest: 'DEN', acType: 'B77W' }),
+    cruising({ fr24id: 'd', origin: 'ORD', dest: 'DEN', acType: 'E75L' }),
+    cruising({ fr24id: 'e', origin: 'ORD', dest: 'DEN', acType: 'B772' }),
+  ];
+
+  it('counts each exact code stably inside the selected hub and phase', () => {
+    const scope = filterLiveFlights(flights, { hub: 'ORD', phaseGroup: 'Cruise' }, { hubs: HUBS });
+    expect(liveAircraftTypes(scope)).toEqual([
+      { code: 'B772', label: '777-200 / 200ER', count: 1 },
+      { code: 'B77W', label: 'Boeing 777-300ER', count: 1 },
+      { code: 'E75L', label: 'Embraer E175', count: 1 },
+    ]);
+    expect(filterLiveFlights(flights, {
+      hub: 'ORD', phaseGroup: 'Cruise', aircraftType: 'B77W', starlinkOnly: true,
+    }, { hubs: HUBS, isStarlink: (f) => f.fr24id === 'a' })).toEqual([flights[0]]);
+    expect(filterLiveFlights(flights, { aircraftType: 'b77w' })).toEqual(flights.slice(0, 3));
+  });
+
+  it('retains a zero-count active type across polls and leaves unreported types in All', () => {
+    const rows = [{ acType: 'B38M' }, { acType: 'A21N' }, { acType: 'FA50' },
+      { acType: 'B38M' }, { acType: '---' }, { acType: '' }, {}];
+    expect(liveAircraftTypes(rows, 'E75L')).toEqual([
+      { code: 'A21N', label: 'Airbus A321neo', count: 1 },
+      { code: 'B38M', label: 'Boeing 737 MAX 8', count: 2 },
+      { code: 'E75L', label: 'Embraer E175', count: 0 },
+      { code: 'FA50', label: '', count: 1 },
+    ]);
+    expect(filterLiveFlights(rows, { aircraftType: 'E75L' })).toEqual([]);
+    expect(filterLiveFlights(rows, { aircraftType: '' })).toEqual(rows);
+  });
+
+  it('keeps the selected marker without counting it as the filtered aircraft', () => {
+    const filtered = filterLiveFlights(flights, { aircraftType: 'E75L' });
+    expect(mapMarkerFlights(filtered, flights, 'a')).toEqual([flights[3], flights[0]]);
+    expect(filtered).toEqual([flights[3]]);
   });
 });

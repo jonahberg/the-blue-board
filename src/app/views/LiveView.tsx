@@ -10,14 +10,14 @@
  * sidebar counts is exactly what the map draws.
  */
 
-import { SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { focusContentOnOpen } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { computeLiveStats } from '@/lib/live-stats.js';
-import { filterLiveFlights } from '@/lib/live-filters.js';
+import { filterLiveFlights, liveAircraftTypes } from '@/lib/live-filters.js';
 import { matchAircraft } from '@/lib/fleet-match.js';
 import { HUB_ORDER } from '@/lib/hub-health.js';
 import { AIRPORTS } from '@/lib/airports.js';
@@ -39,6 +39,8 @@ import { LiveSidebar } from './live/LiveSidebar';
 import { ICON_ONLY, LABEL, MAP_BUTTON, MapControls } from './live/MapControls';
 import type { LayerKey } from './live/MapControls';
 import { MapLegend } from './live/MapLegend';
+import { useVisibleTripAlert } from '../state/trip-alert';
+import { OpenTripTools, TripTools, useTripTools } from './live/TripTools';
 import { AirborneChip, StatsBar } from './live/StatsBar';
 import type { LiveStats } from './live/stats';
 import { makeIsStarlinkFlight } from './live/starlink-match';
@@ -56,7 +58,7 @@ export default function LiveView() {
   const feed = useFeed();
   const { fleetDb, fleetByReg, starlink } = useFleet();
   const { homeAirport } = usePrefs();
-  const { selection, select, focus, focusOn, starlinkFilter, setStarlinkFilter, arrivalSearch } = useUi();
+  const { selection, select, focus, focusOn, announce, starlinkFilter, setStarlinkFilter, arrivalSearch } = useUi();
   const watch = useWatch();
 
   // Every layer except Starlink is local. Starlink's toggle is shared state because the
@@ -75,8 +77,13 @@ export default function LiveView() {
   const [deepLinkHub] = useState(() => readLiveHubDeepLink(HUB_CODES, arrivalSearch));
   const [hubFilter, setHubFilter] = useState(deepLinkHub ?? '');
   const [phaseFilter, setPhaseFilter] = useState('');
+  const [aircraftFilter, setAircraftFilter] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const desktop = useMediaQuery('(min-width: 1024px)');
+  const short = useMediaQuery('(max-height: 540px)');
+  const tools = useTripTools(short);
+  const alert = useVisibleTripAlert();
+  const compact = !tools.show || short;
   // The 24-hour airborne graph: one poll and one dialog, behind the map chip and the stat bar.
   const airborneHistory = useAirborneHistory();
   const [graphOpen, setGraphOpen] = useState(false);
@@ -111,24 +118,45 @@ export default function LiveView() {
 
   // The lib modules are JSDoc'd against `Object` (they predate this TSX layer and stay
   // framework-free), so the callbacks are widened here rather than loosening the modules.
-  const filtered = useMemo(
-    () =>
-      filterLiveFlights(
-        feed.flights,
-        { hub: hubFilter, phaseGroup: phaseFilter, starlinkOnly: false },
-        { hubs: HUB_AIRPORTS, isStarlink: isStarlinkFlight as LibPredicate },
-      ) as Flight[],
-    [feed.flights, hubFilter, phaseFilter, isStarlinkFlight],
+  // Count each designator after the hub and phase, but before the type selection:
+  // changing the picker never hides the other choices or changes the feed-wide graph.
+  const inScope = useMemo(
+    () => filterLiveFlights(feed.flights, { hub: hubFilter, phaseGroup: phaseFilter }, { hubs: HUB_AIRPORTS }) as Flight[],
+    [feed.flights, hubFilter, phaseFilter],
   );
+  const aircraftTypes = useMemo(() => liveAircraftTypes(inScope, aircraftFilter), [inScope, aircraftFilter]);
+  const filtered = useMemo(
+    () => aircraftFilter ? filterLiveFlights(inScope, { aircraftType: aircraftFilter }) as Flight[] : inScope,
+    [inScope, aircraftFilter],
+  );
+
+  // LiveMap keeps a separately selected flight visible (search, a link or a tail
+  // dialog), even when the filters exclude it. It isn't part of the matching count.
+  const selectedId = selection?.kind === 'flight' ? selection.flight.fr24id : null;
+  const extraSelection = useMemo(() => Boolean(aircraftFilter && selectedId &&
+    !filtered.some((flight) => flight.fr24id === selectedId) &&
+    feed.flights.some((flight) => flight.fr24id === selectedId)),
+    [aircraftFilter, selectedId, filtered, feed.flights]);
+
+  const onAircraftFilter = useCallback((code: string) => {
+    setAircraftFilter(code);
+    setSidebarOpen(false);
+    if (!code) {
+      announce('Aircraft type filter cleared');
+      return;
+    }
+    const count = aircraftTypes.find((item) => item.code === code)?.count ?? 0;
+    announce(`${code} filter on. ${count} matching flight${count === 1 ? '' : 's'}.`);
+  }, [aircraftTypes, announce]);
 
   const stats = useMemo(
     () =>
       // The same predicate as the Starlink filter, so the stat and the filtered map agree.
       computeLiveStats(feed.flights, filtered, fleetDb.length, isStarlinkFlight as LibPredicate, {
         matchAircraft: ((f: Flight) => matchAircraft(f, fleetByReg)) as LibMatcher,
-        isFiltered: Boolean(hubFilter || phaseFilter),
+        isFiltered: Boolean(hubFilter || phaseFilter || aircraftFilter),
       }) as LiveStats,
-    [feed.flights, filtered, fleetDb.length, isStarlinkFlight, fleetByReg, hubFilter, phaseFilter],
+    [feed.flights, filtered, fleetDb.length, isStarlinkFlight, fleetByReg, hubFilter, phaseFilter, aircraftFilter],
   );
 
   const watchedIdents = useMemo(
@@ -167,8 +195,10 @@ export default function LiveView() {
   const clearFilters = useCallback(() => {
     setHubFilter('');
     setPhaseFilter('');
+    setAircraftFilter('');
     setStarlinkFilter(false);
-  }, [setStarlinkFilter]);
+    announce('Map filters cleared');
+  }, [setStarlinkFilter, announce]);
 
   const sidebar = (
     <LiveSidebar
@@ -177,6 +207,10 @@ export default function LiveView() {
       hubCodes={HUB_CODES}
       hubFilter={hubFilter}
       phaseFilter={phaseFilter}
+      aircraftFilter={aircraftFilter}
+      aircraftTypes={aircraftTypes}
+      aircraftTotal={inScope.length}
+      onAircraftFilter={onAircraftFilter}
       phaseCounts={stats.phaseGroups}
       onHubFilter={onHubFilter}
       onPhaseFilter={setPhaseFilter}
@@ -206,7 +240,7 @@ export default function LiveView() {
             className="absolute inset-0 bg-background"
             flights={feed.flights}
             filtered={filtered}
-            selectedId={selection?.kind === 'flight' ? selection.flight.fr24id : null}
+            selectedId={selectedId}
             onSelect={onSelect}
             watchedIdents={watchedIdents}
             starlinkTails={starlink.tails}
@@ -250,6 +284,22 @@ export default function LiveView() {
             ) : null}
           </div>
 
+          {aircraftFilter ? (
+            <Button
+              type="button"
+              variant="outline"
+              className={cn(MAP_BUTTON, 'absolute top-14 left-2 z-[500] gap-1.5 px-2.5')}
+              aria-label={`Clear ${aircraftFilter} aircraft filter, ${filtered.length} matching flight${filtered.length === 1 ? '' : 's'}${extraSelection ? ', plus selected flight' : ''}`}
+              onClick={() => onAircraftFilter('')}
+            >
+              <span className="font-mono font-semibold">{aircraftFilter}</span>
+              <span className="tabular-nums text-muted-foreground">
+                {filtered.length.toLocaleString()}{extraSelection ? ' + selected' : ''}
+              </span>
+              <X aria-hidden="true" className="size-3.5" />
+            </Button>
+          ) : null}
+
           {/* Bottom-left: the map key and, below 1081 px, the airborne count with its 24-hour
               sparkline (Nov 2026: it was a 45 px row under the map). Leaflet's attribution owns
               the bottom-right corner, and its zoom buttons too wherever the pointer is fine.
@@ -262,12 +312,15 @@ export default function LiveView() {
             starlinkLayer={starlinkHighlight}
             hubsLayer={layers.includes('hubs')}
             aside={
-              <AirborneChip
-                className="pointer-events-auto min-[1081px]:hidden"
-                airborne={stats.airborneAll}
-                history={airborneHistory.data}
-                onOpen={() => setGraphOpen(true)}
-              />
+              <>
+                <AirborneChip
+                  className={cn('pointer-events-auto min-[1081px]:hidden', !desktop && compact && 'max-[420px]:[&_svg]:hidden')}
+                  airborne={stats.airborneAll}
+                  history={airborneHistory.data}
+                  onOpen={() => setGraphOpen(true)}
+                />
+                {!alert && !desktop && compact && <OpenTripTools controls={tools} phone />}
+              </>
             }
           />
 
@@ -287,8 +340,9 @@ export default function LiveView() {
         </div>
 
         {desktop ? (
-          <aside className="hidden w-80 shrink-0 overflow-hidden border-l bg-background p-3 lg:block">
-            {sidebar}
+          <aside className="hidden w-80 shrink-0 flex-col overflow-hidden border-l bg-background p-3 lg:flex xl:w-[22rem]">
+            {!alert && (compact ? <OpenTripTools controls={tools} /> : <TripTools controls={tools} />)}
+            <div className="min-h-0 flex-1">{sidebar}</div>
           </aside>
         ) : (
           <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
@@ -310,6 +364,17 @@ export default function LiveView() {
         )}
       </div>
 
+      {!alert && !desktop && !compact && <TripTools controls={tools} />}
+      {/* A landscape phone needs its whole map. Only open a sheet on explicit request. */}
+      {short && !alert && (
+        <Sheet open={tools.show} onOpenChange={(open) => { if (open !== tools.show) tools.change(); }}>
+          <SheetContent side="bottom" className="max-h-[95svh] overflow-y-auto p-0" showCloseButton={false}
+            onOpenAutoFocus={focusContentOnOpen}>
+            <SheetTitle className="sr-only">Trip tools</SheetTitle>
+            <TripTools controls={tools} />
+          </SheetContent>
+        </Sheet>
+      )}
       <StatsBar stats={stats} history={airborneHistory.data} onOpenGraph={() => setGraphOpen(true)} />
       {/* One graph, opened from the map chip below 1081 px or the stat bar's "24h" above it. */}
       <AirborneHistoryDialog

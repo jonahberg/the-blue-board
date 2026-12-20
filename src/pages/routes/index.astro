@@ -25,12 +25,12 @@ const schema = {
 ---
 <BaseLayout title={withBrand(title)} canonical="/routes" description={description} jsonLd={[schema]}>
   <div class="mx-auto max-w-5xl px-4 pb-12 pt-6 md:pt-10">
-    <Breadcrumbs items={[{label:'Routes'}]} />
+    <Breadcrumbs items={[{label:'Compare flights'}]} />
     <h1 class="mt-4 text-balance text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
     <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
       Which departure leaves you the most options? Check today and tomorrow against the past 28 days of United flights.
     </p>
-    <section id="route-search" role="search" aria-label="Compare nonstop flights" class="mt-5 rounded-lg border bg-card p-4 sm:p-5">
+    <section id="route-search" role="search" aria-label="Compare flights" class="mt-5 rounded-lg border bg-card p-4 sm:p-5">
       <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2 sm:grid-cols-[1fr_auto_1fr_auto] sm:gap-3">
         {['from','to'].map((name,i) => (
           <>
@@ -63,12 +63,12 @@ const schema = {
       <SavedRoutes />
     </section>
     <RouteComparison />
-    <a class="mt-5 flex min-h-11 items-center justify-between gap-4 border-y py-4 text-sm hover:bg-accent" href="/routes/compare">
+    <a class="mt-5 flex min-h-11 flex-col items-start justify-between gap-2 border-y py-4 text-sm hover:bg-accent sm:flex-row sm:items-center sm:gap-4" href="/routes/compare">
       <span>
         <span class="block font-semibold">Choosing between two layovers?</span>
         <span class="mt-1 block text-muted-foreground">Compare time at the gate, past arrival delays and backup flights at two hubs.</span>
       </span>
-      <span class="shrink-0 text-primary underline underline-offset-4">Compare <span aria-hidden="true">→</span></span>
+      <span class="shrink-0 text-primary underline underline-offset-4">Compare layovers <span aria-hidden="true">→</span></span>
     </a>
     <section class="mt-8" aria-labelledby="guide-list">
       <h2 class="text-xl font-semibold tracking-tight" id="guide-list">When to fly</h2>

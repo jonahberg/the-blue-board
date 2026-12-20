@@ -109,8 +109,11 @@ async function type(value: string) {
 describe('SearchPalette', () => {
   it('offers useful destinations on open, then hands off a pasted pair without warming boards', async () => {
     render(<SearchPalette />);
-    expect(screen.getByText('Plan a layover')).toBeTruthy();
-    expect(screen.getByText('Compare departures')).toBeTruthy();
+    expect(screen.getByText('Check my connection')).toBeTruthy();
+    expect(screen.getByText('Compare flights')).toBeTruthy();
+    expect(screen.getByText('Compare layovers')).toBeTruthy();
+    expect(screen.getByText('Test a delay')).toBeTruthy();
+    expect(screen.getByText('UA708 / UA43')).toBeTruthy();
     await type('UA 708 / UA43');
     expect(screen.getAllByRole('option')).toHaveLength(1);
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
@@ -119,21 +122,31 @@ describe('SearchPalette', () => {
     expect(ctl.preload).not.toHaveBeenCalled();
   });
 
+  it('supports older task names and chooses the trip tool without preloading schedules', async () => {
+    render(<SearchPalette />);
+    await type('compare two layovers');
+    expect(screen.getByRole('option').textContent).toContain('Compare layovers');
+    await type('check a connection');
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    expect(ctl.setTab).toHaveBeenCalledWith('myflight', { scrollTo: 'myflight-check' });
+    expect(ctl.preload).not.toHaveBeenCalled();
+  });
+
   it('offers a typed route without warming boards or hiding reverse-direction live flights', async () => {
     ctl.flights = [flight(12, { origin: 'ORD', dest: 'LGA' })];
     render(<SearchPalette />);
     await type('lga to ord');
-    expect(screen.getByRole('option', { name: /Compare departures LGA → ORD/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('option', { name: /Compare flights LGA → ORD/ }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('UA12')).toBeTruthy();
     await type('ord den');
-    expect(screen.getByRole('option', { name: /Compare departures ORD → DEN/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('option', { name: /Compare flights ORD → DEN/ }).getAttribute('aria-selected')).toBe('true');
     expect(ctl.preload).not.toHaveBeenCalled();
   });
 
   it('gives an exact hub a local airport menu even when no flights are in the air', async () => {
     render(<SearchPalette />);
     await type('EWR');
-    expect(screen.getByText('Compare departures from EWR')).toBeTruthy();
+    expect(screen.getByText('Compare flights from EWR')).toBeTruthy();
     fireEvent.click(screen.getByText('EWR weather and FAA delays'));
     expect(ctl.setTab).toHaveBeenCalledWith('weather', { scrollTo: 'hub-card-EWR' });
     expect(ctl.preload).not.toHaveBeenCalled();
@@ -183,7 +196,7 @@ describe('SearchPalette', () => {
     const input = screen.getByRole('combobox');
     const labelId = input.getAttribute('aria-labelledby');
     const label = labelId ? document.getElementById(labelId) : null;
-    expect(label?.textContent).toBe('Find a flight');
+    expect(label?.textContent).toBe('Search by flight number, route, tail number or two connecting flights');
   });
 
   it('offers the aircraft dialog first for a registration that is not airborne (D5)', async () => {

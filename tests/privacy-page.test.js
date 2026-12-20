@@ -233,10 +233,11 @@ describe('privacy page: the code it describes', () => {
     // If a key is added, the page's "In your browser" paragraph has to say what it holds.
     expect(Object.values(STORAGE_KEYS).sort()).toEqual([
       'bb-bmac-dismissed', 'bb-bmac-tapped', 'bb-onboarded', 'bb-visited', 'bb_donate_prompt', 'bb_email_prompt',
-      'bb_home_airport', 'bb_onboarding_dismissed', 'bb_push_connection', 'bb_push_delete_owed', 'bb_push_prompted', 'bb_reg_ledger_v1',
+      'bb_home_airport', 'bb_live_tools_v1', 'bb_onboarding_dismissed', 'bb_push_connection', 'bb_push_delete_owed', 'bb_push_prompted', 'bb_reg_ledger_v1',
       'bb_sched_preload_ts', 'bb_tips_dismissed', 'bb_waitlist_dismissed', 'bb_waitlist_submitted',
       'bb_watched_flights', 'news_dismissed_slug', 'watchedFlights',
     ]);
+    expect(text).toContain('whether you hide the trip tools on the live map');
     // Other local keys live with the features that own them.
     const { SAVED_ROUTES_KEY } = await import('../src/lib/saved-routes.js');
     expect(SAVED_ROUTES_KEY).toBe('bb-saved-routes');
@@ -256,7 +257,8 @@ describe('privacy page: the code it describes', () => {
       'src/app/features/BmacToast.tsx', 'src/app/features/NewsBanner.tsx', 'src/app/features/Onboarding.tsx',
       'src/app/features/SupportStrip.tsx', 'src/app/features/TipStrip.tsx', 'src/app/features/WaitlistDialog.tsx',
       'src/app/features/WaitlistStrip.tsx', 'src/app/state/feed.tsx', 'src/app/state/schedule.tsx',
-      'src/app/state/storage.ts', 'src/app/state/watch.tsx', 'src/lib/chunk-reload.js', 'src/lib/engagement.js',
+      'src/app/state/storage.ts', 'src/app/state/watch.tsx', 'src/app/views/live/TripTools.tsx',
+      'src/lib/chunk-reload.js', 'src/lib/engagement.js',
       'src/lib/equipment-swaps.js',
       'src/lib/home-airport.js', 'src/lib/saved-routes.js', 'src/lib/usage-count.js', 'src/lib/watch-utils.js',
     ]);

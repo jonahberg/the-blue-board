@@ -46,7 +46,7 @@ describe('ManualConnectionCheck', () => {
   it('accepts the selected pair from search and explains incomplete edits', () => {
     render(<ManualConnectionCheck initial={{ inbound: 'UA1215', outbound: 'UA786' }} />);
     expect(screen.getByDisplayValue('UA1215')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Compare departures' }).getAttribute('href')).toBe('/routes');
+    expect(screen.getByRole('link', { name: 'Compare flights' }).getAttribute('href')).toBe('/routes');
     fireEvent.change(screen.getByDisplayValue('UA786'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(screen.getByText(/Enter both United flight numbers/)).toBeTruthy();
@@ -121,7 +121,7 @@ describe('ManualConnectionCheck', () => {
     const hub = await screen.findByRole('link', { name: 'ORD' });
     expect(hub.closest('span')!.textContent).toMatch(/^Connection at ORD/);
     expect(screen.getByText('LGA')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Compare departures ORD → LGA' }).getAttribute('href')).toBe('/routes?from=ORD&to=LGA');
+    expect(screen.getByRole('link', { name: 'Compare flights ORD → LGA' }).getAttribute('href')).toBe('/routes?from=ORD&to=LGA');
     expect(screen.queryByText(/departs from ICT/)).toBeNull();
   });
 });

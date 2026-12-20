@@ -4,6 +4,18 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.42.0] - 2026-12-20
+
+### Added
+
+- Plan a trip from Live Ops. Look up a flight or tail number, compare departures or layovers, or check a booked connection. Hide the tools once for a larger map on this device.
+- Filter aircraft by type, hub and phase together. The 24-hour graph still covers the whole network.
+
+### Changed
+
+- A watched connection at risk takes priority over planning tools and support prompts. See the gate-to-gate interval and jump to the relevant backup flights.
+- Search, My Flights and the route guides use the same names for each task.
+
 ## [1.41.0] - 2026-12-20
 
 ### Added

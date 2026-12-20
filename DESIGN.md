@@ -4,17 +4,16 @@ A dark-first operations dashboard built on **shadcn/ui** (`radix-nova` style) an
 v4**, with one United-blue primary against neutral zinc surfaces. The personality is in the
 density and the data, not in the chrome: this is a tool people leave open for hours.
 
-> This file is the design authority for the repo (see `CLAUDE.md`). If a token, class or
-> component here disagrees with the code, the code is the bug — fix it or amend this file
-> with a Decisions Log row.
+> This guide records the design choices that work today. When a better pattern emerges,
+> test it on a small phone and a laptop and record the decision here.
 
 ## Product Context
 
 - **What this is:** a fan-built real-time ops dashboard for United Airlines — live flight
   tracking, delay/IROPS scoring, schedules, fleet and Starlink data, weather, plus
   prerendered hub / fleet / news pages.
-- **Who it's for:** aviation enthusiasts and United frequent flyers who want ops-center
-  visibility.
+- **Who it's for:** someone deciding which flight to book, a traveler trying to make a
+  connection, and an enthusiast watching the fleet. All three start on the live map.
 - **Competitive set:** FlightRadar24, FlightAware, Flighty, ADSB Exchange.
 - **Not affiliated with United Airlines, Inc.**
 
@@ -375,6 +374,23 @@ attribution strip; the basemap credit stays on the map.
 - **No hero images.** This is a data tool.
 - **No new `aria-live` region** without checking it against the inventory above.
 
+## Trip tools on Live Ops
+
+Keep the live map visible on arrival. Use the top of the desktop sidebar or a short strip
+between the phone map and navigation for the same three tasks. “Compare flights” is for
+one route, “Compare layovers” for two itineraries, and “Check my connection” for a pair of
+flight numbers. Use those labels on the guides and in search. Preserve direct flight, route,
+registration and airport lookups. Label the local live filter separately.
+
+When a watched connection needs attention, lead with the hub, the time between gates
+and a direct path to the relevant backups. A layover is never a countdown to boarding.
+Dismissing the notice restores the user's preferred layout. Keep donation prompts out
+of this state while the connection is still at risk.
+
+The expanded view and the compact map share filters, legends and aircraft detail. Remember
+an explicit choice on this device. On short screens use a sheet without changing that
+choice. Keep aircraft codes beside readable type names and make the scope of counts clear.
+
 ## Decisions Log
 
 | Date | Decision | Rationale |
@@ -486,3 +502,4 @@ attribution strip; the basemap credit stays on the map.
 | 2026-12-12 | One ask everywhere. Every placement that asks says one sentence and one button, the same on a phone and a computer and in every state: "No ads, no paywall, just me. Please donate." (`ASK_LINE`), then "Donate $17" where the button goes to the fixed $17 link or "Donate" where it goes to the any-amount link; the amounts are their plain sums, then "Other amount"; the amounts' title is "Donate". A button that could name a day ("Cover today · $17", the strip, the flight page, the landed toast, About's button) now has one label and one link by placement, "Donate $17" on the fixed $17 link in every state, where it used to fall back to the any-amount link while the status was unknown or no day was open; every other link, label, amount and `data-support` name is unchanged. No ask depends on the support status: the flight page no longer reads it; the strip, the toast and the ⓘ menu start the shared read when they show, as before, and never use the answer, so About opened after any of them, once that read has answered, has its calendar in its first frame; the strip is never held back because days are covered, and nothing in the amounts but the way to About waits for it (its row is held). Kept around the sentence: the toast's "Glad you landed ✈️", what it costs in About, what it costs and what that pays for on /about (as /thanks says it), the content card's heading and its page's own line on how the facts are checked, and the strip's count of the visitor's own flights. The record keeps its words: About's calendar, its names, legend and the lines under it, the line that a name can be added at checkout, the Supporters Wall's caption, /thanks | About twenty-five different sentences, built on one idea and changing with the day's state, became one sentence and one button. Each word is one constant in `src/lib/cover-a-day.js`, so changing one is a one-line change and one test (`tests/support-voice.test.js`). The name line left the amounts and stays in About beside the calendar; the email lost its heading; About keeps its heading "Cover a day" as the record's name; /about has no button of its own and the footer's "Donate" serves it; the content card keeps its ladder; About's ladder leaves out the $17 in every state (its "Donate $17" is the $17); the never-shown monthly button reads "Donate every month" |
 | 2026-12-13 | A My Flights card whose status, times and gates come from another leg of its flight number than the route in its header says so in one plain line, the header's own last row (`order-last basis-full`, with `-mt-2` taking back the header's row gap): "Status shown is for UA794's EWR → SFO leg." On a computer that row is directly under the route; on a phone, under the route and the status block. In the DOM it comes after the route and before the countdown, chip and badge, so a screen reader hears it before the status (`myFlightOtherLegNote`, `src/lib/my-flight-leg-note.js`). "Another leg" is the risk score's own test (`myFlightOtherLeg`), with the card's route and the answer it shows; a route end the card does not know (empty, or the "?" of a route saved without its destination) gives no line. It takes the route line's style, `text-[11px] text-muted-foreground`: no colour, no icon, no link, nothing to hover. The countdown, chip and badge never move for it, and the header grows by the line alone, about 16 px: measured with the built CSS at 320, 375, 390, 414, 430, 480, 768 and 1280 px over a short and a long city route, a codes-only route and a landed card. Inside the route's column it widened that column and pushed the status block onto a second row on phones (89 to 181 px), the wrap the 2026-12-12 row designed away. A card it does not apply to is unchanged. Words only: what the card asks for, its header, its risk badge and its explanation are as they were | Its job: stop a card implying another leg's status is its route's. A watch follows its number, and one number often flies two legs a day, so a card headed "SFO → SAN" could read LANDED over Newark and San Francisco gates. Two builds that made the card follow one chosen leg had to guess the leg and broke what works; this one keeps following the number and says which leg it shows |
 | 2026-12-13 | With background alerts on and more watched flights than the server follows, the watch panel's Notifications section says so in one sentence under "Background alerts on": "Background alerts cover up to 10 flights. You’re watching 12." (the count is the tab's list; `backgroundAlertsLimitText`, `src/lib/watch-push-coverage.js`, whose 10 a test reads from `api/push-subscribe.ts`). It names no flight: which ten the server holds depends on the last list post that reached it, and the tab cannot know that (a post can fail, and the tab posts again only on its next add or remove, when notifications are turned on, or when it retries a removal it owes). Same style as the line above it, `text-[11px] text-muted-foreground`, and not a live region. Ten or fewer, or alerts not on: no sentence. What is posted, and in what order, is unchanged | Its job: keep "you'll be notified even when this tab is closed" from promising more than the server gives. The browser keeps 20 watched flights, background alerts follow 10, and nothing said so |
+| 2026-12-20 | Live Ops keeps the map and adds collapsible trip tools, an aircraft picker and a direct link to backups. | A traveler can find the next step on arrival. A fleet watcher can keep the whole map between visits. |

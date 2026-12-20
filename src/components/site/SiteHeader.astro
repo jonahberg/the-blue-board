@@ -15,7 +15,7 @@ interface Props {
 const LINKS: ReadonlyArray<{ key: NavKey; label: string; href: string }> = [
   { key: 'dashboard', label: 'Dashboard', href: '/' },
   { key: 'flight', label: 'Flight status', href: '/flight' },
-  { key: 'routes', label: 'Routes', href: '/routes' },
+  { key: 'routes', label: 'Compare flights', href: '/routes' },
   { key: 'connections', label: 'Connections', href: '/connections' },
   { key: 'hubs', label: 'Hubs', href: '/hubs' },
   { key: 'fleet', label: 'Fleet', href: '/fleet' },
@@ -30,7 +30,7 @@ function navKeyForPath(pathname: string): NavKey | undefined {
 const { current = navKeyForPath(Astro.url.pathname) } = Astro.props;
 
 // 44 px tall on touch (an iPad at 768–1023 px shows this row); a mouse gets the compact pill.
-const linkBase = 'inline-flex min-h-11 items-center rounded-md px-2.5 text-sm pointer-fine:md:min-h-8';
+const linkBase = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-1.5 text-sm lg:px-2.5 pointer-fine:md:min-h-8';
 const linkClass = `${linkBase} text-muted-foreground hover:bg-accent hover:text-foreground`;
 const activeLinkClass = `${linkBase} font-medium text-foreground bg-accent`;
 ---

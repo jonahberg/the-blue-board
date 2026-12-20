@@ -35,7 +35,7 @@ const destinations = ROUTE_EVIDENCE.filter(r=>r.from===from && r.to!==to);
 ---
 <BaseLayout title={withBrand(title)} description={description} canonical={'/routes/'+slug} jsonLd={[schema]}>
   <div class="mx-auto max-w-4xl px-4 pb-12 pt-6 md:pt-10">
-    <Breadcrumbs items={[{label:'Routes',href:'/routes'},{label}]} />
+    <Breadcrumbs items={[{label:'Compare flights',href:'/routes'},{label}]} />
     <div class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
       <h1 class="text-balance text-2xl font-bold tracking-tight sm:text-3xl">United flights from {from} to {to}</h1>
       <a class="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4" href={reverse}>Reverse route <span class="ml-1" aria-hidden="true">⇄</span></a>
@@ -95,8 +95,8 @@ const destinations = ROUTE_EVIDENCE.filter(r=>r.from===from && r.to!==to);
     </section>
     <RouteComparison from={from} to={to} />
     <nav class="mt-6 flex flex-wrap gap-x-5 gap-y-1 border-t pt-2 text-sm" aria-label="Plan the rest of the trip">
-      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes">All routes</a>
-      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes/compare">Compare two layovers</a>
+      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes">Compare flights</a>
+      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes/compare">Compare layovers</a>
       {[from,to].filter(c=>Object.hasOwn(HUB_TZ,c)).map(c=>(
         <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href={'/hubs/'+c.toLowerCase()}>{c} airport guide</a>
       ))}

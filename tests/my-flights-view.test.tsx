@@ -25,7 +25,7 @@ const h = vi.hoisted(() => ({
   boards: {} as Record<string, unknown>,
 }));
 
-const ui = vi.hoisted(() => ({ openDelayExplain: vi.fn() }));
+const ui = vi.hoisted(() => ({ openDelayExplain: vi.fn(), openAircraft: vi.fn() }));
 vi.mock('../src/app/state/follow-link', () => ({ useFollowDeepLink: () => () => {} }));
 const api = vi.hoisted(() => ({ fetchFlightTimes: vi.fn() }));
 vi.mock('../src/app/data/api', async (importOriginal) => ({
@@ -51,7 +51,7 @@ vi.mock('../src/app/state/ui', () => ({
     select: () => {},
     focusOn: () => {},
     setTab: () => {},
-    openAircraft: () => {},
+    openAircraft: ui.openAircraft,
     openDelayExplain: ui.openDelayExplain,
     announce: () => {},
   }),
@@ -277,10 +277,38 @@ describe('My Flights: the risk badge says when the FAA status could not be read'
     expect(card('UA500').textContent).not.toContain('NO FAA DATA');
   });
 });
-// Dec 12 2026 guard: watches follow their flight number. Adding one passes exactly what the live
-// site passes (no leg, no departure pin, no extra field), so the request it makes is the live one.
-describe('My Flights quick add adds the flight as the live site does', () => {
-  it('passes the flight number, with no route and no status, and nothing else', async () => {
+describe('My Flights before a flight is tracked', () => {
+  it('offers each planning tool once before the inputs and preserves the connection deep link', async () => {
+    await view([], leg('MCO', 'IAH'));
+    const field = screen.getByRole('textbox', { name: 'Add a flight to track' });
+    for (const [name, path] of [
+      ['Compare flights', '/routes'], ['Compare layovers', '/routes/compare'], ['Test a delay', '/connections'],
+    ]) {
+      const link = screen.getByRole('link', { name });
+      expect(link.getAttribute('href')).toBe(path);
+      expect(link.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(screen.getByRole('region', { name: 'Check my connection' }).id).toBe('myflight-check');
+    expect(api.fetchFlightTimes).not.toHaveBeenCalled();
+  });
+
+  it('validates a flight, opens a tail, and tracks a valid number from the visible button', async () => {
+    await view([], leg('MCO', 'IAH'));
+    const field = screen.getByRole('textbox', { name: 'Add a flight to track' });
+    fireEvent.change(field, { target: { value: 'ORD' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }));
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: 'N37502' } });
+    fireEvent.click(screen.getByRole('button', { name: 'View tail' }));
+    expect(ui.openAircraft).toHaveBeenCalledWith('N37502');
+    expect(watchSpy.toggle).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: 'UA-929' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }));
+    expect(watchSpy.toggle.mock.calls).toEqual([['UA929', '', '']]);
+  });
+
+  it('keeps Enter as a shortcut to track a flight by number', async () => {
     await view([], leg('MCO', 'IAH'));
     const field = screen.getByRole('textbox', { name: 'Add a flight to track' });
     fireEvent.change(field, { target: { value: 'ua 929' } });

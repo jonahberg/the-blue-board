@@ -452,7 +452,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
             {compare ? (
               <a className="mt-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3 border-t pt-2 text-xs text-primary underline-offset-4 hover:underline"
                 href={compare.href}>
-                Compare departures{' '}
+                Compare flights{' '}
                 <span className="font-mono">{compare.from} → {compare.to}</span>
               </a>
             ) : null}

@@ -1,9 +1,7 @@
 /**
- * The Live tab's sidebar: hub traffic, phase counts, and a search that filters the map.
- *
- * All three write to the SAME filter state the map reads, so a hub row, a phase row and the
- * search box can never disagree about what is on screen. "⊘ Show all" is the one control
- * that clears every filter at once.
+ * The Live tab's sidebar: aircraft, hub and phase filters plus a search across
+ * the whole feed. A selection outside those filters still gets its own marker.
+ * "⊘ Show all" clears all the map filters at once.
  *
  * A search row names a flight, its route and its tail, and links each (links everywhere, part
  * 2): the flight number to its flight page, a hub end to that hub's Schedule board, the tail to
@@ -56,12 +54,16 @@ export type LiveSidebarProps = {
   hubCodes: string[];
   hubFilter: string;
   phaseFilter: string;
+  aircraftFilter?: string;
+  aircraftTypes?: { code: string; label: string; count: number }[];
+  aircraftTotal?: number;
+  onAircraftFilter?: (code: string) => void;
   phaseCounts: Record<string, number>;
   onHubFilter: (hub: string) => void;
   onPhaseFilter: (group: string) => void;
   onClearFilters: () => void;
   onSelect: (flight: Flight) => void;
-  /** Rendered first inside the scroll region, under the search (the brief, at `lg`+ only). */
+  /** Rendered in the scroll region, under the type selector (the brief, at `lg`+ only). */
   lead?: ReactNode;
   /**
    * Set when the sidebar is the Filters sheet (below `lg`): called after a link inside it was
@@ -82,6 +84,10 @@ export function LiveSidebar({
   hubCodes,
   hubFilter,
   phaseFilter,
+  aircraftFilter = '',
+  aircraftTypes = [],
+  aircraftTotal = flights.length,
+  onAircraftFilter,
   phaseCounts,
   onHubFilter,
   onPhaseFilter,
@@ -123,18 +129,19 @@ export function LiveSidebar({
   return (
     // `onClick` hears its links' clicks as they bubble (Enter on a link is a click too).
     <div className="flex h-full min-h-0 flex-col gap-3" onClick={closeAfterFollow}>
-      <div className="space-y-2">
+      {/* Even in short windows, leave space to scroll the map filters below the matches. */}
+      <div className="flex max-h-[55%] min-h-0 flex-col gap-2">
         <Input
           // No text-size override: the Input's own `text-base md:text-sm` keeps phones at 16 px,
           // below which iOS Safari zooms the page on focus.
           className="h-8"
-          placeholder="Search flight, tail or route"
+          placeholder="Filter live flights by tail or route"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           aria-label="Search the live feed"
         />
         {search ? (
-          <div className="rounded-md border">
+          <div className="max-h-64 min-h-0 overflow-y-auto rounded-md border">
             {search.hubMatch ? (
               <button
                 type="button"
@@ -168,7 +175,7 @@ export function LiveSidebar({
                     ? ` (showing ${MAX_SEARCH_ROWS})`
                     : ''}
                 </p>
-                <ul className="max-h-56 overflow-y-auto">
+                <ul>
                   {search.matches.slice(0, MAX_SEARCH_ROWS).map((f) => {
                     const ident = f.flightIATA || f.callsign;
                     return (
@@ -217,13 +224,33 @@ export function LiveSidebar({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-4 pr-3">
+          {onAircraftFilter ? (
+            <label className="block space-y-1.5">
+              <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Aircraft type
+              </span>
+              <select
+                aria-label="Aircraft type"
+                value={aircraftFilter}
+                onChange={(event) => onAircraftFilter(event.target.value)}
+                className="min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-2 text-base text-foreground pointer-fine:md:min-h-9 pointer-fine:md:text-xs"
+              >
+                <option value="">All aircraft ({aircraftTotal.toLocaleString()})</option>
+                {aircraftTypes.map(({ code, label, count }) => (
+                  <option key={code} value={code}>
+                    {code}{label ? ' · ' + label : ''} ({count.toLocaleString()})
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {lead}
           <section>
             <div className="mb-1.5 flex items-center justify-between">
               <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 Hub traffic
               </h3>
-              <Button variant="ghost" size="sm" className="h-6 text-[11px]" onClick={onClearFilters}>
+              <Button variant="ghost" size="sm" className="min-h-11 text-[11px] pointer-fine:md:min-h-6" onClick={onClearFilters}>
                 ⊘ Show all
               </Button>
             </div>

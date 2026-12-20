@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { routeLink } from '../src/lib/route-link.js';
-import { comparisonQuery, normalizeQuery, matchLiveFlights, matchScheduleFlights, classifyEmptyState, FR24_LOOKUP_RE, rankLiveFlight, rankLiveFlights } from '../src/lib/global-search.js';
+import { comparisonQuery, travelTools, normalizeQuery, matchLiveFlights, matchScheduleFlights, classifyEmptyState, FR24_LOOKUP_RE, rankLiveFlight, rankLiveFlights } from '../src/lib/global-search.js';
 
 const live = (over = {}) => ({ callsign: 'UAL373', flightIATA: 'UA373', reg: 'N37502', origin: 'ORD', dest: 'DEN', icao24: 'a1b2c3', ...over });
 const sched = (over = {}) => ({
@@ -209,4 +209,26 @@ it('preserves the route order, requires a tracked hub and only accepts distinct 
   expect(comparisonQuery(normalizeQuery('ORD → LGA').qNorm)?.href).toBe('/routes?from=ORD&to=LGA');
   for (const query of ['SANEWRX', 'ORDORD', 'LGABOS', 'UA1234']) expect(comparisonQuery(query)).toBeNull();
   expect(routeLink('ORD', 'LGA&extra')).toBeNull();
+});
+
+describe('travel tool names', () => {
+  const choices = (text) => travelTools(text).flatMap((group) => group.items);
+
+  it('recognizes all its displayed names and common ways to plan or track a flight', () => {
+    for (const { id, title } of choices('')) expect(choices(title)[0].id).toBe(id);
+    expect(choices('Compare departures')[0].href).toBe('/routes');
+    expect(choices('COMPARE TWO LAYOVERS')[0].href).toBe('/routes/compare');
+    expect(choices('Plan a layover')[0].href).toBe('/connections');
+    expect(choices('Will I make my connection?')[0].id).toBe('connect');
+    expect(choices('Flight status')[0].href).toBe('/flight');
+    expect(choices('ground stop')[0].id).toBe('weather');
+    expect(choices('Wi-Fi')[0].id).toBe('starlink');
+  });
+
+  it('leaves three-letter prefixes and flight identifiers for the board and the live feed', () => {
+    for (const ident of ['ORD', 'LGA', 'SEA', 'ONT', 'UA 708', 'N14534', 'LGA to ORD']) {
+      expect(choices(ident)).toEqual([]);
+    }
+    expect(normalizeQuery('LGA / ORD').qNorm).toBe('LGAORD');
+  });
 });
