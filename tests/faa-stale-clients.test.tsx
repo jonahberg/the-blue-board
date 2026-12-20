@@ -211,7 +211,7 @@ describe('WeatherProvider: faaIndex is the CURRENT FAA picture', () => {
 });
 
 describe('NasPanel: the "FAA status as of" line', () => {
-  const weather = vi.hoisted(() => ({ value: null as null | Record<string, unknown> }));
+  const weather = { value: null as null | Record<string, unknown> };
   beforeEach(() => {
     weather.value = null;
   });

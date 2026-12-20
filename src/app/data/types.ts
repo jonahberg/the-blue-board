@@ -284,6 +284,8 @@ export type NasData = {
 };
 
 export type MetarRecord = {
+  stale?: boolean;
+  cachedAt?: number;
   icaoId: string;
   rawOb?: string;
   fltCat?: string;

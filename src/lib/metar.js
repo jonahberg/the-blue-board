@@ -1,3 +1,7 @@
+// Both the server fallback and a browser left open through failed refreshes
+// stop carrying an observation after six hours.
+export const METAR_BACKFILL_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
 function firstNonEmptyString(...values) {
   for (const value of values) {
     if (typeof value === 'string' && value.trim()) return value.trim();

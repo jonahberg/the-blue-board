@@ -21,7 +21,7 @@
  *
  * It is not modal. While it is open the email strip does not arrive (its pause rule waits while any
  * `role="dialog"` is on the page, this panel included) and the support strip waits
- * (`useHeldWhileSupportPanelOpen`, state/support-sheet.ts). If the window narrows below `md` while
+ * (`useSupportStripVisible`, state/support-sheet.ts). If the window narrows below `md` while
  * it is open, it closes: its control is hidden there and the phone icon takes over.
  */
 

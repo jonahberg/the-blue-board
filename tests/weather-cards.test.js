@@ -250,6 +250,15 @@ describe('buildHubCardModel status precedence (inventory §23)', () => {
 });
 
 describe('buildHubCardModel presentation data', () => {
+  it('never calls missing or saved reports or an unknown FAA picture normal operations', () => {
+    const metar = { rawOb: VFR, fltCat: 'VFR' };
+    const saved = buildHubCardModel({ hub: 'ORD', metar: { ...metar, stale: true } });
+    expect(saved.savedWeather).toBe(true);
+    expect(saved.status.tone).toBe('caution');
+    expect(buildHubCardModel({ hub: 'ORD' }).status.tone).toBe('caution');
+    expect(buildHubCardModel({ hub: 'ORD', metar, faaUnknown: true }).status.tone).toBe('caution');
+  });
+
   it('renders the runway line only when there is an arrival rate', () => {
     const withRate = buildHubCardModel({
       hub: 'ORD',

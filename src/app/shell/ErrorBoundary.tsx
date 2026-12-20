@@ -23,11 +23,13 @@ type Props = {
   /** What broke, for the message: "This tab", "The dashboard". */
   scope: string;
   /**
-   * The overlays' boundary: a script file that failed to load renders nothing instead of the error
+   * The overlays' boundary: a script file that failed to load stays local instead of showing the error
    * screen, so one missing overlay does not take the dashboard down. Any other error goes on to
    * the boundary above, as it did before this boundary existed.
    */
   quiet?: boolean;
+  /** A requested overlay can offer a way back if its module never arrives. */
+  chunkFallback?: ReactNode;
   children: ReactNode;
 };
 
@@ -55,7 +57,7 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (!this.state.error) return this.props.children;
     if (this.props.quiet) {
-      if (isChunkLoadError(this.state.error)) return null;
+      if (isChunkLoadError(this.state.error)) return this.props.chunkFallback ?? null;
       throw this.state.error;
     }
     return (

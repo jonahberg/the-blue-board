@@ -37,7 +37,7 @@ import {
   rankLiveFlights,
 } from '@/lib/global-search.js';
 import { boardIsForDay } from '@/lib/schedule-load.js';
-import { FR24_LOOKUP_AVAILABLE } from './Fr24LookupDialog';
+import { FR24_LOOKUP_AVAILABLE } from '@/lib/fr24-lookup.js';
 import { useFeed } from '../state/feed';
 import { useSchedule } from '../state/schedule';
 import { useUi } from '../state/ui';

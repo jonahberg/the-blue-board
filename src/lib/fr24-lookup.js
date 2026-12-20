@@ -179,3 +179,13 @@ export function fr24PausedMessage(answer, { nowMs = Date.now(), timeZone } = {})
     return null;
   }
 }
+
+/**
+ * Whether the lookup can actually answer.
+ *
+ * While this is false, nothing may OFFER the lookup: the search palette hides its row and
+ * the `?flight=` deep link says so out loud instead of silently doing nothing. A control
+ * that opens a dialog rendering `null` is worse than no control — it reads as a bug to the
+ * one person most likely to try it, someone whose flight is not in the air yet.
+ */
+export const FR24_LOOKUP_AVAILABLE = true;

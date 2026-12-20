@@ -275,11 +275,11 @@ describe('sendPaymentAlert', () => {
     expect(console.warn).not.toHaveBeenCalled();
   });
 
-  it('logs a Resend error as failed (warn, not error), with its name, status and message', async () => {
-    resend.send.mockResolvedValue({ data: null, error: { name: 'validation_error', statusCode: 422, message: 'Invalid `from` field.\nTry again' }, headers: null });
+  it('logs a Resend error as failed (warn, not error), with its name and status, withholding the message', async () => {
+    resend.send.mockResolvedValue({ data: null, error: { name: 'validation_error', statusCode: 422, message: 'Invalid `from` address: flyer@example.com.\nTry again' }, headers: null });
     expect(await sendPaymentAlert(row())).toMatchObject({ outcome: 'failed' });
     expect(console.warn.mock.calls.map((a) => a.join(' '))).toEqual([
-      'payment-alert: failed (validation_error 422: Invalid `from` field.Try again) session=cs_live_a1B2c3',
+      'payment-alert: failed (validation_error 422) session=cs_live_a1B2c3',
     ]);
     expect(console.error).not.toHaveBeenCalled();
     expect(console.log).not.toHaveBeenCalled();
@@ -298,11 +298,11 @@ describe('sendPaymentAlert', () => {
 
   it('never rejects: a rejected send, a throwing constructor', async () => {
     resend.send.mockRejectedValue(new Error('socket hang up'));
-    expect(await sendPaymentAlert(row())).toEqual({ outcome: 'failed', reason: 'threw: socket hang up' });
+    expect(await sendPaymentAlert(row())).toEqual({ outcome: 'failed', reason: 'threw: provider error' });
     resend.ctor.mockImplementationOnce(function () {
       throw new Error('bad key format');
     });
-    expect(await sendPaymentAlert(row())).toEqual({ outcome: 'failed', reason: 'threw: bad key format' });
+    expect(await sendPaymentAlert(row())).toEqual({ outcome: 'failed', reason: 'threw: provider error' });
     expect(console.warn).toHaveBeenCalledTimes(2);
   });
 

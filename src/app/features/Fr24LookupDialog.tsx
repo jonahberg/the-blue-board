@@ -65,16 +65,6 @@ import { HubLink, TypeLink } from './EntityLinks';
 import { FlightLink } from './FlightLink';
 import { LINK_HIT, LINK_TONE } from './link-style';
 
-/**
- * Whether the lookup can actually answer.
- *
- * While this is false, nothing may OFFER the lookup: the search palette hides its row and
- * the `?flight=` deep link says so out loud instead of silently doing nothing. A control
- * that opens a dialog rendering `null` is worse than no control — it reads as a bug to the
- * one person most likely to try it, someone whose flight is not in the air yet.
- */
-export const FR24_LOOKUP_AVAILABLE = true;
-
 /** The `flight` object `/api/fr24-flight` returns (inventory §28). */
 type Fr24Flight = {
   flightNumber?: string;

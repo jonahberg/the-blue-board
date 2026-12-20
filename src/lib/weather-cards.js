@@ -237,9 +237,10 @@ export function resolveWeather(metar) {
  * @param {Object} input
  * @param {string} input.hub
  * @param {Object|null} [input.metar]
+ * @param {boolean} [input.faaUnknown]  no current FAA reading is available
  * @param {Object|null} [input.faa]  the airport's entry in buildFaaIndex() output.
  */
-export function buildHubCardModel({ hub, metar = null, faa = null }) {
+export function buildHubCardModel({ hub, metar = null, faa = null, faaUnknown = false }) {
   const { raw, cat, catColor, ops, weatherOps, borderColor } = resolveWeather(metar);
   const metrics = parseMetarQuick(metar || raw);
   const hasDelay = Boolean(faa && faa.delays && faa.delays.length > 0);
@@ -276,6 +277,9 @@ export function buildHubCardModel({ hub, metar = null, faa = null }) {
     status = { tone: 'delay', prefix: '⚠', parts: [{ text: `Weather Advisory — ${ops.reasons.join(', ')}` }] };
   } else if (ops.level === 'caution') {
     status = { tone: 'caution', prefix: '⚠', parts: [{ text: `Weather Caution — ${ops.reasons.join(', ')}` }] };
+  } else if (!hasRenderableMetarData(metar) || metar?.stale || faaUnknown) {
+    const text = faaUnknown ? 'FAA status unavailable' : 'Current weather unavailable';
+    status = { tone: 'caution', prefix: '—', parts: [{ text }] };
   } else {
     status = { tone: 'normal', prefix: '✓', parts: [{ text: 'Normal Operations' }] };
   }
@@ -312,6 +316,7 @@ export function buildHubCardModel({ hub, metar = null, faa = null }) {
     raw,
     /** No renderable observation at all — the card says so instead of showing "--" four times. */
     unavailable: !hasRenderableMetarData(metar),
+    savedWeather: Boolean(metar?.stale),
     hasDetail: Boolean(explainer || faaExplainer || raw || advisoryUrls.length || notam),
     /**
      * The radar's permanent label after the bold hub code: the category ("IFR"), plus a ⚠ when

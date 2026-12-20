@@ -56,6 +56,7 @@ export type HubCardModel = {
   notam: string;
   raw: string;
   unavailable: boolean;
+  savedWeather?: boolean;
   hasDetail: boolean;
   markerLabel: string;
   markerDetail: string;
@@ -144,7 +145,9 @@ export function HubCard({ model, highlighted }: { model: HubCardModel; highlight
         ))}
       </p>
 
-      {model.unavailable ? (
+      {model.savedWeather ? (
+        <p className="mt-1.5 text-[11px] text-bb-warn">Showing the last saved weather report.</p>
+      ) : model.unavailable ? (
         <p className="mt-1.5 text-[11px] text-muted-foreground">
           Current METAR observation unavailable. Retry in a moment.
         </p>

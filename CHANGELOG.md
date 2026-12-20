@@ -4,6 +4,18 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.19] - 2026-12-20
+
+### Fixed
+
+- **Hub weather.** Hub reports, FAA alerts and airspace notices appear independently. Airports on saved routes no longer hold up the hub cards. Saved reports are labeled and expire after six hours. A missing reading no longer earns a green check.
+- **Donations.** The strip waits until the tab is visible and the reader is finished with the phone flight sheet or a dialog. Opening checkout with the middle mouse button starts the usual quiet period.
+- **Privacy.** Signup, notification and payment failures log diagnostic codes in place of provider messages that could include personal information.
+
+### Changed
+
+- **First load.** The browser can start loading the dashboard and React earlier. Shared controls and icons travel in fewer files. Secondary dialogs load on first use.
+
 ## [1.38.18] - 2026-12-17
 
 **The automated pull-request review posts what it finds.**

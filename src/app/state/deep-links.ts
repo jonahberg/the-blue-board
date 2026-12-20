@@ -34,7 +34,7 @@ import { DEEP_LINK_PARAMS } from '@/lib/followed-link.js';
 import { hubLink } from '@/lib/hub-link.js';
 import { hashTailParams, weatherScrollTarget } from '@/lib/tab-hash.js';
 import { parseWatchLink, withoutWatchParams } from '@/lib/watch-link.js';
-import { FR24_LOOKUP_AVAILABLE } from '../features/Fr24LookupDialog';
+import { FR24_LOOKUP_AVAILABLE } from '@/lib/fr24-lookup.js';
 import { resolveTabParam } from '../tabs';
 import type { TabId } from '../tabs';
 import type { Flight } from '../data/types';

@@ -162,6 +162,19 @@ describe('waitlist API', () => {
     expect(res._status).toBe(200);
   });
 
+  it('logs the signup error code without the address or rejected row', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      insertResult = { data: null, error: { code: '23514', message: 'row includes flyer@example.com' } };
+      const res = makeRes();
+      await handler(makeReq(), res);
+      expect(res._status).toBe(500);
+      expect(log.mock.calls).toEqual([['Waitlist insert error:', '23514']]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('returns 500 on Supabase error', async () => {
     insertResult = { data: null, error: { message: 'db error' } };
 

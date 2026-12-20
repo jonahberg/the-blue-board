@@ -46,6 +46,7 @@
 // this function's deadline, and nothing it does (a missing key, an error, a throw, a hang) changes
 // the store or the response. One log line per alert: `payment-alert: sent | skipped | failed`.
 
+import { providerDiagnostic } from './_provider-error.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import type { VercelRequest, VercelResponse } from './_types.js';
@@ -258,7 +259,7 @@ async function storeSession(event: any): Promise<Outcome> {
   // 23505: the same event id under a different session (cannot happen with real Stripe ids) —
   // still a duplicate, never a reason for Stripe to retry.
   if (error && error.code !== '23505') {
-    console.error(`stripe-webhook: storing ${event.type} failed:`, error.code || '', error.message || error);
+    console.error(`stripe-webhook: storing ${event.type} failed:`, providerDiagnostic(error));
     return { status: 500, body: { error: 'Store failed' } };
   }
   // A new row or a redelivery: both alert, under one idempotency key per session.
@@ -279,7 +280,7 @@ async function storeRefund(event: any): Promise<Outcome> {
     .lt('amount_refunded_cents', refundedCents)
     .select('id');
   if (error) {
-    console.error('stripe-webhook: storing a refund failed:', error.code || '', error.message || error);
+    console.error('stripe-webhook: storing a refund failed:', providerDiagnostic(error));
     return { status: 500, body: { error: 'Store failed' } };
   }
   return ok({ refunded: Array.isArray(data) ? data.length : 0 });
@@ -335,7 +336,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     outcome = await handleStripeEvent(event);
   } catch (e: any) {
     // getSupabase() throws when the project is not configured; Stripe should retry, not drop it.
-    console.error('stripe-webhook: handling failed:', e?.message || e);
+    console.error('stripe-webhook: handling failed:', providerDiagnostic(e));
     outcome = { status: 500, body: { error: 'Store failed' } };
   }
   // Outside the try above, whose catch would turn a throw into a 500: the alert never changes the

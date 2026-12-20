@@ -41,6 +41,7 @@
 // cron usually receives the answer computed on its previous run. An alert can trail the event by up
 // to ~10 minutes; that is the accepted cost of not cache-busting the production endpoint.
 
+import { providerDiagnostic } from '../_provider-error.js';
 import type { VercelRequest, VercelResponse } from '../_types.js';
 import { isAuthorizedCronRequest } from '../_cron-auth.js';
 import { getSupabase } from '../_supabase.js';
@@ -243,7 +244,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (e?.code === '42P01') {
       return res.status(200).json({ configured: false, skipped: 'watch_subscriptions table not provisioned', airborneSample, expressTails });
     }
-    console.error('watch-alerts: subscription load failed:', e?.message || e);
+    console.error('watch-alerts: subscription load failed:', providerDiagnostic(e));
     return res.status(500).json({ error: 'subscription load failed', airborneSample, expressTails });
   }
 
@@ -397,7 +398,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const { error } = await supabase.from('watch_subscriptions').delete().eq('id', sub.id);
       if (error) {
         writeErrors++;
-        console.error(`watch-alerts: delete failed for sub ${sub.id}:`, error.message);
+        console.error(`watch-alerts: delete failed:`, providerDiagnostic(error));
       } else {
         subsDeleted++;
       }
@@ -411,7 +412,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .eq('id', sub.id);
       if (error) {
         writeErrors++;
-        console.error(`watch-alerts: failure-bump update failed for sub ${sub.id}:`, error.message);
+        console.error(`watch-alerts: failure-bump update failed:`, providerDiagnostic(error));
       } else {
         subsUpdated++;
       }
@@ -422,7 +423,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .eq('id', sub.id);
       if (error) {
         writeErrors++;
-        console.error(`watch-alerts: state update failed for sub ${sub.id}:`, error.message);
+        console.error(`watch-alerts: state update failed:`, providerDiagnostic(error));
       } else {
         subsUpdated++;
       }

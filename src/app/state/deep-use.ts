@@ -17,7 +17,7 @@
  * never arrive under another dialog, sheet or popover, never into a hidden tab
  * (`donatePromptMayOpen`). The support strip does not need it: it sits below the board. Since
  * Dec 2 2026 it waits for one thing: it never arrives while the desktop header's "Cover a day"
- * panel is open (`useHeldWhileSupportPanelOpen`, state/support-sheet.ts). The panel is a
+ * panel is open (`useSupportStripVisible`, state/support-sheet.ts). The panel is a
  * `role="dialog"`, so the email strip's pause already waits for it.
  *
  * Since Nov 22 2026 the support strip alone may come sooner (`useSupportStripMoment`, rules in

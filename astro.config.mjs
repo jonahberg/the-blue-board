@@ -40,6 +40,18 @@ export default defineConfig({
       // `<script type="module">` the browser then refuses to run. 0 keeps every
       // page script an external `_astro/` file.
       assetsInlineLimit: 0,
+      // Group shared controls and icons. Leave application state to the bundler:
+      // grouping it pulled the dashboard into otherwise static content pages.
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'controls', test: /\/src\/components\/ui\/(button|badge|skeleton|dialog|popover|tabs|tooltip|select|sheet|input|separator)\.tsx$/ },
+              { name: 'icons', test: /\/lucide-react\// },
+            ],
+          },
+        },
+      },
     },
     server: {
       proxy: apiProxy,

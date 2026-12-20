@@ -115,11 +115,20 @@ export function RadarMap({ hubs, onSelectHub, className }: RadarMapProps) {
     map.attributionControl.setPrefix('');
     L.control.zoom({ position: 'bottomleft' }).addTo(map);
     makeBasemapLayer().addTo(map);
-    L.tileLayer(NEXRAD_TILES, {
+    const radar = L.tileLayer(NEXRAD_TILES, {
       opacity: RADAR_OPACITY,
       attribution: 'NEXRAD via Iowa Environmental Mesonet',
     }).addTo(map);
     mapRef.current = map;
+    // The imagery has its own clock. Refresh visible tiles without dating them from a METAR poll.
+    let lastDraw = Date.now();
+    const refreshRadar = () => {
+      if (document.hidden || !hostRef.current?.offsetWidth || Date.now() - lastDraw < 300_000) return;
+      lastDraw = Date.now();
+      radar.redraw();
+    };
+    const timer = window.setInterval(refreshRadar, 300_000);
+    document.addEventListener('visibilitychange', refreshRadar);
 
     // Neutral markers immediately, before any METAR has landed: nine grey dots say "these
     // are the hubs, their weather is still loading", an empty map says nothing.
@@ -152,6 +161,7 @@ export function RadarMap({ hubs, onSelectHub, className }: RadarMapProps) {
       framing = true;
       try {
         map.invalidateSize();
+        refreshRadar();
         const size = map.getSize();
         // Hidden tab: display:none reports 0×0 — nothing to fit into yet.
         if (userMoved || !FIT_BOUNDS.isValid() || !size.x || !size.y) return;
@@ -172,6 +182,8 @@ export function RadarMap({ hubs, onSelectHub, className }: RadarMapProps) {
     return () => {
       window.clearTimeout(resize);
       observer.disconnect();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshRadar);
       map.remove();
       mapRef.current = null;
       markersRef.current.clear();
@@ -180,9 +192,8 @@ export function RadarMap({ hubs, onSelectHub, className }: RadarMapProps) {
 
   // ── Recolour in place ─────────────────────────────────────────────────────
   useEffect(() => {
-    for (const { hub, color, label, detail } of hubs) {
-      const marker = markersRef.current.get(hub);
-      if (!marker) continue;
+    for (const [hub, marker] of markersRef.current) {
+      const { color = NEUTRAL_MARKER_COLOR, label = '', detail } = hubs.find((item) => item.hub === hub) ?? {};
       marker.setStyle({ color, fillColor: color });
       bindHubTooltip(marker, hub, label, detail);
     }

@@ -39,7 +39,7 @@ import type { CreateEmailResponse } from 'resend';
 import type { SupporterRow } from './stripe-webhook.js';
 import { budgetWithin, withinBudget } from './_bounded.js';
 import { buildPaymentAlert, paymentAlertIdempotencyKey } from '../src/lib/payment-alert.js';
-import { sanitizeHeaderValue } from '../src/lib/escape.js';
+import { providerDiagnostic } from './_provider-error.js';
 
 /** The longest the send may take before it is abandoned. */
 export const ALERT_SEND_BUDGET_MS = 4000;
@@ -50,7 +50,6 @@ export const ALERT_FROM = 'The Blue Board payments <payments@theblueboard.co>';
 /** Resend's answers to a reused idempotency key (another request with this checkout's key). */
 const REUSED_KEY = new Set(['concurrent_idempotent_requests', 'invalid_idempotent_request']);
 const TIMED_OUT = Symbol('payment-alert timed out');
-const REASON_MAX = 200;
 
 export type PaymentAlertResult =
   | { outcome: 'sent'; id: string | null }
@@ -71,9 +70,6 @@ export function alertSwitchedOff(): boolean {
   const v = String(process.env.SUPPORT_ALERT ?? '').trim().toLowerCase();
   return v === '0' || v === 'off' || v === 'false' || v === 'no';
 }
-
-/** A reason for a log line: one line, short, never a body. */
-const reasonOf = (value: unknown) => sanitizeHeaderValue(String(value ?? '')).slice(0, REASON_MAX) || 'unknown';
 
 function skipped(sessionId: string, reason: string): PaymentAlertResult {
   console.log(`payment-alert: skipped (${reason}) session=${sessionId}`);
@@ -119,10 +115,9 @@ export async function sendPaymentAlert(
     if (result === TIMED_OUT) return failed(sessionId, `timed out after ${budget}ms`);
     if (!result || typeof result !== 'object') return failed(sessionId, 'no response from Resend');
     if (result.error) {
-      const name = reasonOf(result.error.name);
+      const name = result.error.name;
       if (REUSED_KEY.has(name)) return skipped(sessionId, `duplicate idempotency key: ${name}`);
-      const status = result.error.statusCode ?? 'no status';
-      return failed(sessionId, `${name} ${status}: ${reasonOf(result.error.message)}`);
+      return failed(sessionId, providerDiagnostic(result.error));
     }
     const id = typeof result.data?.id === 'string' ? result.data.id : null;
     console.log(
@@ -130,7 +125,7 @@ export async function sendPaymentAlert(
     );
     return { outcome: 'sent', id };
   } catch (e: any) {
-    return failed(sessionId, `threw: ${reasonOf(e?.message ?? e)}`);
+    return failed(sessionId, `threw: ${providerDiagnostic(e)}`);
   }
 }
 
@@ -149,7 +144,7 @@ export function queuePaymentAlert(row: SupporterRow, options: { deadlineMs?: num
     }
     return task;
   } catch (e: any) {
-    console.warn(`payment-alert: failed (not started: ${reasonOf(e?.message ?? e)}) session=${row?.session_id ?? 'unknown'}`);
+    console.warn(`payment-alert: failed (not started: ${providerDiagnostic(e)}) session=${row?.session_id ?? 'unknown'}`);
     return null;
   }
 }

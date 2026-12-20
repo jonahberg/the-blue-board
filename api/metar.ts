@@ -10,7 +10,7 @@ import {
   type MetarSharedCopy,
   type MetarSharedStore,
 } from './_metar-shared.js';
-import { normalizeMetarPayload, parseMetarStationIds } from '../src/lib/metar.js';
+import { METAR_BACKFILL_MAX_AGE_MS, normalizeMetarPayload, parseMetarStationIds } from '../src/lib/metar.js';
 import {
   keepsSharedCopy,
   metarRecordKey,
@@ -44,7 +44,7 @@ const lastKnownGood = new Map<string, { rec: any; cachedAt: number }>();
 // changes at least hourly) than merely "a bit old" — stop backfilling it and let the station be
 // omitted (the existing "weather unavailable" client fallback) rather than serve a stale marker
 // so old it approaches worthless.
-const BACKFILL_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h
+const BACKFILL_MAX_AGE_MS = METAR_BACKFILL_MAX_AGE_MS;
 // A hub's shared copy (api/_metar-shared.ts) is kept as long as it may be a fallback, in the seconds
 // the cache takes.
 const SHARED_COPY_TTL_SECONDS = BACKFILL_MAX_AGE_MS / 1000;
