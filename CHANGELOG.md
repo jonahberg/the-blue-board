@@ -4,6 +4,12 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.40.1] - 2026-12-20
+
+### Fixed
+
+- The connection checker, saved trips and background alerts use the observation behind each connecting gate time. An old update at the final destination no longer disqualifies a fresh departure at the hub. An outdated connecting gate time no longer gives a reassuring initial verdict.
+
 ## [1.40.0] - 2026-12-20
 
 ### Added

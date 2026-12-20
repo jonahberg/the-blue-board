@@ -267,7 +267,7 @@ class BoardsUnavailableError extends Error {
 }
 
 export type ScheduleLegPhase = 'active' | 'recent' | 'upcoming' | 'landed';
-export interface ScheduleLeg { row: any; boardUpdatedAt?: number; dir: 'departures' | 'arrivals'; schedDep: number; off: number; }
+export interface ScheduleLeg { row: any; boardUpdatedAt?: number; gateUpdatedAt?: { departure: number; arrival: number }; dir: 'departures' | 'arrivals'; schedDep: number; off: number; }
 
 /** Where a board row's leg is at `nowSec`. Boards can be an hour stale, so a leg whose times say
  *  it should be flying counts as active even before a real departure lands in the snapshot. */
@@ -422,15 +422,34 @@ async function collectScheduleLegs(
         // A merged time is only as fresh as its oldest contributing board.
         const sameRoute = existing.row?.airport?.destination?.code?.iata === row?.airport?.destination?.code?.iata &&
           existing.row?.airport?.origin?.code?.iata === row?.airport?.origin?.code?.iata;
+        // Preserve the oldest clock for the whole flight. For a transfer, use
+        // the observation behind each gate time. An old arrival board at the
+        // final destination says nothing about a fresh departure at the hub.
+        const depAt = existing.gateUpdatedAt?.departure ?? existing.boardUpdatedAt ?? 0;
+        const priorArrAt = existing.gateUpdatedAt?.arrival ?? existing.boardUpdatedAt ?? 0;
+        const merged = mergeLegRows(existing.row, row) as {
+          time: Record<string, Partial<Record<'departure' | 'arrival', number>>>;
+        };
+        const gateAt = (end: 'arrival' | 'departure', prior: number) => {
+          if (!sameRoute || !prior || !boardUpdatedAt) return 0;
+          // A scheduled time matching a live estimate isn't a new observation
+          // of that estimate. Require the same kind and the same timestamp.
+          const kind = ['real', 'estimated', 'scheduled'].find(k => Number(merged.time?.[k]?.[end]) > 0);
+          if (!kind) return 0;
+          const value = merged.time[kind][end];
+          return Math.max(existing.row.time?.[kind]?.[end] === value ? prior : 0,
+            row.time?.[kind]?.[end] === value ? boardUpdatedAt : 0);
+        };
+        existing.gateUpdatedAt = { departure: gateAt('departure', depAt), arrival: gateAt('arrival', priorArrAt) };
         existing.boardUpdatedAt = sameRoute ? Math.min(existing.boardUpdatedAt || 0, boardUpdatedAt) : 0;
-        existing.row = mergeLegRows(existing.row, row);
+        existing.row = merged;
       }
     }
   }
   return [...byDep.values()];
 }
 
-function scheduleLegPayload(flightNum: string, { row: match, boardUpdatedAt }: ScheduleLeg) {
+function scheduleLegPayload(flightNum: string, { row: match, boardUpdatedAt, gateUpdatedAt }: ScheduleLeg) {
   const time = match.time || {};
   const generic = match.status?.generic?.status || {};
   const originIata = match.airport?.origin?.code?.iata || '';
@@ -475,6 +494,7 @@ function scheduleLegPayload(flightNum: string, { row: match, boardUpdatedAt }: S
     diverted: !!generic.diverted,
     source: 'schedule-cache',
     boardUpdatedAt,
+    ...(gateUpdatedAt ? { gateUpdatedAt } : {}),
     cached: false,
   };
 }

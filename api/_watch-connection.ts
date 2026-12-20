@@ -1,7 +1,7 @@
 // One explicitly selected connection per endpoint. Never infer intent from adjacent watches.
 import { randomUUID } from 'node:crypto';
 import { currentConnectionDeparture, matchesConnectionPin } from '../src/lib/connection-watch.js';
-import { computeConnectionRisk, MAX_CONNECTION_MINUTES } from '../src/lib/connection-pairing.js';
+import { computeConnectionRisk, gateObservation, MAX_CONNECTION_MINUTES } from '../src/lib/connection-pairing.js';
 import { HUB_ORDER } from '../src/lib/hub-health.js';
 import { resolveLegState } from '../src/lib/watch-leg.js';
 import { carryWatchState, watchQueryKey, type WatchEntry } from './_watch-diff.js';
@@ -76,9 +76,11 @@ export function connectionCheck(watches: WatchEntry[], resolved: Map<string, any
       second.phase === 'departed') return;
   const a = resolved.get(watchQueryKey(first));
   const b = resolved.get(watchQueryKey(second));
-  for (const [w, td] of [[first, a], [second, b]] as const) {
+  const arrivalAt = gateObservation(a, 'arrival');
+  const departureAt = gateObservation(b, 'departure');
+  for (const [w, td, asOf] of [[first, a, arrivalAt], [second, b, departureAt]] as const) {
     if (td?.flight !== w.flight || !matchesConnectionPin(td, w.flight, w.pin!.dep, w.pin!.route) ||
-        !Number.isFinite(td.boardUpdatedAt) || td.boardUpdatedAt > now || now - td.boardUpdatedAt > MAX_AGE ||
+        !Number.isFinite(asOf) || asOf > now || now - asOf > MAX_AGE ||
         td.cancelled || td.diverted || td.arrival?.gate?.actual || td.arrival?.landing?.actual) return;
     const phase = resolveLegState(td, now)?.phase;
     if (phase !== 'scheduled' && !(w === first && phase === 'departed')) return;
@@ -93,7 +95,7 @@ export function connectionCheck(watches: WatchEntry[], resolved: Map<string, any
   const hub = a.destination.iata;
   const risk = computeConnectionRisk({
     hub, inbound: { w: first, td: a }, outbound: { w: second, td: b },
-  }) as { connectionMin: number | null; risk: string };
+  }, now) as { connectionMin: number | null; risk: string };
   const gap = risk.connectionMin;
   if (gap === null) return;
   // Use the verified itinerary. Waiting for two consecutive fresh pairs can
@@ -103,7 +105,7 @@ export function connectionCheck(watches: WatchEntry[], resolved: Map<string, any
     (risk.risk === 'HIGH' || risk.risk === 'MISSED');
   return {
     first, alert,
-    expires: Math.min(dep, arr, Math.min(a.boardUpdatedAt, b.boardUpdatedAt) + MAX_AGE),
+    expires: Math.min(dep, arr, Math.min(arrivalAt, departureAt) + MAX_AGE),
     message: {
       title: hub + ' connection at risk',
       body: first.flight + ' → ' + second.flight + ': ' + (gap > 0 ? gap + ' min between flights.' : 'No gap left in current times.') + ' Check United and review options.',

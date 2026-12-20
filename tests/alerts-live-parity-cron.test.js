@@ -189,6 +189,19 @@ describe('one opted-in connection warning', () => {
     a.arrival.gate.estimated = iso(onward - 20 * MIN);
   });
 
+  it('requires fresh connecting gates even if the other two ends are newer', async () => {
+    const old = NOW - 16 * MIN;
+    a.gateUpdatedAt = { arrival: old, departure: NOW };
+    b.gateUpdatedAt = { departure: NOW, arrival: NOW };
+    await run();
+    expect(sendPush).not.toHaveBeenCalled();
+    a.boardUpdatedAt = b.boardUpdatedAt = old;
+    a.gateUpdatedAt = { arrival: NOW, departure: old };
+    b.gateUpdatedAt = { departure: NOW, arrival: old };
+    await run();
+    expect(sendPush).toHaveBeenCalledTimes(1);
+  });
+
   it('uses the scheduled gap when the first fresh pair already shows lost time', async () => {
     db.rows.clear();
     await post();

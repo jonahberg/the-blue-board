@@ -144,7 +144,7 @@ type ManualState =
   | { phase: 'idle' }
   | { phase: 'checking' }
   | { phase: 'message'; tone: 'muted' | 'error'; text: string }
-  | { phase: 'result'; conn: CheckedPair; risk: ConnectionRisk; rawInbound: FlightTimes; checkedAt: number };
+  | { phase: 'result'; conn: CheckedPair; rawInbound: FlightTimes; checkedAt: number };
 
 /** `flights` is the live feed, so an airborne inbound is scored on its live ETA (D1). */
 export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }: {
@@ -238,7 +238,6 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
         conn,
         rawInbound: inboundTd,
         checkedAt,
-        risk: computeConnectionRisk(conn) as ConnectionRisk,
       });
     } catch {
       if (controller.signal.aborted) return;
@@ -315,7 +314,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
             {state.text}
           </p>
         ) : null}
-        {state.phase === 'result' ? <ConnectionCard conn={state.conn} risk={state.risk} /> : null}
+        {state.phase === 'result' ? <ConnectionCard conn={state.conn} risk={computeConnectionRisk(state.conn) as ConnectionRisk} /> : null}
         {plan?.label ? (
           <Button variant="outline" className="min-h-11 w-full text-xs pointer-fine:md:min-h-9 sm:w-auto" onClick={save}>
             {plan.label}
