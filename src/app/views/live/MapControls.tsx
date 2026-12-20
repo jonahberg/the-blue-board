@@ -169,8 +169,8 @@ export function RegionMenu({
 }
 
 /**
- * On a phone the row is a scrollbar-less horizontal scroller (LiveView), and at 390 px Radar,
- * Pacific and Refresh sat entirely past its edge with nothing to say so. While more lies to
+ * On a phone the row is a scrollbar-less horizontal scroller (LiveView), and at 390 px some
+ * controls sat entirely past its edge with nothing to say so. While more lies to
  * the right, the row's trailing edge fades out, so the last visible chip reads as cut off
  * rather than as the end of the list.
  */
@@ -228,6 +228,10 @@ export function MapControls({
         aria-label="Map layers"
         className="shrink-0"
       >
+        <ToggleGroupItem value="wx" title="U.S. weather radar and hub flight conditions"
+          className={cn(MAP_CONTROL, 'gap-1.5 px-2 font-medium hover:bg-muted data-[state=on]:border-primary data-[state=on]:text-primary')}>
+          <CloudRain aria-hidden="true" /> Weather
+        </ToggleGroupItem>
         <ToggleGroupItem value="hubs" className={TOGGLE}>
           <Building2 aria-hidden="true" /> <span className={LABEL}>Hubs</span>
         </ToggleGroupItem>
@@ -247,9 +251,6 @@ export function MapControls({
             <TooltipContent side="bottom">Starlink data unavailable right now</TooltipContent>
           ) : null}
         </Tooltip>
-        <ToggleGroupItem value="wx" className={TOGGLE}>
-          <CloudRain aria-hidden="true" /> <span className={LABEL}>Radar</span>
-        </ToggleGroupItem>
       </ToggleGroup>
       <Button
         variant="outline"

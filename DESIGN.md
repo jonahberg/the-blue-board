@@ -520,3 +520,4 @@ record when the open board observed a change. Never infer takeoff or landing fro
 | 2026-12-20 | Live Ops keeps the map and adds collapsible trip tools, an aircraft picker and a direct link to backups. | A traveler can find the next step on arrival. A fleet watcher can keep the whole map between visits. |
 | 2026-12-20 | A compact Ops Monitor button opens a dedicated display with four panels and optional fullscreen. | The live map can stay up on a desktop or TV while viewers dig into aircraft and weather. |
 | 2026-12-20 | Network brief opens above compact trip actions, with Filters alongside its label. | The headline and analysis are visible immediately, and filter controls no longer crowd them out. |
+| 2026-12-20 | Weather is the first labeled map layer at every width. Show radar status by the key and observed categories under the airport codes. | Keep the map clear over Chicago, use text as well as color, and surface missing tiles and stale data. |

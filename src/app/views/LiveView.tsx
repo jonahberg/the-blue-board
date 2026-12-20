@@ -91,9 +91,12 @@ export default function LiveView() {
   const [hubFilter, setHubFilter] = useState(deepLinkHub ?? '');
   const [phaseFilter, setPhaseFilter] = useState('');
   const [aircraftFilter, setAircraftFilter] = useState('');
+  const [radarStatus, setRadarStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const desktop = useMediaQuery('(min-width: 1024px)');
-  const short = useMediaQuery('(max-height: 540px)');
+  // On a 320×568 phone a pinned panel leaves the radar indicator over the Gulf Coast
+  // and the key over the second attribution line. Use the same sheet as landscape.
+  const short = useMediaQuery('(max-height: 540px), (max-width: 767px) and (max-height: 620px)');
   const tools = useTripTools(short);
   const alert = useVisibleTripAlert();
   const compact = !tools.show || short;
@@ -279,6 +282,7 @@ export default function LiveView() {
               longhaul: layers.includes('longhaul'),
               starlink: starlinkHighlight,
             }}
+            onRadarStatus={setRadarStatus}
             regionRequest={regionRequest}
             homeAirport={homeAirport}
           />
@@ -350,7 +354,9 @@ export default function LiveView() {
           {/* The map key replaces the old desktop-only "Starlink-equipped" chip. */}
           <MapLegend
             watching={!monitor}
-            className="pointer-events-none absolute bottom-2 left-2 z-[500] max-sm:bottom-6"
+            weather={layers.includes('wx') ? radarStatus : undefined}
+            className={cn('pointer-events-none absolute left-2 z-[500]',
+              layers.includes('wx') ? 'bottom-6 max-sm:bottom-10' : 'bottom-2 max-sm:bottom-6')}
             longhaulLayer={layers.includes('longhaul')}
             starlinkLayer={starlinkHighlight}
             hubsLayer={layers.includes('hubs')}

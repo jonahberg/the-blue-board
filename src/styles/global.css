@@ -456,6 +456,21 @@
   padding: 1px 4px;
 }
 
+/* Stack weather under the hub code so adjacent hubs still fit on a phone.
+   The category word remains legible without colour. */
+.leaflet-container .hub-category {
+  display: block;
+  white-space: nowrap;
+  font-weight: 600;
+  border-top: 2px solid var(--category);
+}
+@media (min-width: 1024px) {
+  .leaflet-container .hub-tooltip:has(.hub-category) {
+    font-size: clamp(11px, 0.82vw, 15px);
+    text-align: center;
+  }
+}
+
 /* The flight detail panel is a NON-MODAL sheet pinned to the VIEWPORT, so the map stays
    interactive beneath it. At ≥1024px it sits on the right, where it covers the map's
    bottom-right corner — which is where Leaflet stacks the zoom control and the ODbL

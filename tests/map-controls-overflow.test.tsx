@@ -76,9 +76,9 @@ describe('MapControls overflow cue', () => {
 });
 
 describe('MapControls on a phone (Nov 2026)', () => {
-  it('keeps every toggle\'s name for assistive tech while the words are visually hidden below sm', () => {
+  it('keeps each icon toggle\'s name for assistive tech while the words are visually hidden below sm', () => {
     mount();
-    for (const name of ['Hubs', 'Long-haul', 'Starlink', 'Radar']) {
+    for (const name of ['Hubs', 'Long-haul', 'Starlink']) {
       const toggle = screen.getByRole('button', { name });
       const label = [...toggle.querySelectorAll('span')].find((el) => el.textContent === name);
       // sr-only, not hidden: `hidden` would drop the accessible name with the word. A phone on
@@ -92,6 +92,15 @@ describe('MapControls on a phone (Nov 2026)', () => {
         expect.arrayContaining(['relative', 'h-9', 'min-w-9', 'after:absolute', 'after:-inset-[5px]']),
       );
     }
+  });
+
+  it('keeps Weather first among the layers and spells it out on a phone', () => {
+    mount();
+    const weather = screen.getByRole('button', { name: 'Weather' });
+    expect(screen.getByRole('toolbar', { name: 'Map layers' }).querySelector('button')).toBe(weather);
+    expect(weather.textContent?.trim()).toBe('Weather');
+    expect(weather.querySelector('.sr-only')).toBeNull();
+    expect(weather.getAttribute('title')).toContain('radar');
   });
 
   it('draws Refresh with a lucide icon, not the ↻ / ⏳ glyphs', () => {

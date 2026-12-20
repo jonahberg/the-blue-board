@@ -195,3 +195,17 @@ describe('RegionMenu', () => {
     expect(screen.getByRole('menu')).toBeTruthy();
   });
 });
+
+it('keeps a radar failure visible even with the key closed and decodes hub categories when opened', () => {
+  stubWidth(390);
+  const { rerender } = render(<MapLegend longhaulLayer={false} starlinkLayer={false} hubsLayer weather="unavailable" />);
+  expect(screen.getByText('Radar incomplete')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Key' }));
+  for (const code of ['VFR', 'MVFR', 'IFR', 'LIFR']) expect(screen.getByText(code)).toBeTruthy();
+  rerender(<MapLegend longhaulLayer={false} starlinkLayer={false} hubsLayer weather="ready" />);
+  expect(screen.queryByText('Radar incomplete')).toBeNull();
+  expect(screen.getByText('U.S. radar')).toBeTruthy();
+  rerender(<MapLegend longhaulLayer={false} starlinkLayer={false} hubsLayer />);
+  expect(screen.queryByText('U.S. radar')).toBeNull();
+  expect(screen.queryByText('IFR')).toBeNull();
+});

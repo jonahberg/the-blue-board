@@ -24,6 +24,7 @@ import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { HUB_LEGEND_ROW, HUB_RING, PLANE_PATH, visibleLegendRows } from '@/lib/plane-icon.js';
+import { WX_LEGEND } from '@/lib/weather-cards.js';
 import { cn } from '@/lib/utils';
 import { useMediaQuery } from '../../state/hooks';
 import { MAP_BUTTON } from './MapControls';
@@ -38,6 +39,7 @@ export function MapLegend({
   starlinkLayer,
   hubsLayer = false,
   watching = true,
+  weather,
   aside,
   className,
 }: {
@@ -46,6 +48,7 @@ export function MapLegend({
   /** The Hubs layer is on, so the hub rings are on the map. */
   hubsLayer?: boolean;
   watching?: boolean;
+  weather?: 'loading' | 'ready' | 'unavailable';
   /** The Long-haul layer is on, so amber markers can appear. */
   longhaulLayer: boolean;
   /** The Starlink roster has tails, so violet markers can appear. */
@@ -66,12 +69,19 @@ export function MapLegend({
 
   return (
     <div className={cn('flex flex-col items-start gap-1', className)}>
+      {weather && (
+        <span className={cn('rounded-md border bg-background px-2 py-1 text-xs font-medium',
+          weather === 'unavailable' && 'text-bb-warn')}>
+          {weather === 'unavailable' ? 'Radar incomplete' : weather === 'ready' ? 'U.S. radar' : 'Loading radar…'}
+          {hubsLayer && <span className="text-muted-foreground"> · Hub METARs</span>}
+        </span>
+      )}
       <div
         id={panelId}
         role="group"
         aria-label="Map key"
         hidden={!open}
-        className="pointer-events-auto rounded-md border bg-background px-2 py-1.5 text-[11px]"
+        className="pointer-events-auto max-h-[42svh] overflow-y-auto rounded-md border bg-background px-2 py-1.5 text-[11px]"
       >
         <ul className="space-y-1">
           {rows.filter(row => watching || row.id !== 'watched').map((row) => (
@@ -111,6 +121,17 @@ export function MapLegend({
             </li>
           ) : null}
         </ul>
+        {weather && hubsLayer && (
+          <div className="mt-2 border-t pt-1.5">
+            <p className="font-medium">Hub flight conditions</p>
+            <ul className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 font-mono">
+              {WX_LEGEND.map(({ cat, color }) => (
+                <li key={cat} className="flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ backgroundColor: color }} />{cat}</li>
+              ))}
+            </ul>
+            <p className="mt-1 text-muted-foreground">— No current report</p>
+          </div>
+        )}
         {/* With the Starlink highlight on, most Express jets draw violet (about 3 in 4 are
             Starlink aircraft), so size is the Express cue that survives (plane-icon.js). With it
             off, Express has its own colour and the note would only add noise. */}

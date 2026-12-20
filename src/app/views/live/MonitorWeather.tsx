@@ -1,42 +1,13 @@
 import { useMemo } from 'react';
 
 import { hubStatusLink } from '@/lib/hub-link.js';
-import { metarObservedPart } from '@/lib/metar-category.js';
-import { hasRenderableMetarData, parseMetarQuick } from '@/lib/metar-explain.js';
-import { HUB_NAMES, HUB_STATIONS, WX_HUBS, resolveWeather } from '@/lib/weather-cards.js';
-import type { MetarRecord } from '../../data/types';
+import { parseMetarQuick } from '@/lib/metar-explain.js';
+import { HUB_NAMES, HUB_STATIONS, WX_HUBS } from '@/lib/weather-cards.js';
 import { DashLink } from '../../features/DashLink';
 import { useNow } from '../../state/hooks';
 import { usePrefs } from '../../state/prefs';
 import { useWeather } from '../../state/weather';
-
-// The normalized AWC record retains obsTime (Unix seconds). Neither the cache
-// timestamp nor the last dashboard refresh tells us when the weather was observed.
-function observedAt(record: MetarRecord & { obsTime?: number }, now: number) {
-  const epoch = Number(record.obsTime) * 1000;
-  if (epoch > 0) return epoch <= now ? epoch : null;
-  const stamp = record.rawOb?.match(/\b(\d{2})(\d{2})(\d{2})Z\b/);
-  if (!stamp) return null;
-  const [, day, hour, minute] = stamp.map(Number);
-  if (!day || day > 31 || hour > 23 || minute > 59) return null;
-  const date = new Date(now);
-  // At the start of a month, yesterday can have a higher day number than today.
-  const month = date.getUTCMonth() - Number(date.getUTCDate() === 1 && day >= 28);
-  const utc = new Date(Date.UTC(date.getUTCFullYear(), month, day, hour, minute));
-  return utc.getUTCDate() === day && utc.getTime() <= now ? utc.getTime() : null;
-}
-
-function observation(record: MetarRecord | undefined, now: number) {
-  if (!record || !hasRenderableMetarData(record)) return null;
-  const observed = { ...record, rawOb: metarObservedPart(record.rawOb) };
-  const { cat, catColor } = resolveWeather(observed);
-  const time = observedAt(observed, now);
-  return {
-    cat, catColor, time, observed, raw: record.rawOb,
-    // Same three-hour observation limit as the network brief.
-    stale: record.stale || (time !== null && now - time > 3 * 60 * 60_000),
-  };
-}
+import { observation } from './hub-observation';
 
 export function MonitorWeather({ hub, onHub }: { hub: string; onHub: (code: string) => void }) {
   const { homeAirport } = usePrefs();
