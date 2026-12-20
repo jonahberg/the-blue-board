@@ -20,8 +20,8 @@
 // `(req, res)` handlers, @vercel/node helpers on) the helpers read the whole body first to back the
 // lazy `req.body`, then RESTORE it: `restoreBody` re-routes `req.on('data' | 'end')` to a replay
 // stream. So `readRawBody` listens for exactly those events and never touches `req.body`. It fails
-// closed: an empty, oversized or stalled body never verifies. tests/stripe-webhook.test.js runs the
-// installed @vercel/node `restoreBody` over a real HTTP request to prove it.
+// closed: an empty, oversized or stalled body never verifies. tests/stripe-webhook.test.js exercises
+// this replay contract over a real HTTP request.
 //
 // STORED: event id, session id, payment intent id, Payment Link id, amount (cents), currency, paid
 // time (the event's `created`), live/test, placement (the link's `client_reference_id`, src/lib/support-link.js),
