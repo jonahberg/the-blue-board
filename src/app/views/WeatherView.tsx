@@ -38,23 +38,31 @@ import { RadarPanel } from './weather/RadarPanel';
 const HIGHLIGHT_MS = 1500;
 
 export default function WeatherView() {
-  const { metarByHub, faaIndex, nas, updatedAt, loading, metarFailed, refresh } = useWeather();
+  const { metarByHub, faaIndex, faaAsOf, faaStale, nas, loading, metarFailed, refresh } = useWeather();
   const { pendingScroll, clearPendingScroll } = useUi();
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const highlightTimer = useRef<number | undefined>(undefined);
   const panelRef = useRef<HTMLDivElement>(null);
 
   const models = useMemo(() => {
-    if (!Object.keys(metarByHub).length && !Object.keys(faaIndex).length) return [];
-    const built = (WX_HUBS as string[]).map((hub) =>
-      buildHubCardModel({ hub, metar: metarByHub[hub] ?? null, faa: faaIndex[hub] ?? null }),
+    // When observations fail, keep any active FAA cards (and their deep links) beside Retry.
+    const hubs = WX_HUBS.some((hub) => metarByHub[hub])
+      ? WX_HUBS
+      : WX_HUBS.filter((hub) => faaIndex[hub]?.delays?.length || faaIndex[hub]?.deicing);
+    const built = (hubs as string[]).map((hub) =>
+      buildHubCardModel({
+        hub,
+        metar: metarByHub[hub] ?? null,
+        faa: faaIndex[hub] ?? null,
+        faaUnknown: faaAsOf === null || faaStale,
+      }),
     );
     // The jargon gate is a pure fold over the ordered cards, so a re-render can never move
     // a tooltip from the first card that surfaces a term to a later one.
     return assignJargonFirsts(built) as HubCardModel[];
-  }, [metarByHub, faaIndex]);
+  }, [metarByHub, faaIndex, faaAsOf, faaStale]);
 
-  const radarHubs = useMemo<RadarHub[]>(() => radarMarkers(models) as RadarHub[], [models]);
+  const radarHubs = useMemo<RadarHub[]>(() => radarMarkers(models.filter((model) => !model.savedWeather)) as RadarHub[], [models]);
 
   const selectHub = useCallback((hub: string) => {
     document
@@ -108,7 +116,7 @@ export default function WeatherView() {
   return (
     <div className="grid h-full min-h-0 grid-cols-1 gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:p-4">
       <div className="min-h-[320px] lg:min-h-0">
-        <RadarPanel title={radarTitle(updatedAt) as string} hubs={radarHubs} onSelectHub={selectHub} />
+        <RadarPanel title={radarTitle(null) as string} hubs={radarHubs} onSelectHub={selectHub} />
       </div>
 
       <div ref={panelRef} className="relative min-h-0 space-y-3 lg:overflow-y-auto lg:pr-1">

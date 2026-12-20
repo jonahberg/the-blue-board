@@ -427,7 +427,7 @@ describe('the handler', () => {
   });
 
   it('logs nothing from the payload', async () => {
-    db.fail = { code: 'XX000', message: 'boom' };
+    db.fail = { code: 'XX000', message: 'Invalid value Dana <dana@example.com>' };
     await post(sessionEvent());
     const logged = JSON.stringify([...console.error.mock.calls, ...console.warn.mock.calls, ...console.log.mock.calls]);
     expect(logged).not.toContain('dana@example.com');
@@ -604,7 +604,7 @@ describe('the payment alert', () => {
     expect([res.statusCode, res.body]).toEqual([200, STORED]);
     expect(db.rows).toHaveLength(1);
     expect(console.warn.mock.calls.map((args) => args.join(' '))).toEqual([
-      'payment-alert: failed (rate_limit_exceeded 429: Too many requests) session=cs_live_a1B2c3',
+      'payment-alert: failed (rate_limit_exceeded 429) session=cs_live_a1B2c3',
     ]);
     expect(console.error).not.toHaveBeenCalled();
   });
@@ -629,8 +629,8 @@ describe('the payment alert', () => {
     await vi.waitFor(() => expect(alertLines()).toHaveLength(3));
     expect(alertLines().sort()).toEqual(
       [
-        'payment-alert: failed (threw: socket hang up) session=cs_live_one',
-        'payment-alert: failed (threw: constructor blew up) session=cs_live_two',
+        'payment-alert: failed (threw: provider error) session=cs_live_one',
+        'payment-alert: failed (threw: provider error) session=cs_live_two',
         'payment-alert: sent session=cs_live_three amount=1700 usd placement=deep-use-prompt resend_id=re_msg_1',
       ].sort(),
     );

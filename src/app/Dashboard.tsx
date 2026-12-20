@@ -20,6 +20,7 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import AfterFirstOpen from './features/AfterFirstOpen';
 import BmacToast from './features/BmacToast';
 import LegalPopover from './features/LegalPopover';
 import NewsBanner from './features/NewsBanner';
@@ -37,7 +38,7 @@ import { TabBar } from './shell/TabBar';
 import { WatchBanner } from './shell/WatchBanner';
 import { Ticker } from './shell/Ticker';
 import { WatchPanel } from './shell/WatchPanel';
-import { BriefProvider } from './state/brief';
+import { BriefProvider, useBrief } from './state/brief';
 import { useDeepLinks } from './state/deep-links';
 import { FeedProvider, useFeed } from './state/feed';
 import { FleetProvider } from './state/fleet';
@@ -45,6 +46,7 @@ import { FollowProvider } from './state/follow-link';
 import { IropsProvider } from './state/irops';
 import { PrefsProvider, usePrefs } from './state/prefs';
 import { ScheduleProvider, useSchedule } from './state/schedule';
+import { closeSupportSheet, isPhoneSheetFrom, useSupportSheet } from './state/support-sheet';
 import { UiProvider, useUi } from './state/ui';
 import { WatchProvider, useWatch } from './state/watch';
 import { WatchAlertsProvider, useWatchAlerts } from './state/watch-alerts';
@@ -52,10 +54,8 @@ import { WeatherProvider } from './state/weather';
 import { TABS } from './tabs';
 import type { TabId } from './tabs';
 
-// Overlays nobody sees at first paint are split out of the Dashboard chunk that gates the
-// map: the ⌘K palette (and cmdk with it), the flight sheet, and the root dialogs. Each mounts
-// as soon as its chunk arrives — well before anyone can click a plane or press ⌘K. The
-// "What is this dashboard?" dialog (`Onboarding`) only ever opens on request.
+// Warm search and the flight sheet for the first keypress or map tap. Other overlays
+// load on demand, including when the initial address opens one directly.
 const AircraftDetailDialog = lazy(() => import('./features/AircraftDetailDialog'));
 const DelayExplainDialog = lazy(() => import('./features/DelayExplainDialog'));
 const DisclaimerDialog = lazy(() => import('./features/DisclaimerDialog'));
@@ -86,6 +86,14 @@ function ViewSkeleton() {
 function DashboardShell() {
   const {
     tab,
+    aircraftReg,
+    delayExplain,
+    fr24Query,
+    onboardingOpen,
+    waitlistOpen,
+    disclaimerOpen,
+    setDisclaimerOpen,
+    openDelayExplain,
     setTab,
     select,
     openAircraft,
@@ -95,6 +103,8 @@ function DashboardShell() {
     setSearchOpen,
     announce,
   } = useUi();
+  const { sheetOpen, setSheetOpen } = useBrief();
+  const supportFrom = useSupportSheet();
   const { flights } = useFeed();
   const { setCurrent } = useSchedule();
   const { alert: watchAlert, clearAlert: clearWatchAlert } = useWatchAlerts();
@@ -211,28 +221,19 @@ function DashboardShell() {
       <Attribution />
       <MobileNav tab={tab} onSelect={(id) => setTab(id)} onOpenHelp={() => setOnboardingOpen(true)} />
 
-      {/* The lazy overlays load at start. Their own boundary: an overlay whose script file failed
-          to load (after the one reload, ErrorBoundary.tsx) renders nothing rather than taking the
-          dashboard down. Any other overlay error still reaches the dashboard's boundary. */}
       <ErrorBoundary scope="The overlays" quiet>
-        <Suspense fallback={null}>
-          <FlightSheet />
-          <SearchPalette />
-          <BriefSheet />
-          <SupportSheet />
-        </Suspense>
+        <Suspense fallback={null}><FlightSheet /></Suspense>
+        <Suspense fallback={null}><SearchPalette /></Suspense>
       </ErrorBoundary>
       <WatchPanel open={watchOpen} onOpenChange={setWatchOpen} />
-      <ErrorBoundary scope="The overlays" quiet>
-        <Suspense fallback={null}>
-          <AircraftDetailDialog />
-          <DelayExplainDialog />
-          <Fr24LookupDialog />
-          <Onboarding />
-          <WaitlistDialog />
-          <DisclaimerDialog />
-        </Suspense>
-      </ErrorBoundary>
+      <AfterFirstOpen open={sheetOpen} onDismiss={() => setSheetOpen(false)}><BriefSheet /></AfterFirstOpen>
+      <AfterFirstOpen open={isPhoneSheetFrom(supportFrom)} onDismiss={closeSupportSheet}><SupportSheet /></AfterFirstOpen>
+      <AfterFirstOpen open={!!aircraftReg} onDismiss={() => openAircraft(null)}><AircraftDetailDialog /></AfterFirstOpen>
+      <AfterFirstOpen open={!!delayExplain} onDismiss={() => openDelayExplain(null)}><DelayExplainDialog /></AfterFirstOpen>
+      <AfterFirstOpen open={!!fr24Query} onDismiss={() => openFr24(null)}><Fr24LookupDialog /></AfterFirstOpen>
+      <AfterFirstOpen open={onboardingOpen} onDismiss={() => setOnboardingOpen(false)}><Onboarding /></AfterFirstOpen>
+      <AfterFirstOpen open={waitlistOpen} onDismiss={() => setWaitlistOpen(false)}><WaitlistDialog /></AfterFirstOpen>
+      <AfterFirstOpen open={disclaimerOpen} onDismiss={() => setDisclaimerOpen(false)}><DisclaimerDialog /></AfterFirstOpen>
       <LegalPopover />
       <BmacToast />
       <IropsAnnouncer />

@@ -11,6 +11,7 @@
 // PRIVACY: stores only the push endpoint + its two client keys + watched flight numbers. No
 // email, no user id. RLS is service-role only (sql/014_watch_subscriptions.sql).
 
+import { providerDiagnostic } from './_provider-error.js';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { createRateLimiter } from './_rate-limit.js';
 import { getSupabase } from './_supabase.js';
@@ -121,7 +122,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (isUnsubscribe) {
       const { error } = await supabase.from('watch_subscriptions').delete().eq('endpoint', endpoint);
       if (error) {
-        console.error('push-subscribe unsubscribe error:', error.message);
+        console.error('push-subscribe unsubscribe error:', providerDiagnostic(error));
         return res.status(500).json({ error: 'Something went wrong' });
       }
       return res.status(200).json({ configured: true, success: true });
@@ -138,7 +139,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (watches.length === 0) {
       const { error } = await supabase.from('watch_subscriptions').delete().eq('endpoint', endpoint);
       if (error) {
-        console.error('push-subscribe empty-list delete error:', error.message);
+        console.error('push-subscribe empty-list delete error:', providerDiagnostic(error));
         return res.status(500).json({ error: 'Something went wrong' });
       }
       return res.status(200).json({ configured: true, success: true, removed: true });
@@ -182,12 +183,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       { onConflict: 'endpoint' }
     );
     if (error) {
-      console.error('push-subscribe upsert error:', error.message);
+      console.error('push-subscribe upsert error:', providerDiagnostic(error));
       return res.status(500).json({ error: 'Something went wrong' });
     }
     return res.status(200).json({ configured: true, success: true, watches: watches.length });
   } catch (e: any) {
-    console.error('push-subscribe error:', e?.message || e);
+    console.error('push-subscribe error:', providerDiagnostic(e));
     return res.status(500).json({ error: 'Something went wrong' });
   }
 }

@@ -40,9 +40,8 @@
  * selection and adds one per new flight opened (the same flight twice in one page load is one).
  * The same page-load count is the second-flight moment above.
  *
- * It never arrives while the desktop header's "Cover a day" panel is open (Dec 2 2026): the visitor
- * is already reading the amounts there. A moment that comes then waits for the panel to close, and
- * `shown` is counted when the strip actually appears. A strip already on screen stays.
+ * It waits for a visible tab and for the amount picker, a modal, or the phone flight sheet to
+ * close. Only then is `shown` counted. A strip already on screen stays in place.
  *
  * No live region: a strip arriving below the board is not news (DESIGN.md's inventory).
  * `data-no-engagement` keeps its buttons from advancing the click counter that summoned it.
@@ -59,7 +58,9 @@ import { track } from '@/lib/track.js';
 import { readFlightCount, recordFlightOpen } from '@/lib/usage-count.js';
 import { deepUseAskThisVisit, useSupportStripMoment } from '../state/deep-use';
 import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
-import { useHeldWhileSupportPanelOpen } from '../state/support-sheet';
+import { useBrief } from '../state/brief';
+import { useMediaQuery, usePageVisible } from '../state/hooks';
+import { useSupportStripVisible } from '../state/support-sheet';
 import { useStartSupportStatus } from '../state/support-status';
 import { useUi } from '../state/ui';
 import { ENGAGEMENT_BAND } from './engagement-band';
@@ -97,11 +98,15 @@ export default function SupportStrip() {
 
   // `trigger` first: the latch is decided when a moment fires, never before.
   const asking = trigger !== null && !answered && supportStripMayShow({ ask: deepUseAskThisVisit(), trigger });
-  useStartSupportStatus(asking);
-  const ready = asking ? supportStripCopy({ flightsThisMonth: readFlightCount(safeLocalStorage()) }) : null;
-  // Never arrives while the desktop amounts panel is open; it comes when the panel closes
-  // (Dec 2 2026, state/support-sheet.ts). No `shown` is counted while it waits.
-  const copy = useHeldWhileSupportPanelOpen(ready !== null) ? ready : null;
+  const visible = usePageVisible();
+  const { sheetOpen } = useBrief();
+  const narrow = useMediaQuery('(max-width: 1023px)');
+  const { searchOpen, bmacToast, waitlistOpen, onboardingOpen, disclaimerOpen, aircraftReg, delayExplain, fr24Query } = useUi();
+  const blocked = !visible || sheetOpen || (narrow && flights.open) || searchOpen || !!bmacToast ||
+    waitlistOpen || onboardingOpen || disclaimerOpen || !!aircraftReg || !!delayExplain || !!fr24Query;
+  const show = useSupportStripVisible(asking, blocked);
+  useStartSupportStatus(show);
+  const copy = show ? supportStripCopy({ flightsThisMonth: readFlightCount(safeLocalStorage()) }) : null;
 
   const shownTracked = useRef(false);
   useEffect(() => {
@@ -146,6 +151,9 @@ export default function SupportStrip() {
           rel="noopener noreferrer"
           data-support="deep-use-prompt"
           onClick={() => answer('donate')}
+          onAuxClick={(event) => {
+            if (event.button === 1) answer('donate');
+          }}
         >
           {copy.button}
         </a>

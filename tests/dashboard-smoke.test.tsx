@@ -59,22 +59,22 @@ vi.mock('../src/app/state/deep-links', async (importOriginal) => {
   };
 });
 
-// One overlay from each of the dashboard's two overlay blocks, switchable to fail as a script file
+// Two independently requested overlays, switchable to fail as a script file
 // that did not load does (a new version went out while the page was open).
 const OVERLAY_SCRIPT_MISSING = 'Failed to fetch dynamically imported module: https://theblueboard.co/_astro/Overlay.OLDHASH.js';
-vi.mock('../src/app/features/BriefSheet', async (importOriginal) => {
-  const real = (await importOriginal<typeof import('../src/app/features/BriefSheet')>()).default;
+vi.mock('../src/app/features/WaitlistDialog', async (importOriginal) => {
+  const real = (await importOriginal<typeof import('../src/app/features/WaitlistDialog')>()).default;
   return {
-    default: function MaybeMissingBriefSheet() {
+    default: function MaybeMissingWaitlistDialog() {
       if (ctl.overlayScriptMissing) throw new TypeError(OVERLAY_SCRIPT_MISSING);
       return real();
     },
   };
 });
-vi.mock('../src/app/features/DisclaimerDialog', async (importOriginal) => {
-  const real = (await importOriginal<typeof import('../src/app/features/DisclaimerDialog')>()).default;
+vi.mock('../src/app/features/Onboarding', async (importOriginal) => {
+  const real = (await importOriginal<typeof import('../src/app/features/Onboarding')>()).default;
   return {
-    default: function MaybeMissingDisclaimerDialog() {
+    default: function MaybeMissingOnboarding() {
       if (ctl.overlayScriptMissing) throw new TypeError(OVERLAY_SCRIPT_MISSING);
       return real();
     },
@@ -285,20 +285,32 @@ describe('<Dashboard/> smoke', () => {
 
   it('an overlay whose script file failed to load takes nothing down: the dashboard stays up', async () => {
     // The one reload for a failed script load was already tried this session (src/lib/chunk-reload.js),
-    // so what is left is the overlays' own boundary, which renders nothing.
+    // so the requested panel should offer a manual reload and a way back.
     sessionStorage.setItem('bb_chunk_reload', '1');
+    // One overlay requested on arrival and one by click. Unopened dialogs should not load.
+    window.history.replaceState(null, '', '/?waitlist=1');
     ctl.overlayScriptMissing = true;
     await act(async () => {
       render(<Dashboard />);
     });
     await vi.waitFor(() => expect(consoleErrors.some((e) => e.includes('[ErrorBoundary]'))).toBe(true));
 
-    // One catch per overlay block: each has its own boundary.
+    expect(consoleErrors.filter((e) => e.includes('[ErrorBoundary] The overlays crashed'))).toHaveLength(1);
+    const dismissFailure = () => {
+      const panel = screen.getByRole('dialog', { name: /load this panel/ });
+      expect(within(panel).getByRole('button', { name: 'Reload page' })).toBeTruthy();
+      fireEvent.click(within(panel).getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByRole('dialog', { name: /load this panel/ })).toBeNull();
+    };
+    dismissFailure();
+    fireEvent.click(screen.getByRole('button', { name: 'What is this dashboard?' }));
+    // The other overlay can still load independently and reach its own boundary.
     await vi.waitFor(() =>
       expect(consoleErrors.filter((e) => e.includes('[ErrorBoundary] The overlays crashed'))).toHaveLength(2),
     );
     expect(screen.queryByText(/The dashboard hit an error/)).toBeNull();
     expect(consoleErrors.some((e) => e.includes('[ErrorBoundary] The dashboard crashed'))).toBe(false);
+    dismissFailure();
     // The tabs still work.
     const sources = await openTab('Sources');
     expect(sources.panel.textContent).not.toMatch(/hit an error/);

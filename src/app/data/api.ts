@@ -183,22 +183,21 @@ export function fetchMetar(ids: string[]): Promise<MetarRecord[]> {
 }
 
 /**
- * Every station the Weather tab wants, in as few requests as the query length allows.
+ * Fetch one group of stations, in as few requests as the query length allows.
  *
  * `chunkMetarStationIds()` caps each `ids=` at 180 characters, and the ids it emits are
  * `[A-Z0-9]` only, so the commas go on the wire raw exactly as the shipped dashboard sent
  * them (inventory §28 — the `/api/metar?ids=` contract is byte-for-byte).
  *
- * `allSettled`, not `all`: the caller puts the nine hub stations FIRST, so a later chunk
- * (the non-hub airports pulled off watched routes and loaded boards) failing must cost
- * those extras and nothing else. `Promise.all` would throw away the hub observations too.
+ * `allSettled`, not `all`: a failed chunk must not cost the rest of the group. The provider
+ * requests hubs and route airports separately so the two groups can render independently.
  */
-export async function fetchMetarBatch(stations: string[]): Promise<MetarRecord[]> {
+export async function fetchMetarBatch(stations: string[], signal?: AbortSignal): Promise<MetarRecord[]> {
   const chunks = chunkMetarStationIds(stations) as string[];
   if (!chunks.length) return [];
   const settled = await Promise.allSettled(
     chunks.map(async (ids) => {
-      const res = await fetch(`/api/metar?ids=${ids}`, { headers: { Accept: 'application/json' } });
+      const res = await fetch(`/api/metar?ids=${ids}`, { signal, headers: { Accept: 'application/json' } });
       if (!res.ok) throw new ApiError(res.status, `/api/metar → HTTP ${res.status}`);
       return normalizeMetarPayload(await res.json()) as MetarRecord[];
     }),
@@ -212,16 +211,16 @@ export async function fetchMetarBatch(stations: string[]): Promise<MetarRecord[]
  * caller decides from `asOfMs` and the clock whether the programs are still current
  * (src/lib/faa-freshness.js).
  */
-export async function fetchFaa(): Promise<{ airports: FaaAirport[]; asOfMs: number }> {
-  const res = await fetch('/api/faa', { headers: { Accept: 'application/json' } });
+export async function fetchFaa(signal?: AbortSignal): Promise<{ airports: FaaAirport[]; asOfMs: number }> {
+  const res = await fetch('/api/faa', { signal, headers: { Accept: 'application/json' } });
   if (!res.ok) throw new ApiError(res.status, `/api/faa → HTTP ${res.status}`);
   const airports = (await res.json()) as FaaAirport[];
   const asOfMs = faaAnswerAsOf(Date.now(), res.headers.get('X-BB-FAA-Stale'), res.headers.get('Age')) as number;
   return { airports: Array.isArray(airports) ? airports : [], asOfMs };
 }
 
-export function fetchNas(): Promise<NasData> {
-  return getJson<NasData>('/api/nas');
+export function fetchNas(signal?: AbortSignal): Promise<NasData> {
+  return getJson<NasData>('/api/nas', { signal });
 }
 
 /**

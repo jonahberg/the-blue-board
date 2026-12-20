@@ -101,6 +101,19 @@ describe('push-subscribe API', () => {
     expect(mockUpsert).not.toHaveBeenCalled();
   });
 
+  it('keeps the endpoint and subscription keys out of database error logs', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockUpsert.mockResolvedValueOnce({ error: { code: '23505', message: JSON.stringify(VALID_SUB) } });
+      const res = makeRes();
+      await handler(makeReq({ body: { subscription: VALID_SUB, watches: [{ flight: 'UA123' }] } }), res);
+      expect(res._status).toBe(500);
+      expect(log.mock.calls).toEqual([['push-subscribe upsert error:', '23505']]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('POST upserts a subscription by endpoint with sanitized watches', async () => {
     const res = makeRes();
     await handler(makeReq({

@@ -23,6 +23,7 @@ import type { ScheduleValue } from '../src/app/state/schedule';
 import { UiProvider, useUi } from '../src/app/state/ui';
 import type { UiValue } from '../src/app/state/ui';
 import type { NasData } from '../src/app/data/types';
+import { HubCards } from '../src/app/views/weather/HubCards';
 import { HubCard } from '../src/app/views/weather/HubCard';
 import type { HubCardModel } from '../src/app/views/weather/HubCard';
 import { NasPanel } from '../src/app/views/weather/NasPanel';
@@ -203,4 +204,15 @@ describe('HubCard: the hub code is the card\'s identity link, its Schedule board
     expect(seen.ui!.tab).toBe('schedule');
     expect(seen.schedule!.current.hub).toBe('SFO');
   });
+});
+
+it('retains a live FAA advisory and its deep link during a weather outage', () => {
+  const model = buildHubCardModel({
+    hub: 'EWR', faa: { delays: [{ type: 'Ground Stop', reason: 'Low visibility' }] },
+  }) as HubCardModel;
+  const retry = vi.fn();
+  mount(<HubCards models={[model]} failed loading={false} highlighted={null} onRetry={retry} />);
+  expect(document.getElementById('hub-card-EWR')?.textContent).toContain('Low visibility');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(retry).toHaveBeenCalledOnce();
 });

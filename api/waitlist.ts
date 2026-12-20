@@ -1,3 +1,4 @@
+import { providerDiagnostic } from './_provider-error.js';
 import { waitUntil } from '@vercel/functions';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { createRateLimiter } from './_rate-limit.js';
@@ -228,11 +229,11 @@ async function sendWelcomeEmail(email: string): Promise<void> {
     });
 
     if (error) {
-      console.error('Welcome email failed:', error);
+      console.error('Welcome email failed:', providerDiagnostic(error));
     }
   } catch (e) {
     // Don't let email failures block the signup
-    console.error('Welcome email error:', e);
+    console.error('Welcome email error:', providerDiagnostic(e));
   }
 }
 
@@ -244,7 +245,7 @@ async function countRecentSignups(): Promise<number | null> {
     .select('*', { count: 'exact', head: true })
     .gte('created_at', since);
   if (error) {
-    console.error('Welcome email cap: signup count failed, email skipped:', error.message);
+    console.error('Welcome email cap: signup count failed, email skipped:', providerDiagnostic(error));
     return null;
   }
   return typeof count === 'number' ? count : null;
@@ -263,7 +264,7 @@ async function sendWelcomeEmailIfUnderCap(email: string): Promise<void> {
     }
     await sendWelcomeEmail(email);
   } catch (e) {
-    console.error('Welcome email cap check error, email skipped:', e);
+    console.error('Welcome email cap check error, email skipped:', providerDiagnostic(e));
   }
 }
 
@@ -289,9 +290,9 @@ async function replaceFeatureRequest(email: string, featureRequest: string): Pro
       .from('waitlist')
       .update({ feature_request: featureRequest })
       .eq('email', email);
-    if (error) console.error('Waitlist feature request update failed:', error.message);
+    if (error) console.error('Waitlist feature request update failed:', providerDiagnostic(error));
   } catch (e) {
-    console.error('Waitlist feature request update error:', e);
+    console.error('Waitlist feature request update error:', providerDiagnostic(e));
   }
 }
 
@@ -374,7 +375,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (error) {
-      console.error('Waitlist insert error:', error.message);
+      console.error('Waitlist insert error:', providerDiagnostic(error));
       return res.status(500).json({ error: 'Something went wrong — please try again' });
     }
 
@@ -389,7 +390,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json({ success: true });
   } catch (e: any) {
-    console.error('Waitlist error:', e);
+    console.error('Waitlist error:', providerDiagnostic(e));
     return res.status(500).json({ error: 'Something went wrong — please try again' });
   }
 }

@@ -1,0 +1,20 @@
+// Astro discovers the two module URLs while hydrating the island. Expose the same
+// URLs in <head> so the browser can start them while it is still parsing the page.
+// Do not preload the map: a link to a different tab may never need it.
+import { readFile, writeFile } from 'node:fs/promises';
+
+const path = 'dist/index.html';
+const html = await readFile(path, 'utf8');
+const island = html.match(/<astro-island\b[^>]*\bcomponent-url="\/_astro\/Dashboard\.[^"]+\.js"[^>]*>/)?.[0];
+const urls = ['component-url', 'renderer-url'].map((attr) =>
+  island?.match(new RegExp(attr + '="(/_astro/[A-Za-z0-9_.-]+\\.js)"'))?.[1],
+);
+
+if (urls.every(Boolean) && html.includes('</head>')) {
+  const hints = urls
+    .filter((url) => !html.includes('rel="modulepreload" href="' + url + '"'))
+    .map((url) => `<link rel="modulepreload" href="${url}">`).join('');
+  if (hints) await writeFile(path, html.replace('</head>', hints + '</head>'));
+} else {
+  console.warn('Dashboard entry names changed. Skipping preload hints.');
+}

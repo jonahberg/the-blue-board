@@ -29,6 +29,7 @@ import WaitlistStrip from '../src/app/features/WaitlistStrip';
 import { T2_SETTLE_MS, deepUseAskThisVisit, resetDeepUseAsk } from '../src/app/state/deep-use';
 import { resetEngagement } from '../src/app/state/engagement';
 import { STORAGE_KEYS } from '../src/app/state/storage';
+import { closeSupportSheet, openSupportSheet } from '../src/app/state/support-sheet';
 import { resetSupportStatus } from '../src/app/state/support-status';
 import { UiProvider, useUi } from '../src/app/state/ui';
 import type { Selection } from '../src/app/state/ui';
@@ -147,6 +148,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  closeSupportSheet();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
@@ -224,6 +227,26 @@ describe('SupportStrip — the moment and the manners it kept', () => {
     expect(localStorage.getItem(DONATE_PROMPT_STORAGE_KEY)).toBeNull();
   });
 
+  it.each(['bottom', 'right'] as const)('waits for a local %s modal sheet before counting an impression', async (side) => {
+    render(tree());
+    const modal = render(
+      <Sheet open>
+        <SheetContent side={side}>
+          <SheetTitle>{side === 'bottom' ? 'More' : 'Watched flights'}</SheetTitle>
+          <SheetDescription>Flight controls</SheetDescription>
+        </SheetContent>
+      </Sheet>,
+    );
+    await reachDeepUse();
+    expect(ask()).toBeNull();
+    expect(donateEvents()).toEqual([]);
+    expect(statusFetches()).toBe(0);
+    await act(async () => modal.unmount());
+    await flush();
+    expect(ask()).not.toBeNull();
+    expect(donateEvents()).toEqual(['shown']);
+  });
+
   it('reports `shown` when it appears, with a flight panel open beside it as without', async () => {
     render(tree());
     render(
@@ -255,6 +278,49 @@ describe('SupportStrip — the moment and the manners it kept', () => {
     render(tree());
     await reachDeepUse();
     expect(ask()!.getAttribute('data-variant')).toBe('outline');
+  });
+
+  it('waits for the reader to return before asking, counting an impression or fetching status', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    render(tree());
+    await reachDeepUse();
+    expect(ask()).toBeNull();
+    expect(donateEvents()).toEqual([]);
+    expect(statusFetches()).toBe(0);
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(ask()).not.toBeNull();
+    expect(donateEvents()).toEqual(['shown']);
+    await flush();
+  });
+
+  it('waits for a phone flight and the donation sheet to close, then shows only once', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 1023px)', addEventListener() {}, removeEventListener() {},
+    }));
+    render(tree());
+    act(() => selectFlight({ kind: 'ident', ident: 'UA1234' }));
+    await reachDeepUse();
+    expect(ask()).toBeNull();
+    act(() => openSupportSheet('mobile-header'));
+    act(() => selectFlight(null));
+    expect(donateEvents()).toEqual([]);
+    act(() => closeSupportSheet());
+    expect(ask()).not.toBeNull();
+    expect(donateEvents()).toEqual(['shown']);
+    await flush();
+  });
+
+  it('treats a middle click as a donation tap but ignores the right-click menu', async () => {
+    render(tree());
+    await reachDeepUse();
+    const aux = (button: number) => fireEvent(ask()!, new MouseEvent('auxclick', { bubbles: true, button }));
+    aux(2);
+    expect(stored()).toBeNull();
+    aux(1);
+    expect(stored()?.outcome).toBe('donate');
+    expect(donateEvents()).toEqual(['shown', 'donate']);
+    expect(ask()).toBeNull();
   });
 
   it('the button stores `donate` (90 days) and reports donate', async () => {

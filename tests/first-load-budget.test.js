@@ -3,7 +3,7 @@
 //   home      simulated LCP 3.83 s → 3.64 s, TBT ~140 → ~60 ms, CLS 0.062 → 0.006;
 //             devtools-throttled LCP 3.59 s → 3.43 s
 //   /fleet/737-800  CLS 0.145 → 0 (perf 94 → 99)
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -46,4 +46,28 @@ describe('content pages preload the body font (F54)', () => {
     expect(layout).toContain(`import geistLatin from '@fontsource-variable/geist/files/${file}?url';`);
     expect(layout).toMatch(/<link rel="preload" href=\{geistLatin\} as="font" type="font\/woff2" crossorigin \/>/);
   });
+});
+
+describe('first-visit requests', () => {
+  const dashboard = read('src/app/Dashboard.tsx');
+
+  it.each(['AircraftDetailDialog', 'DelayExplainDialog', 'Fr24LookupDialog', 'Onboarding',
+    'WaitlistDialog', 'DisclaimerDialog', 'BriefSheet', 'SupportSheet'])(
+    '%s waits for first use instead of executing its import at startup', (name) => {
+      expect(dashboard).toMatch(new RegExp('<AfterFirstOpen open=\\{[^}]+\\} onDismiss=\\{[^}]+\\}>\\s*<' + name + ' />'));
+    },
+  );
+});
+
+
+it.skipIf(!existsSync(resolve(ROOT, 'dist/index.html')))('preloads the two actual dashboard entries once and keeps them off content pages', () => {
+  const html = read('dist/index.html');
+  const island = html.match(/<astro-island\b[^>]*component-url="[^"]*Dashboard\.[^>]+>/)?.[0];
+  for (const attribute of ['component-url', 'renderer-url']) {
+    const url = island?.match(new RegExp(attribute + '="([^"]+)"'))?.[1];
+    expect(url).toMatch(/^\/_astro\//);
+    expect(existsSync(resolve(ROOT, 'dist' + url))).toBe(true);
+    expect(html.split('</head>')[0].split(`rel="modulepreload" href="${url}"`)).toHaveLength(2);
+    expect(read('dist/fleet.html')).not.toContain(url);
+  }
 });

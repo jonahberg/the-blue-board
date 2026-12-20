@@ -1,8 +1,8 @@
 /**
  * METAR, FAA and NAS weather state.
  *
- * One `allSettled([metar chunks, /api/faa, /api/nas])` per cycle, because the three feeds
- * fail independently and a dark NAS endpoint must not cost the tab its hub cards. The
+ * Publish each feed as it arrives. The nine hubs use the URL warmed by the scheduled job,
+ * even for returning visitors with other airports on their watch list. The
  * provider, the store shape and the five-minute refresh live here rather than in the view
  * because the ticker and the hub-health strip read `faaIndex` from day one — a hub under a
  * ground stop has to show the ⛔ glyph even before the Weather tab has ever been opened.
@@ -25,8 +25,10 @@ import type { ReactNode } from 'react';
 
 import { getMetarStationForIata } from '@/lib/airport-metadata.js';
 import { currentFaaPicture, FAA_STALE_AFTER_MS, faaUnknownSince, faaUnknownSinceWithoutAnswer } from '@/lib/faa-freshness.js';
+import { METAR_BACKFILL_MAX_AGE_MS } from '@/lib/metar.js';
 import { hasRenderableMetarData } from '@/lib/metar-explain.js';
 import {
+  WX_HUBS,
   collectMetarStations,
   indexMetarByKey,
   legacyWatchedRoutes,
@@ -111,6 +113,7 @@ export function useWeatherOptional(): WeatherValue | null {
 }
 
 type WeatherState = {
+  metarSavedAt: Record<string, number>;
   metarByHub: Record<string, MetarRecord>;
   faaIndex: FaaIndex;
   /** The last FAA answer obtained, as received; `faaIndex` is derived from it and the clock. */
@@ -130,6 +133,7 @@ type WeatherState = {
 };
 
 const EMPTY: WeatherState = {
+  metarSavedAt: {},
   metarByHub: {},
   faaIndex: {},
   faaAirports: null,
@@ -213,7 +217,10 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
 
   const cycle = useRef(0);
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    // Bound the wait for the retry state, including an interrupted response body.
+    const timeout = setTimeout(() => controller.abort(), 15_000);
     const mine = (cycle.current += 1);
     setState((prev) => ({ ...prev, loading: true }));
 
@@ -234,57 +241,103 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
       getStation: getMetarStationForIata,
     }) as { stations: string[]; stationToKey: Record<string, string> };
 
-    Promise.allSettled([fetchMetarBatch(stations), fetchFaa(), fetchNas()]).then(
-      ([metarResult, faaResult, nasResult]) => {
-        if (cancelled || cycle.current !== mine) return;
-        const records = metarResult.status === 'fulfilled' ? metarResult.value : [];
-        const byKey = indexMetarByKey(records, stationToKey) as Record<string, MetarRecord>;
+    // collectMetarStations puts the hubs first and deduplicates by station. Keep the
+    // groups disjoint even if a response includes a station we didn't request.
+    const hubs = stations.slice(0, WX_HUBS.length);
+    const extras = stations.slice(hubs.length);
+    const publish = (update: (prev: WeatherState) => WeatherState) => {
+      if (cycle.current === mine) setState(update);
+    };
 
-        setState((prev) => {
-          // MERGED, not replaced: a hub whose observation was late this cycle keeps its
-          // last good one rather than dropping to "unavailable" for five minutes. The
-          // shipped refresh loop never re-rendered a card it had no fresh data for, which
-          // is the same promise stated as a data rule instead of a rendering accident.
-          const keptMetar = { ...prev.metarByHub, ...byKey };
-          const weatherOpsByHub: Record<string, WeatherOps> = {};
-          for (const [key, record] of Object.entries(keptMetar)) {
-            weatherOpsByHub[key] = resolveWeather(record).weatherOps as WeatherOps;
+    async function observations(ids: string[], isHubBatch: boolean) {
+      if (!ids.length) return;
+      const records = await fetchMetarBatch(ids, signal).catch(() => []);
+      const keys = Object.fromEntries(ids.map((id) => [id, stationToKey[id]]));
+      const byKey = indexMetarByKey(records, keys) as Record<string, MetarRecord>;
+      const now = Date.now();
+      publish((prev) => {
+        const metarByHub = { ...prev.metarByHub };
+        const metarSavedAt = { ...prev.metarSavedAt };
+        const weatherOpsByHub = { ...prev.weatherOpsByHub };
+        // Drop airports no longer on a watch or a loaded board, even if there is
+        // no extra batch. Otherwise an old report could reappear on a later watch.
+        if (isHubBatch) {
+          const wanted = new Set(Object.values(stationToKey));
+          for (const key of Object.keys(metarSavedAt)) {
+            if (wanted.has(key)) continue;
+            delete metarByHub[key];
+            delete metarSavedAt[key];
+            delete weatherOpsByHub[key];
           }
-          // A failed refresh keeps the last answer, but with its own age, never as a new one. An
-          // answer OLDER than the one held (another edge, another server's last good) is not
-          // taken: the newest information wins.
-          const now = Date.now();
-          const answer = faaResult.status === 'fulfilled' ? faaResult.value : null;
-          const takeFaa = answer !== null && (prev.faaAsOf === null || answer.asOfMs >= prev.faaAsOf);
-          const faaAirports = takeFaa ? answer.airports : prev.faaAirports;
-          const faaAsOf = takeFaa ? answer.asOfMs : prev.faaAsOf;
-          const picture = currentFaaPicture(faaAirports, faaAsOf, now);
-          const nasAsOf = nasResult.status === 'fulfilled' ? now : prev.nasAsOf;
-          return {
-            metarByHub: keptMetar,
-            faaIndex: picture.index as FaaIndex,
-            faaAirports,
-            faaAsOf,
-            faaStale: picture.stale,
-            faaUnknownSince:
-              faaAsOf === null
-                ? faaUnknownSinceWithoutAnswer(prev.faaUnknownSince, faaResult.status === 'rejected', now)
-                : faaUnknownSince(prev.faaUnknownSince, picture.stale, faaAsOf),
-            faaKey: picture.key,
-            nas: nasResult.status === 'fulfilled' ? nasResult.value : prev.nas,
-            nasAsOf,
-            nasStale: nasAsOf !== null && now - nasAsOf > FAA_STALE_AFTER_MS,
-            weatherOpsByHub,
-            updatedAt: Date.now(),
-            loading: false,
-            metarFailed: !Object.values(keptMetar).some((record) => hasRenderableMetarData(record)),
-          };
-        });
-      },
-    );
+        }
+        for (const key of Object.values(keys)) {
+          const record = byKey[key];
+          const saved = metarSavedAt[key] ?? 0;
+          const incoming = record?.stale ? record.cachedAt ?? saved : now;
+          if (hasRenderableMetarData(record) && incoming >= saved && now - incoming <= METAR_BACKFILL_MAX_AGE_MS) {
+            metarByHub[key] = record;
+            metarSavedAt[key] = Math.min(incoming, now);
+            // Saved observations may be displayed with a label, never scored as current weather.
+            if (record.stale) delete weatherOpsByHub[key];
+            else weatherOpsByHub[key] = resolveWeather(record).weatherOps as WeatherOps;
+          } else if (metarByHub[key] && now - saved <= METAR_BACKFILL_MAX_AGE_MS) {
+            // A missing station must not renew the previous observation's lifetime.
+            metarByHub[key] = { ...metarByHub[key], stale: true, cachedAt: saved };
+            delete weatherOpsByHub[key];
+          } else {
+            delete metarByHub[key];
+            delete metarSavedAt[key];
+            delete weatherOpsByHub[key];
+          }
+        }
+        return {
+          ...prev, metarByHub, metarSavedAt, weatherOpsByHub,
+          // A route airport alone cannot fill any of the nine hub cards.
+          metarFailed: isHubBatch ? !WX_HUBS.some((hub) => metarByHub[hub]) : prev.metarFailed,
+        };
+      });
+    }
+
+    const hubWeather = observations(hubs, true);
+    const faa = fetchFaa(signal).catch(() => null).then((answer) => {
+      publish((prev) => {
+        // Keep a failed or older answer from moving the clock backwards.
+        const take = answer !== null && (prev.faaAsOf === null || answer.asOfMs >= prev.faaAsOf);
+        const faaAirports = take ? answer.airports : prev.faaAirports;
+        const faaAsOf = take ? answer.asOfMs : prev.faaAsOf;
+        const now = Date.now();
+        const picture = currentFaaPicture(faaAirports, faaAsOf, now);
+        return {
+          ...prev, faaAirports, faaAsOf,
+          faaIndex: picture.index as FaaIndex,
+          faaStale: picture.stale,
+          faaUnknownSince: faaAsOf === null
+            ? faaUnknownSinceWithoutAnswer(prev.faaUnknownSince, answer === null, now)
+            : faaUnknownSince(prev.faaUnknownSince, picture.stale, faaAsOf),
+          faaKey: picture.key,
+        };
+      });
+    });
+    const nas = fetchNas(signal).catch(() => null).then((answer) => {
+      const now = Date.now();
+      publish((prev) => ({
+        ...prev,
+        nas: answer ?? prev.nas,
+        nasAsOf: answer ? now : prev.nasAsOf,
+        nasStale: !answer && prev.nasAsOf !== null && now - prev.nasAsOf > FAA_STALE_AFTER_MS,
+      }));
+    });
+
+    // Deep links wait for hub cards and the NAS panel, never for route-only data.
+    const primary = Promise.allSettled([hubWeather, faa, nas]).then(() => {
+      publish((prev) => ({ ...prev, updatedAt: Date.now(), loading: false }));
+    });
+    void Promise.allSettled([primary, observations(extras, false)]).then(() => clearTimeout(timeout));
 
     return () => {
-      cancelled = true;
+      cycle.current += 1;
+      clearTimeout(timeout);
+      controller.abort();
     };
     // `boardsRef`/`watchedRef` are refs on purpose — see the comment above.
     // eslint-disable-next-line react-hooks/exhaustive-deps

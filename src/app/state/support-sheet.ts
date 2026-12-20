@@ -16,7 +16,7 @@
  * there on close, even where a tap does not focus a button (iOS Safari).
  *
  * The desktop panel is not modal, so the late surfaces that could otherwise arrive beside it ask
- * `useHeldWhileSupportPanelOpen` before they show (see there).
+ * `useSupportStripVisible` before they show (see there).
  */
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -75,26 +75,38 @@ export function useSupportSheet(): SupportSheetFrom | null {
 }
 
 /**
- * May a late surface show now? `ready` is its own answer; this holds its ARRIVAL while the
- * desktop panel is open, and lets it in when the panel closes. One already on screen when the
- * panel opens stays (taking it away would move the map under the visitor's pointer).
- *
- * Dec 2 2026: the phone sheet is modal, and `useDeepUsePause` already keeps the email strip from
- * arriving under any open dialog, the panel included (its content is a `role="dialog"`). The
- * support strip checks nothing of the kind: on its moment it would arrive at the foot of the
- * window while the visitor is reading the amounts at its top. It asks this instead. Keyed on the
- * desktop panel alone, so nothing changes under the phone sheet.
+ * Check the mounted backdrops as well as application state. More and Watched flights
+ * own their open state locally. The non-modal desktop flight panel has no backdrop.
+ * Once the strip appears, leave it in place so opening a panel can't move the map.
  */
-export function useHeldWhileSupportPanelOpen(ready: boolean): boolean {
-  const panelOpen = useSupportSheet() === 'desktop-header';
-  // Whether the surface was on screen at the last commit: a surface that went away and comes
-  // back is arriving again.
+export function useSupportStripVisible(ready: boolean, blocked: boolean): boolean {
+  const amountPickerOpen = useSupportSheet() !== null;
   const [onScreen, setOnScreen] = useState(false);
-  const show = ready && (onScreen || !panelOpen);
   useEffect(() => {
-    setOnScreen(show);
-  }, [show]);
-  return show;
+    if (!ready) {
+      setOnScreen(false);
+      return;
+    }
+    if (onScreen || blocked || amountPickerOpen) return;
+    const findBackdrop = () =>
+      document.querySelector('[data-slot="sheet-overlay"], [data-slot="dialog-overlay"], [role="alertdialog"]');
+    let backdrop = findBackdrop();
+    if (!backdrop) {
+      setOnScreen(true);
+      return;
+    }
+    // Listen only while a qualifying visit is waiting for a modal to leave.
+    const observer = new MutationObserver(() => {
+      if (backdrop?.isConnected) return;
+      backdrop = findBackdrop();
+      if (backdrop || document.hidden) return;
+      observer.disconnect();
+      setOnScreen(true);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [ready, onScreen, blocked, amountPickerOpen]);
+  return ready && onScreen;
 }
 
 /** Test seam: closed, with no opener. */

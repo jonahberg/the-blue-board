@@ -260,6 +260,9 @@ it up (`trigger`: time, clicks, flights or post). Since Dec 2 2026 neither strip
 arrives while the amounts panel under the desktop header's "Donate" is open: a moment that comes then waits for the
 panel to close, and `shown` is counted when the strip appears; one already on screen stays. The support strip leads the engagement slot, so
 on its visits it is the one line shown, and it never covers the board.
+A new support strip also waits until the tab is visible and the mobile amount picker, phone flight
+sheet, brief, search and other dashboard dialogs have closed. Middle-clicking its checkout link
+starts the same quiet period as a regular click.
 
 **One ask everywhere (Dec 12 2026).** Every placement that asks says one sentence and one button,
 the same on a phone and a computer and in every state: the sentence (`ASK_LINE`), then "Donate $17"

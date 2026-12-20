@@ -7,7 +7,7 @@
  *
  * The total-failure state is deliberately separate from a card that happens to have no
  * observation. One hub going quiet is a data gap the card says so about; all nine going
- * quiet is a broken feed, and the only useful control then is Retry.
+ * quiet is a broken feed. Keep the independent FAA cards available alongside Retry.
  */
 
 import { CloudSun, RotateCw } from 'lucide-react';
@@ -51,35 +51,29 @@ export function HubCards({
   highlighted: string | null;
   onRetry: () => void;
 }) {
-  // The failure state REPLACES the cards, even when /api/faa answered: nine cards of
-  // "--" with a working status line underneath read as a weather panel that is merely
-  // quiet, when in fact the observations are gone and the only useful control is Retry.
-  if (failed) {
-    return (
-      <div className="rounded-lg border border-dashed p-6 text-center">
-        <CloudSun aria-hidden="true" className="mx-auto size-6 text-muted-foreground" />
-        <p className="mt-1 text-sm">Weather data unavailable</p>
-        <p className="mt-0.5 text-[11px] text-muted-foreground">
-          Could not load METAR observations
-        </p>
-        {/* 44 px below `md:`, desktop density above it — the shell's touch-target idiom
-            (`Header.tsx`, `MapControls.tsx`). This button is the only way out of the
-            failure state, so it is the last one that should be hard to hit on a phone. */}
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-3 min-h-11 pointer-fine:md:h-8 pointer-fine:md:min-h-0"
-          onClick={onRetry}
-        >
-          <RotateCw aria-hidden="true" />
-          Retry
-        </Button>
-      </div>
-    );
-  }
-
   return (
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {failed && (
+        <div className="col-span-full rounded-lg border border-dashed p-6 text-center">
+          <CloudSun aria-hidden="true" className="mx-auto size-6 text-muted-foreground" />
+          <p className="mt-1 text-sm">Weather data unavailable</p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Could not load METAR observations
+          </p>
+          {/* 44 px below `md:`, desktop density above it — the shell's touch-target idiom
+              (`Header.tsx`, `MapControls.tsx`). This button is the only way out of the
+              failure state, so it is the last one that should be hard to hit on a phone. */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-3 min-h-11 pointer-fine:md:h-8 pointer-fine:md:min-h-0"
+            onClick={onRetry}
+          >
+            <RotateCw aria-hidden="true" />
+            Retry
+          </Button>
+        </div>
+      )}
       {loading && !models.length
         ? (WX_HUBS as string[]).map((hub) => <CardSkeleton key={hub} />)
         : models.map((model) => (
