@@ -25,7 +25,8 @@
 //      a pinned watch asks for its own leg (`dep` + `from`), an unpinned one for the flight.
 //   4. Evaluates, pushes, and logs ONE structured line per push (flight, leg date, old → new, reason;
 //      never an endpoint), so a later audit can prove what was sent.
-//   5. Persists the watch state.
+//   5. Persists the watch state. One exception: opt-in connection warnings are claimed
+//      before sending. A timeout can lose that warning, but cannot trigger a repeat.
 //
 // GRACEFUL UNCONFIGURED: when VAPID / Supabase env is absent the cron no-ops with 200 (after step 1's
 // sample, when Supabase alone is there) — the client stays on today's in-tab behaviour (see
@@ -52,6 +53,7 @@ import { recordExpressTails, type ExpressRecordResult } from '../_express-tails.
 import { parseFr24Feed } from '../../src/lib/feed-health.js';
 import { unitedFeedUrls } from '../../src/lib/united-feed.js';
 import { fetchUnitedFeed } from '../_united-feed.js';
+import { connectionCheck, writeWatches } from '../_watch-connection.js';
 import { evaluateWatch, retireIfDone, watchQuery, watchQueryKey, type WatchEntry } from '../_watch-diff.js';
 import { pushFailureKind } from '../../src/lib/push-failure.js';
 import { watchedLegHref } from '../../src/lib/flight-leg.js';
@@ -267,7 +269,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!w?.flight || w.retired) continue;
       const key = watchQueryKey(w);
       if (distinct.has(key)) continue;
-      const legDep = Date.parse(w.legDep || '');
+      const legDep = w.pin ? w.pin.dep * 1000 : Date.parse(w.legDep || '');
       distinct.set(key, { query: watchQuery(w), order: Number.isFinite(legDep) ? legDep : Number.MAX_SAFE_INTEGER });
     }
   }
@@ -314,11 +316,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // PUSH_SEND_TIMEOUT_MS) bounds each send, not the run. Sends are made one after another, so many
   // slow answers in one run can still pass the function's time limit (maxDuration, vercel.json).
   // If the platform ends the run part-way, the row in progress has not been written, so the alerts
-  // already sent for that row go out again on the next run; none is lost.
+  // already sent for that row may repeat. Connection warnings are reserved before delivery.
 
-  for (const sub of sendOrder) {
+  subscriptions: for (const sub of sendOrder) {
     if (!Array.isArray(sub.watches) || sub.watches.length === 0) continue;
     let mutated = false;
+    let revision = sub.watches[0]?.revision;
+    const check = connectionCheck(sub.watches, resolved, Date.now());
     let failure: 'cannot-work' | 'passing' | null = null;
     let gone = false;
     const newWatches: WatchEntry[] = [];
@@ -343,24 +347,50 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const ev = evaluateWatch(w, payload, nowMs);
       if (ev.baseline) baselined++;
 
-      if (ev.notify && failure) {
+      const warning = check?.first === w && check.alert ? check : null;
+      if (check?.first === w && w.connection && w.connection.gap === undefined) {
+        ev.next.connection = { ...w.connection, gap: check.gap };
+      }
+      const notify = ev.notify || !!warning;
+      if (notify && failure) {
         // A send to this subscription already failed this run: its other alerts wait for a later
         // run, in their old state, rather than spend more sends on it.
         newWatches.push(w);
         continue;
       }
-      if (ev.notify && sends < MAX_SENDS_PER_RUN) {
+      if (notify && sends < MAX_SENDS_PER_RUN) {
         const tag = `${w.flight.toLowerCase()}-${ev.next.legDate || ev.log?.legDate || ''}`;
         // A tap opens the site's own page for the watched leg (src/lib/flight-leg.js), which answers
         // for a delayed or canceled flight too; a /?flight= link only matched an aircraft in the air.
-        const message = { title: ev.title, body: ev.body, tag, url: watchedLegHref(ev.next) || '/' };
+        let message = { title: ev.title, body: ev.body, tag, url: watchedLegHref(ev.next) || '/' };
+        let ttl: number | undefined;
+        if (warning && w.connection) {
+          // At most one attempt: reserve this warning before contacting the provider.
+          // If the tab revoked it, a competing run won, or storage failed, send nothing.
+          const claimed = { ...w.connection, claimed: true };
+          const watches = sub.watches.map(item => item === w ? { ...w, connection: claimed } : item);
+          const { data, error, nextRevision } = await writeWatches(supabase, sub.id, revision, { watches });
+          if (error) writeErrors++;
+          if (error || !data?.length) continue subscriptions;
+          revision = nextRevision;
+          w.connection = ev.next.connection = claimed;
+          ttl = Math.min(300, Math.floor((warning.expires - Date.now()) / 1000));
+          if (ttl <= 0) {
+            if (!ev.notify) { newWatches.push(w); continue; }
+            ttl = undefined;
+          } else {
+            // Combine a same-cycle inbound change with the warning in a single push.
+            message = { ...warning.message, body: (ev.notify ? ev.title + '. ' : '') + warning.message.body };
+          }
+        }
         sends++;
-        const result = await sendPush({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, message);
+        const result = await sendPush({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, message, ttl);
         const kind = pushFailureKind(result);
         // One structured line per push: what was said and why. No endpoint, no subscription id.
         console.log(JSON.stringify({
           event: 'watch-push',
           ...ev.log,
+          ...(ttl ? { kind: 'connection' } : {}),
           result: result.ok ? 'sent' : result.gone ? 'gone' : `failed:${result.statusCode}`,
           ...(kind ? { failure: kind } : {}),
         }));
@@ -378,7 +408,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
         // cannot-work: sending it again would fail the same way, so the new state is stored below.
         if (kind) failure = kind;
-      } else if (ev.notify) {
+      } else if (notify) {
         capped200 = true;
         // Not sent: keep the old state so the alert goes out next run instead of being swallowed.
         newWatches.push(w);
@@ -395,7 +425,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const priorFails = Number(sub.failed_count) || 0;
     const failedCount = failure === 'cannot-work' ? priorFails + 1 : priorFails > 0 ? priorFails : 1;
     if (gone || (failure === 'cannot-work' && failedCount >= MAX_CANNOT_WORK_FAILS)) {
-      const { error } = await supabase.from('watch_subscriptions').delete().eq('id', sub.id);
+      const { error } = await writeWatches(supabase, sub.id, revision, null);
       if (error) {
         writeErrors++;
         console.error(`watch-alerts: delete failed:`, providerDiagnostic(error));
@@ -406,10 +436,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (failure) {
       failuresBumped++;
-      const { error } = await supabase
-        .from('watch_subscriptions')
-        .update({ failed_count: failedCount, watches: newWatches })
-        .eq('id', sub.id);
+      const { error } = await writeWatches(supabase, sub.id, revision, { failed_count: failedCount, watches: newWatches });
       if (error) {
         writeErrors++;
         console.error(`watch-alerts: failure-bump update failed:`, providerDiagnostic(error));
@@ -417,10 +444,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         subsUpdated++;
       }
     } else if (mutated) {
-      const { error } = await supabase
-        .from('watch_subscriptions')
-        .update({ watches: newWatches, failed_count: 0 })
-        .eq('id', sub.id);
+      const { error } = await writeWatches(supabase, sub.id, revision, { watches: newWatches, failed_count: 0 });
       if (error) {
         writeErrors++;
         console.error(`watch-alerts: state update failed:`, providerDiagnostic(error));

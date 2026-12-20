@@ -133,6 +133,7 @@ ${FLIGHT_GUIDE.map(({ question, answer }) => `## ${question}\n\n${answer}`).join
 - Find departures by airport: https://theblueboard.co/hubs
 - Plan a layover: https://theblueboard.co/connections
 - Check two flights on travel day: https://theblueboard.co/?tab=myflight&section=connection
+  Watch both flights to see changes in the layover and compare later United nonstops. United must confirm seat availability and rebooking. The board cannot change a ticket.
 
 ${DISCLAIMER}
 `;

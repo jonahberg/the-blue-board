@@ -44,10 +44,12 @@ const CONTROL = cn(TOUCH_CONTROL, 'z-10');
 const LABEL_SHOWN = '(min-width: 1081px)';
 
 export function Header({
+  onSearchIntent,
   onOpenWatch,
   watchOpen,
   onOpenHelp,
 }: {
+  onSearchIntent?: () => void;
   onOpenWatch: () => void;
   watchOpen: boolean;
   onOpenHelp: () => void;
@@ -133,6 +135,8 @@ export function Header({
             CONTROL,
             'gap-2 px-0 text-xs text-muted-foreground max-sm:border-transparent max-sm:bg-transparent max-sm:dark:border-transparent max-sm:dark:bg-transparent sm:px-2.5',
           )}
+          onPointerEnter={onSearchIntent}
+          onFocus={onSearchIntent}
           onClick={() => setSearchOpen(true)}
           // Named by its own label, which is `sr-only` (never `hidden`, which would drop the name
           // too) below `sm`. No aria-label: one over the visible "Find a flight ⌘K" announced

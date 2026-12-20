@@ -44,6 +44,7 @@ function leg({ dep = TODAY_DEP, status = 'scheduled', estMin = null, actualDep =
 
 function makeSupabase(rows) {
   const calls = { updates: [], sightings: [] };
+  const guarded = () => ({ select: async () => ({ data: [{ id: 's1' }], error: null }) });
   const client = {
     from: vi.fn((table) => ({
       select: vi.fn(() => ({
@@ -52,7 +53,7 @@ function makeSupabase(rows) {
       update: vi.fn((payload) => ({
         eq: vi.fn(() => {
           calls.updates.push(payload);
-          return Promise.resolve({ error: null });
+          return { is: guarded, eq: guarded };
         }),
       })),
       delete: vi.fn(() => ({ eq: vi.fn(() => Promise.resolve({ error: null })) })),

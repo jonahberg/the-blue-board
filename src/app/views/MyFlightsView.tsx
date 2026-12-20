@@ -62,7 +62,8 @@ import { useHubHealth, useSchedule } from '../state/schedule';
 import { useUi } from '../state/ui';
 import { useWatch } from '../state/watch';
 import { useWeather } from '../state/weather';
-import { ConnectionCard, ManualConnectionCheck } from './myflight/ConnectionPanel';
+import { TripBriefs } from './myflight/TripBriefs';
+import { ManualConnectionCheck } from './myflight/ConnectionPanel';
 import type { ConnectionPair, ConnectionRisk } from './myflight/ConnectionPanel';
 import { FlightCard } from './myflight/FlightCard';
 import type { MyFlightCardModel, RiskModel } from './myflight/FlightCard';
@@ -103,10 +104,10 @@ export default function MyFlightsView() {
   // ── The 1 s countdown, only while this tab is looked at (inventory §30) ──
   const active = tab === 'myflight';
   useEffect(() => {
-    if (!active || pendingScroll !== 'myflight-check') return;
+    if (!active || !pendingScroll || (pendingScroll !== 'myflight-check' && !pendingScroll.startsWith('connection-'))) return;
     // Wait for the tab to lay out and the search dialog to release focus.
     const frame = requestAnimationFrame(() => {
-      const checker = document.getElementById('myflight-check');
+      const checker = document.getElementById(pendingScroll);
       checker?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
       checker?.focus({ preventScroll: true });
       clearPendingScroll();
@@ -115,9 +116,9 @@ export default function MyFlightsView() {
   }, [active, pendingScroll, clearPendingScroll, connectionSeed]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!active || watched.length === 0) return undefined;
+    if (watched.length === 0 || (!active && watched.length < 2)) return undefined;
     setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setNow(Date.now()), active ? 1000 : 60_000);
     return () => clearInterval(timer);
   }, [active, watched.length]);
 
@@ -148,7 +149,7 @@ export default function MyFlightsView() {
   // ── Connections among the watch list, and the index the AI context reads ──
   // While a leg is airborne its live-position ETA outranks a contradicting provider
   // estimate (D1), so the connection is scored against where the aircraft actually is.
-  const { connections, connRisks, connectionIndex } = useMemo(() => {
+  const { connections, connectionIndex } = useMemo(() => {
     const nowMs = Date.now();
     const tds = watched.map((entry) =>
       reconcileLiveArrival(times[entry.flight]?.data ?? null, watchedLiveFlight(flights, entry, times[entry.flight]?.data), nowMs),
@@ -157,7 +158,6 @@ export default function MyFlightsView() {
     const risks = found.map((conn) => computeConnectionRisk(conn) as ConnectionRisk);
     return {
       connections: found,
-      connRisks: risks,
       connectionIndex: buildConnectionIndex(found, risks) as Record<string, unknown>,
     };
   }, [watched, times, flights]);
@@ -410,6 +410,9 @@ export default function MyFlightsView() {
 
   return (
     <div className="space-y-4 p-4 md:p-6">
+      {connections.length > 0 && (
+        <TripBriefs connections={connections} cards={cards} active={active} minute={Math.floor(now / 60_000)} />
+      )}
       <QuickAdd
         showEmptyState={watched.length === 0}
         onAddFlight={onAddFlight}
@@ -431,22 +434,6 @@ export default function MyFlightsView() {
               />
             ))}
           </div>
-
-          {connections.length > 0 ? (
-            <div className="space-y-2">
-              {connections.map((conn, index) => (
-                <div
-                  key={`${conn.inbound.w.flight}-${conn.outbound.w.flight}`}
-                  id={`connection-${conn.inbound.w.flight}-${conn.outbound.w.flight}`}
-                  tabIndex={-1}
-                  role="group"
-                  aria-label={`Watching ${conn.inbound.w.flight} to ${conn.outbound.w.flight} at ${conn.hub}`}
-                >
-                  <ConnectionCard conn={conn} risk={connRisks[index]} />
-                </div>
-              ))}
-            </div>
-          ) : null}
 
           <Button
             size="sm"

@@ -24,6 +24,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const track = vi.hoisted(() => vi.fn());
 vi.mock('../src/lib/track.js', () => ({ track }));
 
+const trip = vi.hoisted(() => ({ alert: null as { message: string } | null }));
+vi.mock('../src/app/state/trip-alert', () => ({ useTripAlert: () => trip.alert }));
+import BmacToast from '../src/app/features/BmacToast';
 import SupportStrip from '../src/app/features/SupportStrip';
 import WaitlistStrip from '../src/app/features/WaitlistStrip';
 import { T2_SETTLE_MS, deepUseAskThisVisit, resetDeepUseAsk } from '../src/app/state/deep-use';
@@ -70,11 +73,13 @@ const fetchMock = vi.fn(async (_url: string) => ({ ok: statusOk, status: statusO
 const statusFetches = () => fetchMock.mock.calls.filter(([url]) => url === '/api/support-status').length;
 
 let selectFlight: (s: Selection) => void = () => {};
+let ui: ReturnType<typeof useUi>;
 function SelectProbe() {
-  const { select } = useUi();
+  const value = useUi();
   useEffect(() => {
-    selectFlight = select;
-  }, [select]);
+    ui = value;
+    selectFlight = value.select;
+  }, [value]);
   return null;
 }
 
@@ -85,6 +90,7 @@ function tree() {
         a flight row
       </button>
       <SelectProbe />
+      <BmacToast />
       <div data-testid="slot">
         <SupportStrip />
         <WaitlistStrip />
@@ -137,6 +143,8 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   vi.stubGlobal('fetch', fetchMock);
   localStorage.clear();
+  localStorage.setItem('bb-visited', '1'); // Timed tests use a returning visit unless specified.
+  trip.alert = null;
   resetDeepUseAsk(() => 0);
   resetEngagement();
   resetSupportStatus();
@@ -158,6 +166,72 @@ afterEach(() => {
   resetEngagement();
   resetSupportStatus();
   localStorage.clear();
+});
+
+describe('quiet visits', () => {
+  it.each([
+    ['', TRIGGER_TIME_MS, 'time'],
+    ['?utm_medium=social', POST_TRIGGER_TIME_MS, 'post'],
+  ] as const)('starts a first visit’s %s timer at a content action, not an idle page or a navigation tap', async (path, ms, trigger) => {
+    localStorage.removeItem('bb-visited');
+    window.history.replaceState(null, '', '/' + path);
+    resetDeepUseAsk(() => 0);
+    render(tree());
+    render(<nav><button>Switch tab</button></nav>);
+    fireEvent.click(screen.getByText('Switch tab'));
+    await reachDeepUse();
+    expect(ask()).toBeNull();
+    expect(statusFetches()).toBe(0);
+    fireEvent.click(document.getElementById('content')!);
+    act(() => vi.advanceTimersByTime(ms - 1));
+    expect(ask()).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    await flush();
+    expect(ask()).not.toBeNull();
+    expect(track).toHaveBeenCalledWith('donate_prompt', { action: 'shown', trigger });
+  });
+
+  it.each(['myflight', 'weather'] as const)('keeps pending donation and landed prompts off %s, including after leaving', async (tab) => {
+    render(tree());
+    act(() => ui.setTab(tab));
+    act(() => ui.showBmacToast('UA1'));
+    await reachDeepUse();
+    act(() => ui.setTab('live'));
+    await reachDeepUse();
+    expect(document.querySelector('[data-support]')).toBeNull();
+    expect(donateEvents()).toEqual([]);
+    expect(statusFetches()).toBe(0);
+  });
+
+  it('retires a visible prompt when a trip alert arrives on another tab', async () => {
+    const view = render(tree());
+    await reachDeepUse();
+    expect(ask()).not.toBeNull();
+    trip.alert = { message: 'Connection tight' };
+    view.rerender(tree());
+    expect(ask()).toBeNull();
+    trip.alert = null;
+    view.rerender(tree());
+    await reachDeepUse();
+    expect(ask()).toBeNull();
+    expect(donateEvents()).toEqual(['shown']);
+    expect(stored()).toBeNull();
+  });
+
+  it('cancels a pending email without counting or storing a prompt when a trip alert appears', async () => {
+    resetDeepUseAsk(() => 0.99);
+    const view = render(tree());
+    await reachDeepUse();
+    trip.alert = { message: 'Connection tight' };
+    view.rerender(tree());
+    await emailPause();
+    trip.alert = null;
+    view.rerender(tree());
+    await emailPause();
+    expect(emailStrip()).toBeNull();
+    expect(track.mock.calls.some(([name]) => name === 'email_prompt')).toBe(false);
+    expect(localStorage.getItem('bb_waitlist_dismissed')).toBeNull();
+  });
 });
 
 describe('SupportStrip — the moment and the manners it kept', () => {
@@ -186,6 +260,7 @@ describe('SupportStrip — the moment and the manners it kept', () => {
   });
 
   it('T2 counts too: twenty taps and a settle', async () => {
+    localStorage.removeItem('bb-visited');
     render(tree());
     const row = document.getElementById('content')!;
     for (let i = 0; i < 20; i += 1) act(() => row.click());

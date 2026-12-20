@@ -20,7 +20,7 @@ vi.mock('../src/app/state/weather', () => ({
 vi.mock('../src/app/state/irops', () => ({ useIrops: () => ({ hubRates: {} }) }));
 vi.mock('../src/app/state/schedule', () => ({
   useHubHealth: () => ({ hubs: [], byHub: {} }),
-  useSchedule: () => ({ boards: {}, nowSec: () => Math.floor(Date.now() / 1000) }),
+  useSchedule: vi.fn(() => ({ boards: {}, nowSec: () => Math.floor(Date.now() / 1000) })),
 }));
 
 const key = 'bb_watched_flights';
@@ -156,4 +156,40 @@ describe('saving a checked connection', () => {
     expect(planConnectionWatch(connection(leg('UA1215', 'ALB', 'CLE', 10, 95), leg('UA786', 'CLE', 'LGA', 160, 300)), []).next).toBeUndefined();
     expect(planConnectionWatch(connection(), Array.from({ length: 19 }, (_, i) => ({ flight: `UA${i + 1}` }))).next).toBeUndefined();
   });
+});
+
+it('puts a shrinking connection first, shares the board and copies only dated alternatives', async () => {
+  const { useSchedule } = await import('../src/app/state/schedule');
+  const loadRecovery = vi.fn(async () => {});
+  const board = {
+    dayStartSec: Date.parse('2026-09-28T05:00:00Z') / 1000,
+    hub: 'ORD', dir: 'departures', fetchedAt: now,
+    rows: [299, 340].map((start, i) => ({
+      identification: { number: { default: i ? 'UA990' : 'UA991' } },
+      status: { text: i ? 'Cancelled' : 'Scheduled', generic: { status: { text: i ? 'canceled' : 'scheduled' } } },
+      airport: { origin: { code: { iata: 'ORD' } }, destination: { code: { iata: 'LGA' } } },
+      time: { scheduled: { departure: dep(start), arrival: dep(start + 120) } },
+    })),
+  };
+  const writeText = vi.fn(async (_text: string) => {});
+  vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
+  vi.mocked(useSchedule).mockReturnValue({ boards: { today: board }, loadRecovery, nowSec: () => now / 1000 } as any);
+  try {
+    await mount();
+    await check();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Watch both flights' })); });
+    const group = screen.getByRole('group', { name: /Watching UA1215/ });
+    expect(group.textContent).toContain('61m');
+    expect(loadRecovery).toHaveBeenCalledWith('ORD', 0);
+    const link = group.querySelector('[data-flight-link="UA991"]');
+    expect(link?.getAttribute('href')).toBe('/flight/UA991?from=ORD&to=LGA&date=2026-09-28');
+    expect(group.textContent).toContain('39m later');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy message for United' })); });
+    expect(writeText.mock.calls[0][0]).toContain('UA991');
+    expect(writeText.mock.calls[0][0]).not.toContain('UA990');
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(loadRecovery).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.mocked(useSchedule).mockReset();
+  }
 });

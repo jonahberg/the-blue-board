@@ -68,10 +68,13 @@ describe('push-subscribe API', () => {
     vi.clearAllMocks();
     __resetRateLimitersForTests();
     setVapid();
-    mockUpsert = vi.fn(() => Promise.resolve({ error: null }));
+    mockUpsert = vi.fn(() => ({ select: async () => ({ data: [{ id: '1' }], error: null }) }));
     deleteEq = vi.fn(() => Promise.resolve({ error: null }));
     mockDelete = vi.fn(() => ({ eq: deleteEq }));
-    mockFrom.mockReturnValue({ upsert: mockUpsert, delete: mockDelete });
+    mockFrom.mockReturnValue({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+      upsert: mockUpsert, delete: mockDelete,
+    });
   });
 
   afterEach(() => { clearVapid(); });
@@ -104,7 +107,7 @@ describe('push-subscribe API', () => {
   it('keeps the endpoint and subscription keys out of database error logs', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      mockUpsert.mockResolvedValueOnce({ error: { code: '23505', message: JSON.stringify(VALID_SUB) } });
+      mockUpsert.mockReturnValueOnce({ select: async () => ({ error: { code: '23505', message: JSON.stringify(VALID_SUB) } }) });
       const res = makeRes();
       await handler(makeReq({ body: { subscription: VALID_SUB, watches: [{ flight: 'UA123' }] } }), res);
       expect(res._status).toBe(500);
@@ -123,7 +126,7 @@ describe('push-subscribe API', () => {
     expect(res._json.success).toBe(true);
     expect(mockUpsert).toHaveBeenCalledTimes(1);
     const [row, opts] = mockUpsert.mock.calls[0];
-    expect(opts).toEqual({ onConflict: 'endpoint' });
+    expect(opts).toEqual({ onConflict: 'endpoint', ignoreDuplicates: true });
     expect(row.endpoint).toBe(VALID_SUB.endpoint);
     expect(row.watches.map((w) => w.flight)).toEqual(['UA123', 'UA456']);
     expect(row.watches[1].date).toBe('2026-07-08');

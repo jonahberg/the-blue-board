@@ -39,10 +39,10 @@ export function flightRowsOnBoard(payload, flightNumber) {
  * A row with no payload, or no row for the flight, is left out: absent means "not on that board".
  * @param {Array<{cache_key?: string, payload?: any, refreshed_at?: string}>|null|undefined} rows
  * @param {string} flightNumber
- * @param {number} [nowMs]  used when a row's refreshed_at does not parse
+ * An unknown refresh time must not qualify as fresh evidence for a warning.
  * @returns {Map<string, {data: {flights: any[]}, refreshedAt: number}>}
  */
-export function boardsFromRows(rows, flightNumber, nowMs = Date.now()) {
+export function boardsFromRows(rows, flightNumber) {
   const boards = new Map();
   for (const row of Array.isArray(rows) ? rows : []) {
     const key = typeof row?.cache_key === 'string' ? row.cache_key : '';
@@ -50,7 +50,7 @@ export function boardsFromRows(rows, flightNumber, nowMs = Date.now()) {
     const flights = flightRowsOnBoard(row.payload, flightNumber);
     if (!flights.length) continue;
     const refreshedAt = Date.parse(String(row.refreshed_at || ''));
-    boards.set(key, { data: { flights }, refreshedAt: Number.isFinite(refreshedAt) ? refreshedAt : nowMs });
+    boards.set(key, { data: { flights }, refreshedAt: Number.isFinite(refreshedAt) ? refreshedAt : 0 });
   }
   return boards;
 }

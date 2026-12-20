@@ -107,7 +107,7 @@ export function QuickAdd({
         <div className="h-px flex-1 bg-border" />
       </div>
       <p className="mt-3 text-[11px] text-muted-foreground">
-        Check a connection below, without watching either flight.
+        Check a connection below. Save both flights to track your layover and compare backups.
       </p>
     </div>
   );

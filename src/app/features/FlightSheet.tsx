@@ -48,7 +48,7 @@ import { decodeSquawk, getPhase } from '@/lib/flight-phase.js';
 import { matchAircraft, unmatchedAircraftNote } from '@/lib/fleet-match.js';
 import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { getFlightPopupMetrics } from '@/lib/flight-popup.js';
-import { modalityOf, openFocusOptions } from '@/lib/input-modality.js';
+import { openFocusOptions } from '@/lib/input-modality.js';
 import { flightPagePath, parseFlightIdent } from '@/lib/flight-page.js';
 import { unmatchedTailLinks } from '@/lib/name-links.js';
 import { STARLINK_TAB_HREF } from '@/lib/starlink-link.js';
@@ -61,7 +61,7 @@ import { shareUrl } from '../data/share';
 import type { ExpressAircraft, Flight, FlightTimes, TimeTriple } from '../data/types';
 import { useFeed } from '../state/feed';
 import { useFleet } from '../state/fleet';
-import { useMediaQuery } from '../state/hooks';
+import { useOpeningInput, useMediaQuery } from '../state/hooks';
 import { useUi } from '../state/ui';
 import { useWatch } from '../state/watch';
 import { DashLink } from './DashLink';
@@ -190,7 +190,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function FlightSheet() {
+export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof useOpeningInput> }) {
   const { selection, select, focusOn, announce } = useUi();
   const { flights } = useFeed();
   const { fleetByReg, expressByReg, starlink, special, loading: fleetLoading } = useFleet();
@@ -206,22 +206,11 @@ export function FlightSheet() {
   // show no ring (`focusVisible: false`, src/lib/input-modality.js); opened from the keyboard, the
   // heading shows the global ring. No outline is removed anywhere.
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const lastInput = useRef<'keyboard' | 'pointer' | null>(null);
-  useEffect(() => {
-    const note = (event: Event) => {
-      lastInput.current = modalityOf(event.type) ?? lastInput.current;
-    };
-    document.addEventListener('pointerdown', note, true);
-    document.addEventListener('keydown', note, true);
-    return () => {
-      document.removeEventListener('pointerdown', note, true);
-      document.removeEventListener('keydown', note, true);
-    };
-  }, []);
+  const lastInput = useOpeningInput(openingInput);
   const focusTitleOnOpen = useCallback((event: Event) => {
     event.preventDefault();
     titleRef.current?.focus(openFocusOptions(lastInput.current));
-  }, []);
+  }, [lastInput]);
 
   // F20: a right-hand panel covers the map centre below ~1024px (and the whole screen on a
   // phone), so every "View on map" landed on a sheet hiding the plane it had just centred.

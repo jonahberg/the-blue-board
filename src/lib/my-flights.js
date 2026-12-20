@@ -10,6 +10,7 @@
 
 import { AIRPORT_COORDS } from './airports.js';
 import { haversineNm } from './geo.js';
+import { liveFlightIsLeg } from './flight-leg.js';
 import { isOnGround } from './flight-phase.js';
 import { getUnitedTerminal } from './hub-terminals.js';
 
@@ -264,12 +265,20 @@ export function reconcileLiveArrival(td, liveFlight, nowMs = Date.now()) {
  * @returns {boolean}
  */
 export function liveFlightMatchesLeg(liveFlight, origin, dest) {
-  if (!liveFlight) return false;
-  const lo = String(liveFlight.origin || '').toUpperCase();
-  const ld = String(liveFlight.dest || '').toUpperCase();
-  if (lo && origin && lo !== String(origin).toUpperCase()) return false;
-  if (ld && dest && ld !== String(dest).toUpperCase()) return false;
-  return true;
+  return liveFlightIsLeg(liveFlight, { from: origin, to: dest }, 0, { lenient: true });
+}
+
+// The same number and route may be airborne today while the saved connection
+// is tomorrow's. A dated leg needs both endpoints and a plausible departure.
+// As on the schedule board, allow live evidence up to 15 minutes early.
+export function liveFlightMatchesTimes(live, td, nowMs) {
+  const gate = td.departure?.gate;
+  const depMs = Date.parse(gate?.actual || td.departure?.takeoff?.actual || gate?.scheduled || gate?.estimated || '');
+  const from = td.origin?.iata;
+  const to = td.destination?.iata;
+  if (!Number.isFinite(depMs)) return liveFlightMatchesLeg(live, from, to);
+  return nowMs >= depMs - 15 * 60000 &&
+    liveFlightIsLeg(live, { from, to, dep: depMs / 1000 }, nowMs / 1000);
 }
 
 /** On the ground within this distance of an airport = at that airport. */
@@ -291,17 +300,18 @@ export function onGroundAt(liveFlight, iata) {
 }
 
 /**
- * The live-feed row for this card's leg, or null — `findLiveFlight()` plus the route check.
+ * The live-feed row for this card's leg, or null — `findLiveFlight()` plus the route and day check.
  *
  * @param {Array<Object>} flights
  * @param {string} flightNumber
  * @param {Object|null|undefined} td
+ * @param {number} [nowMs]
  * @returns {Object|null}
  */
-export function liveFlightForLeg(flights, flightNumber, td) {
+export function liveFlightForLeg(flights, flightNumber, td, nowMs = Date.now()) {
   const live = findLiveFlight(flights, flightNumber);
   if (!live || !td || td.success === false) return live;
-  return liveFlightMatchesLeg(live, td.origin?.iata, td.destination?.iata) ? live : null;
+  return liveFlightMatchesTimes(live, td, nowMs) ? live : null;
 }
 
 /**
@@ -325,7 +335,7 @@ function reconcileImpl(td, liveFlight, nowMs) {
   if (!td || td.success === false || td.cancelled) return td;
   if (td.arrival?.gate?.actual || td.arrival?.landing?.actual) return td;
   // Another leg of the same flight number says nothing about this one.
-  if (liveFlight && !liveFlightMatchesLeg(liveFlight, td.origin?.iata, td.destination?.iata)) return td;
+  if (liveFlight && !liveFlightMatchesTimes(liveFlight, td, nowMs)) return td;
   const dest = td.destination?.iata || liveFlight?.dest || '';
   // On the ground at the destination: it has landed, whatever a stale provider estimate says
   // (phone QA Oct 4 2026: "2h 21m to arrival" on UA2059 as it touched down at ORD).

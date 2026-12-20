@@ -31,6 +31,7 @@
 
 import { delayBucket, isForwardTransition, isSilentPhase, isTerminalPhase, laterPhase, phaseOfStatusText } from '../src/lib/watch-rules.js';
 import type { WatchPhase } from '../src/lib/watch-rules.js';
+import { matchesConnectionPin } from '../src/lib/connection-watch.js';
 import { localDate, resolveLegState } from '../src/lib/watch-leg.js';
 
 export type { WatchPhase };
@@ -40,6 +41,9 @@ export interface WatchEntry {
   flight: string;
   date?: string;
   addedAt?: string;
+  revision?: string;
+  pin?: { dep: number; route: string };
+  connection?: { outbound: string; gap?: number; claimed?: boolean };
   // Pre-Oct 2026 state, kept current for continuity; no longer drives a decision.
   lastStatus?: string;
   lastGate?: string;
@@ -118,9 +122,9 @@ function noChange(entry: WatchEntry): WatchEvaluation {
  * its scheduled departure. Returns the SAME entry when nothing changes.
  */
 export function retireIfDone(entry: WatchEntry, nowMs: number): WatchEntry {
-  if (!entry || entry.retired || !entry.legDep) return entry;
+  if (!entry || entry.retired) return entry;
   const terminalAt = Date.parse(entry.terminalAt || '');
-  const legDep = Date.parse(entry.legDep);
+  const legDep = entry.pin ? entry.pin.dep * 1000 : Date.parse(entry.legDep || '');
   const done =
     (Number.isFinite(terminalAt) && nowMs - terminalAt >= RETIRE_AFTER_TERMINAL_MS) ||
     (Number.isFinite(legDep) && nowMs - legDep >= RETIRE_AFTER_DEPARTURE_MS);
@@ -129,6 +133,7 @@ export function retireIfDone(entry: WatchEntry, nowMs: number): WatchEntry {
 
 /** The /api/flight-times query for a watch: its pinned leg when it has one, else the flight. */
 export function watchQuery(entry: WatchEntry): { flight: string; date?: string; dep?: number; from?: string } {
+  if (entry.pin) return { flight: entry.flight, dep: entry.pin.dep, from: entry.pin.route.slice(0, 3) };
   const legDep = Date.parse(entry.legDep || '');
   if (Number.isFinite(legDep)) {
     return { flight: entry.flight, dep: Math.floor(legDep / 1000), ...(entry.legOrigin ? { from: entry.legOrigin } : {}) };
@@ -270,6 +275,8 @@ function legFields(entry: WatchEntry, leg: Leg, phase: WatchPhase | undefined, b
  */
 export function evaluateWatch(entry: WatchEntry, payload: unknown, nowMs: number): WatchEvaluation {
   if (!entry || entry.retired) return noChange(entry);
+  if (entry.pin && ((payload as any)?.flight !== entry.flight ||
+      !matchesConnectionPin(payload, entry.flight, entry.pin.dep, entry.pin.route))) return noChange(entry);
   const leg = resolveLegState(payload, nowMs);
   if (!leg) return noChange(entry);
   const bucketNow = delayBucket(leg.delayMin);

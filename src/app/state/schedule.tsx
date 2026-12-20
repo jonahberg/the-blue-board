@@ -113,6 +113,11 @@ export type Board = {
   swaps: EquipmentSwap[];
 };
 
+// Keep the time of the network response through local cache hits. Revisiting the
+// Schedule tab must never turn an old board into a fresh connection check.
+type FetchedBoard = ScheduleResponse & { fetchedAt: number };
+const RECOVERY_BOARD_TTL_MS = 5 * 60_000;
+
 export type ScheduleCurrent = { hub: string; dir: BoardDirection; day: number };
 
 /**
@@ -144,6 +149,8 @@ export type ScheduleValue = {
   errors: Record<BoardKey, string>;
   meta: ScheduleMeta | null;
   load: (hub: string, dir: BoardDirection, day: number) => Promise<void>;
+  /** Silently check a connection hub's departures without changing the selected board. */
+  loadRecovery: (hub: string, day: 0 | 1) => Promise<void>;
   /** Refetch the current board, dropping its aggregation cache entry first. */
   refresh: () => void;
   preload: () => void;
@@ -237,8 +244,8 @@ export function ScheduleProvider({
   // from inside async callbacks where a captured state value would be stale. The aggregation
   // cache is bounded (AGG_CACHE_MAX_BOARDS): read it through aggCacheGet, write through
   // aggCacheSet. `has()` is a peek that does not count as a use.
-  const aggCache = useRef(new Map<string, ScheduleResponse>());
-  const inFlight = useRef(new Map<string, Promise<ScheduleResponse>>());
+  const aggCache = useRef(new Map<string, FetchedBoard>());
+  const inFlight = useRef(new Map<string, Promise<FetchedBoard>>());
   const clockOffsetSec = useRef(0);
   const boardsRef = useRef(boards);
   boardsRef.current = boards;
@@ -261,7 +268,7 @@ export function ScheduleProvider({
    * are two AeroDataBox charges for one answer.
    */
   const fetchBoard = useCallback(
-    async (hub: string, dir: BoardDirection, timestamp: number): Promise<ScheduleResponse> => {
+    async (hub: string, dir: BoardDirection, timestamp: number): Promise<FetchedBoard> => {
       const key = aggCacheKey(hub, dir, timestamp);
       const cached = aggCacheGet(aggCache.current, key);
       if (cached) return cached;
@@ -278,8 +285,10 @@ export function ScheduleProvider({
           const offset = serverClockOffsetSec(data.serverNowMs, 0) as number | null;
           if (offset !== null) clockOffsetSec.current = offset;
           if (data.error) throw new Error(data.error);
-          if (!data.partial) aggCacheSet(aggCache.current, key, data);
-          return data;
+          if (!Array.isArray(data.flights)) throw new Error('Invalid schedule response');
+          const result = { ...data, fetchedAt: Date.now() };
+          if (!data.partial && !data.meta?.providerDeferred) aggCacheSet(aggCache.current, key, result);
+          return result;
         } catch (error) {
           // An abort surfaces as a DOMException in browsers and a plain Error elsewhere;
           // the NAME is the portable part.
@@ -301,9 +310,9 @@ export function ScheduleProvider({
 
   /** Fetch with the retry ladder. `hub/dir/day` are the caller's FROZEN values. */
   const fetchWithRetries = useCallback(
-    async (hub: string, dir: BoardDirection, timestamp: number): Promise<ScheduleResponse> => {
+    async (hub: string, dir: BoardDirection, timestamp: number): Promise<FetchedBoard> => {
       let lastError: unknown = null;
-      let result: ScheduleResponse | null = null;
+      let result: FetchedBoard | null = null;
       for (let attempt = 0; attempt < MAX_SCHEDULE_RETRIES; attempt += 1) {
         if (attempt > 0) {
           await new Promise((resolve) => setTimeout(resolve, retryDelayMs(attempt) as number));
@@ -365,7 +374,7 @@ export function ScheduleProvider({
       hub: string,
       dir: BoardDirection,
       day: number,
-      result: ScheduleResponse,
+      result: FetchedBoard,
       {
         detectSwaps,
         fromCache,
@@ -375,6 +384,13 @@ export function ScheduleProvider({
       const key = boardKey(hub, dir, day);
       const rows = (result.flights || []) as Record<string, unknown>[];
       const meta = (result.meta ?? null) as ScheduleMeta | null;
+
+      // Schedule can be waiting on the same deferred response as a connection check.
+      // Retain an earlier usable board for that day in both paths.
+      const held = boardsRef.current[key];
+      if (!rows.length && meta?.providerDeferred && held?.dayStartSec === dayStartSec && held.rows.length) {
+        return held;
+      }
 
       // Swap detection DIFFS against the stored snapshot and then overwrites it, so running
       // it on a cache hit would silently wipe the badges the first load earned. It runs only
@@ -412,7 +428,7 @@ export function ScheduleProvider({
         rows,
         meta,
         serverNowMs: result.serverNowMs ?? null,
-        fetchedAt: Date.now(),
+        fetchedAt: result.fetchedAt,
         degraded: Boolean(result.degraded),
         stale: Boolean(result.stale),
         partial: Boolean(result.partial),
@@ -529,6 +545,37 @@ export function ScheduleProvider({
       return promise;
     },
     [runLoad],
+  );
+
+  // Use the same in-flight request as Schedule and the idle preload. A recovery
+  // check should neither queue a user load nor scroll, announce or retry one.
+  const loadRecovery = useCallback(
+    async (hub: string, day: 0 | 1) => {
+      if (unmounted.current) return;
+      if (!HUBS.has(hub)) throw new Error('Unsupported connection hub');
+      const dayStartSec = getStartOfHubDay(hub, day) as number;
+      const held = boardsRef.current[boardKey(hub, 'departures', day)];
+      const cutoff = Date.now() - RECOVERY_BOARD_TTL_MS;
+      if (held?.dayStartSec === dayStartSec && held.fetchedAt > cutoff && !held.meta?.providerDeferred &&
+          (!held.partial || held.rows.length)) return;
+
+      const key = aggCacheKey(hub, 'departures', dayStartSec);
+      const cached = aggCache.current.get(key);
+      if (cached && cached.fetchedAt <= cutoff) aggCache.current.delete(key);
+      const result = await fetchBoard(hub, 'departures', dayStartSec);
+      if (unmounted.current) return;
+      if (!result.flights?.length && (result.meta?.providerDeferred || result.partial)) {
+        throw new Error('Departure board unavailable');
+      }
+      // A request spanning midnight must not overwrite the new day's board.
+      if (dayStartSec !== getStartOfHubDay(hub, day)) return;
+      commitBoard(hub, 'departures', day, result, {
+        detectSwaps: false,
+        fromCache: cached === result || Boolean(result.cached),
+        dayStartSec,
+      });
+    },
+    [commitBoard, fetchBoard],
   );
 
   const refresh = useCallback(() => {
@@ -669,6 +716,7 @@ export function ScheduleProvider({
       errors,
       meta,
       load,
+      loadRecovery,
       refresh,
       preload,
       current,
@@ -687,6 +735,7 @@ export function ScheduleProvider({
       errors,
       meta,
       load,
+      loadRecovery,
       refresh,
       preload,
       current,

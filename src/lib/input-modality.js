@@ -6,7 +6,7 @@
 // browser how the panel was opened is: `focus({focusVisible: false})` after a pointer, the
 // browser's own choice after a key. Unsupported browsers ignore the option and keep their default.
 //
-// DOM-free: the caller records the last input event type (src/app/features/FlightSheet.tsx).
+// DOM-free: useOpeningInput tracks the opening event before the sheet loads (src/app/state/hooks.ts).
 
 /**
  * The input modality an event type stands for.

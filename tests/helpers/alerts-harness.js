@@ -19,11 +19,16 @@ export function fakeTable() {
   const rows = new Map();
   let nextId = 1;
   const ops = [];
-  const matches = (row, conds) => conds.every(([op, col, val]) => (op === 'eq' ? row[col] === val : String(row[col]) < String(val)));
+  const matches = (row, conds) => conds.every(([op, col, val]) => {
+    if (col === 'watches->0->>revision') return (row.watches[0]?.revision ?? null) === val;
+    return op === 'eq' ? row[col] === val : String(row[col]) < String(val);
+  });
   const where = (run) => {
     const conds = [];
     const builder = {
       eq(col, val) { conds.push(['eq', col, val]); return builder; },
+      is(col, val) { conds.push(['is', col, val]); return builder; },
+      select() { return builder; },
       lt(col, val) { conds.push(['lt', col, val]); return builder; },
       then(resolve, reject) { return Promise.resolve().then(() => run(conds)).then(resolve, reject); },
     };
@@ -34,21 +39,23 @@ export function fakeTable() {
       eq: (col, val) => ({
         maybeSingle: async () => {
           const row = [...rows.values()].find((r) => r[col] === val);
-          return { data: row ? { watches: copy(row.watches) } : null, error: null };
+          return { data: row ? { id: row.id, watches: copy(row.watches) } : null, error: null };
         },
       }),
       order: () => ({ range: async (from, to) => ({ data: copy([...rows.values()]).slice(from, to + 1), error: null }) }),
     }),
-    upsert: async (row) => {
+    upsert: (row, options) => where(() => {
       const prev = rows.get(row.endpoint);
+      if (prev && options?.ignoreDuplicates) return { data: [], error: null };
       rows.set(row.endpoint, { id: prev?.id ?? `row${nextId++}`, created_at: prev?.created_at ?? row.last_seen_at, ...copy(row) });
       ops.push({ op: 'upsert', endpoint: row.endpoint });
-      return { error: null };
-    },
+      return { data: [{ id: rows.get(row.endpoint).id }], error: null };
+    }),
     update: (patch) => where((conds) => {
-      for (const row of rows.values()) if (matches(row, conds)) Object.assign(row, copy(patch));
+      const changed = [...rows.values()].filter(row => matches(row, conds));
+      for (const row of changed) Object.assign(row, copy(patch));
       ops.push({ op: 'update', conds });
-      return { error: null };
+      return { data: changed.map(row => ({ id: row.id })), error: null };
     }),
     delete: (options) => where((conds) => {
       let count = 0;

@@ -71,7 +71,7 @@ function mountAndLoad(): Promise<void> {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   requests.length = 0;
   observe.mockClear();
   localStorage.clear();
@@ -174,5 +174,63 @@ describe('a provider whose effects run setup, cleanup, setup', () => {
     });
     expect(scheduleRequests()).toBe(1);
     expect(seen!.boards[boardKey('ORD', 'departures', 0)]?.rows).toHaveLength(1);
+  });
+});
+
+describe('background connection checks', () => {
+  const now = Date.parse('2026-12-20T17:00Z');
+  const key = boardKey('DEN', 'departures', 0);
+  beforeEach(() => {
+    vi.setSystemTime(now);
+    answer = async () => Response.json({ flights: STALE_BOARD.flights });
+    mount();
+  });
+
+  it('shares requests, stays silent and expires five minutes after the fetch, even after a cached revisit', async () => {
+    const { loadRecovery, current } = seen!;
+    await act(async () => {
+      await Promise.all([loadRecovery('DEN', 0), loadRecovery('DEN', 0)]);
+    });
+    expect(seen!.loadRecovery).toBe(loadRecovery);
+    expect(seen!.current).toBe(current);
+    expect(seen!.autoScroll).toBeNull();
+    expect(seen!.boards[key]?.rows).toHaveLength(1);
+    expect(observe).not.toHaveBeenCalled();
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('bb_sched_'))).toEqual([]);
+
+    vi.setSystemTime(now + 299_999);
+    await act(() => seen!.load('DEN', 'departures', 0));
+    await act(() => loadRecovery('DEN', 0));
+    expect(scheduleRequests()).toBe(1);
+    vi.setSystemTime(now + 300_000);
+    await act(async () => {
+      await Promise.all([loadRecovery('DEN', 0), seen!.load('DEN', 'departures', 0)]);
+    });
+    expect(scheduleRequests()).toBe(2);
+    expect(seen!.boards[key].fetchedAt).toBe(now + 300_000);
+  });
+
+  it('checks the new hub day after midnight even when the last fetch was seconds ago', async () => {
+    vi.setSystemTime(new Date('2026-12-21T06:59:59Z'));
+    await act(() => seen!.loadRecovery('DEN', 0));
+    const yesterday = seen!.boards[key].dayStartSec;
+    vi.setSystemTime(new Date('2026-12-21T07:00:00Z'));
+    await act(() => seen!.loadRecovery('DEN', 0));
+    expect(seen!.boards[key].dayStartSec).toBe(yesterday + 86400);
+    expect(scheduleRequests()).toBe(2);
+  });
+
+  it('rejects unavailable boards without losing prior rows or surfacing foreground errors', async () => {
+    const tomorrow = boardKey('DEN', 'departures', 1);
+    await act(() => seen!.loadRecovery('DEN', 1));
+    const good = seen!.boards[tomorrow];
+    vi.setSystemTime(now + 300_000);
+    answer = async () => Response.json({ flights: [], partial: true, meta: { providerDeferred: true } });
+    await expect(seen!.loadRecovery('DEN', 1)).rejects.toThrow('Departure board unavailable');
+    answer = outage;
+    await expect(seen!.loadRecovery('DEN', 1)).rejects.toThrow('Schedule API 503');
+    expect(seen!.boards[tomorrow]).toBe(good);
+    expect(seen!.errors).toEqual({});
+    expect(scheduleRequests()).toBe(3);
   });
 });

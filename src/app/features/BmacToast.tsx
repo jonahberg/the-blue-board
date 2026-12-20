@@ -25,14 +25,17 @@ import { X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { LANDED_TOAST_LINE, coverButtonHref, coverButtonLabel } from '@/lib/cover-a-day.js';
+import { useQuietVisit } from '../state/deep-use';
 import { STORAGE_KEYS, writeString } from '../state/storage';
 import { useStartSupportStatus } from '../state/support-status';
 import { useUi } from '../state/ui';
 
 export default function BmacToast() {
-  const { bmacToast, dismissBmacToast } = useUi();
-  useStartSupportStatus(Boolean(bmacToast));
-  if (!bmacToast) return null;
+  const { tab, bmacToast, dismissBmacToast } = useUi();
+  const quiet = useQuietVisit(tab);
+  const visible = !quiet && !!bmacToast;
+  useStartSupportStatus(visible);
+  if (!visible) return null;
 
   const dismiss = () => {
     writeString(STORAGE_KEYS.bmacDismissed, String(Date.now()));

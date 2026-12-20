@@ -501,6 +501,7 @@ describe('SupportPanel — no deep-use ask arrives while it is open', () => {
   });
 
   it('a strip already on screen stays when the panel opens', async () => {
+    localStorage.setItem('bb-visited', '1');
     render(asksTree());
     await reachDeepUse();
     expect(supportStrip()).not.toBeNull();

@@ -82,7 +82,7 @@ export default function WeatherView() {
   // renders nothing until /api/nas answers, so the request waits for its target while the data
   // is still loading, and is dropped if the data settles without one.
   useEffect(() => {
-    if (!pendingScroll || pendingScroll === 'myflight-check') return;
+    if (!pendingScroll || pendingScroll === 'myflight-check' || pendingScroll.startsWith('connection-')) return;
     const target = document.getElementById(pendingScroll);
     if (!target) {
       if (!loading) clearPendingScroll();

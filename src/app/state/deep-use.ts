@@ -13,12 +13,9 @@
  * does not bring another up in the same visit. The dice for the donate/email split are rolled
  * inside the latch, once.
  *
- * `useDeepUsePause()` is the manners the email strip keeps before it arrives: wait for a pause,
- * never arrive under another dialog, sheet or popover, never into a hidden tab
- * (`donatePromptMayOpen`). The support strip does not need it: it sits below the board. Since
- * Dec 2 2026 it waits for one thing: it never arrives while the desktop header's "Cover a day"
- * panel is open (`useSupportStripVisible`, state/support-sheet.ts). The panel is a
- * `role="dialog"`, so the email strip's pause already waits for it.
+ * The automatic asks stay out of My Flights, Weather and active trip alerts. No queued
+ * ask appears on the next tab. On a first visit the timed donation triggers start after
+ * an engagement click or a flight opens. The email strip still waits for a quiet pause.
  *
  * Since Nov 22 2026 the support strip alone may come sooner (`useSupportStripMoment`, rules in
  * src/lib/support-moment.js): two seconds after the second flight's panel is closed (two or more
@@ -26,7 +23,7 @@
  * on a visit that arrived from a social post
  * (`arrivedFromPostThisVisit`, read once when this module loads, before anything can rewrite the
  * address). Such a moment rolls the same latch; on 'email' and 'waitlist' visits it does nothing,
- * and those asks still wait for T1/T2 (`useDeepUseTrigger`, unchanged).
+ * and those asks still wait for T1/T2.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -36,8 +33,10 @@ import { donatePromptMayOpen } from '@/lib/donate-prompt.js';
 import { TRIGGER_TIME_MS } from '@/lib/engagement.js';
 import { arrivedFromPost, firstTrigger, flightsMomentArmed, stripTimeTriggerMs } from '@/lib/support-moment.js';
 import { clicksReachedThreshold } from '@/lib/waitlist-gate.js';
-import { engagementSnapshot, initEngagement, useEngagement } from './engagement';
+import { type EngagementState, engagementSnapshot, initEngagement, useEngagement } from './engagement';
 import { safeLocalStorage } from './storage';
+import { useTripAlert } from './trip-alert';
+import type { TabId } from '../tabs';
 
 /**
  * T2 waits for the clicking to stop: a quiet spell of this long means the visitor has
@@ -99,14 +98,24 @@ export function resetDeepUseAsk(nextRandom: () => number = Math.random): void {
   fromPost = readArrival();
 }
 
-/** True once T1 or T2 has fired on this page load. */
-export function useDeepUseTrigger(): boolean {
-  return useDeepUseMoment() !== null;
+/** Keep the rest of the page load quiet, even when a trip alert clears or a tab changes.
+ * The three passive surfaces stay mounted for the life of the dashboard. The header
+ * support link and intentional sign-ups stay available throughout. */
+export function useQuietVisit(tab: TabId): boolean {
+  const alert = useTripAlert();
+  const urgent = tab === 'myflight' || tab === 'weather' || !!alert;
+  const [quiet, setQuiet] = useState(false);
+  useEffect(() => {
+    if (urgent) setQuiet(true);
+  }, [urgent]);
+  return urgent || quiet;
 }
 
 /** Which of T1 ('time') or T2 ('clicks') fired first on this page load, or null before either. */
-function useDeepUseMoment(): 'time' | 'clicks' | null {
-  const engagement = useEngagement();
+export function useDeepUseMoment(
+  engagement: EngagementState,
+  timerActive = true,
+): 'time' | 'clicks' | null {
   const [moment, setMoment] = useState<'time' | 'clicks' | null>(null);
   const fire = (next: 'time' | 'clicks') => setMoment((current) => current ?? next);
 
@@ -116,9 +125,10 @@ function useDeepUseMoment(): 'time' | 'clicks' | null {
 
   // T1 — five minutes of use.
   useEffect(() => {
+    if (!timerActive) return;
     const timer = setTimeout(() => fire('time'), TRIGGER_TIME_MS as number);
     return () => clearTimeout(timer);
-  }, []);
+  }, [timerActive]);
 
   // T2 — the click threshold, armed on equality, fired after the pause.
   const t2Armed = useRef(false);
@@ -157,7 +167,10 @@ function useDeepUseMoment(): 'time' | 'clicks' | null {
  * dice as ever, and shows the strip only on a 'donate' visit (`supportStripMayShow`).
  */
 export function useSupportStripMoment(distinctFlights: number, flightOpen: boolean): SupportStripTrigger | null {
-  const deep = useDeepUseMoment();
+  const engagement = useEngagement();
+  const timerActive = engagement.ready &&
+    (!engagement.isNewVisitor || engagement.clicks > 0 || distinctFlights > 0);
+  const deep = useDeepUseMoment(engagement, timerActive);
   const [first, setFirst] = useState<SupportStripTrigger | null>(null);
   const fire = (next: SupportStripTrigger) => setFirst((current) => firstTrigger(current, next));
 
@@ -168,10 +181,10 @@ export function useSupportStripMoment(distinctFlights: number, flightOpen: boole
 
   // A post's 60 s. T1's five minutes still runs above, for the other asks.
   useEffect(() => {
-    if (!fromPost) return undefined;
+    if (!fromPost || !timerActive) return undefined;
     const timer = setTimeout(() => fire('post'), stripTimeTriggerMs(true));
     return () => clearTimeout(timer);
-  }, []);
+  }, [timerActive]);
 
   // Two or more flights opened and the panel closed, then the settle, timed from the close;
   // opening a flight in the meantime clears the timer, and the next close starts it again.

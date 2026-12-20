@@ -326,14 +326,18 @@ export async function fetchPushConfig(): Promise<PushConfig> {
   }
 }
 
+export type PushLeg = { flight: string; route: string; dep: number };
+export type PushConnection = { inbound: PushLeg; outbound: PushLeg };
+
 export type PushSubscribeBody =
   | { action: 'unsubscribe'; subscription: { endpoint: string } }
   | {
       subscription: { endpoint: string; keys: Record<string, string> };
       watches: { flight: string }[];
+      connections?: PushConnection[];
     };
 
-export function postPushSubscribe(body: PushSubscribeBody): Promise<{ success?: boolean }> {
+export function postPushSubscribe(body: PushSubscribeBody): Promise<{ success?: boolean; connections?: number; error?: string }> {
   return postJson<{ success?: boolean }>('/api/push-subscribe', body);
 }
 

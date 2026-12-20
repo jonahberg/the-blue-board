@@ -49,6 +49,8 @@ export type EngagementState = {
   clicks: number;
   /** 20 for a first-time visitor, 30 for a returning one. Read ONCE, before `bb-visited`. */
   triggerClicks: number;
+  /** Read before recordVisit writes the marker. */
+  isNewVisitor: boolean;
   /** Has the waitlist modal been opened at all this session? */
   shownThisSession: boolean;
   /** `bb_waitlist_submitted` — permanent, and `?waitlist=1` does not override it. */
@@ -67,15 +69,17 @@ export type EngagementState = {
 
 export type WaitlistSource = 'popup' | 'deep-use';
 
-let state: EngagementState = {
+const initialState: EngagementState = {
   clicks: 0,
   triggerClicks: 30,
+  isNewVisitor: true,
   shownThisSession: false,
   submitted: false,
   ready: false,
   waitlistSource: 'popup',
 };
 
+let state = initialState;
 const listeners = new Set<() => void>();
 
 function setState(patch: Partial<EngagementState>) {
@@ -108,6 +112,7 @@ export function initEngagement(): void {
   const storage = safeLocalStorage();
   let triggerClicks = 30;
   let submitted = false;
+  let isNewVisitor = true;
 
   if (storage) {
     try {
@@ -115,6 +120,7 @@ export function initEngagement(): void {
       // stands BEFORE `recordVisit` marks the visit.
       const waitlist = waitlistState(storage);
       triggerClicks = waitlist.triggerClicks;
+      isNewVisitor = waitlist.isNewVisitor;
       submitted = waitlist.submitted;
       recordVisit(storage);
     } catch {
@@ -128,7 +134,7 @@ export function initEngagement(): void {
     triggerClicks = Number.POSITIVE_INFINITY;
   }
 
-  setState({ triggerClicks, submitted, ready: true });
+  setState({ triggerClicks, isNewVisitor, submitted, ready: true });
 
   if (typeof document !== 'undefined') {
     const onClick = (event: Event) => {
@@ -157,14 +163,7 @@ export function resetEngagement(): void {
   detachClicks?.();
   detachClicks = null;
   initialised = false;
-  state = {
-    clicks: 0,
-    triggerClicks: 30,
-    shownThisSession: false,
-    submitted: false,
-    ready: false,
-    waitlistSource: 'popup',
-  };
+  state = initialState;
 }
 
 /** The store as it stands, for code outside React (the deep-use latch). */

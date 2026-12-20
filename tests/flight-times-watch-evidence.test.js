@@ -207,3 +207,13 @@ describe('through flights: the leg in the air wins over the overdue next leg (ph
     expect((await cronLookup('UA1872')).body.origin.iata).toBe('IAH');
   });
 });
+
+it('timestamps a merged leg with the oldest contributing snapshot, including pinned lookups', async () => {
+  snapshotMocks.loadScheduleSnapshot.mockImplementation(async (k) => {
+    if (k === key('SFO', 'departures')) return { data: { flights: [row()] }, refreshedAt: Date.now() };
+    if (k === key('ORD', 'arrivals')) return { data: { flights: [row()] }, refreshedAt: Date.now() - 72_000 };
+    return null;
+  });
+  const res = await cronLookup('UA2278', { dep: String(DEP), from: 'SFO' });
+  expect(res.body.boardUpdatedAt).toBe(Date.now() - 72_000);
+});

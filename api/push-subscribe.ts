@@ -8,7 +8,7 @@
 // { configured:false } with 200 so the client silently falls back to today's in-tab watch
 // behaviour instead of surfacing an error. See docs/setup-push-alerts.md (owner actions).
 //
-// PRIVACY: stores only the push endpoint + its two client keys + watched flight numbers. No
+// PRIVACY: stores push transport, watch state, and one explicitly selected connection. No
 // email, no user id. RLS is service-role only (sql/014_watch_subscriptions.sql).
 
 import { providerDiagnostic } from './_provider-error.js';
@@ -17,7 +17,7 @@ import { createRateLimiter } from './_rate-limit.js';
 import { getSupabase } from './_supabase.js';
 import { getVapidPublicKey, isPushConfigured } from './_web-push.js';
 import { isAllowedPushEndpoint } from './_push-endpoint.js';
-import { carryWatchState } from './_watch-diff.js';
+import { selectedPair, subscriptionWatches, writeWatches } from './_watch-connection.js';
 import { pushKeysUsable } from '../src/lib/push-keys.js';
 import { FLIGHT_IDENT_RE } from '../src/lib/flight-page.js';
 
@@ -135,6 +135,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const watches = sanitizeWatches(body.watches);
+    const pair = selectedPair(body.connections, watches);
+    if (pair === false) return res.status(400).json({ error: 'Invalid connection' });
     // An empty watch list on subscribe means "stop watching everything" → remove the row.
     if (watches.length === 0) {
       const { error } = await supabase.from('watch_subscriptions').delete().eq('endpoint', endpoint);
@@ -155,38 +157,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Invalid subscription keys' });
     }
 
-    // The client re-posts its whole list ({flight} only) on every add/remove. Carry each still-listed
-    // watch's server state (its pinned leg, baseline, retirement) across, so adding UA2 neither wipes
-    // UA1's baseline nor revives a finished UA1 onto tomorrow's flight (api/_watch-diff.ts). Best
-    // effort: a failed read just means fresh watches, which baseline silently on the next cron run.
-    let prior: unknown = null;
-    try {
-      const { data, error: readError } = await supabase
-        .from('watch_subscriptions')
-        .select('watches')
-        .eq('endpoint', endpoint)
-        .maybeSingle();
-      if (!readError) prior = (data as any)?.watches ?? null;
-    } catch {
-      /* no prior state */
-    }
-
-    const { error } = await supabase.from('watch_subscriptions').upsert(
-      {
-        endpoint,
-        p256dh,
-        auth,
-        watches: carryWatchState(watches, prior),
-        last_seen_at: new Date().toISOString(),
-        failed_count: 0,
-      },
-      { onConflict: 'endpoint' }
-    );
+    // Never overwrite a newer opt-out or a warning claimed during this read. The insert
+    // path likewise leaves an endpoint created by a racing request untouched.
+    const { data: prior, error: readError } = await supabase.from('watch_subscriptions')
+      .select('id, watches').eq('endpoint', endpoint).maybeSingle();
+    if (readError) return res.status(500).json({ error: 'Could not load subscription' });
+    const row = {
+      endpoint,
+      p256dh,
+      auth,
+      watches: subscriptionWatches(watches, prior?.watches || [], pair),
+      last_seen_at: new Date().toISOString(),
+      failed_count: 0,
+    };
+    const { data, error } = prior
+      ? await writeWatches(supabase, prior.id, prior.watches?.[0]?.revision, row)
+      : await supabase.from('watch_subscriptions').upsert(row, { onConflict: 'endpoint', ignoreDuplicates: true }).select('id');
     if (error) {
       console.error('push-subscribe upsert error:', providerDiagnostic(error));
       return res.status(500).json({ error: 'Something went wrong' });
     }
-    return res.status(200).json({ configured: true, success: true, watches: watches.length });
+    if (!data?.length) return res.status(409).json({ error: 'Subscription changed' });
+    return res.status(200).json({ configured: true, success: true, watches: watches.length, connections: pair ? 1 : 0 });
   } catch (e: any) {
     console.error('push-subscribe error:', providerDiagnostic(e));
     return res.status(500).json({ error: 'Something went wrong' });
