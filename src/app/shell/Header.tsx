@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { DONATE_LABEL } from '@/lib/cover-a-day.js';
+import { DONATE_LABEL } from '@/lib/donations.js';
 import { cn } from '@/lib/utils';
 import { QUIET_FOCUS_ATTR, SupportPanelContent } from '../features/SupportPanel';
 import { useFeed } from '../state/feed';
@@ -197,23 +197,9 @@ export function Header({
           </TooltipContent>
         </Tooltip>
 
-        {/* From `md:` up (Nov 2026). Desktop had no visible way to give on first load: the strip
-            waits for five minutes of use and ⓘ → About is a menu. So the header carries this quiet
-            control, a ghost like its neighbours, with its words showing from 1081 px. Below that
-            the words are `sr-only` (still the control's name, never `hidden`) and the tooltip says
-            them. Measured in the widest state (stale feed, four-digit count, a watch count,
-            "Paused"), the words ran 43 px into the wordmark at 1024 px and cleared it by 14 px at
-            1081 (the width where the stat strip under the map comes back). The tooltip stays shut
-            while the words show (LABEL_SHOWN mirrors the classes), so they are not read twice, while
-            the panel is open, and for the focus the panel hands back when it closes.
-
-            Since Dec 2 2026 it is a button that opens the "Cover a day" panel under it, the amounts
-            first (features/SupportPanel.tsx), not a link to the any-amount Stripe page: from Nov 22
-            to Dec 2 that link took about 8 clicks and no payment, while the phone's amounts sheet
-            took a payment on Nov 30. A click on it is counted as `support_open` with
-            `from: 'desktop-header'` (state/support-sheet.ts), not as a `support_click`; the panel's
-            links are the `support_click`s, labelled `desktop-header-<amount>` and
-            `desktop-header-other` (src/lib/support-tracking.js). */}
+        {/* At desktop widths the label stays available to screen readers. Below 1081 px the
+            tooltip shows the label to avoid crowding the wordmark. The button tracks support_open
+            and each payment link tracks its own amount under desktop-header. */}
         <Popover
           open={panelOpen}
           onOpenChange={(open) => (open ? openSupportSheet('desktop-header', panelControl.current) : closeSupportSheet())}
@@ -244,15 +230,8 @@ export function Header({
           <SupportPanelContent />
         </Popover>
 
-        {/* Phones only (below `md:`; the labelled control above takes over from `md:`). The ⓘ menu
-            sits in the attribution strip, hidden below `md:`, and the phone header has no room
-            for a fifth control (13 px spare at 360 px) — so below `md:` this slot is the support
-            icon and "What is this dashboard?" moves into the More sheet. Since Nov 22 2026 the
-            icon is a button that opens the "Cover a day" sheet, the amounts first
-            (features/SupportSheet.tsx), not a link to Stripe: a tap on it is counted as
-            `support_open` with `from: 'mobile-header'` (state/support-sheet.ts), not as a
-            `support_click`; the sheet's links are the `support_click`s, labelled
-            `mobile-header-<amount>` and `mobile-header-other` (src/lib/support-tracking.js). */}
+        {/* The phone icon opens the same donation choices in a sheet. The help control
+            moves to More below md. */}
         <Button
           variant="ghost"
           className={cn(CONTROL, 'p-0 text-muted-foreground md:hidden')}

@@ -104,9 +104,9 @@ const description =
           donations on its own checkout page. We see the donation as Stripe reports it (such as the
           amount and the email address you give Stripe), never your full card number. Each donate link
           tells Stripe which link on the site it was (for example, the footer), and Stripe records
-          that label with the payment. If you give a display name at checkout, it may be shown on the
-          site beside the day your donation covered, and we keep it with the donation's amount and
-          time in Supabase; your email address and payment details stay with Stripe. Each donation
+          that label with the payment. If you give a display name at checkout, we store it
+          with the donation amount and time in Supabase. We keep your email address and payment
+          details out of that record. Each donation
           also emails the site's owner a short note through Resend with its amount, time, the link
           it came from and that display name, never your email address or card details.
         </li>

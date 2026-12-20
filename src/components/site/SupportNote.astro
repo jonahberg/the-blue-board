@@ -8,7 +8,7 @@
  * quiet line under the header, one card after the content — never a popup (DESIGN.md:
  * "Engagement surfaces stay quiet").
  *
- * Wording (Dec 12 2026) is the ask every placement makes, from src/lib/cover-a-day.js: the one
+ * Wording (Dec 12 2026) is the ask every placement makes, from src/lib/donations.js: the one
  * sentence, and "Donate" to the any-amount link. The card keeps its heading ("Did this page
  * help?") and the page's own sentence on how its facts are checked, then the sentence; it offers
  * the amount ladder ($5, $10, $17, $100, then "Other amount"; `supportLadder`) in place of its
@@ -28,7 +28,7 @@
  *
  * Pure markup — no inline <script>/<style>; the CSP is hash-locked at build.
  */
-import { ASK_LINE, DONATE_LABEL, supportCardCopy, supportLadder } from '../../lib/cover-a-day.js';
+import { ASK_LINE, DONATE_LABEL, supportCardCopy, supportLadder } from '../../lib/donations.js';
 import { supportUrl } from '../../lib/support-link.js';
 
 interface Props {

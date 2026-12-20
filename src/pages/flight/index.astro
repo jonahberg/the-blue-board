@@ -27,7 +27,7 @@ import { hubNavLabels, hubOrder } from '../../data/hubs/index.js';
 import { FLIGHT_EXAMPLES, FLIGHT_GUIDE } from '../../lib/flight-guide.js';
 import { flightPagePath } from '../../lib/flight-page.js';
 import { MY_FLIGHTS_HREF } from '../../lib/tab-links.js';
-import { coverButtonHref, flightPageSupportCopy } from '../../lib/cover-a-day.js';
+import { donationHref, flightPageSupportCopy } from '../../lib/donations.js';
 
 const supportLine = flightPageSupportCopy();
 
@@ -215,13 +215,13 @@ const description =
       <FlightReadCard />
     </div>
 
-    <!-- The ask every placement makes (src/lib/cover-a-day.js flightPageSupportCopy, Dec 12 2026):
+    <!-- The ask every placement makes (src/lib/donations.js flightPageSupportCopy, Dec 12 2026):
          the one sentence and "Donate $17" to the fixed $17 link, the same in every state, so nothing
          here changes after load; the script only shows the line once the flight has loaded. -->
     <p class="mt-10 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground" data-fp-support hidden>
       <span>{supportLine.text}</span>
       <a
-        href={coverButtonHref('flight-page')}
+        href={donationHref('flight-page')}
         target="_blank"
         rel="noopener noreferrer"
         data-support="flight-page"

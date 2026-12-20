@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { supportLadder } from '../src/lib/cover-a-day.js';
+import { supportLadder } from '../src/lib/donations.js';
 import { PLACEMENT_LABEL_RE, supportUrl } from '../src/lib/support-link.js';
 import { isSupportUrl, supportPlacement } from '../src/lib/support-tracking.js';
 
@@ -72,7 +72,7 @@ describe('SupportNote placements', () => {
     expect(supportPlacement(anchor)).toBe('fleet-top');
   });
 
-  it('stays CSP-safe and types no sentence of its own (the words are src/lib/cover-a-day.js)', () => {
+  it('stays CSP-safe and types no sentence of its own (the words are src/lib/donations.js)', () => {
     const src = readFileSync(COMPONENT, 'utf8');
     const markup = src.split('---').slice(2).join('---');
     expect(markup).not.toMatch(/<script|<style|\son[a-z]+=/i);

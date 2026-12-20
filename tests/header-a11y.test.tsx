@@ -15,7 +15,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { DONATE_LABEL } from '@/lib/cover-a-day.js';
+import { DONATE_LABEL } from '@/lib/donations.js';
 
 /**
  * The phone's icon and the desktop's control are both named "Donate" (Dec 12 2026). A browser shows
@@ -55,7 +55,7 @@ function renderHeader() {
 afterEach(() => {
   cleanup();
   watch.watched = [];
-  // A click on the desktop control opens the "Cover a day" panel in the module store.
+  // A click on the desktop control opens the "Donate" panel in the module store.
   resetSupportSheet();
 });
 
@@ -99,9 +99,7 @@ describe('Header search button', () => {
 
   it('on phones swaps the "?" for a labelled support button; the "?" returns from md: up', () => {
     renderHeader();
-    // The site-wide "cover a day" wording (Nov 2026); an icon-only control, so the name is its label.
-    // Since Nov 22 2026 it opens the "Cover a day" sheet rather than linking to Stripe
-    // (tests/support-sheet.test.tsx): a button, with no address and no `data-support`.
+    // The phone icon opens the donation sheet. Only the resulting links go to Stripe.
     expect(screen.queryByRole('link', { name: DONATE_LABEL })).toBeNull();
     const support = phoneSupport();
     expect(support.tagName).toBe('BUTTON');
@@ -121,12 +119,6 @@ describe('Header search button', () => {
   });
 });
 
-// Nov 22 2026: desktop (two thirds of visitors) had no visible way to give before the
-// five-minute strip. From `md:` up the header carries a labelled control, words from 1081 px,
-// icon + tooltip below that (measured: the words ran into the wordmark at 1024 px). Until Dec 2
-// 2026 it was a link to the any-amount Stripe page (`desktop-header`: about 8 clicks from Nov 22
-// to Dec 2, no payment); it is now a button that opens the "Cover a day" panel, the amounts first
-// (tests/support-panel.test.tsx). Its look, words, breakpoint and tooltip are unchanged.
 describe('Header desktop support control', () => {
   const BANNED = /cover a day|support the project|server costs?|\bconsider\b|chip in|coffee/i;
   const desktopControl = desktopSupport;
@@ -166,9 +158,7 @@ describe('Header desktop support control', () => {
     const label = desktopControl().querySelector('span')!.className.split(/\s+/);
     expect(label).toContain('max-[1081px]:sr-only');
     expect(label.some((c) => /^([\w-]+:|max-\[\d+px\]:|min-\[\d+px\]:)?hidden$/.test(c))).toBe(false);
-    // The phone icon is its own control, hidden from md: up. Since Nov 22 2026 it is a button
-    // that opens the "Cover a day" sheet (tests/support-sheet.test.tsx), so no element carries
-    // the bare `mobile-header` label any more.
+    // The phone button opens its own sheet below md.
     const phone = phoneSupport();
     expect(phone).not.toBe(desktopControl());
     expect(phone.className.split(/\s+/)).toContain('md:hidden');

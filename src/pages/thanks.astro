@@ -1,22 +1,6 @@
 ---
-/**
- * /thanks — where Stripe sends a supporter after paying (the Payment Link's after-payment
- * redirect, set by the owner in Stripe). Static, `noindex`, no script.
- *
- * A static page cannot know whether this payment has reached the site, which day it covered,
- * or whether the calendar is switched on, so every sentence here is one that holds in all of
- * those cases: what the money does, how "cover a day" counts (src/lib/cover-a-day.js: the day it
- * is given, or the next open day after it; small amounts pool), and that
- * a display name CAN appear (only after src/lib/supporter-name.js, never on a hidden row or
- * with SUPPORTER_NAMES=off; a pooled day shows a count). Point Stripe's redirect here only
- * once the webhook is live.
- *
- * Since Nov 11 2026 it speaks in the owner's voice ("I", signed "— Jonah"), and its first two
- * paragraphs come from src/lib/cover-a-day.js (THANKS_*), dollar figures built from the
- * constants. The display-name and Stripe paragraphs are not asks and stay here as they were.
- */
 import BaseLayout from '../components/site/BaseLayout.astro';
-import { THANKS_COST_LINE, THANKS_COUNT_LINE, THANKS_WHERE_LINE } from '../lib/cover-a-day.js';
+import { THANKS_COST_LINE } from '../lib/donations.js';
 
 const title = 'Thank you | The Blue Board';
 const description = 'Thank you for supporting The Blue Board, the free, fan-built United Airlines operations dashboard.';
@@ -28,12 +12,6 @@ const description = 'Thank you for supporting The Blue Board, the free, fan-buil
 
     <div class="mt-5 max-w-2xl space-y-4 text-sm leading-relaxed text-muted-foreground">
       <p>{THANKS_COST_LINE}</p>
-      <p>{THANKS_COUNT_LINE} {THANKS_WHERE_LINE}</p>
-      <p>
-        If you gave a display name, it can appear beside the day your donation covered, after a basic
-        check. Otherwise, or if several donations covered that day together, the day is credited to
-        &ldquo;a supporter&rdquo; or to the number of supporters who covered it.
-      </p>
       <p>Stripe handled your payment. Your card details stay with Stripe.</p>
       <p>— Jonah</p>
     </div>

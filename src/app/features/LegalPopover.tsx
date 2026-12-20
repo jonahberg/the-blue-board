@@ -20,7 +20,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { ASK_LINE, DONATE_LABEL } from '@/lib/cover-a-day.js';
+import { ASK_LINE, DONATE_LABEL } from '@/lib/donations.js';
 import { supportUrl } from '@/lib/support-link.js';
 import { useUi } from '../state/ui';
 import { SupportMeter } from './SupportMeter';

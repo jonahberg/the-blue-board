@@ -199,7 +199,7 @@ describe('donation links in the repo', () => {
     const labels = [];
     for (const { path, src } of files) {
       if (!/\.(astro|tsx)$/.test(path)) continue;
-      for (const m of src.matchAll(/(?:supportUrl\(|coverButtonHref\()\s*'([^']+)'\s*\)/g)) {
+      for (const m of src.matchAll(/(?:supportUrl\(|donationHref\()\s*'([^']+)'\s*\)/g)) {
         const label = m[1];
         // The opening tag around the call: from its "<" to the first ">" that is not an arrow.
         const start = src.lastIndexOf('<', m.index);

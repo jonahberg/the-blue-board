@@ -44,7 +44,7 @@ vi.mock('resend', () => ({
 import handler, { WELCOME_EMAIL_DAILY_CAP } from '../api/waitlist.js';
 import { waitUntil } from '@vercel/functions';
 import { supportUrl } from '../src/lib/support-link.js';
-import { ASK_LINE, DONATE_LABEL } from '../src/lib/cover-a-day.js';
+import { ASK_LINE, DONATE_LABEL } from '../src/lib/donations.js';
 import { UNSUPPORTED_EMAIL_MESSAGE } from '../src/lib/waitlist-email.js';
 
 // Use unique IPs per test to avoid rate limiter collisions
@@ -376,7 +376,7 @@ describe('waitlist API', () => {
     expect(sent.html).toContain(`href="${href}"`);
     expect(href).toContain('utm_medium=email');
     expect(sent.html).not.toContain('buymeacoffee');
-    // The ask every placement makes (src/lib/cover-a-day.js, Dec 12 2026): the sentence, then "Donate".
+    // The ask every placement makes (src/lib/donations.js, Dec 12 2026): the sentence, then "Donate".
     expect(sent.html).toContain(ASK_LINE);
     expect(sent.html).toMatch(new RegExp(`>\\s*${DONATE_LABEL}\\s*</a>`));
     expect(sent.html).not.toMatch(/one day at a time|Help cover a day|Any amount counts|Keep The Blue Board in the air|donation|\$5 /);

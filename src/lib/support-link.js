@@ -68,8 +68,8 @@ export function supportUrl(placement, { medium = 'site' } = {}) {
  * Fixed-amount Stripe Payment Links (Nov 11 2026: the owner asked for a choice of amounts and a
  * lower default; the any-amount link above keeps its own preset). Keyed by whole US dollars. A
  * null or empty entry is an amount with no link yet: `supportAmountUrl` returns null for it and
- * the surfaces that list amounts (src/lib/cover-a-day.js `supportLadder`) leave it out. The $17
- * link (the daily cost, DAILY_COST_USD) is where a button naming a day goes when it is set.
+ * the surfaces that list amounts (src/lib/donations.js `supportLadder`) leave it out. The $17
+ * link (the daily cost, SUGGESTED_DONATION_USD) is where a button naming a day goes when it is set.
  * @type {Readonly<Record<number, string|null>>}
  */
 export const SUPPORT_AMOUNT_LINKS = Object.freeze({

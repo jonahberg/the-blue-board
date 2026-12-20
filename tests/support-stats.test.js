@@ -262,7 +262,7 @@ describe('support-stats API', () => {
   it('sends only the figures: no cost sentence beside them (monthlyCostNote retired in v1.28.0)', async () => {
     const res = createRes();
     await handler(makeReq(), res);
-    // The meter prints the site's one reason (src/lib/cover-a-day.js), never a cost line, and
+    // The meter prints the site's one reason (src/lib/donations.js), never a cost line, and
     // nothing else read this field, so it is not sent at all.
     expect(Object.keys(res.body).sort()).toEqual(['boards', 'liveFeed']);
     expect(res.body).not.toHaveProperty('monthlyCostNote');

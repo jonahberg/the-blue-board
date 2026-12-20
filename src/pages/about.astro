@@ -5,13 +5,13 @@
  * Every sentence restates something the site already says: what it is and who it is for
  * (public/llms.txt), what not to use it for (llms.txt, the About dialog), where the data comes
  * from (the About dialog, the Sources tab, the homepage Markdown twin), independence (the
- * About dialog) and how it is paid for (src/lib/cover-a-day.js). A new claim belongs in one of
+ * About dialog) and how it is paid for (src/lib/donations.js). A new claim belongs in one of
  * those first. The builder is named as the footer names him, linked to his site.
  */
 import Breadcrumbs from '../components/site/Breadcrumbs.astro';
 import BaseLayout from '../components/site/BaseLayout.astro';
 import { HUB_LINE_LONG } from '../data/facts.js';
-import { ABOUT_PAGE_LINE } from '../lib/cover-a-day.js';
+import { ABOUT_PAGE_LINE } from '../lib/donations.js';
 import { CONTACT_EMAIL, TRUST_PAGES, trustPageJsonLd } from '../lib/trust-pages.js';
 
 const page = TRUST_PAGES.about;
