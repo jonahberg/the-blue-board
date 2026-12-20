@@ -25,6 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { readSavedRoutes, savedRouteHref, SAVED_ROUTES_KEY } from '@/lib/saved-routes.js';
 import { scrollBehavior } from '@/lib/motion.js';
 import { cityFor } from '@/lib/airports.js';
 import { findBoardRiskEntryForFlight } from '@/lib/board-risk.js';
@@ -81,6 +82,34 @@ type BoardRiskEntry = { risk: RiskModel; row: object; hub: string; dir: string }
 function watchedLiveFlight(flights: Flight[], entry: WatchedFlight, td?: FlightTimes | null) {
   if (!td && connectionPin(entry) !== entry.flight) return null;
   return liveFlightForLeg(flights, entry.flight, td) as Flight | null;
+}
+
+function SavedRouteLinks() {
+  const [routes, setRoutes] = useState(() => readSavedRoutes());
+  useEffect(() => {
+    const refresh = () => setRoutes(readSavedRoutes());
+    const sync = (event: StorageEvent) => {
+      if (!event.key || event.key === SAVED_ROUTES_KEY) refresh();
+    };
+    window.addEventListener('storage', sync);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, []);
+  if (!routes.length) return null;
+  return (
+    <nav className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" aria-label="Saved routes">
+      <span className="text-muted-foreground">Saved routes</span>
+      {routes.map(pair => (
+        <a key={pair.from + pair.to} href={savedRouteHref(pair)}
+          className="inline-flex min-h-11 items-center rounded-md border px-3 font-mono text-xs font-semibold text-primary hover:bg-accent">
+          {pair.from} → {pair.to}
+        </a>
+      ))}
+    </nav>
+  );
 }
 
 export default function MyFlightsView() {
@@ -415,6 +444,7 @@ export default function MyFlightsView() {
       {connections.length > 0 && (
         <TripBriefs connections={connections} cards={cards} active={active} minute={Math.floor(now / 60_000)} />
       )}
+      <SavedRouteLinks />
       <QuickAdd
         showEmptyState={watched.length === 0}
         onAddFlight={onAddFlight}

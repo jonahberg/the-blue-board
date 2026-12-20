@@ -10,8 +10,8 @@
 // and tests/agent-readiness.test.js pins that against the live sitemap so a new route
 // section can't silently fall outside.
 
-/** Exact top-level HTML routes (Astro pages + the dashboard shell at /). */
-export const HTML_ROUTE_PATHS = ['/', '/404', '/about', '/contact', '/connections', '/newark', '/privacy', '/thanks'];
+/** Exact HTML routes (Astro pages + the dashboard shell at /). */
+export const HTML_ROUTE_PATHS = ['/', '/404', '/about', '/contact', '/connections', '/newark', '/privacy', '/routes', '/routes/compare', '/thanks'];
 
 /**
  * Route sections — both the index (/fleet) and everything under it (/fleet/737-800).
@@ -91,6 +91,13 @@ export function isStaticAssetPath(pathname) {
 export function isKnownRoutePath(pathname) {
   const path = normalizePathname(pathname);
   if (HTML_ROUTE_PATHS.includes(path)) return true;
+  // Only the build knows which airport pairs have evidence. Pass a possible detail
+  // page to the static host, which serves the real page or its normal 404. Never
+  // rewrite an unlisted pair to the index or load the evidence in middleware.
+  if (path.startsWith('/routes/')) {
+    const pair = /^\/routes\/([a-z]{3})-([a-z]{3})$/.exec(path);
+    return !!pair && pair[1] !== pair[2];
+  }
   if (ASSET_PATHS.includes(path)) return true;
   if (ASSET_PREFIXES.some((prefix) => path.startsWith(prefix))) return true;
   return HTML_ROUTE_PREFIXES.some(

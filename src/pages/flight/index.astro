@@ -16,7 +16,7 @@
  * No `aria-live` region except two `role="status"` lines that only ever speak after the reader
  * pressed something (Share, and the AI read) — the verdict refreshes on a timer and stays silent.
  */
-import { ArrowRight, ChevronRight, Eye, PlaneLanding, Route, Share2 } from 'lucide-react';
+import { ArrowRight, ChartNoAxesColumn, ChevronRight, Eye, PlaneLanding, Route, Share2 } from 'lucide-react';
 
 import BaseLayout from '../../components/site/BaseLayout.astro';
 import FlightAircraftCard from '../../components/site/FlightAircraftCard.astro';
@@ -142,10 +142,20 @@ const description =
       </div>
 
       <section class="mt-6" aria-labelledby="fp-connections">
-        <h2 id="fp-connections" class="mb-3 text-base font-bold tracking-tight">Making a connection?</h2>
-        <div class="grid overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-2">
+        <h2 id="fp-connections" class="mb-3 text-base font-bold tracking-tight">Plan your United trip</h2>
+        <div class="grid gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-3">
+          <a class="flex items-start gap-3 bg-card p-4 hover:bg-accent" href="/routes">
+            <ChartNoAxesColumn aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+            <span class="flex-1">
+              <span class="text-sm font-semibold">Compare departures</span>
+              <span class="mt-1 block text-sm leading-relaxed text-muted-foreground">
+                Check each flight’s on-time history, aircraft and later backup options before you book.
+              </span>
+            </span>
+            <ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0" />
+          </a>
           <a
-            class="flex items-start gap-3 border-b border-border p-4 hover:bg-accent sm:border-r sm:border-b-0"
+            class="flex items-start gap-3 bg-card p-4 hover:bg-accent"
             href="/connections"
           >
             <Route aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -157,7 +167,7 @@ const description =
             </span>
             <ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0" />
           </a>
-          <a class="flex items-start gap-3 p-4 hover:bg-accent" href={CHECK_CONNECTION_HREF}>
+          <a class="flex items-start gap-3 bg-card p-4 hover:bg-accent" href={CHECK_CONNECTION_HREF}>
             <PlaneLanding aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
             <span class="flex-1">
               <span class="text-sm font-semibold">Check my connection</span>

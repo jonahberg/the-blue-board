@@ -8,7 +8,7 @@ export const US_AIRPORTS = new Set([
   'ORD','DEN','EWR','IAH','SFO','LAX','IAD','GUM',
   'ATL','JFK','LGA','DFW','CLT','MIA','FLL','TPA','MCO','SEA','MSP','DTW','PHL','BOS',
   'DCA','BWI','SAN','PHX','SLC','AUS','SAT','HOU','DAL','MDW','OAK','SJC','SMF','PDX',
-  'MCI','MSY','STL','IND','CLE','CVG','CMH','PIT','RDU','BNA','MKE','OMA','RSW',
+  'MCI','MSY','STL','IND','CLE','CVG','CMH','PIT','RDU','BNA','MKE','OMA','RSW','LAS','COS',
   'HNL','OGG','LIH','KOA'
 ]);
 

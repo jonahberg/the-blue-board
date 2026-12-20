@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeQuery, matchLiveFlights, matchScheduleFlights, classifyEmptyState, FR24_LOOKUP_RE, rankLiveFlight, rankLiveFlights } from '../src/lib/global-search.js';
+import { routeLink } from '../src/lib/route-link.js';
+import { comparisonQuery, normalizeQuery, matchLiveFlights, matchScheduleFlights, classifyEmptyState, FR24_LOOKUP_RE, rankLiveFlight, rankLiveFlights } from '../src/lib/global-search.js';
 
 const live = (over = {}) => ({ callsign: 'UAL373', flightIATA: 'UA373', reg: 'N37502', origin: 'ORD', dest: 'DEN', icao24: 'a1b2c3', ...over });
 const sched = (over = {}) => ({
@@ -201,4 +202,11 @@ describe('rankLiveFlights (F2: exact, then prefix, then contains)', () => {
     expect(ranked).toEqual([a]);
     expect(ranked[0]).toBe(a);
   });
+});
+
+it('preserves the route order, requires a tracked hub and only accepts distinct airport codes', () => {
+  expect(routeLink(' lga ', 'ord')).toEqual({ from: 'LGA', to: 'ORD', href: '/routes?from=LGA&to=ORD' });
+  expect(comparisonQuery(normalizeQuery('ORD → LGA').qNorm)?.href).toBe('/routes?from=ORD&to=LGA');
+  for (const query of ['SANEWRX', 'ORDORD', 'LGABOS', 'UA1234']) expect(comparisonQuery(query)).toBeNull();
+  expect(routeLink('ORD', 'LGA&extra')).toBeNull();
 });

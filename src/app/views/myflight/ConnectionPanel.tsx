@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { routeLink } from '@/lib/route-link.js';
 import { planConnectionWatch } from '@/lib/connection-watch.js';
 import { legDay, legDayWords } from '@/lib/flight-leg.js';
 import { FLIGHT_IDENT_RE } from '@/lib/flight-page.js';
@@ -254,6 +255,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
     }
   }
 
+  const onward = state.phase === 'result' ? routeLink(state.conn.hub, state.conn.outbound.td.destination?.iata) : null;
   const plan = state.phase === 'result' && watch ? planConnectionWatch(state.conn, watch.watched) : null;
   function save() {
     if (state.phase !== 'result' || !watch) return;
@@ -331,9 +333,15 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
         ) : null}
         {plan?.message ? <p className="text-[11px] text-muted-foreground">{plan.message}</p> : null}
       </div>
-      <a href="/connections" className="inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-4 pointer-fine:md:min-h-7">
-        Still booking? Compare layovers at nine airports
-      </a>
+      <div className="flex flex-wrap items-center gap-x-4 text-xs">
+        <a href="/connections" className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 pointer-fine:md:min-h-7">
+          Compare layovers at nine airports
+        </a>
+        <a href={onward?.href ?? '/routes'} className="inline-flex min-h-11 items-center gap-1.5 text-primary underline underline-offset-4 pointer-fine:md:min-h-7">
+          Compare departures{' '}
+          {onward && <span className="font-mono">{onward.from} → {onward.to}</span>}
+        </a>
+      </div>
     </section>
   );
 }

@@ -12,11 +12,20 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
+import { ROUTE_EVIDENCE } from '../src/data/route-evidence.js';
 import { agentMarkdown, agentMarkdownAssetPath } from '../src/lib/agent-markdown.js';
+import { SITE_URL } from '../src/lib/site.js';
 
 const written = [];
 
-for (const [route, body] of Object.entries(agentMarkdown)) {
+// Include the actual supported directions and date ranges, without maintaining a
+// second list of pairs or loading any route data in request-handling code.
+const pairs = ROUTE_EVIDENCE.map(({ from, to, slug, start, end }) =>
+  `- [${from} to ${to}](${SITE_URL}/routes/${slug}) · ${start} to ${end}`,
+);
+
+for (const [route, text] of Object.entries(agentMarkdown)) {
+  const body = route === '/routes' ? text + '\n## Routes and observation dates\n\n' + pairs.join('\n') + '\n' : text;
   const assetPath = agentMarkdownAssetPath(route);
   if (!assetPath) throw new Error(`No asset path for negotiable route ${route}`);
 

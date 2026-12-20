@@ -32,6 +32,8 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 |-----|-----|
 | Live dashboard | `https://theblueboard.co/` |
 | United flight status and departure history | `https://theblueboard.co/flight` · `https://theblueboard.co/flight/UA1234` |
+| Compare United departures before booking | `https://theblueboard.co/routes` |
+| Compare two connecting itineraries | `https://theblueboard.co/routes/compare` |
 | Plan a layover | `https://theblueboard.co/connections` · `https://theblueboard.co/connections?hub=ORD` |
 | Check two flights on travel day | `https://theblueboard.co/?tab=myflight&section=connection` |
 | Locate a flight on the map | `https://theblueboard.co/?flight=UA1234` |
@@ -43,7 +45,7 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 | About · Contact · Privacy | `https://theblueboard.co/about` · `https://theblueboard.co/contact` · `https://theblueboard.co/privacy` |
 | This summary · full documentation | `/llms.txt` · `/llms-full.txt` |
 
-Send `Accept: text/markdown` to `/`, `/flight`, `/fleet`, `/hubs` or `/news` and the site returns a
+Send `Accept: text/markdown` to `/`, `/flight`, `/routes`, `/fleet`, `/hubs` or `/news` and the site returns a
 Markdown version of that page instead of the HTML (see acceptmarkdown.com); every other
 page answers with its HTML. Responses carry `Vary: Accept`. A path outside the site's
 sections returns a real HTTP 404, with a Markdown body listing these same entry points when
@@ -52,6 +54,10 @@ Markdown was requested; a missing page inside the fleet, hubs or news sections (
 /flight/, a flight number such as /flight/UA929 answers with that number's flight page whether
 or not we have a record of it (ua929 or UAL929 redirect there first), and any other address
 answers 404 with the flight lookup page.
+
+For a route comparison, follow the airport pair in the direction listed on /routes.
+Cite the dates shown with the observations. The return trip can have different results.
+Check live departures separately. Past results cannot predict a particular departure.
 
 Use a UA number without spaces or leading zeros for a flight link. Live times load with
 JavaScript. A page title or a successful response alone cannot confirm a flight is scheduled.

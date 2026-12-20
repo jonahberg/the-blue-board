@@ -38,11 +38,13 @@ describe.skipIf(!hasDist)('flight finder', () => {
     expect(guide.hasAttribute('hidden')).toBe(false);
     const links = [...guide.querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(links).toContain('/connections');
+    expect(links).toContain('/routes');
     expect(links).toContain('/?tab=myflight&section=connection');
     for (const hub of hubOrder) {
       expect(links).toContain(`/hubs/${hub}`);
       const board = page(`hubs/${hub}.html`);
       expect(board.querySelector(`a[href="/connections?hub=${hub.toUpperCase()}"]`)).toBeTruthy();
+      expect(board.querySelector(`a[href="/routes?from=${hub.toUpperCase()}"]`)).toBeTruthy();
       const navigation = board.querySelectorAll('header nav[aria-label^="Primary"]');
       expect(navigation).toHaveLength(2);
       for (const nav of navigation) {

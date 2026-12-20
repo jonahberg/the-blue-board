@@ -5,6 +5,8 @@
 // Extracted verbatim from src/dashboard/main.js (:5410-5493). The debounce, the
 // schedule preload retry (F043), result markup and the keyboard bridge stay there.
 
+import { routeLink } from './route-link.js';
+
 /** A query that looks like a United flight number, so an FR24 lookup is offered. */
 export const FR24_LOOKUP_RE = /^(UA[L]?\s*\d{1,4}|\d{1,4})$/i;
 
@@ -22,6 +24,11 @@ export function normalizeQuery(raw) {
   const qRaw = (raw || '').trim().toUpperCase();
   const q = qRaw.replace(/\s+TO\s+/g, ' ');
   return { q, qNorm: q.replace(/[\s\-→>]+/g, '') };
+}
+
+/** Keep the order the traveler typed, even though live matches go both ways. */
+export function comparisonQuery(normalized) {
+  return normalized.length === 6 ? routeLink(normalized.slice(0, 3), normalized.slice(3)) : null;
 }
 
 /**

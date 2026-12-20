@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
 import { FLEET_DB_COUNT, OFFICIAL_HUBS, TRACKED_BOARDS } from '../src/data/facts.js';
+import { ROUTE_EVIDENCE } from '../src/data/route-evidence.js';
+import { SITE_URL } from '../src/lib/site.js';
 import { PRODUCES, resolveAgentResponse } from '../src/lib/agent-negotiation.js';
 import {
   agentMarkdown,
@@ -187,6 +189,44 @@ describe('2b. the route surface stays in step with the sitemap', () => {
   it('still calls obvious junk a 404', () => {
     for (const path of ['/some-path-that-does-not-exist', '/wp-admin', '/fleetx', '/hub', '/.env', '/flightx']) {
       expect(isKnownRoutePath(path), path).toBe(false);
+    }
+  });
+
+  it('lists the comparison tool and only observed pairs, negotiating Markdown for the index', async () => {
+    const xml = await getSitemap().text();
+    const listed = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname)
+      .filter((path) => path === '/routes' || path.startsWith('/routes/'));
+    const paths = ROUTE_EVIDENCE.map(({ from, to }) => `/routes/${from.toLowerCase()}-${to.toLowerCase()}`);
+    expect(paths.length).toBeGreaterThan(0);
+    paths.push('/routes/compare');
+    expect(listed.sort()).toEqual(['/routes', ...new Set(paths)].sort());
+    const requested = (pathname) => resolveAgentResponse({ pathname, accept: 'text/markdown' });
+    expect(requested('/routes/')).toEqual({ kind: 'markdown-asset', assetPath: '/_agent/routes.md' });
+    for (const path of paths) expect(requested(path), path).toEqual({ kind: 'html' });
+    for (const slug of ['ORD-LGA', 'ord-ord', 'ord-lga/more', 'ord-lga.html', 'abc', 'ord-lg1']) {
+      expect(requested('/routes/' + slug), slug).toMatchObject({ kind: 'markdown', status: 404 });
+    }
+  });
+
+  const dist = new URL('../dist/', import.meta.url);
+  const built = existsSync(new URL('index.html', dist));
+  it.skipIf(!built && !process.env.CI)('links every route from both indexes with the same canonical address', () => {
+    const read = (path) => readFileSync(new URL(path, dist), 'utf8');
+    const index = read('routes.html');
+    const guide = read('_agent/routes.md');
+    const slugs = ['compare', ...ROUTE_EVIDENCE.map(({ slug }) => slug)];
+    const expected = slugs.map((slug) => slug + '.html');
+    expect(readdirSync(new URL('routes/', dist)).filter((f) => f.endsWith('.html')).sort()).toEqual(expected.sort());
+    for (const slug of slugs) expect(index).toContain(`href="/routes/${slug}"`);
+    expect(guide).toContain(`${SITE_URL}/routes/compare`);
+    for (const { slug, from, to, start, end } of ROUTE_EVIDENCE) {
+      expect(guide).toContain(`[${from} to ${to}](${SITE_URL}/routes/${slug}) · ${start} to ${end}`);
+    }
+    for (const path of ['routes', ...slugs.map((slug) => 'routes/' + slug)]) {
+      const html = read(path + '.html');
+      expect(html, path).toContain(`<link rel="canonical" href="${SITE_URL}/${path}"`);
+      expect(html, path).toContain(`<meta property="og:url" content="${SITE_URL}/${path}"`);
+      expect(html, path).not.toMatch(/<meta name="robots" content="[^"]*noindex/);
     }
   });
 
@@ -440,7 +480,7 @@ describe('4. agent instruction / when-to-use', () => {
       expect(source).toContain('## How An Agent Should Call It');
       // Specific jobs, not marketing copy.
       expect(source).toContain('?flight=UA1234');
-      for (const path of ['/flight', '/flight/UA1234', '/connections', '/?tab=myflight&section=connection']) {
+      for (const path of ['/flight', '/flight/UA1234', '/routes', '/routes/compare', '/connections', '/?tab=myflight&section=connection']) {
         expect(source).toContain(`https://theblueboard.co${path}\``);
         expect(agentMarkdown['/']).toContain(`https://theblueboard.co${path}\``);
       }

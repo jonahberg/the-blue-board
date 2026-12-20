@@ -1,0 +1,22 @@
+---
+interface Props {
+  from?: string;
+  to?: string;
+}
+
+const { from, to } = Astro.props;
+---
+<div data-saved-routes data-from={from} data-to={to} hidden class="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+  <button
+    type="button"
+    hidden
+    class="inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 font-medium hover:bg-accent pointer-fine:md:min-h-8"
+  >
+    <span data-action></span>
+    <span data-pair class="font-mono"></span>
+  </button>
+  <span data-note class="text-muted-foreground">On this device</span>
+  <nav aria-label="Saved routes on this device" hidden class="flex min-w-0 gap-1 overflow-x-auto"></nav>
+</div>
+
+<script src="../../scripts/saved-routes.ts"></script>

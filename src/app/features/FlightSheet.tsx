@@ -50,6 +50,7 @@ import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { getFlightPopupMetrics } from '@/lib/flight-popup.js';
 import { openFocusOptions } from '@/lib/input-modality.js';
 import { flightPagePath, parseFlightIdent } from '@/lib/flight-page.js';
+import { routeLink } from '@/lib/route-link.js';
 import { unmatchedTailLinks } from '@/lib/name-links.js';
 import { STARLINK_TAB_HREF } from '@/lib/starlink-link.js';
 import { liveryForTail } from '@/lib/special-livery.js';
@@ -342,6 +343,10 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
     times.data?.origin?.tz || airportTz(times.data?.origin?.iata || route.originIata) || undefined;
   const destTz =
     times.data?.destination?.tz || airportTz(times.data?.destination?.iata || route.destIata) || undefined;
+  // Use the reported endpoints together. A heading-based guess or another leg's times
+  // must never autocomplete the route a traveler is comparing.
+  const compare = flight ? routeLink(flight.origin, flight.dest)
+    : routeLink(times.data?.origin?.iata, times.data?.destination?.iata);
 
   return (
     <Sheet
@@ -443,6 +448,13 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
               <p className="mt-2 text-[11px] text-muted-foreground">
                 Route estimated from position and heading — not reported by the feed.
               </p>
+            ) : null}
+            {compare ? (
+              <a className="mt-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3 border-t pt-2 text-xs text-primary underline-offset-4 hover:underline"
+                href={compare.href}>
+                Compare departures{' '}
+                <span className="font-mono">{compare.from} → {compare.to}</span>
+              </a>
             ) : null}
           </div>
 

@@ -1,0 +1,80 @@
+---
+import BaseLayout from '../../components/site/BaseLayout.astro';
+import Breadcrumbs from '../../components/site/Breadcrumbs.astro';
+import { DOMESTIC_AIRPORTS, DOMESTIC_HUBS } from '../../lib/compare-layovers.js';
+import { cityFor } from '../../lib/airports.js';
+import { withBrand } from '../../lib/page-seo.js';
+
+const title = 'Compare two United layovers';
+const description = 'Compare two U.S. hubs for a United connection. Test layover times against recorded arrivals and see how many same-day backup flights were scheduled.';
+const input = 'mt-1.5 block min-h-12 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base font-normal text-foreground';
+const plans = [{key:'a', label:'A', hub:'ORD', minutes:80, departAt:'16:00'}, {key:'b', label:'B', hub:'DEN', minutes:110, departAt:'15:30'}];
+---
+<BaseLayout title={withBrand(title)} canonical="/routes/compare" description={description}>
+  <div class="mx-auto max-w-4xl px-4 pb-12 pt-6 md:pt-10">
+    <Breadcrumbs items={[{label:'Routes',href:'/routes'},{label:'Compare layovers'}]} />
+    <h1 class="mt-4 text-balance text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
+    <p class="mt-2 max-w-2xl text-pretty text-sm leading-relaxed text-muted-foreground">
+      If the first flight runs late, which itinerary gives you more room? Try the example below or enter the times from two U.S. itineraries you’re considering.
+    </p>
+    <section id="layover-pair" aria-label="Compare two layovers" class="mt-5 space-y-4">
+      <fieldset class="grid grid-cols-2 gap-3">
+        <legend class="sr-only">Trip airports</legend>
+        {['from','to'].map((key,i)=>(
+          <label class="min-w-0 text-sm font-medium">{i===0?'From':'To'}
+            <input required name={key} value={i===0?'SFO':'BOS'} list="domestic-airports" pattern="[A-Za-z]{3}"
+              title="Enter a three-letter U.S. airport code" autocomplete="off" spellcheck="false" autocapitalize="characters"
+              class:list={[input,'font-mono uppercase']} />
+          </label>
+        ))}
+      </fieldset>
+      <datalist id="domestic-airports">
+        {DOMESTIC_AIRPORTS.map(code=><option value={code}>{cityFor(code)}</option>)}
+      </datalist>
+      <div class="grid gap-3 sm:grid-cols-2">
+        {plans.map(({key,label,hub,minutes,departAt})=>(
+          <fieldset class="min-w-0 rounded-lg border bg-card p-4">
+            <legend class="sr-only">Option {label}</legend>
+            <label class="block text-sm font-medium">Option {label} · Connect at
+              <select name={'hub-'+key} class={input}>
+                {DOMESTIC_HUBS.map(c=><option value={c} selected={c===hub}>{c} · {cityFor(c)}</option>)}
+              </select>
+            </label>
+            <div class="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-3">
+              <label class="min-w-0 text-sm font-medium">Layover (min)
+                <input name={'minutes-'+key} class={input} type="number" min="1" max="479" required value={minutes} inputmode="numeric" />
+              </label>
+              <label class="min-w-0 text-sm font-medium">Next flight leaves
+                <input name={'depart-'+key} class={input} type="time" required value={departAt} aria-describedby="local-clocks" />
+              </label>
+            </div>
+          </fieldset>
+        ))}
+      </div>
+      <p id="local-clocks" class="text-xs leading-relaxed text-muted-foreground">Use the scheduled departure time at each connecting airport, in its local time. The example times are hypothetical.</p>
+      <button type="button" data-compare disabled class="min-h-12 w-full rounded-md bg-primary-fill px-6 text-sm font-semibold text-primary-foreground hover:bg-primary-fill/90 disabled:opacity-70 sm:w-auto">
+        Compare layovers
+      </button>
+      <noscript><p>Enable JavaScript to check historical arrivals, or browse the <a href="/routes" class="text-primary underline">route guides</a>.</p></noscript>
+    </section>
+    <p id="compare-notice" role="status" class="mt-3 text-sm leading-relaxed empty:hidden"></p>
+    <section id="compare-result" hidden class="mt-5 rounded-lg border bg-card p-4 sm:p-6" aria-labelledby="compare-heading">
+      <h2 id="compare-heading" tabindex="-1" class="scroll-mt-20 text-lg font-semibold leading-snug tracking-tight"></h2>
+      <p id="compare-reason" class="mt-1 text-sm leading-relaxed text-muted-foreground"></p>
+      <dl id="compare-facts" class="mt-4 divide-y border-y text-sm"></dl>
+      <p id="compare-range" class="mt-3 text-xs leading-relaxed text-muted-foreground"></p>
+      <nav id="compare-links" class="mt-2 flex flex-wrap gap-x-5" aria-label="Compare onward flights"></nav>
+    </section>
+    <h2 class="mt-8 text-lg font-semibold">How to read the comparison</h2>
+    <div class="mt-2 max-w-2xl space-y-3 text-sm leading-relaxed text-muted-foreground">
+      <p>We apply each recorded arrival delay to the layover you enter. We use all measured inbound flights on that route over 28 complete days, across departure times. Early arrivals do not add extra minutes. Our planning target includes a walking allowance and is separate from United’s minimum.</p>
+      <p>For backups, we count nonstops to your destination scheduled at least 90 minutes after the onward flight, before local midnight. Missing days are excluded. Canceled and diverted flights do not count as backups.</p>
+      <p>These are historical scenarios. They cannot tell you the chance of missing a specific flight. Check schedules, seats and rebooking options with United.</p>
+    </div>
+    <div class="mt-5 flex flex-wrap gap-x-6 border-t pt-2 text-sm">
+      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/connections">Test a specific delay</a>
+      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes">Compare nonstop flights</a>
+    </div>
+  </div>
+  <script src="../../scripts/compare-layovers.ts"></script>
+</BaseLayout>
