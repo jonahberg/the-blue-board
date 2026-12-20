@@ -216,4 +216,19 @@ it('timestamps a merged leg with the oldest contributing snapshot, including pin
   });
   const res = await cronLookup('UA2278', { dep: String(DEP), from: 'SFO' });
   expect(res.body.boardUpdatedAt).toBe(Date.now() - 72_000);
+  expect(res.body.gateUpdatedAt).toEqual({ departure: Date.now(), arrival: Date.now() });
+});
+
+it('tracks a changed gate estimate on its own board without refreshing the opposite gate', async () => {
+  const old = Date.now() - 74 * 60_000;
+  const arriving = row();
+  arriving.time.estimated.arrival += 1800;
+  snapshotMocks.loadScheduleSnapshot.mockImplementation(async (k) => {
+    if (k === key('SFO', 'departures')) return { data: { flights: [row({ estDep: DEP + 300 })] }, refreshedAt: Date.now() };
+    if (k === key('ORD', 'arrivals')) return { data: { flights: [arriving] }, refreshedAt: old };
+    return null;
+  });
+  const res = await cronLookup('UA2278', { dep: String(DEP), from: 'SFO' });
+  expect(res.body.gateUpdatedAt).toEqual({ departure: Date.now(), arrival: old });
+  expect(res.body.boardUpdatedAt).toBe(old);
 });

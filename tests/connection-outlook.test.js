@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { connectionOutlook, gateTimeMs } from '../src/lib/connection-outlook.js';
-import { manualConnectionOutcome } from '../src/lib/connection-pairing.js';
+import { computeConnectionRisk, manualConnectionOutcome } from '../src/lib/connection-pairing.js';
 import { computeDelayRiskModel } from '../src/lib/delay-risk.js';
 
 const nowMs = Date.parse('2026-12-21T23:00:00Z');
@@ -123,4 +123,18 @@ it('keeps cached or future board clocks from producing a confident outlook', () 
   expect(read().level).toBe('unknown');
   b.boardUpdatedAt = nowMs - 60_000;
   expect(read().level).toBe('steady');
+});
+
+it('judges the same gate readings for the initial check and a saved trip', () => {
+  const { a, b, read } = pair();
+  const { conn } = manualConnectionOutcome(a, b, 'UA1215', 'UA786');
+  const old = nowMs - 71 * 60_000;
+  a.boardUpdatedAt = b.boardUpdatedAt = old;
+  a.gateUpdatedAt = { departure: old, arrival: nowMs };
+  b.gateUpdatedAt = { departure: nowMs, arrival: old };
+  expect(read().level).toBe('steady');
+  expect(computeConnectionRisk(conn, nowMs).risk).toBe('SAFE');
+  b.gateUpdatedAt.departure = old;
+  expect(read().level).toBe('unknown');
+  expect(computeConnectionRisk(conn, nowMs)).toMatchObject({ risk: 'STALE', hasData: false, connectionMin: null });
 });

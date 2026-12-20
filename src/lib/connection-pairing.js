@@ -71,6 +71,19 @@ export function findWatchedConnections(flights, timeDataArray, hubCodes) {
   return connections;
 }
 
+/** Single-board and older responses carry one source clock for both ends. */
+export function gateObservation(td, end) {
+  return td?.gateUpdatedAt?.[end] ?? td?.boardUpdatedAt;
+}
+
+export function staleConnectionGate(conn, nowMs) {
+  const stale = (ts) => ts !== undefined && (!Number.isFinite(ts) ||
+    nowMs - ts > 60 * 60_000 || ts > nowMs + 5 * 60_000);
+  if (stale(gateObservation(conn.inbound.td, 'arrival'))) return 'arrival';
+  if (stale(gateObservation(conn.outbound.td, 'departure'))) return 'departure';
+  return '';
+}
+
 /**
  * Score one connection.
  *
@@ -81,7 +94,7 @@ export function findWatchedConnections(flights, timeDataArray, hubCodes) {
  * @param {{hub: string, inbound: {w: Object, td: Object}, outbound: {w: Object, td: Object}}} conn
  * @returns {Object} the `classifyConnection()` result plus `inTerminal`/`outTerminal`.
  */
-export function computeConnectionRisk(conn) {
+export function computeConnectionRisk(conn, nowMs = Date.now()) {
   const hub = conn.hub;
   const inTd = conn.inbound.td;
   const outTd = conn.outbound.td;
@@ -110,8 +123,9 @@ export function computeConnectionRisk(conn) {
     outTd.departure?.gate?.estimated || outTd.departure?.gate?.scheduled || '',
   ).getTime();
 
+  const stale = staleConnectionGate(conn, nowMs);
   const result = classifyConnection({
-    arrMs,
+    arrMs: stale ? NaN : arrMs,
     depMs,
     mct,
     walkTime,
@@ -122,6 +136,9 @@ export function computeConnectionRisk(conn) {
     inboundFlight: conn.inbound?.w?.flight || 'the inbound flight',
     outboundFlight: conn.outbound?.w?.flight || 'the outbound flight',
   });
+  if (stale && result.state === 'insufficient') {
+    return { ...result, inTerminal, outTerminal, risk: 'STALE', label: 'The ' + stale + ' update is out of date' };
+  }
   return { ...result, inTerminal, outTerminal };
 }
 
@@ -166,7 +183,7 @@ export function buildConnectionIndex(connections, risks) {
  * @returns {string}
  */
 export function connectionContextStr(entry) {
-  if (!entry) return '';
+  if (!entry || entry.risk === 'STALE') return '';
   // No layover to state for a missed connection (its minutes are zero or negative).
   if (entry.risk === 'MISSED') {
     return entry.isOutbound
@@ -324,6 +341,9 @@ export function connectionDetailLine(risk) {
       tone: 'detail',
       text: `${risk.connectionMin}min connection · ${risk.mct}min comfortable minimum (our conservative guidance — United's published MCT is lower) · T${risk.inTerminal} → T${risk.outTerminal} (~${risk.walkTime}min walk) · ${risk.buffer}min buffer after walking`,
     };
+  }
+  if (risk.risk === 'STALE') {
+    return { tone: 'muted', text: 'Verify both flights with United before relying on this connection.' };
   }
   if (risk.state === 'insufficient') {
     return {

@@ -1,4 +1,4 @@
-import { computeConnectionRisk } from './connection-pairing.js';
+import { computeConnectionRisk, staleConnectionGate } from './connection-pairing.js';
 import { classifyConnection } from './connection-risk.js';
 import { resolveFlightStatus } from './flight-status-resolve.js';
 import { phaseOfStatusText } from './watch-rules.js';
@@ -81,12 +81,8 @@ export function connectionOutlook({ conn, inboundCard, outboundCard, feedFreshne
     return unknown('The last update failed. Saved times may have changed.');
   }
 
-  // A successful HTTP response may itself be a cached board. Avoid scoring a
-  // day-of-travel connection on an old observation or an invalid source clock.
-  if ([a, b].some(({ boardUpdatedAt: ts }) => ts !== undefined &&
-      (!Number.isFinite(ts) || nowMs - ts > 60 * MINUTE || ts > nowMs + 5 * MINUTE))) {
-    return unknown('A departure or arrival board is out of date.');
-  }
+  const staleGate = staleConnectionGate(conn, nowMs);
+  if (staleGate) return unknown('The ' + staleGate + ' update is out of date.');
 
   const first = incoming.w?.flight || 'Your inbound flight';
   const second = onward.w?.flight || 'Your onward flight';
@@ -149,7 +145,7 @@ export function connectionOutlook({ conn, inboundCard, outboundCard, feedFreshne
     return unknown(`We need a new gate arrival time for ${first}.`);
   }
 
-  const baseline = computeConnectionRisk(conn);
+  const baseline = computeConnectionRisk(conn, nowMs);
   const { mct, walkTime } = baseline;
   // The manual check scores forecasts. Replace its estimate only after an actual gate arrival.
   const { risk, connectionMin: gapMin, buffer } = arr.actual
