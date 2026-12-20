@@ -190,7 +190,7 @@ asset prefix.
 - **AI:** [Anthropic Claude](https://anthropic.com), Claude Haiku 5.5 via the Claude API (delay explanations)
 - **Runtime:** [Bun](https://bun.sh) (package manager + script runner)
 - **Testing:** [Vitest](https://vitest.dev) + [Playwright](https://playwright.dev) (`bun run test`, never bare `bun test`)
-- **Analytics:** Vercel Web Analytics
+- **Analytics:** Vercel Web Analytics · [Reading usage and feature events](docs/analytics.md)
 
 ---
 

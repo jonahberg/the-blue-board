@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { trackFeature } from '@/lib/feature-events';
 import { routeLink } from '@/lib/route-link.js';
 import { planConnectionWatch } from '@/lib/connection-watch.js';
 import { legDay, legDayWords } from '@/lib/flight-leg.js';
@@ -209,6 +210,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
       setState({ phase: 'message', tone: 'error', text: 'Enter both United flight numbers, like UA708 and UA43.' });
       return;
     }
+    trackFeature('connection', 'check', 'my_flights');
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -299,6 +301,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
       setState({ phase: 'message', tone: 'muted', text: message });
       return;
     }
+    trackFeature('connection', 'watch_pair', 'my_flights');
     // Seed the raw times, so a live ETA is always recomputed from the latest position.
     primeConnectionLeg(conn.inbound.w.flight, rawInbound, checkedAt);
     primeConnectionLeg(conn.outbound.w.flight, conn.outbound.td, checkedAt);

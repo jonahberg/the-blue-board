@@ -391,6 +391,17 @@ The expanded view and the compact map share filters, legends and aircraft detail
 an explicit choice on this device. On short screens use a sheet without changing that
 choice. Keep aircraft codes beside readable type names and make the scope of counts clear.
 
+## Ops Monitor
+
+For an unattended screen, prioritize legibility at a distance. Show the age of the flight feed
+beside the UTC clock. Keep stale observations distinct from current ones. Preserve the emergency
+ticker and data credits. Leave trip prompts, watched-plane highlights and personal alerts off
+the display. Keep Exit visible even if native fullscreen is unavailable.
+
+Keep the map mounted as people switch panels. Hub and type selections apply to the map.
+Label measurements by scope. The 24-hour chart is always network-wide. Movement timestamps
+record when the open board observed a change. Never infer takeoff or landing from a missing dot.
+
 ## Decisions Log
 
 | Date | Decision | Rationale |
@@ -503,3 +514,4 @@ choice. Keep aircraft codes beside readable type names and make the scope of cou
 | 2026-12-13 | A My Flights card whose status, times and gates come from another leg of its flight number than the route in its header says so in one plain line, the header's own last row (`order-last basis-full`, with `-mt-2` taking back the header's row gap): "Status shown is for UA794's EWR → SFO leg." On a computer that row is directly under the route; on a phone, under the route and the status block. In the DOM it comes after the route and before the countdown, chip and badge, so a screen reader hears it before the status (`myFlightOtherLegNote`, `src/lib/my-flight-leg-note.js`). "Another leg" is the risk score's own test (`myFlightOtherLeg`), with the card's route and the answer it shows; a route end the card does not know (empty, or the "?" of a route saved without its destination) gives no line. It takes the route line's style, `text-[11px] text-muted-foreground`: no colour, no icon, no link, nothing to hover. The countdown, chip and badge never move for it, and the header grows by the line alone, about 16 px: measured with the built CSS at 320, 375, 390, 414, 430, 480, 768 and 1280 px over a short and a long city route, a codes-only route and a landed card. Inside the route's column it widened that column and pushed the status block onto a second row on phones (89 to 181 px), the wrap the 2026-12-12 row designed away. A card it does not apply to is unchanged. Words only: what the card asks for, its header, its risk badge and its explanation are as they were | Its job: stop a card implying another leg's status is its route's. A watch follows its number, and one number often flies two legs a day, so a card headed "SFO → SAN" could read LANDED over Newark and San Francisco gates. Two builds that made the card follow one chosen leg had to guess the leg and broke what works; this one keeps following the number and says which leg it shows |
 | 2026-12-13 | With background alerts on and more watched flights than the server follows, the watch panel's Notifications section says so in one sentence under "Background alerts on": "Background alerts cover up to 10 flights. You’re watching 12." (the count is the tab's list; `backgroundAlertsLimitText`, `src/lib/watch-push-coverage.js`, whose 10 a test reads from `api/push-subscribe.ts`). It names no flight: which ten the server holds depends on the last list post that reached it, and the tab cannot know that (a post can fail, and the tab posts again only on its next add or remove, when notifications are turned on, or when it retries a removal it owes). Same style as the line above it, `text-[11px] text-muted-foreground`, and not a live region. Ten or fewer, or alerts not on: no sentence. What is posted, and in what order, is unchanged | Its job: keep "you'll be notified even when this tab is closed" from promising more than the server gives. The browser keeps 20 watched flights, background alerts follow 10, and nothing said so |
 | 2026-12-20 | Live Ops keeps the map and adds collapsible trip tools, an aircraft picker and a direct link to backups. | A traveler can find the next step on arrival. A fleet watcher can keep the whole map between visits. |
+| 2026-12-20 | A compact Ops Monitor button opens a dedicated display with four panels and optional fullscreen. | The live map can stay up on a desktop or TV while viewers dig into aircraft and weather. |

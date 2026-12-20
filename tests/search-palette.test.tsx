@@ -96,6 +96,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 async function type(value: string) {
@@ -108,6 +109,8 @@ async function type(value: string) {
 
 describe('SearchPalette', () => {
   it('offers useful destinations on open, then hands off a pasted pair without warming boards', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
     render(<SearchPalette />);
     expect(screen.getByText('Check my connection')).toBeTruthy();
     expect(screen.getByText('Compare flights')).toBeTruthy();
@@ -115,9 +118,13 @@ describe('SearchPalette', () => {
     expect(screen.getByText('Test a delay')).toBeTruthy();
     expect(screen.getByText('UA708 / UA43')).toBeTruthy();
     await type('UA 708 / UA43');
+    expect(va).not.toHaveBeenCalled();
     expect(screen.getAllByRole('option')).toHaveLength(1);
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
     expect(ctl.seed).toHaveBeenCalledWith('UA708', 'UA43');
+    expect(va.mock.calls).toEqual([
+      ['event', { name: 'feature_used', data: { feature: 'search', action: 'choose_connection', surface: 'search_palette' } }],
+    ]);
     expect(ctl.setTab).toHaveBeenCalledWith('myflight', { scrollTo: 'myflight-check' });
     expect(ctl.preload).not.toHaveBeenCalled();
   });

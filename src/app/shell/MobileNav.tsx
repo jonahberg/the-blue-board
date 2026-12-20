@@ -22,7 +22,7 @@
  * that is set, so picking it is an instruction, not a default left untouched.
  */
 
-import { BadgeInfo, CircleHelp, Ellipsis, HandHeart, House, Newspaper, Route, UserRound } from 'lucide-react';
+import { BadgeInfo, CircleHelp, Ellipsis, HandHeart, House, Monitor, Newspaper, Route, UserRound } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import {
@@ -147,6 +147,12 @@ export function MobileNav({
                 </button>
               </li>
             ))}
+            <li>
+              <a href="/?tab=live&monitor=1" className={cn(ROW, 'text-foreground')}>
+                <Monitor aria-hidden="true" className="size-4" />
+                Ops Monitor
+              </a>
+            </li>
             <li>
               <a href="/routes" className={cn(ROW, 'text-foreground')}>
                 <Route aria-hidden="true" className="size-4" />

@@ -1,4 +1,5 @@
 /** The archived route is fetched once per search. Day, sort and layover changes are local. */
+import { trackFeature } from '../lib/feature-events';
 import { flightLegHref, legDay } from '../lib/flight-leg.js';
 import { HUB_TZ } from '../lib/hubTz.js';
 import { compareDepartures } from '../lib/route-comparison.js';
@@ -220,7 +221,7 @@ export function initRouteComparison(root: HTMLElement) {
     try { paint(event === true); } catch { status.classList.remove('sr-only'); fail(unavailable); }
   }
 
-  async function search(request: Partial<Route>, rollover = false) {
+  async function search(request: Partial<Route> & { submitted?: boolean }, rollover = false) {
     const from = typeof request?.from === 'string' ? request.from.trim().toUpperCase() : '';
     const to = typeof request?.to === 'string' ? request.to.trim().toUpperCase() : '';
     if (current && selection?.from === from && selection.to === to) return;
@@ -280,6 +281,7 @@ export function initRouteComparison(root: HTMLElement) {
       if (data.today !== legDay(from, Date.now() / 1000)) throw new Error('Stale route day');
       archive = data;
       render();
+      if (request.submitted && !results.hidden) trackFeature('route_compare', 'results', 'route_page');
     } catch {
       if (current === controller) fail(unavailable);
     } finally {

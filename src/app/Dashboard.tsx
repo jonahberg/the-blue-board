@@ -30,6 +30,9 @@ import WaitlistStrip from './features/WaitlistStrip';
 import { Attribution } from './shell/Attribution';
 import { ErrorBoundary } from './shell/ErrorBoundary';
 import { Header } from './shell/Header';
+import { MonitorHeader } from './shell/MonitorHeader';
+import { MonitorContext } from './state/monitor';
+import { useOpsMonitor } from './views/live/useOpsMonitor';
 import { HubHealthStrip } from './shell/HubHealthStrip';
 import { IropsAnnouncer } from './shell/IropsAnnouncer';
 import { MobileNav } from './shell/MobileNav';
@@ -68,7 +71,7 @@ const Onboarding = lazy(() => import('./features/Onboarding'));
 const WaitlistDialog = lazy(() => import('./features/WaitlistDialog'));
 // The full brief as a sheet, opened from the header row (the row itself is in `shell/Ticker`).
 const BriefSheet = lazy(() => import('./features/BriefSheet'));
-// The phone's "Cover a day" sheet, opened by the header's support icon or the More sheet's row.
+// The phone support sheet, opened by the header's support icon or the More sheet's row.
 const SupportSheet = lazy(() => import('./features/SupportSheet'));
 const FlightSheet = lazy(() =>
   import('./features/FlightSheet').then((m) => ({ default: m.FlightSheet })),
@@ -113,6 +116,7 @@ function DashboardShell() {
   const { sheetOpen, setSheetOpen } = useBrief();
   const supportFrom = useSupportSheet();
   const tripAlert = useTripAlert();
+  const monitor = useOpsMonitor(tab === 'live');
   const { flights } = useFeed();
   const { setCurrent } = useSchedule();
   const { alert: watchAlert, clearAlert: clearWatchAlert } = useWatchAlerts();
@@ -159,48 +163,50 @@ function DashboardShell() {
     // the bottom nav's (MobileNav); `svh` is the height with Safari's toolbars showing.
     <div className="flex h-[100svh] flex-col bg-background pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-foreground">
       <OfflineBanner />
-      <Header
+      {monitor.active ? <MonitorHeader controls={monitor} /> : <Header
         onSearchIntent={warmSearch}
         onOpenWatch={() => setWatchOpen(true)}
         watchOpen={watchOpen}
         onOpenHelp={() => setOnboardingOpen(true)}
-      />
-      <Ticker />
-      <HubHealthStrip />
+      />}
+      <Ticker monitor={monitor.active} />
+      {!monitor.active && <HubHealthStrip />}
       {/* Relocated from inside ScheduleView: a watched flight can change status while the
           viewer is on any tab, and the banner has to be where they are. */}
-      <TripBanner />
-      <WatchBanner alert={watchAlert} onDismiss={clearWatchAlert} />
+      {!monitor.active && <TripBanner />}
+      {!monitor.active && <WatchBanner alert={watchAlert} onDismiss={clearWatchAlert} />}
 
-      <Tabs
-        value={tab}
-        onValueChange={(value) => setTab(value as TabId)}
-        className="flex min-h-0 flex-1 flex-col gap-0"
-      >
-        <div className="hidden lg:block">
-          <TabBar />
-        </div>
-        {TABS.filter(({ id }) => visited.has(id) || (id === 'myflight' && watched.length >= 2)).map(({ id, View }) => (
-          <TabsContent
-            key={id}
-            value={id}
-            forceMount
-            // A followed link that hides the panel holding focus moves focus to the panel it opens
-            // (state/follow-link.tsx), found by this; the Fleet view has tab panels of its own.
-            data-tab-panel={id}
-            // `relative` makes the panel the containing block for absolutely positioned
-            // descendants (Tailwind `sr-only` captions/cells in the Stats and Starlink tables);
-            // without it they escaped the scroller and made the whole page scrollable.
-            className="relative min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden"
-          >
-            <ErrorBoundary scope="This tab">
-              <Suspense fallback={<ViewSkeleton />}>
-                <View />
-              </Suspense>
-            </ErrorBoundary>
-          </TabsContent>
-        ))}
-      </Tabs>
+      <MonitorContext.Provider value={monitor}>
+        <Tabs
+          value={tab}
+          onValueChange={(value) => setTab(value as TabId)}
+          className="flex min-h-0 flex-1 flex-col gap-0"
+        >
+          {!monitor.active && <div className="hidden lg:block">
+            <TabBar />
+          </div>}
+          {TABS.filter(({ id }) => visited.has(id) || (id === 'myflight' && watched.length >= 2)).map(({ id, View }) => (
+            <TabsContent
+              key={id}
+              value={id}
+              forceMount
+              // A followed link that hides the panel holding focus moves focus to the panel it opens
+              // (state/follow-link.tsx), found by this; the Fleet view has tab panels of its own.
+              data-tab-panel={id}
+              // `relative` makes the panel the containing block for absolutely positioned
+              // descendants (Tailwind `sr-only` captions/cells in the Stats and Starlink tables);
+              // without it they escaped the scroller and made the whole page scrollable.
+              className="relative min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden"
+            >
+              <ErrorBoundary scope="This tab">
+                <Suspense fallback={<ViewSkeleton />}>
+                  <View />
+                </Suspense>
+              </ErrorBoundary>
+            </TabsContent>
+          ))}
+        </Tabs>
+      </MonitorContext.Provider>
 
       {/* The engagement slot. Both strips appear late — the news after an idle-time fetch,
           the tip after two seconds — so they go BELOW the panel: an insertion here shrinks
@@ -222,14 +228,14 @@ function DashboardShell() {
           you see is kind of small"). It stays mounted and is hidden by CSS, so the tip behind it
           keeps waiting rather than taking its 32 px; the support and waitlist strips, which
           come first, are unaffected. More → News reaches the stories from a phone. */}
-      {!tripAlert && <div className="flex shrink-0 flex-col [&>*~*]:hidden">
+      {!monitor.active && !tripAlert && <div className="flex shrink-0 flex-col [&>*~*]:hidden">
         <SupportStrip />
         <WaitlistStrip />
         <NewsBanner className={tab === 'live' ? 'max-lg:hidden' : undefined} />
         <TipStrip />
       </div>}
       <Attribution />
-      <MobileNav tab={tab} onSelect={(id) => setTab(id)} onOpenHelp={() => setOnboardingOpen(true)} />
+      {!monitor.active && <MobileNav tab={tab} onSelect={(id) => setTab(id)} onOpenHelp={() => setOnboardingOpen(true)} />}
 
       <AfterFirstOpen open={!!selection} onDismiss={() => select(null)}>
         <FlightSheet openingInput={openingInput} />
@@ -245,7 +251,7 @@ function DashboardShell() {
       <AfterFirstOpen open={waitlistOpen} onDismiss={() => setWaitlistOpen(false)}><WaitlistDialog /></AfterFirstOpen>
       <AfterFirstOpen open={disclaimerOpen} onDismiss={() => setDisclaimerOpen(false)}><DisclaimerDialog /></AfterFirstOpen>
       <LegalPopover />
-      {!tripAlert && <BmacToast />}
+      {!monitor.active && !tripAlert && <BmacToast />}
       <IropsAnnouncer />
     </div>
   );

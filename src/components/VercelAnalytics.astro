@@ -8,13 +8,15 @@
 // `is:inline` keeps Astro from bundling it; the script is served by Vercel per deployment.
 // CSP: script-src allows https://va.vercel-scripts.com (vercel.json).
 //
-// The second script is a processed (bundled, external `_astro/`) module, not an inline one:
-// it counts clicks on support links (Stripe, and Buy Me a Coffee for memberships) by placement
-// (src/lib/support-tracking.js), on the dashboard and every content page alike.
+// Both classic scripts defer, in order, so URL redaction precedes the first page view.
+// Astro bundles the final module for support and content-page link clicks.
 ---
+<script is:inline defer src="/analytics-privacy.js"></script>
 <script is:inline defer src="/_vercel/insights/script.js"></script>
 <script>
   import { installSupportClickTracking } from '../lib/support-tracking.js';
+  import { installPageFeatures } from '../scripts/page-features';
 
   installSupportClickTracking(document);
+  installPageFeatures(document);
 </script>

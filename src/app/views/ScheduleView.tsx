@@ -30,6 +30,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { trackFeature } from '@/lib/feature-events';
 import { getTypicalFleetStats } from '@/lib/equipment-swaps.js';
 import { faaFeedCurrent } from '@/lib/faa-freshness.js';
 import { getHubDayLabel } from '@/lib/hubTz.js';
@@ -428,7 +429,10 @@ export default function ScheduleView() {
             onSort={onSort}
             isWatched={watch.isWatched}
             onToggleWatch={onToggleWatch}
-            onExplainDelay={ui.openDelayExplain}
+            onExplainDelay={(context) => {
+              trackFeature('schedule', 'explain_delay', 'schedule');
+              ui.openDelayExplain(context);
+            }}
             boardAsOf={asOf}
             windowKey={windowKey}
             emptyReason={emptyReason}

@@ -30,6 +30,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Card } from '@/components/ui/card';
+import { trackFeature } from '@/lib/feature-events';
 import { feedStaleness } from '@/lib/feed-stale.js';
 import { matchAircraft } from '@/lib/fleet-match.js';
 import { starlinkMainlineShare } from '@/lib/fleet-utils.js';
@@ -461,6 +462,7 @@ export default function StarlinkView() {
     (icao24: string) => {
       const flight = feed.flights.find((f) => f.icao24 === icao24);
       if (!flight) return;
+      trackFeature('starlink', 'locate_plane', 'starlink');
       select({ kind: 'flight', flight });
       focusOn(flight.lat, flight.lon);
       setTab('live');

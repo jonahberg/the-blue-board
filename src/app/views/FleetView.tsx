@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { trackFeature } from '@/lib/feature-events';
 import { TYPE_ORDER, typeUtilization } from '@/lib/analytics.js';
 import {
   FLEET_DB_AS_OF,
@@ -315,6 +316,7 @@ export default function FleetView() {
 
   // ── Cross-zone: a variant card IS the type filter ───────────────────────────────────
   const selectTypeFromCard = useCallback((type: string) => {
+    if (type && type !== typeFilter) trackFeature('fleet', 'select_type', 'fleet');
     setTypeFilter((current) => {
       const next = current === type ? '' : type;
       // Selecting brings the table into view; deselecting leaves you where you are, because
@@ -326,7 +328,7 @@ export default function FleetView() {
       }
       return next;
     });
-  }, []);
+  }, [typeFilter]);
 
   const clearFilters = useCallback(() => {
     setTypeFilter('');

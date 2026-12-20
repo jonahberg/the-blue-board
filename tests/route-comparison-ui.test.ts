@@ -105,6 +105,22 @@ describe('departure comparison', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('counts results only for an explicit comparison, never restore or local display changes', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    mount(false);
+    choose(route);
+    await flush();
+    expect(va).not.toHaveBeenCalled();
+    choose({ ...route, submitted: true });
+    await flush();
+    change('sort', 'arrival');
+    get('tomorrow').click();
+    expect(va.mock.calls).toEqual([['event', { name: 'feature_used', data: {
+      feature: 'route_compare', action: 'results', surface: 'route_page',
+    } }]]);
+  });
+
   it('aborts superseded queries and clears the result on browser back, including a late response', async () => {
     const root = mount(false);
     expect(fetchMock).not.toHaveBeenCalled();
