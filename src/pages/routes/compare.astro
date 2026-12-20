@@ -12,12 +12,12 @@ const plans = [{key:'a', label:'A', hub:'ORD', minutes:80, departAt:'16:00'}, {k
 ---
 <BaseLayout title={withBrand(title)} canonical="/routes/compare" description={description}>
   <div class="mx-auto max-w-4xl px-4 pb-12 pt-6 md:pt-10">
-    <Breadcrumbs items={[{label:'Routes',href:'/routes'},{label:'Compare layovers'}]} />
+    <Breadcrumbs items={[{label:'Compare flights',href:'/routes'},{label:'Compare layovers'}]} />
     <h1 class="mt-4 text-balance text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
     <p class="mt-2 max-w-2xl text-pretty text-sm leading-relaxed text-muted-foreground">
       If the first flight runs late, which itinerary gives you more room? Try the example below or enter the times from two U.S. itineraries you’re considering.
     </p>
-    <section id="layover-pair" aria-label="Compare two layovers" class="mt-5 space-y-4">
+    <section id="layover-pair" aria-label="Compare layovers" class="mt-5 space-y-4">
       <fieldset class="grid grid-cols-2 gap-3">
         <legend class="sr-only">Trip airports</legend>
         {['from','to'].map((key,i)=>(
@@ -72,8 +72,8 @@ const plans = [{key:'a', label:'A', hub:'ORD', minutes:80, departAt:'16:00'}, {k
       <p>These are historical scenarios. They cannot tell you the chance of missing a specific flight. Check schedules, seats and rebooking options with United.</p>
     </div>
     <div class="mt-5 flex flex-wrap gap-x-6 border-t pt-2 text-sm">
-      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/connections">Test a specific delay</a>
-      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes">Compare nonstop flights</a>
+      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/connections">Test a delay</a>
+      <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes">Compare flights</a>
     </div>
   </div>
   <script src="../../scripts/compare-layovers.ts"></script>

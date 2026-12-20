@@ -65,7 +65,7 @@ import { useWatch } from '../state/watch';
 import { useWeather } from '../state/weather';
 import { UnmatchedTripAlert } from './myflight/TripNotifications';
 import { TripBriefs } from './myflight/TripBriefs';
-import { ManualConnectionCheck } from './myflight/ConnectionPanel';
+import { ManualConnectionCheck, PlanningLinks } from './myflight/ConnectionPanel';
 import type { ConnectionPair, ConnectionRisk } from './myflight/ConnectionPanel';
 import { FlightCard } from './myflight/FlightCard';
 import type { MyFlightCardModel, RiskModel } from './myflight/FlightCard';
@@ -438,54 +438,56 @@ export default function MyFlightsView() {
     [watch, announce],
   );
 
+  const showEmptyState = watched.length === 0;
   return (
-    <div className="space-y-4 p-4 md:p-6">
+    <div className={showEmptyState ? 'mx-auto max-w-5xl space-y-4 p-4 md:space-y-6 md:p-6' : 'space-y-4 p-4 md:p-6'}>
       <UnmatchedTripAlert connections={connections} />
       {connections.length > 0 && (
         <TripBriefs connections={connections} cards={cards} active={active} minute={Math.floor(now / 60_000)} />
       )}
+      {showEmptyState && <PlanningLinks />}
       <SavedRouteLinks />
-      <QuickAdd
-        showEmptyState={watched.length === 0}
-        onAddFlight={onAddFlight}
-        onOpenAircraft={openAircraft}
-      />
+      <div className={showEmptyState ? 'grid gap-3 md:gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start' : 'space-y-4'}>
+        <QuickAdd
+          showEmptyState={showEmptyState}
+          onAddFlight={onAddFlight}
+          onOpenAircraft={openAircraft}
+        />
 
-      {cards.length > 0 ? (
-        <>
-          <div className="space-y-3">
-            {cards.map((model) => (
-              <FlightCard
-                key={model.entry.flight}
-                model={model}
-                now={now}
-                onViewOnMap={onViewOnMap}
-                onAircraftDetail={openAircraft}
-                onExplain={openDelayExplain}
-                onUnwatch={onUnwatch}
-              />
-            ))}
-          </div>
+        {cards.length > 0 ? (
+          <>
+            <div className="space-y-3">
+              {cards.map((model) => (
+                <FlightCard
+                  key={model.entry.flight}
+                  model={model}
+                  now={now}
+                  onViewOnMap={onViewOnMap}
+                  onAircraftDetail={openAircraft}
+                  onExplain={openDelayExplain}
+                  onUnwatch={onUnwatch}
+                />
+              ))}
+            </div>
 
-          <Button
-            size="sm"
-            variant="ghost"
-            className="min-h-11 text-xs pointer-fine:md:min-h-0"
-            onClick={() => {
-              watch.clearAll();
-              announce('Watch list cleared');
-            }}
-          >
-            Clear all watched flights
-          </Button>
-        </>
-      ) : null}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-11 text-xs pointer-fine:md:min-h-0"
+              onClick={() => {
+                watch.clearAll();
+                announce('Watch list cleared');
+              }}
+            >
+              Clear all watched flights
+            </Button>
+          </>
+        ) : null}
 
-      {/* Beside the centred empty state a full-width card read as a separate page (F77). */}
-      <div className={watched.length === 0 ? 'mx-auto max-w-xl' : undefined}>
         <ManualConnectionCheck
           key={connectionSeed?.seq ?? 0}
           initial={connectionSeed}
+          showEmptyState={showEmptyState}
           flights={flights}
           watch={watch}
           onSaved={({ inbound, outbound, hub }) => {

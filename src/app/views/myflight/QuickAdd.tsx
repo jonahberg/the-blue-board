@@ -1,19 +1,8 @@
-/**
- * The empty state and the quick-add box (inventory §19).
- *
- * The placeholder rotates every four seconds and stops the moment the field has focus —
- * text moving under a cursor is the sort of thing that makes people lose their place.
- *
- * Enter is the only affordance, exactly as the shipped box was. What gets typed is
- * parsed by `parseQuickAdd()`: a flight number starts a watch, and a TAIL number opens
- * the aircraft dialog rather than being mangled into the flight `UAN37502`, which is
- * what the shipped box did to the very input its own placeholder advertises.
- */
-
-import { Eye, TicketsPlane } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { parseFlightIdent } from '@/lib/flight-page.js';
 import { MY_FLIGHTS_PLACEHOLDERS, parseQuickAdd } from '@/lib/my-flights.js';
 
 const ROTATE_MS = 4000;
@@ -32,28 +21,40 @@ export function QuickAdd({
   const [fading, setFading] = useState(false);
   const [focused, setFocused] = useState(false);
   const [value, setValue] = useState('');
+  const [invalid, setInvalid] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const parsed = parseQuickAdd(value);
 
+  // Only the compact add box needs the rotating hint. The first-trip panel has a visible label.
   useEffect(() => {
-    if (focused) return undefined;
+    if (showEmptyState || focused || value) return;
+    let fade: ReturnType<typeof setTimeout>;
     const timer = setInterval(() => {
       setFading(true);
-      setTimeout(() => {
+      fade = setTimeout(() => {
         setIndex((i) => (i + 1) % (MY_FLIGHTS_PLACEHOLDERS as string[]).length);
         setFading(false);
       }, FADE_MS);
     }, ROTATE_MS);
-    return () => clearInterval(timer);
-  }, [focused]);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(fade);
+    };
+  }, [showEmptyState, focused, value]);
 
   function submit() {
-    const parsed = parseQuickAdd(value) as
-      | { kind: 'flight'; flight: string }
-      | { kind: 'tail'; reg: string }
-      | null;
-    if (!parsed) return;
-    if (parsed.kind === 'tail') onOpenAircraft(parsed.reg);
-    else onAddFlight(parsed.flight);
+    if (parsed?.kind === 'tail') {
+      onOpenAircraft(parsed.reg);
+    } else {
+      const flight = parseFlightIdent(parsed?.flight);
+      if (!flight) {
+        setInvalid(true);
+        inputRef.current?.focus();
+        return;
+      }
+      onAddFlight(flight.ident);
+    }
+    setInvalid(false);
     setValue('');
   }
 
@@ -63,15 +64,23 @@ export function QuickAdd({
       id="myflight-search"
       value={value}
       aria-label="Add a flight to track"
-      placeholder={(MY_FLIGHTS_PLACEHOLDERS as string[])[index]}
-      className={`min-h-11 text-center font-mono transition-opacity duration-300 pointer-fine:md:min-h-10 ${
+      autoCapitalize="characters"
+      autoComplete="off"
+      spellCheck={false}
+      aria-invalid={invalid}
+      aria-describedby={invalid ? 'myflight-error' : undefined}
+      placeholder={showEmptyState ? 'UA 929' : MY_FLIGHTS_PLACEHOLDERS[index]}
+      className={showEmptyState ? 'h-11 flex-1 bg-background px-3 font-mono' : `min-h-11 text-center font-mono transition-opacity duration-300 pointer-fine:md:min-h-10 ${
         fading ? 'opacity-40' : 'opacity-100'
       }`}
-      onChange={(event) => setValue(event.target.value)}
-      onFocus={() => setFocused(true)}
+      onChange={(event) => {
+        setValue(event.target.value);
+        setInvalid(false);
+      }}
+      onFocus={() => { setFocused(true); setFading(false); }}
       onBlur={() => setFocused(false)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
           event.preventDefault();
           submit();
         }
@@ -79,36 +88,27 @@ export function QuickAdd({
     />
   );
 
+  const error = invalid && (
+    <p id="myflight-error" role="alert" className="mt-2 text-xs text-destructive">
+      Enter a United flight like UA 929 or a tail number like N37502.
+    </p>
+  );
+
   if (!showEmptyState) {
-    return <div className="mx-auto max-w-xs">{field}</div>;
+    return <div className="mx-auto max-w-xs">{field}{error}</div>;
   }
 
   return (
-    // `#myflight-empty` is the shipped id (inventory §19). Nothing in the rebuild
-    // addresses it, but it is a published hook — a bookmarklet, a test, or the next port
-    // may look for it, and it costs nothing to keep the name.
-    // No bottom padding: the line below points at the connection card, which follows at the
-    // page's own 16 px rhythm instead of after a 64 px gap (on a phone that gap pushed the card
-    // under the fold).
-    <div id="myflight-empty" className="px-4 pt-6 text-center md:pt-16">
-      {/* A boarding pass, not 🎫 — Apple renders that emoji as a concert ticket (F78). */}
-      <TicketsPlane aria-hidden="true" className="mx-auto mb-3 size-10 text-muted-foreground md:mb-4 md:size-12" />
-      <h2 className="mb-2 text-sm font-medium">No Flights Tracked Yet</h2>
-      <p className="mx-auto mb-4 max-w-sm text-[11px] leading-relaxed text-muted-foreground">
-        Search for a flight and tap{' '}
-        <Eye aria-hidden="true" className="inline size-3.5 align-[-2px]" /> Watch. You&rsquo;ll
-        see countdown timers, gate info, equipment details, delay risk, and inbound aircraft
-        tracking — all in one place.
-      </p>
-      <div className="mx-auto max-w-xs">{field}</div>
-      <div className="mx-auto mt-5 flex max-w-sm items-center gap-3">
-        <div className="h-px flex-1 bg-border" />
-        <span className="text-[9px] tracking-widest text-muted-foreground">OR</span>
-        <div className="h-px flex-1 bg-border" />
+    <section id="myflight-empty" aria-labelledby="tracking-heading" className="min-w-0 rounded-xl border bg-card p-4 md:p-5">
+      <h2 id="tracking-heading" className="text-lg font-semibold tracking-tight">Track a flight</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Enter a United flight or tail number.</p>
+      <div className="mt-4 flex items-center gap-2">
+        {field}
+        <Button type="button" className="h-11 px-4" onClick={submit}>
+          {parsed?.kind === 'tail' ? 'View tail' : 'Track'}
+        </Button>
       </div>
-      <p className="mt-3 text-[11px] text-muted-foreground">
-        Check a connection below. Save both flights to track your layover and compare backups.
-      </p>
-    </div>
+      {error}
+    </section>
   );
 }

@@ -360,13 +360,13 @@ describe('FlightSheet links the names it prints (links part 2)', () => {
     expect(ord.getAttribute('href')).toBe('/?tab=schedule&hub=ORD');
     expect(ord.className).not.toContain('text-primary');
     expect(screen.queryByRole('link', { name: 'LHR' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Compare departures ORD → LHR' }).getAttribute('href')).toBe('/routes?from=ORD&to=LHR');
+    expect(screen.getByRole('link', { name: 'Compare flights ORD → LHR' }).getAttribute('href')).toBe('/routes?from=ORD&to=LHR');
   });
 
   it('does not send a guessed destination to the departure comparison', async () => {
     viewport(390);
     await open(flight({ origin: 'ORD', dest: '' }));
-    expect(screen.queryByRole('link', { name: /Compare departures/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Compare flights/ })).toBeNull();
   });
 
   it('the mainline type links by its tail, the tail is the identity link, the Starlink badge opens the tab', async () => {

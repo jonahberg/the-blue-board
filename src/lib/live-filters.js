@@ -6,6 +6,8 @@
 // updateHubStats :1945-1976). The DOM writes, the marker diffing and the toggle state
 // stay with their callers; only the maths lives here.
 
+import { ICAO_TO_FLEET_TYPE } from './equipment-swaps.js';
+import { normalizeExpressType } from './express-fleet.js';
 import { haversineNm } from './geo.js';
 import { phaseGroupOf } from './live-stats.js';
 
@@ -25,8 +27,42 @@ import { phaseGroupOf } from './live-stats.js';
  */
 export const HUB_PROXIMITY_NM = 93;
 
+// Use the reported ICAO designator, not a presumed subtype from the registration.
+// A single code can cover more than one cabin or variant.
+function typeCode(value) {
+  const code = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  return /^[A-Z0-9]{2,4}$/.test(code) ? code : '';
+}
+
+function aircraftLabel(code) {
+  if (code === 'B739') return '737-900 / 900ER';
+  if (code === 'B772') return '777-200 / 200ER';
+  const mainline = ICAO_TO_FLEET_TYPE[code];
+  if (mainline) return code.startsWith('A') ? 'Airbus ' + mainline : 'Boeing ' + mainline;
+  const regional = normalizeExpressType({ fr24Type: code }).label;
+  return regional.startsWith('E') ? 'Embraer ' + regional : regional;
+}
+
 /**
- * Apply the Live tab's three filters.
+ * Count the aircraft still in scope after the other map filters. Keep the selected
+ * code at zero when the last plane disappears, so a refresh never clears a filter.
+ * @param {Array<{acType?: string}>} flights
+ * @param {string} [selected]
+ * @returns {Array<{code:string, label:string, count:number}>}
+ */
+export function liveAircraftTypes(flights, selected = '') {
+  const counts = new Map();
+  if (typeCode(selected)) counts.set(typeCode(selected), 0);
+  for (const flight of flights || []) {
+    const code = typeCode(flight.acType);
+    if (code) counts.set(code, (counts.get(code) || 0) + 1);
+  }
+  // Stable order while counts move. A phone picker can stay open across a poll.
+  return [...counts.keys()].sort().map((code) => ({ code, label: aircraftLabel(code), count: counts.get(code) }));
+}
+
+/**
+ * Apply the Live tab's filters.
  *
  * Hub: FR24's own origin/dest first, falling back to physical proximity for aircraft that
  * are ON THE GROUND — an airborne flight near a hub it is neither leaving nor entering is
@@ -36,6 +72,7 @@ export const HUB_PROXIMITY_NM = 93;
  * @param {Object} filters
  * @param {string} [filters.hub]  IATA code, or '' for no hub filter.
  * @param {string} [filters.phaseGroup]  one of Ground/Climb/Cruise/Descent/Approach, or ''.
+ * @param {string} [filters.aircraftType]  Exact ICAO designator, or '' for all aircraft.
  * @param {boolean} [filters.starlinkOnly]
  * @param {Object} deps
  * @param {Array<{iata: string, lat: number, lon: number}>} deps.hubs  hub coordinates.
@@ -44,10 +81,12 @@ export const HUB_PROXIMITY_NM = 93;
  */
 export function filterLiveFlights(flights, filters = {}, deps = {}) {
   const { hub = '', phaseGroup = '', starlinkOnly = false } = filters;
+  const aircraftType = typeCode(filters.aircraftType);
   const { hubs = [], isStarlink } = deps;
   const hubEntry = hub ? hubs.find((h) => h.iata === hub) : null;
 
   return (flights || []).filter((f) => {
+    if (aircraftType && typeCode(f.acType) !== aircraftType) return false;
     if (hub) {
       const matchesHub =
         f.origin === hub ||

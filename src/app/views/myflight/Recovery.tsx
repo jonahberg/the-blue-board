@@ -13,7 +13,7 @@ import { useUi } from '../../state/ui';
 import { NearbyOptions } from './NearbyOptions';
 import type { ConnectionPair } from './ConnectionPanel';
 
-type Props = { conn: ConnectionPair; active: boolean; minute: number; urgent: boolean };
+type Props = { id: string; conn: ConnectionPair; active: boolean; minute: number; urgent: boolean };
 type Choice = {
   flight: string; destination: string; origin: string; gate: string; terminal: string;
   leg: { from: string; to: string; date: string };
@@ -275,12 +275,14 @@ function Departures({ conn, minute }: Pick<Props, 'conn' | 'minute'>) {
   );
 }
 
-export function Recovery({ conn, minute, active, urgent }: Props) {
+export function Recovery({ id, conn, minute, active, urgent }: Props) {
+  const { pendingScroll } = useUi();
+  const requested = pendingScroll === id;
   const [expanded, setExpanded] = useState(urgent);
-  useEffect(() => { if (urgent) setExpanded(true); }, [urgent]);
+  useEffect(() => { if (urgent || requested) setExpanded(true); }, [urgent, requested]);
   return (
     <div className="border-y">
-      <button type="button" className="flex min-h-11 w-full items-center justify-between text-left text-sm font-medium"
+      <button id={id} type="button" className="flex min-h-11 w-full items-center justify-between text-left text-sm font-medium"
         aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         Backup flights to {conn.outbound.td.destination?.iata}
         <ChevronDown className={expanded ? 'size-4 rotate-180' : 'size-4'} aria-hidden="true" />

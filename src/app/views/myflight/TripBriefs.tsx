@@ -101,7 +101,7 @@ export const TripBriefs = memo(function TripBriefs({ connections, cards, active,
       const outlook = connectionOutlook({
         conn, inboundCard: first, outboundCard: second, feedFreshness: freshness, nowMs: Date.now(),
       }) as Outlook;
-      return { conn, id, key, outlook, explain: first?.explainContext };
+      return { conn, id, backupId: id + '-backups', key, outlook, explain: first?.explainContext };
     }).sort((a, b) => priority[a.outlook.level] - priority[b.outlook.level] ||
       (a.outlook.departureMs ?? Infinity) - (b.outlook.departureMs ?? Infinity));
   }, [cards, connections, freshness, minute]);
@@ -110,19 +110,23 @@ export const TripBriefs = memo(function TripBriefs({ connections, cards, active,
     o.departureMs && o.departureMs < now + 86_400_000 && o.departureMs > now - 3_600_000);
   const next = actionable.find(({ outlook: o }) => o.departureMs! > now) ?? actionable[0];
   usePublishTripAlert(next ? {
-    id: next.id, key: next.key + next.outlook.level,
+    // A tight connection that loses its entire gap escalates within 'urgent'.
+    id: next.id, key: next.key + next.outlook.level + (next.outlook.level === 'urgent' ? next.outlook.title : ''),
     message: next.conn.hub + ' · ' + next.outlook.title,
+    urgent: next.outlook.level !== 'watch',
+    gapMin: next.outlook.gapMin, onward: next.conn.outbound.w.flight,
+    backupId: next.outlook.canRecover ? next.backupId : undefined,
   } : null);
   return (
     <div className="space-y-3">
-      {trips.map(({ conn, key, id, outlook, explain }) => (
+      {trips.map(({ conn, key, id, backupId, outlook, explain }) => (
         <section key={key} id={id} tabIndex={-1} role="group"
           aria-label={'Watching ' + conn.inbound.w.flight + ' to ' + conn.outbound.w.flight + ' at ' + conn.hub}
           className="space-y-3 rounded-lg border bg-card p-3.5 focus-visible:ring-2 focus-visible:ring-ring sm:p-5">
           <Summary conn={conn} outlook={outlook} />
           <TripChanges conn={conn} outlook={outlook} />
           {outlook.canRecover || outlook.level === 'steady' ? (
-            <Recovery conn={conn} active={active} minute={minute} urgent={outlook.canRecover} />
+            <Recovery id={backupId} conn={conn} active={active} minute={minute} urgent={outlook.canRecover} />
           ) : null}
           <div className="flex flex-wrap items-center gap-x-5 text-xs">
             <a className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4"

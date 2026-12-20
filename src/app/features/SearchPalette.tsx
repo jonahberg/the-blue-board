@@ -1,5 +1,5 @@
 /**
- * ⌘K — find a flight.
+ * ⌘K — find flights, routes, aircraft and trip tools.
  *
  * `shouldFilter={false}` on the inner `Command`: cmdk's own fuzzy filter would re-rank
  * results that `rankLiveFlights()` in `src/lib/global-search.js` has already matched and
@@ -37,6 +37,7 @@ import {
   matchScheduleFlights,
   normalizeQuery,
   rankLiveFlights,
+  travelTools,
 } from '@/lib/global-search.js';
 import { hubLink } from '@/lib/hub-link.js';
 import { boardIsForDay } from '@/lib/schedule-load.js';
@@ -46,6 +47,7 @@ import { useSchedule } from '../state/schedule';
 import { useUi } from '../state/ui';
 
 const MAX_RESULTS = 20;
+const SEARCH_LABEL = 'Search by flight number, route, tail number or two connecting flights';
 
 /** One schedule row a query matched, as `matchScheduleFlights()` shapes it. */
 type ScheduleMatch = {
@@ -77,15 +79,8 @@ export function SearchPalette() {
   const pair = connectionQuery(debounced);
   const hub = hubLink(qNorm, 'site');
   const route = comparisonQuery(qNorm);
-  const tools = [
-    { id: 'connect', title: 'Check a connection', hint: 'Two flight numbers', terms: 'connection transfer layover connecting' },
-    { id: 'plan', title: 'Plan a layover', hint: 'Try a delay', terms: 'connection transfer calculator layover minimum connecting time' },
-    { id: 'compare', title: 'Compare departures', hint: 'On-time history & backups', terms: 'compare comparedepartures routes departures reliability backups booking' },
-    { id: 'find', title: 'Find a flight', hint: 'Status & gates', terms: 'status gate flight tracker flight number' },
-    { id: 'weather', title: 'Weather & delays', hint: 'Radar & FAA', terms: 'weather radar ground stop faa delays disruption airports' },
-    { id: 'starlink', title: 'Find Starlink', hint: 'Onboard Wi-Fi', terms: 'internet starlink wifi onboard satellite' },
-  ].filter((item) => !pair && !hub && (!qNorm || (qNorm.length >= 3 && item.terms.split(' ').some((word) => word.startsWith(qNorm.toLowerCase())))));
-  const direct = Boolean(pair || tools.length);
+  const groups = pair || hub || route ? [] : travelTools(debounced);
+  const direct = Boolean(pair || groups.length);
 
   const matches = useMemo(() => {
     if (direct || qNorm.length < 2) return [];
@@ -160,7 +155,7 @@ export function SearchPalette() {
 
   // The row Enter acts on: always the first result of the CURRENT result set (F7).
   const firstValue =
-    (pair ? 'pair' : tools[0]?.id) ??
+    (pair ? 'pair' : groups[0]?.items[0]?.id) ??
     (route ? 'route' : null) ??
     matches[0]?.fr24id ??
     scheduleMatches[0]?.key ??
@@ -200,17 +195,19 @@ export function SearchPalette() {
     <CommandDialog
       open={searchOpen}
       onOpenChange={setSearchOpen}
-      title="Find a flight"
-      description="Search by flight number, tail number, or route"
+      title="Find flights and plan a trip"
+      description={SEARCH_LABEL}
+      className="top-[12dvh] max-sm:top-4 [&_[data-slot=input-group]]:min-h-11"
     >
       <Command
         shouldFilter={false}
         value={selected}
         onValueChange={setSelected}
-        label="Find a flight"
+        label={SEARCH_LABEL}
       >
         <CommandInput
-          placeholder="Flight, tail, route, or two flight numbers…"
+          className="min-h-11"
+          placeholder="Flight, route, tail or two flights"
           value={query}
           onValueChange={(value) => {
             setQuery(value);
@@ -224,7 +221,13 @@ export function SearchPalette() {
             }
           }}
         />
-        <CommandList>
+        {!query && (
+          <p className="px-3 pt-2 text-xs text-muted-foreground">
+            Try <span className="font-mono">UA123</span>, <span className="font-mono">ORD to LGA</span>,{' '}
+            <span className="font-mono">N14534</span> or <span className="font-mono whitespace-nowrap">UA708 / UA43</span>
+          </p>
+        )}
+        <CommandList className="max-h-[min(26rem,60dvh)] pointer-coarse:[&_[cmdk-item]]:min-h-11">
           <CommandEmpty>{emptyMessage}</CommandEmpty>
 
           {pair ? (
@@ -235,28 +238,26 @@ export function SearchPalette() {
                 setSearchOpen(false);
               }}>
                 <Plane aria-hidden="true" />
-                Check connection <span className="font-mono">{pair.inbound} → {pair.outbound}</span>
+                Check my connection <span className="font-mono">{pair.inbound} → {pair.outbound}</span>
               </CommandItem>
             </CommandGroup>
           ) : null}
 
-          {tools.length ? (
-            <CommandGroup heading="Travel tools">
-              {tools.map(({ id, title, hint }) => (
+          {groups.map(({ heading, items }) => (
+            <CommandGroup key={heading} heading={heading}>
+              {items.map(({ id, title, hint, href }) => (
                 <CommandItem key={id} value={id} className="min-h-11 [&>svg:last-child]:hidden" onSelect={() => {
                   setSearchOpen(false);
                   if (id === 'connect') setTab('myflight', { scrollTo: 'myflight-check' });
-                  if (id === 'compare') window.location.assign('/routes');
-                  if (id === 'plan') window.location.assign('/connections');
-                  if (id === 'find') window.location.assign('/flight');
+                  if (href) window.location.assign(href);
                   if (id === 'weather' || id === 'starlink') setTab(id);
                 }}>
-                  {title}
+                  <span className="font-medium">{title}</span>{' '}
                   <span className="ml-auto text-right text-xs text-muted-foreground">{hint}</span>
                 </CommandItem>
               ))}
             </CommandGroup>
-          ) : null}
+          ))}
 
           {hub ? (
             <CommandGroup heading={hub.code}>
@@ -271,10 +272,10 @@ export function SearchPalette() {
                 setSearchOpen(false);
               }}>{hub.code} weather and FAA delays</CommandItem>
               <CommandItem value="hub-compare" className="min-h-11" onSelect={() => window.location.assign(`/routes?from=${hub.code}`)}>
-                Compare departures from {hub.code}
+                Compare flights from {hub.code}
               </CommandItem>
               <CommandItem value="hub-plan" className="min-h-11" onSelect={() => window.location.assign(`/connections?hub=${hub.code}`)}>
-                Plan a layover at {hub.code}
+                Test a delay at {hub.code}
               </CommandItem>
               <CommandItem value="hub-guide" className="min-h-11" onSelect={() => window.location.assign(hub.href)}>
                 {hub.code} airport guide
@@ -285,7 +286,7 @@ export function SearchPalette() {
           {route ? (
             <CommandGroup heading="Plan this route">
               <CommandItem value="route" className="min-h-11" onSelect={() => window.location.assign(route.href)}>
-                Compare departures <span className="font-mono">{route.from} → {route.to}</span>
+                Compare flights <span className="font-mono">{route.from} → {route.to}</span>
               </CommandItem>
             </CommandGroup>
           ) : null}

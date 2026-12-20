@@ -2,8 +2,7 @@
 // The header search box. One normalisation feeds three matchers, so "UA 373",
 // "UA373", "ua373" and "ORD to DEN" all behave the same (F042).
 //
-// Extracted verbatim from src/dashboard/main.js (:5410-5493). The debounce, the
-// schedule preload retry (F043), result markup and the keyboard bridge stay there.
+// Debouncing, keyboard selection and schedule preloading stay in SearchPalette.
 
 import { routeLink } from './route-link.js';
 
@@ -23,7 +22,48 @@ const TAIL_RE = /^N\d{3,5}[A-Z]{0,2}$/i;
 export function normalizeQuery(raw) {
   const qRaw = (raw || '').trim().toUpperCase();
   const q = qRaw.replace(/\s+TO\s+/g, ' ');
-  return { q, qNorm: q.replace(/[\s\-→>]+/g, '') };
+  return { q, qNorm: q.replace(/[\s\-–—→>/]+/g, '') };
+}
+
+// Index displayed names and familiar alternatives together. A search for the old
+// name should still lead to the same tool, including spaces and punctuation.
+const toolKey = (input) => normalizeQuery(input).qNorm.replace(/&/g, 'AND').replace(/[’'?.]/g, '');
+const tools = [
+  { heading: 'Your trip', items: [
+    { id: 'connect', title: 'Check my connection', hint: 'Two flight numbers',
+      aliases: 'check a connection,check connection,connection checker,connections,connecting flights,transfer,will I make my connection,can I make my connection,tight connection,missed connection' },
+    { id: 'find', title: 'Find a flight', hint: 'Status and gates', href: '/flight',
+      aliases: 'flight status,status,gates,flight tracker,track a flight,track my flight,flight number,find my flight' },
+  ] },
+  { heading: 'Before you book', items: [
+    { id: 'compare', title: 'Compare flights', hint: 'History and backups', href: '/routes',
+      aliases: 'compare departures,compare two flights,flight comparison,compare routes,routes,departures,reliability,on time history,on time performance,backups,booking,best flight,nonstop flights' },
+    { id: 'layovers', title: 'Compare layovers', hint: 'Two itineraries', href: '/routes/compare',
+      aliases: 'compare two layovers,compare connections,compare itineraries,layover comparison,layovers,which hub,best layover,connection options' },
+    { id: 'plan', title: 'Test a delay', hint: 'Time between flights', href: '/connections',
+      aliases: 'plan a layover,layover calculator,connection calculator,connection time,minimum connection time,minimum connecting time,transfer time,calculator,what if I am late,what if my flight is delayed' },
+  ] },
+  { heading: 'Airport and aircraft', items: [
+    { id: 'weather', title: 'Weather & delays', hint: 'Radar and FAA',
+      aliases: 'weather radar,radar,ground stops,ground delays,FAA,delays,airport delays,flight delays,disruption,airports' },
+    { id: 'starlink', title: 'Find Starlink', hint: 'Onboard Wi-Fi',
+      aliases: 'internet,starlink,wifi,satellite,inflight wifi' },
+  ] },
+].map(({ heading, items }) => ({
+  heading,
+  items: items.map(({ aliases, ...item }) => ({
+    ...item, keys: [item.title, item.hint, ...aliases.split(',')].map(toolKey),
+  })),
+}));
+
+/** Three-letter prefixes can be airports. Only accept a full term that short, e.g. FAA. */
+export function travelTools(query) {
+  const key = toolKey(query);
+  if (!key) return tools;
+  return tools.map(({ heading, items }) => ({
+    heading,
+    items: items.filter((item) => item.keys.some((term) => term === key || (key.length > 3 && term.startsWith(key)))),
+  })).filter((group) => group.items.length);
 }
 
 /** Keep the order the traveler typed, even though live matches go both ways. */

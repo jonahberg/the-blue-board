@@ -48,7 +48,7 @@ import { IropsProvider } from './state/irops';
 import { PrefsProvider, usePrefs } from './state/prefs';
 import { ScheduleProvider, useSchedule } from './state/schedule';
 import { closeSupportSheet, isPhoneSheetFrom, useSupportSheet } from './state/support-sheet';
-import { TripAlertProvider, TripBanner } from './state/trip-alert';
+import { TripAlertProvider, TripBanner, useTripAlert } from './state/trip-alert';
 import { UiProvider, useUi } from './state/ui';
 import { WatchProvider, useWatch } from './state/watch';
 import { WatchAlertsProvider, useWatchAlerts } from './state/watch-alerts';
@@ -112,6 +112,7 @@ function DashboardShell() {
   const openingInput = useOpeningInput();
   const { sheetOpen, setSheetOpen } = useBrief();
   const supportFrom = useSupportSheet();
+  const tripAlert = useTripAlert();
   const { flights } = useFeed();
   const { setCurrent } = useSchedule();
   const { alert: watchAlert, clearAlert: clearWatchAlert } = useWatchAlerts();
@@ -221,12 +222,12 @@ function DashboardShell() {
           you see is kind of small"). It stays mounted and is hidden by CSS, so the tip behind it
           keeps waiting rather than taking its 32 px; the support and waitlist strips, which
           come first, are unaffected. More → News reaches the stories from a phone. */}
-      <div className="flex shrink-0 flex-col [&>*~*]:hidden">
+      {!tripAlert && <div className="flex shrink-0 flex-col [&>*~*]:hidden">
         <SupportStrip />
         <WaitlistStrip />
         <NewsBanner className={tab === 'live' ? 'max-lg:hidden' : undefined} />
         <TipStrip />
-      </div>
+      </div>}
       <Attribution />
       <MobileNav tab={tab} onSelect={(id) => setTab(id)} onOpenHelp={() => setOnboardingOpen(true)} />
 
@@ -244,7 +245,7 @@ function DashboardShell() {
       <AfterFirstOpen open={waitlistOpen} onDismiss={() => setWaitlistOpen(false)}><WaitlistDialog /></AfterFirstOpen>
       <AfterFirstOpen open={disclaimerOpen} onDismiss={() => setDisclaimerOpen(false)}><DisclaimerDialog /></AfterFirstOpen>
       <LegalPopover />
-      <BmacToast />
+      {!tripAlert && <BmacToast />}
       <IropsAnnouncer />
     </div>
   );

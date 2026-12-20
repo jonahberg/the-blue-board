@@ -14,6 +14,7 @@
  *    months flight-times was down.
  */
 
+import { ArrowRight, Clock3, PlaneTakeoff, Route } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -147,8 +148,41 @@ type ManualState =
   | { phase: 'message'; tone: 'muted' | 'error'; text: string }
   | { phase: 'result'; conn: CheckedPair; rawInbound: FlightTimes; checkedAt: number };
 
+const PLANNING_TOOLS = [
+  { href: '/routes', label: 'Compare flights', detail: 'Departure times and backups', icon: PlaneTakeoff },
+  { href: '/routes/compare', label: 'Compare layovers', detail: 'Choose between two tickets', icon: Route },
+  { href: '/connections', label: 'Test a delay', detail: 'See how much time you’d have', icon: Clock3 },
+];
+
+export function PlanningLinks() {
+  return (
+    <nav aria-labelledby="planning-heading">
+      <h2 id="planning-heading" className="mb-2 text-xl font-semibold tracking-tight md:mb-3 md:text-2xl">Before you book</h2>
+      <div className="grid divide-y overflow-hidden rounded-xl border bg-card md:grid-cols-3 md:divide-x md:divide-y-0">
+        {PLANNING_TOOLS.map(({ href, label, detail, icon: Icon }, i) => (
+          <a
+            key={href}
+            href={href}
+            aria-label={label}
+            aria-describedby={`planning-detail-${i}`}
+            className="group flex min-h-11 items-center gap-3 px-4 py-2 text-primary hover:bg-accent focus-visible:-outline-offset-2 md:py-5"
+          >
+            <Icon aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+            <span>
+              <span className="block text-sm font-semibold md:text-base">{label}</span>
+              <span id={`planning-detail-${i}`} className="mt-0.5 block text-xs leading-4 text-muted-foreground">{detail}</span>
+            </span>
+            <ArrowRight aria-hidden="true" className="ml-auto size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
+          </a>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 /** `flights` is the live feed, so an airborne inbound is scored on its live ETA (D1). */
-export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }: {
+export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, showEmptyState = false }: {
+  showEmptyState?: boolean;
   initial?: { inbound: string; outbound: string } | null;
   flights?: Flight[];
   watch?: Pick<WatchValue, 'watched' | 'addConnection'>;
@@ -272,26 +306,40 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
     onSaved?.(conn);
   }
 
+  const inputClass = showEmptyState
+    ? 'h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] bg-background px-3 font-mono text-base sm:basis-32'
+    : 'min-h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] font-mono text-base pointer-fine:md:min-h-9 sm:basis-32 md:text-[11px]';
+
   const onEnter = (event: React.KeyboardEvent) => {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void check();
     }
   };
 
   return (
-    <section id="myflight-check" tabIndex={-1} aria-labelledby="connection-heading" className="rounded-md border p-3.5 focus-visible:ring-2 focus-visible:ring-ring">
-      {/* Body colour: a heading, not a link. */}
-      <h3 id="connection-heading" className="mb-2.5 text-[10px] font-medium uppercase tracking-widest text-foreground">
-        Check a Connection
-      </h3>
+    <section
+      id="myflight-check"
+      tabIndex={-1}
+      aria-labelledby="connection-heading"
+      className={showEmptyState
+        ? 'min-w-0 rounded-xl border bg-card p-4 focus-visible:ring-2 focus-visible:ring-ring md:p-5'
+        : 'rounded-md border p-3.5 focus-visible:ring-2 focus-visible:ring-ring'}
+    >
+      <h2 id="connection-heading" className={showEmptyState ? 'text-lg font-semibold tracking-tight' : 'mb-2.5 text-xs font-medium'}>
+        Check my connection
+      </h2>
+      {showEmptyState && <p className="mb-4 mt-1 text-sm text-muted-foreground">Enter both United flights in travel order.</p>}
       <div className="flex flex-wrap gap-2">
         <Input
           id="conn-inbound"
           aria-label="Inbound flight number"
-          placeholder="Inbound UA#"
+          placeholder={showEmptyState ? 'First UA#' : 'Inbound UA#'}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
           // 16px below md: iOS Safari zooms into any focused input smaller than that (F63).
-          className="min-h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] font-mono text-base pointer-fine:md:min-h-9 sm:basis-32 md:text-[11px]"
+          className={inputClass}
           value={inbound}
           onChange={(event) => { reset(); setInbound(event.target.value); }}
           onKeyDown={onEnter}
@@ -299,9 +347,12 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
         <Input
           id="conn-outbound"
           aria-label="Outbound flight number"
-          placeholder="Outbound UA#"
+          placeholder={showEmptyState ? 'Next UA#' : 'Outbound UA#'}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
           // 16px below md: iOS Safari zooms into any focused input smaller than that (F63).
-          className="min-h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] font-mono text-base pointer-fine:md:min-h-9 sm:basis-32 md:text-[11px]"
+          className={inputClass}
           value={outbound}
           onChange={(event) => { reset(); setOutbound(event.target.value); }}
           onKeyDown={onEnter}
@@ -309,7 +360,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
         {/* Below `sm` the two fields share a row and the button takes the next: three in one
             row cut "Outbound UA#" to "Outbound UA" at 16 px mono. */}
         <Button
-          className="min-h-11 w-full whitespace-nowrap text-xs pointer-fine:md:min-h-9 sm:w-auto md:text-[11px]"
+          className={showEmptyState ? 'h-11 w-full px-4 sm:w-auto' : 'min-h-11 w-full text-xs pointer-fine:md:min-h-9 sm:w-auto md:text-[11px]'}
           onClick={() => void check()}
           disabled={state.phase === 'checking'}
         >
@@ -317,7 +368,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
         </Button>
       </div>
 
-      <div id="conn-manual-result" aria-live="polite" className="mt-2.5 space-y-2">
+      <div id="conn-manual-result" aria-live="polite" className="mt-2.5 space-y-2 empty:mt-0">
         {state.phase === 'message' ? (
           <p
             className={`text-[11px] ${state.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}`}
@@ -333,15 +384,20 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
         ) : null}
         {plan?.message ? <p className="text-[11px] text-muted-foreground">{plan.message}</p> : null}
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 text-xs">
-        <a href="/connections" className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 pointer-fine:md:min-h-7">
-          Compare layovers at nine airports
-        </a>
-        <a href={onward?.href ?? '/routes'} className="inline-flex min-h-11 items-center gap-1.5 text-primary underline underline-offset-4 pointer-fine:md:min-h-7">
-          Compare departures{' '}
-          {onward && <span className="font-mono">{onward.from} → {onward.to}</span>}
-        </a>
-      </div>
+      {(!showEmptyState || onward) && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 text-xs">
+          {PLANNING_TOOLS.map(({ href, label }) => {
+            const route = href === '/routes' ? onward : null;
+            if (showEmptyState && !route) return null;
+            return (
+              <a key={href} href={route?.href ?? href} className="inline-flex min-h-11 items-center gap-1.5 text-primary underline underline-offset-4 pointer-fine:md:min-h-7">
+                {label}{' '}
+                {route && <span className="font-mono">{route.from} → {route.to}</span>}
+              </a>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }
