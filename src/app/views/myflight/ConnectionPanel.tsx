@@ -210,10 +210,19 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial }:
         } else if (hub && hub !== hint) {
           const continuation = await lookup(inFlight, hint, true);
           if (controller.signal.aborted) return;
-          if (continuation?.origin?.iata === hint && continuation.destination?.iata === hub &&
-              findWatchedConnections([{ flight: inFlight }, { flight: outFlight }], [continuation, first], [hub])
-                .some((pair) => pair.inbound.td === continuation)) {
-            inboundTd = continuation;
+          const junction = continuation?.destination?.iata;
+          if (continuation?.origin?.iata === hint && junction && junction !== hint) {
+            // Both numbers can still be flying their previous legs. Only try one
+            // further, cache-only lookup when those legs point to the same hub.
+            const onward = junction === hub ? first :
+              first?.destination?.iata === junction ? await lookup(outFlight, junction, true) : null;
+            if (controller.signal.aborted) return;
+            if (onward?.origin?.iata === junction &&
+                findWatchedConnections([{ flight: inFlight }, { flight: outFlight }], [continuation, onward], [junction])
+                  .some((pair) => pair.inbound.td === continuation)) {
+              inboundTd = continuation;
+              r2 = onward;
+            }
           }
         }
       }

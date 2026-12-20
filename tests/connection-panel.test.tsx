@@ -124,12 +124,13 @@ describe('ManualConnectionCheck', () => {
   });
 });
 
+const leg = (flight: string, from: string, to: string, dep: string, arr: string) => payload({
+  flight, from, to, fromTerminal: '', toTerminal: '',
+  depSched: '2026-12-20T' + dep + ':00Z', arrSched: '2026-12-20T' + arr + ':00Z',
+  depEst: '', arrEst: '', source: 'schedule-cache', status: 'scheduled',
+});
+
 it('finds the inbound continuation of a through flight and prints the day on both legs', async () => {
-  const leg = (flight: string, from: string, to: string, dep: string, arr: string) => payload({
-    flight, from, to, fromTerminal: '', toTerminal: '',
-    depSched: '2026-12-20T' + dep + ':00Z', arrSched: '2026-12-20T' + arr + ':00Z',
-    depEst: '', arrEst: '', source: 'schedule-cache', status: 'scheduled',
-  });
   payloads.byFlight = {
     UA2663: leg('UA2663', 'ORD', 'EGE', '16:55', '17:57'),
     'UA2663@EGE': leg('UA2663', 'EGE', 'DEN', '19:10', '20:27'),
@@ -140,4 +141,20 @@ it('finds the inbound continuation of a through flight and prints the day on bot
   const legLink = await screen.findByRole('link', { name: 'UA2663' });
   expect(legLink.getAttribute('href')).toBe('/flight/UA2663?from=EGE&to=DEN&date=2026-12-20');
   expect(screen.getAllByText('Sun, Dec 20')).toHaveLength(2);
+});
+
+it('resolves both preceding legs only when the onward flight follows the inbound at the same airport', async () => {
+  payloads.byFlight = {
+    UA5116: leg('UA5116', 'DEN', 'RKS', '15:00', '16:15'),
+    'UA5116@RKS': leg('UA5116', 'RKS', 'DEN', '17:10', '18:39'),
+    UA1587: leg('UA1587', 'IAD', 'DEN', '14:10', '18:10'),
+    'UA1587@DEN': leg('UA1587', 'DEN', 'IAH', '20:23', '22:52'),
+  };
+  render(<ManualConnectionCheck initial={{ inbound: 'UA5116', outbound: 'UA1587' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+  expect((await screen.findByRole('link', { name: 'UA5116' })).getAttribute('href')).toContain('from=RKS&to=DEN');
+  expect(screen.getByRole('link', { name: 'UA1587' }).getAttribute('href')).toContain('from=DEN&to=IAH');
+  payloads.byFlight['UA1587@DEN'] = leg('UA1587', 'DEN', 'IAH', '16:23', '18:52');
+  fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+  expect(await screen.findByText(/don't connect/)).toBeTruthy();
 });
