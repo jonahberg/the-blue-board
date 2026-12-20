@@ -49,7 +49,7 @@ function sample(stats: RecordStats) {
   if (!stats?.observed) return 'No recent record';
   const parts = [];
   if (stats.timed) parts.push(stats.thin ? 'Small sample' : `${stats.onTime} of ${stats.timed} timed`);
-  if (stats.runway) parts.push(stats.runway + ' runway times');
+  if (stats.runway) parts.push(stats.runway + (stats.runway === 1 ? ' runway time' : ' runway times'));
   if (stats.canceled) parts.push(stats.canceled + ' canceled');
   if (stats.diverted) parts.push(stats.diverted + ' diverted');
   if (stats.unknown) parts.push(stats.unknown + ' unknown');

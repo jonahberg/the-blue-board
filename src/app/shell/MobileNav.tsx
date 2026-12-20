@@ -22,7 +22,7 @@
  * that is set, so picking it is an instruction, not a default left untouched.
  */
 
-import { BadgeInfo, CircleHelp, Ellipsis, HandHeart, House, Newspaper, UserRound } from 'lucide-react';
+import { BadgeInfo, CircleHelp, Ellipsis, HandHeart, House, Newspaper, Route, UserRound } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import {
@@ -127,7 +127,7 @@ export function MobileNav({
           <Ellipsis aria-hidden="true" className="size-5" />
           More
         </SheetTrigger>
-        <SheetContent side="bottom" className="data-[side=bottom]:h-auto">
+        <SheetContent side="bottom" className="max-h-[95dvh] overflow-y-auto overscroll-contain data-[side=bottom]:h-auto">
           <SheetHeader>
             <SheetTitle>More</SheetTitle>
           </SheetHeader>
@@ -147,6 +147,12 @@ export function MobileNav({
                 </button>
               </li>
             ))}
+            <li>
+              <a href="/routes" className={cn(ROW, 'text-foreground')}>
+                <Route aria-hidden="true" className="size-4" />
+                Compare flights
+              </a>
+            </li>
             {/* The news strip is not shown on the phone Live tab (Nov 2026), so the stories are
                 one tap from the More sheet instead. A page, not a tab: a plain link. */}
             <li>

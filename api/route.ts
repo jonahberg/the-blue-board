@@ -3,7 +3,7 @@
 // Dates follow the departure airport (UTC if its zone is unknown). service_date itself
 // is preserved: a non-hub origin is filed under the destination hub's local ARRIVAL day.
 import type { VercelRequest, VercelResponse } from './_types.js';
-import { boundedQuery } from './_bounded.js';
+import { boundedQuery, DB_TIMEOUT_CODE } from './_bounded.js';
 import { UNITED_HUB_SET } from './_hubs.js';
 import { getQuery } from './_query.js';
 import { createRateLimiter } from './_rate-limit.js';
@@ -17,12 +17,13 @@ const COLUMNS = [
   'dep_basis', 'arr_basis', 'outcome', 'status', 'airborne_at', 'aircraft_code', 'last_seen', 'final',
 ] as const;
 const MAX_ROWS = 1000;
-const QUERY_MS = 4000;
+const QUERY_MS = 3500;
+const RETRY_MS = 1800;
 const MAX_PENDING = 4;
 const MAX_MEMO = 32;
 const limited = createRateLimiter('route', 20);
-// service_date has a BRIN index, but the archive has no route index. Cap distinct
-// misses across the instance too, so cache-busting traffic cannot fan out reads.
+// The route/date index (sql/026) bounds each scan. Share the read budget
+// across cache misses and retries even when a caller varies airport pairs.
 const archiveBusy = createRateLimiter('route-reads', 40);
 
 type Result = { code: number; body: object };
@@ -69,15 +70,25 @@ async function readRoute(from: string, to: string, zone: string, today: string, 
   // Keep the indexed date range narrow. For arrivals allow a date-line crossing
   // plus an overnight flight, then trim by actual origin-local calendar dates.
   const padding = UNITED_HUB_SET.has(from) ? 0 : 2;
-  const { data, count, error } = await boundedQuery<any>(
+  const read = (ms: number) => boundedQuery<any>(
     db.from('flight_history')
       .select(COLUMNS.join(','), { count: 'exact' })
       .eq('origin', from).eq('dest', to)
       .gte('service_date', addDays(start, -padding))
       .lte('service_date', addDays(tomorrow, padding))
       .limit(MAX_ROWS).retry(false),
-    QUERY_MS,
+    ms,
   );
+  let result = await read(QUERY_MS);
+  // One retry for a stalled connection or transient upstream failure. Coalesce
+  // callers on the existing promise. Never retry incomplete results or 429s.
+  const transient = result.error && (result.error.code === DB_TIMEOUT_CODE ||
+    result.error.code === '57014' || [0, 502, 503, 504].includes(result.status));
+  if (transient && Date.now() - asOf < 5000 && !archiveBusy({})) {
+    await new Promise(resolve => setTimeout(resolve, 180));
+    result = await read(RETRY_MS);
+  }
+  const { data, count, error } = result;
   if (error || !Array.isArray(data)) return unavailable;
   // PostgREST's own response cap can be lower than our limit.
   if (count !== data.length || data.length > MAX_ROWS) return incomplete;
@@ -105,7 +116,7 @@ async function lookup(from: string, to: string, zone: string, today: string, now
   const task = readRoute(from, to, zone, today, now).catch(() => unavailable).then(result => {
     memo.delete(key);
     if (memo.size >= MAX_MEMO) memo.delete(memo.keys().next().value!);
-    const ttl = result.code === 200 ? 300_000 : result.code === 404 ? 60_000 : 10_000;
+    const ttl = result.code === 200 ? 300_000 : result.code === 404 ? 60_000 : 1_000;
     memo.set(key, { result, until: now + ttl });
     return result;
   }).finally(() => pending.delete(key));

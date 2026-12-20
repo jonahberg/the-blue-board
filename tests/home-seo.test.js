@@ -88,8 +88,8 @@ describe('crawlable page brief', () => {
 });
 
 describe('crawlable navigation', () => {
-  it('publishes 14 site links, all site-root paths', () => {
-    expect(HOME_NAV_LINKS).toHaveLength(14);
+  it('publishes distinct links with site-root paths', () => {
+    expect(new Set(HOME_NAV_LINKS.map(link => link.href)).size).toBe(HOME_NAV_LINKS.length);
     for (const link of HOME_NAV_LINKS) {
       expect(link.href, link.label).toMatch(/^\/[a-z0-9/-]*$/);
       expect(link.label.length).toBeGreaterThan(3);
@@ -101,7 +101,7 @@ describe('crawlable navigation', () => {
     for (const hub of ['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax', 'nrt', 'gum']) {
       expect(hrefs, hub).toContain(`/hubs/${hub}`);
     }
-    for (const index of ['/flight', '/connections', '/hubs', '/fleet', '/news']) {
+    for (const index of ['/flight', '/routes', '/connections', '/hubs', '/fleet', '/news']) {
       expect(hrefs, index).toContain(index);
     }
   });
@@ -109,7 +109,7 @@ describe('crawlable navigation', () => {
   it('the noscript block carries prose, the nine hubs, flight tools and the byline', () => {
     expect(NOSCRIPT_LINKS.intro.length).toBeGreaterThan(500);
     expect(NOSCRIPT_LINKS.hubs).toHaveLength(9);
-    expect(NOSCRIPT_LINKS.resources.map(({ href }) => href)).toEqual(['/flight', '/connections', '/fleet', '/hubs']);
+    expect(NOSCRIPT_LINKS.resources.map(({ href }) => href)).toEqual(['/flight', '/routes', '/connections', '/fleet', '/hubs']);
     expect(NOSCRIPT_LINKS.bylineLink.label).toBe('Jonah Berg');
     // The byline is the homepage's static-HTML author credit: it links the author's site,
     // like every other "Built by" credit, not the GitHub profile.

@@ -137,6 +137,7 @@ const HUB_LINKS = [
 ];
 
 const FLIGHT_LINK = { href: '/flight', label: 'United flight status and departure history' };
+const ROUTES_LINK = { href: '/routes', label: 'Compare United flights and route history' };
 const CONNECTION_LINK = { href: '/connections', label: 'United layover calculator' };
 
 /**
@@ -145,6 +146,7 @@ const CONNECTION_LINK = { href: '/connections', label: 'United layover calculato
  */
 export const HOME_NAV_LINKS = [
   FLIGHT_LINK,
+  ROUTES_LINK,
   CONNECTION_LINK,
   ...HUB_LINKS,
   { href: '/hubs', label: 'All United Airlines Hubs' },
@@ -170,6 +172,7 @@ export const NOSCRIPT_LINKS = {
   resourcesHeading: 'More Resources',
   resources: [
     FLIGHT_LINK,
+    ROUTES_LINK,
     CONNECTION_LINK,
     { href: '/fleet', label: `United Airlines Fleet Database (${FLEET_COUNT_TEXT} Aircraft)` },
     { href: '/hubs', label: 'All United Airlines Hubs' },
