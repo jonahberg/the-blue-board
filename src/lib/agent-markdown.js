@@ -14,6 +14,7 @@
 // outside that stamping pass ships stale.
 
 import { FLIGHT_EXAMPLES, FLIGHT_GUIDE } from './flight-guide.js';
+import { CHECK_CONNECTION_HREF } from './tab-links.js';
 
 const DISCLAIMER =
   'The Blue Board is independent and community-built. It is not affiliated with, '
@@ -62,7 +63,7 @@ Everything below is a plain HTTPS GET. There is no API key and no authentication
 | Live dashboard | \`https://theblueboard.co/\` |
 | United flight status and departure history | \`https://theblueboard.co/flight\` · \`https://theblueboard.co/flight/UA1234\` |
 | Plan a layover | \`https://theblueboard.co/connections\` |
-| Check two flights on travel day | \`https://theblueboard.co/?tab=myflight&section=connection\` |
+| Check two flights on travel day | \`https://theblueboard.co${CHECK_CONNECTION_HREF}\` |
 | Locate a flight on the map | \`https://theblueboard.co/?flight=UA1234\` |
 | Hub status page | \`https://theblueboard.co/hubs/{ord\\|den\\|iah\\|ewr\\|sfo\\|iad\\|lax\\|nrt\\|gum}\` |
 | Newark operations center | \`https://theblueboard.co/newark\` |
@@ -132,8 +133,7 @@ ${FLIGHT_GUIDE.map(({ question, answer }) => `## ${question}\n\n${answer}`).join
 
 - Find departures by airport: https://theblueboard.co/hubs
 - Plan a layover: https://theblueboard.co/connections
-- Check two flights on travel day: https://theblueboard.co/?tab=myflight&section=connection
-  Watch both flights to see changes in the layover and compare later United nonstops. United must confirm seat availability and rebooking. The board cannot change a ticket.
+- Check two flights on travel day: https://theblueboard.co${CHECK_CONNECTION_HREF}
 
 ${DISCLAIMER}
 `;

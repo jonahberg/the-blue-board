@@ -57,6 +57,9 @@ Use a UA number without spaces or leading zeros for a flight link. Live times lo
 JavaScript. A page title or a successful response alone cannot confirm a flight is scheduled.
 Match the airports and departure date, then check the displayed update time before quoting
 a status. The layover calculator tests a delay scenario. It cannot guarantee a connection.
+For a specific trip, enter both flight numbers in My Flights, check the route and dates, then
+choose Watch both flights. Later nonstops and one-stop routes through U.S. hubs come from
+cached schedules. Confirm seats and itinerary changes with United.
 
 The live flight, delay, and schedule feeds under `/api/` are internal to the dashboard,
 rate-limited, and marked `noindex` — please read the pages rather than scraping them.

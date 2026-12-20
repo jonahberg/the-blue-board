@@ -1,21 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { ChevronDown, Copy } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { getStartOfHubDay } from '@/lib/hubTz.js';
-import { rankRecoveryOptions } from '@/lib/recovery-options.js';
+import { rankConnectingOptions, rankRecoveryOptions } from '@/lib/recovery-options.js';
 import { airportTz, formatTimeWithTz } from '@/lib/time-format.js';
+import { fetchOnwardBoards } from '../../data/api';
 import type { FlightTimes } from '../../data/types';
 import { FlightLink } from '../../features/FlightLink';
-import { useSchedule } from '../../state/schedule';
+import { useSchedule, type Board } from '../../state/schedule';
 import { useUi } from '../../state/ui';
+import { NearbyOptions } from './NearbyOptions';
 import type { ConnectionPair } from './ConnectionPanel';
 
 type Props = { conn: ConnectionPair; active: boolean; minute: number; urgent: boolean };
 type Choice = {
   flight: string; destination: string; origin: string; gate: string; terminal: string;
   leg: { from: string; to: string; date: string };
-  depMs: number; arrMs: number; connectionMin: number; marginMin: number; estimated: boolean;
+  depMs: number; scheduledDepMs: number; arrMs: number; stale: boolean; connectionMin: number; marginMin: number; estimated: boolean;
 };
 type Ranked = {
   options: Choice[]; reason: string | null;
@@ -28,13 +30,13 @@ function local(ms: number, airport: string) {
   return day + ' ' + formatTimeWithTz(ms, tz);
 }
 
-function AgentNote({ conn, options }: { conn: ConnectionPair; options: Choice[] }) {
+function AgentNote({ conn, options, via }: { conn: ConnectionPair; options: Choice[]; via?: string }) {
   const { announce } = useUi();
   const [feedback, setFeedback] = useState<'copied' | 'fallback' | null>(null);
-  const choices = options.map((o) => o.flight + ' (' + local(o.depMs, o.origin) + ')');
+  const choices = options.map((o) => o.flight + ' (' + o.origin + ' to ' + o.destination + ', ' + o.leg.date + ', ' + formatTimeWithTz(o.scheduledDepMs, airportTz(o.origin)) + ')');
   const note = 'I’m on ' + conn.inbound.w.flight + ' connecting to ' + conn.outbound.w.flight + ' at ' + conn.hub +
     '. If I miss my connection, could you check seats and rebooking options to ' +
-    options[0].destination + ' on ' + choices.join(' or ') + '?';
+    options.at(-1)!.destination + ' on ' + choices.join(via ? ' connecting to ' : ' or ') + '?';
   async function copy() {
     try {
       await navigator.clipboard.writeText(note);
@@ -47,7 +49,7 @@ function AgentNote({ conn, options }: { conn: ConnectionPair; options: Choice[] 
   return (
     <div>
       <Button variant="outline" className="min-h-11 text-xs pointer-fine:md:min-h-9" onClick={copy}>
-        <Copy aria-hidden="true" />{feedback === 'copied' ? 'Message copied' : 'Copy message for United'}
+        <Copy aria-hidden="true" />{feedback === 'copied' ? 'Message copied' : via ? 'Copy route via ' + via + ' for United' : 'Copy message for United'}
       </Button>
       {feedback === 'fallback' && <p className="mt-2 select-all text-sm">{note}</p>}
     </div>
@@ -57,16 +59,121 @@ function AgentNote({ conn, options }: { conn: ConnectionPair; options: Choice[] 
 function arrivalDifference(arrival: number, booked: number) {
   if (!Number.isFinite(booked)) return '';
   const minutes = Math.round((arrival - booked) / 60_000);
-  if (!minutes) return ' · Same arrival';
+  if (!minutes) return 'Same arrival';
   const total = Math.abs(minutes);
-  const duration = total < 60 ? total + 'm' : Math.floor(total / 60) + 'h ' + total % 60 + 'm';
-  return ' · ' + duration + (minutes > 0 ? ' later' : ' earlier');
+  const duration = total < 60 ? total + 'm' : Math.floor(total / 60) + 'h' + (total % 60 ? ' ' + total % 60 + 'm' : '');
+  return duration + (minutes > 0 ? ' later' : ' earlier');
+}
+
+type Via = {
+  first: Choice; second: Choice; via: string; marginMin: number; arrMs: number;
+  stale: boolean; partial: boolean; asOfMs: number;
+};
+
+// Keep the two legs together, with dates and times in each airport's zone.
+function Segment({ leg }: { leg: Choice }) {
+  return (
+    <div className="grid grid-cols-[4.5rem_1fr] items-baseline gap-x-2 gap-y-0.5 sm:grid-cols-[5rem_1fr_1fr]">
+      <FlightLink className="font-mono text-sm font-semibold" ident={leg.flight} leg={leg.leg} />
+      <span className="tabular-nums">{leg.origin} {local(leg.depMs, leg.origin)}</span>
+      <span className="col-start-2 tabular-nums sm:col-start-3">{leg.destination} {local(leg.arrMs, leg.destination)}</span>
+    </div>
+  );
+}
+
+function OneStopResults({ conn, boards, minute, nonstop, busy }: {
+  conn: ConnectionPair; boards: Board[]; minute: number; nonstop?: Choice; busy: boolean;
+}) {
+  const destination = conn.outbound.td.destination?.iata;
+  const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof fetchOnwardBoards>>>();
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let request: AbortController | undefined;
+    let disposed = false;
+    async function refresh() {
+      if (!destination || request || document.hidden) return;
+      const controller = new AbortController();
+      request = controller;
+      const timeout = setTimeout(() => controller.abort(), 12_000);
+      try {
+        const next = await fetchOnwardBoards(destination, controller.signal);
+        if (!disposed) { setSnapshot(next); setError(false); }
+      } catch {
+        if (!disposed) { setSnapshot(undefined); setError(true); }
+      } finally {
+        clearTimeout(timeout);
+        request = undefined;
+      }
+    }
+    void refresh();
+    document.addEventListener('visibilitychange', refresh);
+    const interval = setInterval(refresh, 300_000);
+    return () => {
+      disposed = true;
+      request?.abort();
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [destination, retry]);
+
+  const result = useMemo(() => snapshot && rankConnectingOptions({
+    conn, boards, onwardBoards: snapshot.boards, nowMs: Date.now(),
+  }) as { options: Via[]; reason: string | null }, [boards, snapshot, conn, minute]);
+  if (error) return (
+    <div role="status">
+      Other hubs’ schedules are unavailable.
+      <Button variant="ghost" className="min-h-11 text-xs" onClick={() => {
+        setError(false);
+        setRetry(n => n + 1);
+      }}>Retry one-stop search</Button>
+    </div>
+  );
+  if (!result || (busy && !result.options.length)) return <p role="status">Checking routes through other hubs…</p>;
+  return (
+    <div className="space-y-2 pb-2">
+      <p role="status" className="text-muted-foreground">
+        {result.reason || 'Both transfers meet our planning targets, including walking time. Confirm seats and ticket changes with United.'}
+        {snapshot?.partial && ' Some hub schedules are incomplete.'}
+      </p>
+      <ol className="divide-y">
+        {result.options.map(({ via, first, second, arrMs, marginMin, stale, partial, asOfMs }) => {
+          const age = Math.max(0, Math.floor((Date.now() - asOfMs) / 60_000));
+          return (
+            <li key={via + first.flight + first.depMs + second.flight + second.depMs} className="space-y-2 py-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <strong className="text-sm">Via {via}</strong>
+                <span className="font-medium tabular-nums">
+                  {nonstop && !stale && !nonstop.stale
+                    ? arrivalDifference(arrMs, nonstop.arrMs) + ' vs ' + nonstop.flight
+                    : 'Arrive ' + local(arrMs, second.destination)}
+                </span>
+              </div>
+              <Segment leg={first} />
+              <Segment leg={second} />
+              <p className="font-medium tabular-nums">{first.connectionMin} min at {first.origin} · {second.connectionMin} min at {via}</p>
+              <p className="text-muted-foreground">
+                {marginMin ? marginMin + ' min above target at the tighter transfer.' : 'One transfer is right at our target.'}
+                {' '}{first.estimated || second.estimated ? 'Estimated' : 'Scheduled'} · {age ? 'Oldest update ' + age + 'm ago.' : 'Just updated.'}
+                {stale && ' Older times. Check before switching.'}{partial && ' Incomplete board.'}
+              </p>
+              <AgentNote conn={conn} options={[first, second]} via={via} />
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
 }
 
 function Departures({ conn, minute }: Pick<Props, 'conn' | 'minute'>) {
   const { boards, loadRecovery } = useSchedule();
   const { hub } = conn;
   const [includeTomorrow, extend] = useState(false);
+  const [oneStop, setOneStop] = useState(false);
+  const panel = useId();
+  const destination = conn.outbound.td.destination?.iata;
+  const available = useMemo(() => Object.values(boards), [boards]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -113,9 +220,10 @@ function Departures({ conn, minute }: Pick<Props, 'conn' | 'minute'>) {
   const age = coverage.asOfMs ? Math.max(0, Math.floor((Date.now() - coverage.asOfMs) / 60_000)) : null;
   return (
     <div className="space-y-2 pb-2 text-xs">
+      <p className="font-medium">Later nonstops</p>
       {options.length > 0 ? (
         <>
-          <p className="text-muted-foreground">Flights meeting our target come first, then earliest arrival. Confirm seats and changes with United.</p>
+          <p className="text-muted-foreground">Flights that meet our target come first. Arrival times are compared with your original schedule. Confirm seats with United.</p>
           <ol className="divide-y">
             {options.map((o) => (
               <li key={o.flight + o.leg.date} className="grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-1 py-2 sm:grid-cols-[6rem_1fr_1fr_1fr]">
@@ -127,7 +235,7 @@ function Departures({ conn, minute }: Pick<Props, 'conn' | 'minute'>) {
                 <div><span className="text-muted-foreground">{o.destination} </span><span className="tabular-nums">{local(o.arrMs, o.destination)}</span></div>
                 <div className="col-span-2 flex flex-wrap gap-x-2 sm:col-span-1 sm:block sm:text-right">
                   <div className={o.marginMin < 0 ? 'text-bb-warn' : 'font-medium'}>{o.connectionMin} min to connect{o.marginMin < 0 && ' · Tight'}</div>
-                  <div className="text-muted-foreground">{o.estimated ? 'Estimated' : 'Scheduled'}{arrivalDifference(o.arrMs, scheduledArrival)}</div>
+                  <div className="text-muted-foreground">{o.estimated ? 'Estimated' : 'Scheduled'}{Number.isFinite(scheduledArrival) && ' · ' + arrivalDifference(o.arrMs, scheduledArrival)}</div>
                 </div>
               </li>
             ))}
@@ -145,6 +253,24 @@ function Departures({ conn, minute }: Pick<Props, 'conn' | 'minute'>) {
         {more && <Button variant="ghost" disabled={loading} className="min-h-11 px-1 text-xs" onClick={() => extend(true)}>Check tomorrow</Button>}
         {!loading && (failed || !coverage.days.length) && <Button variant="ghost" className="min-h-11 text-xs" onClick={() => setRetry((n) => n + 1)}>Try again</Button>}
       </div>
+      {destination && (
+        <div className="border-t">
+          <button type="button" aria-expanded={oneStop} aria-controls={panel}
+            className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-xs font-medium"
+            onClick={() => {
+              if (!oneStop) extend(true);
+              setOneStop(!oneStop);
+            }}>
+            Compare one-stop routes
+            <ChevronDown aria-hidden="true" className={oneStop ? 'size-4 rotate-180' : 'size-4'} />
+          </button>
+          <div id={panel} hidden={!oneStop}>
+            {oneStop && <OneStopResults key={destination} conn={conn} boards={available} minute={minute}
+              busy={loading} nonstop={options[0]} />}
+          </div>
+        </div>
+      )}
+      <NearbyOptions conn={conn} boards={available} nowMs={Date.now()} onExpand={() => extend(true)} />
     </div>
   );
 }
@@ -156,7 +282,7 @@ export function Recovery({ conn, minute, active, urgent }: Props) {
     <div className="border-y">
       <button type="button" className="flex min-h-11 w-full items-center justify-between text-left text-sm font-medium"
         aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        Later nonstops to {conn.outbound.td.destination?.iata}
+        Backup flights to {conn.outbound.td.destination?.iata}
         <ChevronDown className={expanded ? 'size-4 rotate-180' : 'size-4'} aria-hidden="true" />
       </button>
       {active && expanded && <Departures conn={conn} minute={minute} />}

@@ -15,6 +15,14 @@ export const FLIGHT_GUIDE = [
     answer: 'When United assigns a plane, check its previous flight. A late inbound can leave less time at the gate to get ready for your departure. Check again if the aircraft changes.',
   },
   {
+    question: 'Will I make my United connection?',
+    answer: 'In My Flights, enter both flight numbers and select Check. Verify the airports and dates, then choose Watch both flights. Compare the time between flights with the estimated walk and check your boarding deadline with United.',
+  },
+  {
+    question: 'What if my connection looks too tight?',
+    answer: 'Compare later nonstops or a one-stop route through another U.S. hub. Cached schedules can be incomplete. You can copy a message for a United agent to check seats and changes. The Blue Board can’t rebook you.',
+  },
+  {
     question: 'What counts as on time?',
     answer: `For this route and flight number, we count recorded departures up to ${ON_TIME_GRACE_MIN} minutes after schedule as on time. The last ${HISTORY_WINDOW_DAYS} days exclude today. Cancellations, diversions and missing times stay out of the rate.`,
   },

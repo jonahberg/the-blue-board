@@ -193,3 +193,48 @@ it('puts a shrinking connection first, shares the board and copies only dated al
     vi.mocked(useSchedule).mockReset();
   }
 });
+
+it('checks only the requested destination on demand, retries, and copies both legs of a feasible route', async () => {
+  const { useSchedule } = await import('../src/app/state/schedule');
+  const row = (id: string, from: string, to: string, start: number, end: number) => ({
+    identification: { number: { default: id } },
+    status: { text: 'scheduled', generic: { status: { text: 'scheduled' } } },
+    airport: { origin: { code: { iata: from } }, destination: { code: { iata: to } } },
+    time: { scheduled: { departure: dep(start), arrival: dep(end) } },
+  });
+  const board = {
+    hub: 'ORD', dir: 'departures', fetchedAt: now, dayStartSec: dep(-480),
+    rows: [row('UA991', 'ORD', 'LGA', 599, 719), row('UA411', 'ORD', 'IAD', 310, 420)],
+  };
+  const onward = {
+    ...board, hub: 'IAD', dayStartSec: dep(-540),
+    rows: [row('UA412', 'IAD', 'LGA', 535, 609), row('UA413', 'IAD', 'LGA', 430, 510)],
+  };
+  const writeText = vi.fn(async (_text: string) => {});
+  vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
+  vi.mocked(useSchedule).mockReturnValue({ boards: { today: board }, loadRecovery: vi.fn(async () => {}), nowSec: () => now / 1000 } as any);
+  try {
+    await mount();
+    await check();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Watch both flights' })); });
+    const lookups = () => api.mock.calls.map(([path]) => path).filter(p => p.includes('recovery-board'));
+    expect(lookups()).toEqual([]);
+    api.mockResolvedValueOnce(new Response('{}', { status: 503 }));
+    const open = screen.getByRole('button', { name: 'Compare one-stop routes' });
+    await act(async () => { fireEvent.click(open); });
+    expect(lookups()).toEqual(['/api/recovery-board?to=LGA']);
+    api.mockResolvedValueOnce(Response.json({ boards: [onward], partial: true }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry one-stop search' })); });
+    expect(screen.getByText('1h 50m earlier vs UA991')).toBeTruthy();
+    expect(screen.getByText(/Some hub schedules are incomplete/)).toBeTruthy();
+    expect(document.querySelector('[data-flight-link="UA412"]')?.getAttribute('href')).toBe('/flight/UA412?from=IAD&to=LGA&date=2026-09-28');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy route via IAD for United' })); });
+    expect(writeText.mock.calls[0][0]).toMatch(/UA411 .*ORD to IAD, 2026-09-28.*UA412 .*IAD to LGA, 2026-09-28/);
+    expect(writeText.mock.calls[0][0]).not.toMatch(/UA413|UA991/);
+    await act(async () => { fireEvent.click(open); });
+    expect(screen.queryByText('Via IAD')).toBeNull();
+    expect(lookups()).toHaveLength(2);
+  } finally {
+    vi.mocked(useSchedule).mockReset();
+  }
+});

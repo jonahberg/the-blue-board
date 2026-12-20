@@ -7,9 +7,10 @@ import { hubNavLabels, hubOrder } from '../data/hubs/index.js';
 import { LEGS, MAX_DELAY, MAX_LAYOVER, planConnection } from '../lib/connection-planner.js';
 import { hubLink } from '../lib/hub-link.js';
 import { withBrand } from '../lib/page-seo.js';
+import { CHECK_CONNECTION_HREF } from '../lib/tab-links.js';
 
 const title = 'United layover calculator';
-const description = 'Compare connection times across eight United hubs and Tokyo Narita. Try a late arrival to see how much time you’d have left after the walk to your next gate.';
+const description = 'Check layover times at eight United hubs and Tokyo Narita. Watch both flights and compare backup routes if your connection gets tight.';
 const airports = hubOrder.map((key) => {
   const { code, href } = hubLink(key, 'site')!;
   const target = (legs: string) => planConnection(code, legs, 90, 0)!.target;
@@ -27,6 +28,11 @@ const control = 'mt-1 min-h-11 w-full min-w-0 rounded-md border border-input bg-
       How late can your first flight arrive before a connection gets tight?
       Try a delay and compare the same layover at nine airports.
     </p>
+
+    <nav class="mt-4 flex flex-wrap gap-3 text-sm" aria-label="Day of travel">
+      <a class="inline-flex min-h-11 items-center rounded-md bg-primary-fill px-4 font-semibold text-primary-foreground hover:bg-primary-fill/90" href={CHECK_CONNECTION_HREF}>Check my two flights</a>
+      <a class="inline-flex min-h-11 items-center rounded-md border px-4 font-medium hover:bg-accent" href="/flight">Look up a flight</a>
+    </nav>
 
     <section id="planner" aria-label="Plan a layover" class="mt-5 grid gap-4 rounded-lg border bg-card p-4 md:grid-cols-2 md:gap-6 md:p-6">
       <fieldset id="scenario" disabled class="min-w-0 space-y-3">
@@ -85,22 +91,24 @@ const control = 'mt-1 min-h-11 w-full min-w-0 rounded-md border border-input bg-
       </div>
     </section>
 
-    <nav class="mt-4 flex flex-wrap gap-3 text-sm" aria-label="Day of travel">
-      <a class="inline-flex min-h-11 items-center rounded-md bg-primary-fill px-4 font-semibold text-primary-foreground hover:bg-primary-fill/90" href="/?tab=myflight&section=connection">Check two flights live</a>
-      <a class="inline-flex min-h-11 items-center rounded-md border px-4 font-medium hover:bg-accent" href="/flight">Look up a flight</a>
-    </nav>
-
     <ContentSection id="travel-day" heading="What if my United connection is at risk?">
+      <ol>
+        <li>
+          In <a href={CHECK_CONNECTION_HREF}>My Flights</a>, enter both flight numbers in travel order and select
+          <strong>Check</strong>. Match the dates and airports to your ticket before choosing <strong>Watch both flights</strong>.
+        </li>
+        <li>
+          Check how much time you have between gates. <strong>What changed</strong> shows recent gate and timing
+          changes seen in this tab. On supported browsers you can also turn on a background warning for one connection.
+        </li>
+        <li>
+          Compare later nonstops by time to connect and arrival time. If a nonstop won’t work, check one-stop routes
+          through another U.S. hub. For some cities you can include nearby arrival airports. Allow for the extra trip on the ground.
+        </li>
+      </ol>
       <p>
-        In <a href="/?tab=myflight&section=connection">My Flights</a>, enter both flight numbers and choose
-        <strong>Watch both flights</strong>. Check the day and route against your ticket.
-        The board compares the latest arrival and departure times, estimates the walk and flags lost time.
-        You can also turn on a background warning for one saved connection on supported browsers.
-      </p>
-      <p>
-        If the connection looks tight, compare later United nonstops from the same airport.
-        The board prioritizes time to connect, then earlier arrival. Ask United to confirm seats,
-        boarding deadlines and any fare changes before changing your plans.
+        We use cached schedules that can miss flights or lag behind changes. If you find a route that works,
+        copy the message for a United agent. Ask them to confirm seats, boarding deadlines and any ticket changes.
       </p>
     </ContentSection>
 

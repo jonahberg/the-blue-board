@@ -1,8 +1,8 @@
 // ═══ DASHBOARD TAB ADDRESSES ═══
 // The addresses a dashboard link uses to open a whole tab, with nothing else in them: the path and
 // the tab's own hash, which `resolveDeepLink` (src/app/state/deep-links.ts) follows in place and a
-// cold load opens the same way (`initialTab`). Plus the one sub-view a dashboard link names, the
-// Fleet tab's Airborne Now list. One named place for each, so a row model in src/lib can carry one
+// cold load opens the same way (`initialTab`). Also the Airborne Now list and the connection checker.
+// One named place for each, so a row model in src/lib can carry one
 // (a Schedule row's Starlink mark) and no view or link table spells one out.
 //
 // The Starlink tab's address has its home in ./starlink-link.js, which the content pages share,
@@ -28,3 +28,6 @@ export const WEATHER_TAB_HREF = '/#weather';
 
 /** My Flights, the watched flights' own tab (the watch panel's "N of 20 slots used"). */
 export const MY_FLIGHTS_HREF = '/#myflight';
+
+/** My Flights, scrolled to the two-number check without adding anything to the watch list. */
+export const CHECK_CONNECTION_HREF = '/?tab=myflight&section=connection';

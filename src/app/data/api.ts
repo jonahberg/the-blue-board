@@ -225,6 +225,15 @@ export function fetchNas(signal?: AbortSignal): Promise<NasData> {
   return getJson<NasData>('/api/nas', { signal });
 }
 
+// Only the destination leaves the device for this lookup. Pairing and ranking stay local.
+export async function fetchOnwardBoards(destination: string, signal: AbortSignal) {
+  const result = await getJson<{ boards: import('../state/schedule').Board[]; partial: boolean }>(
+    '/api/recovery-board?to=' + encodeURIComponent(destination), { signal },
+  );
+  if (!Array.isArray(result?.boards) || !result.boards.length) throw new Error('No current boards');
+  return result;
+}
+
 /**
  * A departure/arrival board. The `Date` and `Age` response headers give the board's server
  * clock, which the Schedule tab needs to classify "operated" without trusting the browser's
