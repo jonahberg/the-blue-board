@@ -11,9 +11,12 @@
  * between groups and never strands a `·` at the end of a line. Links are 44 px tall on touch
  * (`pointer-fine:md:` relaxes them for a mouse).
  */
+import { normalizePathname } from '../../lib/site-routes.js';
 import { supportUrl } from '../../lib/support-link.js';
 import { DONATE_LABEL } from '../../lib/cover-a-day.js';
 
+// Astro's file build supplies /flight.html while the dev server uses /flight.
+const currentPath = normalizePathname(Astro.url.pathname).replace(/\.html$/, '');
 const linkClass =
   'inline-flex min-h-11 items-center underline underline-offset-2 hover:text-foreground pointer-fine:md:min-h-0';
 ---
@@ -21,7 +24,7 @@ const linkClass =
   <div
     class="mx-auto flex max-w-5xl flex-col items-center gap-1.5 px-4 py-5 text-center text-xs text-muted-foreground pointer-fine:md:gap-2"
   >
-    {/* Five links wrap on a phone, so each `·` rides with the link after it, as in the rows below. */}
+    {/* Links wrap on a phone, so each `·` rides with the link after it, as in the rows below. */}
     <nav aria-label="Footer" class="flex flex-wrap items-center justify-center gap-x-1.5">
       <a href="/" class={linkClass}>The Blue Board</a>
       <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
@@ -33,9 +36,16 @@ const linkClass =
       <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
         ><span aria-hidden="true">·</span><a href="/privacy" class={linkClass}>Privacy</a></span
       >
-      <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
-        ><span aria-hidden="true">·</span><a href="/" class={linkClass}>Open Dashboard &rarr;</a></span
-      >
+      {currentPath !== '/flight' && (
+        <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span aria-hidden="true">·</span><a href="/flight" class={linkClass}>United flight status</a>
+        </span>
+      )}
+      {currentPath !== '/connections' && (
+        <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span aria-hidden="true">·</span><a href="/connections" class={linkClass}>Layover calculator</a>
+        </span>
+      )}
     </nav>
     <p class="text-balance">
       Unofficial <span class="whitespace-nowrap">· Not affiliated</span> with United Airlines, Inc. <span

@@ -138,3 +138,31 @@ describe('WatchProvider.add', () => {
     expect(push.post).not.toHaveBeenCalled();
   });
 });
+
+it('mirrors the complete checked pair exactly once, without sending routes or departure dates', async () => {
+  grantedBrowser();
+  const watch = await mount();
+  await act(async () => { push.resolveConfig!({ configured: true, vapidPublicKey: 'BAAA' }); });
+  const now = Date.now();
+  const gate = (minutes: number) => ({ gate: { scheduled: new Date(now + minutes * 60000).toISOString() } });
+  const pair = {
+    inbound: {
+      w: { flight: 'UA1215' },
+      td: { origin: { iata: 'ALB' }, destination: { iata: 'ORD' }, departure: gate(30), arrival: gate(160) },
+    },
+    outbound: {
+      w: { flight: 'UA786' },
+      td: { origin: { iata: 'ORD' }, destination: { iata: 'LGA' }, departure: gate(220), arrival: gate(340) },
+    },
+  };
+  await act(async () => {
+    expect(watch.current!.addConnection(pair)).toBeNull();
+    expect(watch.current!.addConnection(pair)).toMatch(/already/);
+  });
+  expect(watch.current!.justAddedFirst).toBe(true);
+  expect(push.post).toHaveBeenCalledTimes(1);
+  expect(push.post).toHaveBeenCalledWith({
+    subscription: { endpoint: 'https://push.example/abc', keys: { p256dh: 'k', auth: 'a' } },
+    watches: [{ flight: 'UA1215' }, { flight: 'UA786' }],
+  });
+});

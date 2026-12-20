@@ -19,6 +19,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { planConnectionWatch } from '@/lib/connection-watch.js';
 import { MAX_WATCHED, applyWatchChanges, readWatched, writeWatched } from '@/lib/watch-utils.js';
 import { deleteSettled, owedDelete, owedDeleteOver, readOwedDelete } from '@/lib/push-delete.js';
 import { fetchPushConfig, postPushSubscribe } from '../data/api';
@@ -63,6 +64,11 @@ export type PushState = {
  */
 export type WatchChange = { flight: string; status?: string; route?: string; dep?: number; delayBucket?: number };
 
+export type CheckedConnection = {
+  inbound: { w: { flight: string }; td: object };
+  outbound: { w: { flight: string }; td: object };
+};
+
 export type WatchValue = {
   watched: WatchedFlight[];
   /** Adds or removes; returns true when the flight is now watched. */
@@ -75,6 +81,8 @@ export type WatchValue = {
    * so it checks storage rather than `isWatched`.
    */
   add: (flight: string, route?: string, status?: string, dep?: number) => boolean;
+  /** Save both checked legs in a single write. A message explains a no-op. */
+  addConnection: (connection: CheckedConnection) => string | null;
   clearAll: () => void;
   /**
    * Restamp a watched flight's last-seen status, without touching the list order.
@@ -321,13 +329,13 @@ export function WatchProvider({ children }: { children: ReactNode }) {
     void syncSubscription(readLatest(safeLocalStorage()));
   }, [bootstrapped, syncSubscription, readLatest]);
 
-  /** The one add path, shared by `toggle` (the eye buttons) and `add` (the `?watch=` link). */
+  /** The one add path, shared by the eye buttons, links and connection checks. */
   const addTo = useCallback(
-    (storage: Storage | null, current: WatchedFlight[], entry: WatchedFlight) => {
+    (storage: Storage | null, current: WatchedFlight[], next: WatchedFlight[]) => {
       if (current.length === 0) setJustAddedFirst(true);
       // Watching a flight again ends an owed delete: this post stores the record.
       removeKey(STORAGE_KEYS.pushDeleteOwed);
-      void syncSubscription(commit(storage, [entry, ...current]));
+      void syncSubscription(commit(storage, next));
     },
     [commit, syncSubscription],
   );
@@ -341,7 +349,7 @@ export function WatchProvider({ children }: { children: ReactNode }) {
         void syncSubscription(commit(storage, current.filter((_, i) => i !== existing)));
         return false;
       }
-      addTo(storage, current, { flight, route, status, ts: Date.now() });
+      addTo(storage, current, [{ flight, route, status, ts: Date.now() }, ...current]);
       return true;
     },
     [addTo, commit, readLatest, syncSubscription],
@@ -352,8 +360,20 @@ export function WatchProvider({ children }: { children: ReactNode }) {
       const storage = safeLocalStorage();
       const current = readLatest(storage);
       if (current.some((entry) => entry.flight === flight)) return false;
-      addTo(storage, current, { flight, route, status, ts: Date.now(), ...(dep > 0 ? { dep } : {}) });
+      addTo(storage, current, [{ flight, route, status, ts: Date.now(), ...(dep > 0 ? { dep } : {}) }, ...current]);
       return true;
+    },
+    [addTo, readLatest],
+  );
+
+  const addConnection = useCallback(
+    (conn: CheckedConnection) => {
+      const storage = safeLocalStorage();
+      const current = readLatest(storage);
+      const plan = planConnectionWatch(conn, current);
+      if (!plan.next) return plan.message;
+      addTo(storage, current, plan.next);
+      return null;
     },
     [addTo, readLatest],
   );
@@ -432,6 +452,7 @@ export function WatchProvider({ children }: { children: ReactNode }) {
       watched,
       toggle,
       add,
+      addConnection,
       clearAll,
       updateStatus,
       applyStatusChanges,
@@ -452,6 +473,7 @@ export function WatchProvider({ children }: { children: ReactNode }) {
       watched,
       toggle,
       add,
+      addConnection,
       clearAll,
       updateStatus,
       applyStatusChanges,

@@ -149,7 +149,7 @@ export function WatchAlertsProvider({ children }: { children: ReactNode }) {
   // ── The My Flights path, whatever tab is open ──
   const idents = useMemo(() => watch.watched.map((entry) => entry.flight), [watch.watched]);
   const { flights } = useFeed();
-  const { times } = useFlightTimes(idents, flights);
+  const { times } = useFlightTimes(idents, flights, watch.watched);
   useEffect(() => {
     if (idents.length === 0) return;
     const now = Date.now();

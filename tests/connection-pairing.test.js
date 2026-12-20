@@ -304,6 +304,13 @@ describe('computeConnectionRisk', () => {
     expect(risk.risk).toBe('NO DATA');
   });
 
+  it('treats explicit null times as missing, never as a January 1970 arrival', () => {
+    const blind = conn();
+    blind.inbound.td.arrival = { gate: { scheduled: null, estimated: null } };
+    expect(computeConnectionRisk(blind).state).toBe('insufficient');
+    expect(manualConnectionOutcome({}, {}, 'UA1', 'UA2').kind).toBe('not-connecting');
+  });
+
   it('calls a sub-half-MCT buffer HIGH', () => {
     const tight = conn();
     tight.outbound.td.departure = { gate: { scheduled: T('14:30') } };

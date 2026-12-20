@@ -13,6 +13,8 @@
 // into dist/ at build time by scripts/stamp-seo-build-date.mjs and any copy living
 // outside that stamping pass ships stale.
 
+import { FLIGHT_EXAMPLES, FLIGHT_GUIDE } from './flight-guide.js';
+
 const DISCLAIMER =
   'The Blue Board is independent and community-built. It is not affiliated with, '
   + 'endorsed by, or operated by United Airlines, Inc. All trademarks belong to their '
@@ -24,7 +26,7 @@ const HOME = `# The Blue Board — United Airlines Flight Tracker & Live Operati
 > A free, independent, real-time operations dashboard for United Airlines flights.
 > Built for the United community. Not affiliated with United Airlines, Inc.
 
-The Blue Board tracks every airborne United Airlines flight on a live map refreshed every
+The Blue Board tracks airborne United Airlines flights on a live map refreshed every
 30 seconds, and monitors delays, cancellations, and ground stops across all 8 United hubs
 plus the Tokyo-Narita gateway. It also carries a searchable database of 1,154 United
 mainline airframes with seat configuration, WiFi type, and in-flight entertainment detail,
@@ -58,14 +60,17 @@ Everything below is a plain HTTPS GET. There is no API key and no authentication
 | Job | URL |
 | --- | --- |
 | Live dashboard | \`https://theblueboard.co/\` |
-| Deep-link a specific flight | \`https://theblueboard.co/?flight=UA1234\` |
+| United flight status and departure history | \`https://theblueboard.co/flight\` · \`https://theblueboard.co/flight/UA1234\` |
+| Plan a layover | \`https://theblueboard.co/connections\` |
+| Check two flights on travel day | \`https://theblueboard.co/?tab=myflight&section=connection\` |
+| Locate a flight on the map | \`https://theblueboard.co/?flight=UA1234\` |
 | Hub status page | \`https://theblueboard.co/hubs/{ord\\|den\\|iah\\|ewr\\|sfo\\|iad\\|lax\\|nrt\\|gum}\` |
 | Newark operations center | \`https://theblueboard.co/newark\` |
 | Fleet index / one fleet type | \`https://theblueboard.co/fleet\` · \`https://theblueboard.co/fleet/{slug}\` |
 | United news · RSS | \`https://theblueboard.co/news\` · \`https://theblueboard.co/feed.xml\` |
 | Site summary for models | \`https://theblueboard.co/llms.txt\` |
 | Full documentation for models | \`https://theblueboard.co/llms-full.txt\` |
-| Every indexable URL | \`https://theblueboard.co/sitemap.xml\` |
+| Static pages | \`https://theblueboard.co/sitemap.xml\` |
 | About · Contact · Privacy | \`https://theblueboard.co/about\` · \`https://theblueboard.co/contact\` · \`https://theblueboard.co/privacy\` |
 
 Send \`Accept: text/markdown\` to get this Markdown representation instead of the HTML
@@ -107,6 +112,27 @@ from public aviation databases and United fleet records.
 - X/Twitter: https://x.com/theblueboard
 
 ## Disclaimer
+
+${DISCLAIMER}
+`;
+
+const FLIGHT = `# United flight status and on-time history — The Blue Board
+
+Look up a United or United Express flight at https://theblueboard.co/flight.
+Use the UA number without spaces or leading zeros in a direct link.
+Examples: ${FLIGHT_EXAMPLES.map((ident) => `https://theblueboard.co/flight/${ident}`).join(' · ')}
+
+Flight status loads with JavaScript. A page title or a successful response does not
+confirm that a flight is scheduled. Check the displayed update time before quoting a
+status and confirm boarding details with https://www.united.com/en/us/flightstatus.
+
+${FLIGHT_GUIDE.map(({ question, answer }) => `## ${question}\n\n${answer}`).join('\n\n')}
+
+## More tools
+
+- Find departures by airport: https://theblueboard.co/hubs
+- Plan a layover: https://theblueboard.co/connections
+- Check two flights on travel day: https://theblueboard.co/?tab=myflight&section=connection
 
 ${DISCLAIMER}
 `;
@@ -165,6 +191,7 @@ ${DISCLAIMER}
  */
 export const agentMarkdown = Object.freeze({
   '/': HOME,
+  '/flight': FLIGHT,
   '/fleet': FLEET,
   '/hubs': HUBS,
   '/news': NEWS,
@@ -204,7 +231,7 @@ export function notFoundMarkdown(pathname) {
 
 ## Where to look next
 
-- **Every indexable URL:** https://theblueboard.co/sitemap.xml
+- **Static pages:** https://theblueboard.co/sitemap.xml
 - **Site summary for models:** https://theblueboard.co/llms.txt
 - **Full documentation for models:** https://theblueboard.co/llms-full.txt
 - **Live dashboard:** https://theblueboard.co/
@@ -215,7 +242,8 @@ export function notFoundMarkdown(pathname) {
 
 ## Common shapes
 
-- A flight: https://theblueboard.co/?flight=UA1234
+- A flight: https://theblueboard.co/flight/UA1234
+- A layover: https://theblueboard.co/connections
 - A hub: https://theblueboard.co/hubs/{ord|den|iah|ewr|sfo|iad|lax|nrt|gum}
 - A fleet type: https://theblueboard.co/fleet/{slug}
 `;

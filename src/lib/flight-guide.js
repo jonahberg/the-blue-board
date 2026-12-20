@@ -1,0 +1,25 @@
+// Shared by /flight and its text/markdown representation. This module reaches the middleware,
+// so it stays independent of the fleet and hub guides (and their bare JSON imports).
+import { HISTORY_WINDOW_DAYS } from './flight-page.js';
+import { ON_TIME_GRACE_MIN } from './hub-health.js';
+
+export const FLIGHT_EXAMPLES = ['UA1', 'UA929', 'UA5103'];
+
+export const FLIGHT_GUIDE = [
+  {
+    question: 'Which flight is mine?',
+    answer: 'United can use the same number for several flights in a day. Match both airports and the departure date on your ticket. If another leg is showing, choose yours under “Other flights” before you share it.',
+  },
+  {
+    question: 'Is my plane running late?',
+    answer: 'When United assigns a plane, check its previous flight. A late inbound can leave less time at the gate to get ready for your departure. Check again if the aircraft changes.',
+  },
+  {
+    question: 'What counts as on time?',
+    answer: `For this route and flight number, we count recorded departures up to ${ON_TIME_GRACE_MIN} minutes after schedule as on time. The last ${HISTORY_WINDOW_DAYS} days exclude today. Cancellations, diversions and missing times stay out of the rate.`,
+  },
+  {
+    question: 'Why is a flight missing?',
+    answer: 'We use schedules from nine airport boards. A late update or a route outside our coverage can leave a gap. A missing flight doesn’t mean United canceled it. Check with United before changing plans.',
+  },
+];

@@ -6,7 +6,7 @@
  * from the request path, so pages rendered through BaseLayout need not pass it.
  */
 
-export type NavKey = 'dashboard' | 'hubs' | 'fleet' | 'news';
+export type NavKey = 'dashboard' | 'flight' | 'connections' | 'hubs' | 'fleet' | 'news';
 
 interface Props {
   current?: NavKey;
@@ -14,6 +14,8 @@ interface Props {
 
 const LINKS: ReadonlyArray<{ key: NavKey; label: string; href: string }> = [
   { key: 'dashboard', label: 'Dashboard', href: '/' },
+  { key: 'flight', label: 'Flight status', href: '/flight' },
+  { key: 'connections', label: 'Connections', href: '/connections' },
   { key: 'hubs', label: 'Hubs', href: '/hubs' },
   { key: 'fleet', label: 'Fleet', href: '/fleet' },
   { key: 'news', label: 'News', href: '/news' },
@@ -60,13 +62,13 @@ const activeLinkClass = `${linkBase} font-medium text-foreground bg-accent`;
         <span class="block text-sm font-semibold text-foreground"
           ><span class="relative inline-block" data-turkey-wordmark>The Blue Board</span></span
         >
-        <span class="hidden text-[11px] text-muted-foreground sm:block">
+        <span class="hidden text-[11px] text-muted-foreground sm:max-md:block lg:block">
           Unofficial United Airlines ops dashboard
         </span>
       </span>
     </a>
 
-    <nav aria-label="Primary" class="ml-auto hidden items-center gap-1 md:flex">
+    <nav aria-label="Primary" class="ml-auto hidden shrink-0 items-center gap-1 md:flex">
       {
         LINKS.map((link) => (
           <a

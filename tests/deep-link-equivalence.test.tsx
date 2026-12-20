@@ -387,6 +387,13 @@ describe('a cold load and an in-place click of the same address end in the same 
     expect(await inPlace('/?tab=fleet&type=B789')).toEqual(coldState);
   });
 
+  it('opens the connection checker directly on a cold load or an in-place link', async () => {
+    const address = '/?tab=myflight&section=connection';
+    const coldState = await cold(address);
+    expect(coldState).toMatchObject({ tab: 'myflight', weatherScroll: 'myflight-check' });
+    expect(await inPlace(address)).toEqual(coldState);
+  });
+
   it.each([
     ['/?tab=weather&hub=EWR', 'hub-card-EWR'],
     ['/?tab=weather&section=nas', 'nas-section'],

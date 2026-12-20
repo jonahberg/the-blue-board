@@ -9,6 +9,7 @@
  *   ?tab=…            including the `irops` alias → Weather, scrolled to the IROPS section
  *   ?tab=weather&hub= Weather, scrolled to that hub's card (the brief's FAA/weather chips)
  *   ?tab=weather&section=nas   Weather, scrolled to the NAS status panel (FAA plan chips)
+ *   ?tab=myflight&section=connection   My Flights, at the connection checker
  *   ?flight= / ?q=    open the flight sheet, or offer a schedule lookup when not airborne
  *   ?hub=             selects that schedule board (not with ?tab=weather, where it names a Weather
  *                     card); with no ?tab (or ?tab=live) it is ALSO the
@@ -117,6 +118,11 @@ export type DeepLinkIntent = {
 
 const SITE_ORIGIN = 'https://theblueboard.co';
 
+function scrollTarget(params: URLSearchParams, tab: TabId | null) {
+  if (tab === 'myflight' && params.get('section') === 'connection') return 'myflight-check';
+  return tab === 'weather' ? weatherScrollTarget(params) : null;
+}
+
 /**
  * Resolve a dashboard href (`/?tab=schedule&hub=ORD`, `/?tab=weather&hub=EWR`, `/#live`,
  * `/?aircraft=N78501`, `/?tab=fleet&type=737%20MAX%209`) the way a cold load of that URL would, so
@@ -157,7 +163,7 @@ export function resolveDeepLink(href: string): DeepLinkIntent | null {
   return {
     tab,
     // `weatherScrollTarget` reads the raw ?tab=; the target belongs to the tab actually shown.
-    scrollTo: tab === 'weather' ? weatherScrollTarget(params) : null,
+    scrollTo: scrollTarget(params, tab),
     scheduleHub: tab === 'schedule' ? (hubLink(params.get('hub'), 'dashboard')?.code ?? null) : null,
     aircraft,
     fleet: fleet && (fleet.filter || fleet.view) ? fleet : null,
@@ -174,7 +180,7 @@ export function resolveDeepLink(href: string): DeepLinkIntent | null {
  */
 function carriesMoreThanAnIntent(params: URLSearchParams, tab: TabId | null): boolean {
   if (['flight', 'q', 'watch', 'waitlist'].some((key) => params.has(key))) return true;
-  if (params.has('section') && tab !== 'weather') return true;
+  if (params.has('section') && tab !== 'weather' && !scrollTarget(params, tab)) return true;
   if (params.has('hub') && tab !== 'schedule' && tab !== 'weather') return true;
   const view = params.get('view')?.toLowerCase();
   const fleetParam = params.has('type') || params.has('filter') || (view !== undefined && view !== 'starlink');
@@ -207,7 +213,7 @@ export function useDeepLinks(deps: DeepLinkDeps) {
       // `?tab=irops` means the Weather tab scrolled to its IROPS section; `?tab=weather&hub=` to
       // that hub's card; `?tab=weather&section=nas` to the NAS panel (one resolver, shared with
       // the brief's chips: `resolveDeepLink` below).
-      const scrollTo = weatherScrollTarget(params);
+      const scrollTo = scrollTarget(params, resolved);
       depsRef.current.setTab(resolved, scrollTo ? { scrollTo } : undefined);
     }
 

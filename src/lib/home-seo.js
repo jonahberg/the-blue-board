@@ -6,7 +6,7 @@
  * the direct port of the hand-written blocks in the old `public/index.html` (now kept for
  * reference at `legacy/index.html`): the crawlable brief (:158-180), the sr-only site nav
  * (:181-198), the `<noscript>` block (:132-157), the sr-only fleet summary (:544-547) and
- * the six JSON-LD blocks at the end of `<body>` (:1010-1227).
+ * the JSON-LD blocks at the end of `<body>` (:1010-1227).
  *
  * Three rules this file exists to enforce:
  *  1. No hand-typed figures. The fleet count comes from `src/data/facts.js`, the per-type
@@ -52,7 +52,7 @@ export const HOME_BRIEF = {
   h1: 'The Blue Board — United Airlines Flight Tracker and Live Operations Dashboard',
   intro:
     'The Blue Board is a free, independent, real-time operations dashboard for United Airlines '
-    + 'flights. It plots every airborne United flight on a live map refreshed every 30 seconds, '
+    + 'flights. It shows airborne United flights on a live map refreshed every 30 seconds, '
     + `and tracks delays, cancellations, and FAA ground stops across ${HUB_LINE_LONG} — `
     + "Chicago O'Hare (ORD), Denver (DEN), Houston Intercontinental (IAH), Newark Liberty (EWR), "
     + 'San Francisco (SFO), Washington Dulles (IAD), Los Angeles (LAX), Guam (GUM), and Tokyo '
@@ -63,9 +63,15 @@ export const HOME_BRIEF = {
     {
       term: 'Live flight status.',
       text:
-        'Look up any United flight by number, tail number, or route to see its position, '
-        + 'altitude, route, delay status, and estimated arrival. Deep-link straight to a flight '
-        + 'with /?flight=UA1234.',
+        'Look up a United flight by number at /flight. Open /flight/UA1234 for the latest '
+        + 'times, aircraft and 30-day departure history on the selected route. For the live '
+        + 'map, use /?flight=UA1234.',
+    },
+    {
+      term: 'Connections.',
+      text:
+        'Use the layover calculator to test a possible delay before booking. On travel day, '
+        + 'compare your flights in My Flights with the latest times available.',
     },
     {
       term: 'Hub delays and ground stops.',
@@ -112,8 +118,8 @@ export const HOME_BRIEF = {
     + 'operating it, and whether that aircraft has Starlink. It covers United only, it is not a '
     + 'booking tool, and united.com and the airport display remain the systems of record for a '
     + 'flight you are about to board. Machine-readable summaries of the whole site live at '
-    + '<a href="/llms.txt">/llms.txt</a> and <a href="/llms-full.txt">/llms-full.txt</a>, every '
-    + 'indexable URL is listed in <a href="/sitemap.xml">/sitemap.xml</a>, and this page is also '
+    + '<a href="/llms.txt">/llms.txt</a> and <a href="/llms-full.txt">/llms-full.txt</a>. '
+    + 'The <a href="/sitemap.xml">sitemap</a> lists the static pages. This page is also '
     + 'available as Markdown to any client that sends an Accept: text/markdown request header.',
 };
 
@@ -130,22 +136,27 @@ const HUB_LINKS = [
   { href: '/hubs/gum', label: 'United at Guam (GUM)' },
 ];
 
+const FLIGHT_LINK = { href: '/flight', label: 'United flight status and departure history' };
+const CONNECTION_LINK = { href: '/connections', label: 'United layover calculator' };
+
 /**
- * The crawlable site nav (12 links) — always in the DOM regardless of which tab or
+ * The crawlable site nav — always in the DOM regardless of which tab or
  * popover the island has open, because the island renders nothing server-side.
  */
 export const HOME_NAV_LINKS = [
+  FLIGHT_LINK,
+  CONNECTION_LINK,
   ...HUB_LINKS,
   { href: '/hubs', label: 'All United Airlines Hubs' },
   { href: '/fleet', label: 'United Airlines Fleet Database' },
   { href: '/news', label: 'The Blue Board News' },
 ];
 
-/** The `<noscript>` fallback: prose, the nine hub links, two resource links, byline. */
+/** The `<noscript>` fallback: prose, the nine hub links, resource links, byline. */
 export const NOSCRIPT_LINKS = {
   heading: 'The Blue Board — United Airlines Flight Tracker & Live Status',
   intro:
-    'Track every United Airlines flight in real time with The Blue Board — a free, independent '
+    'Track United Airlines flights in real time with The Blue Board — a free, independent '
     + 'operations dashboard built for United frequent flyers, 1K members, and AvGeeks. See live '
     + 'flight positions on an interactive map updated every 30 seconds. Check delays, '
     + `cancellations, and ground stops at ${HUB_LINE_LONG}. Look up any flight by number to see `
@@ -158,6 +169,8 @@ export const NOSCRIPT_LINKS = {
   hubs: HUB_LINKS,
   resourcesHeading: 'More Resources',
   resources: [
+    FLIGHT_LINK,
+    CONNECTION_LINK,
     { href: '/fleet', label: `United Airlines Fleet Database (${FLEET_COUNT_TEXT} Aircraft)` },
     { href: '/hubs', label: 'All United Airlines Hubs' },
   ],
@@ -209,8 +222,8 @@ export const FLEET_SUMMARY = {
 };
 
 /**
- * The six JSON-LD blocks, in the order they shipped at the end of `<body>`:
- * Organization, WebPage, WebApplication, FAQPage, Dataset, WebSite.
+ * The JSON-LD blocks, in the order they shipped at the end of `<body>`:
+ * Organization, WebPage, WebApplication, Dataset, WebSite.
  *
  * `tests/agent-readiness.test.js` pins the Organization `@id`, contactPoint, PostalAddress
  * and the WebSite SearchAction template — those values are load-bearing for the Aug 2026
@@ -219,7 +232,7 @@ export const FLEET_SUMMARY = {
  * @param {{lastmod: string}} options `lastmod` is the git-derived YYYY-MM-DD date from
  *   `getLastModified(homeLastmodPaths)`; it replaces the old `__HOME_LASTMOD__` placeholder
  *   that `scripts/stamp-seo-build-date.mjs` used to rewrite in `dist/index.html`.
- * @returns {Record<string, unknown>[]} six schema.org nodes.
+ * @returns {Record<string, unknown>[]} schema.org nodes.
  */
 export function homeJsonLd({ lastmod }) {
   return [
@@ -310,7 +323,7 @@ export function homeJsonLd({ lastmod }) {
       publisher: { '@id': `${SITE_URL}/#organization` },
       isPartOf: { '@id': `${SITE_URL}/#website` },
       featureList: [
-        'Real-time United Airlines flight tracking map with 600+ flights updated every 30 seconds',
+        'United Airlines flight map with positions updated every 30 seconds',
         `Live delay and cancellation alerts for ${HUB_LINE_LONG}`,
         'Ground stop and FAA NAS status monitoring',
         'Departure and arrival schedules for ORD, DEN, IAH, EWR, SFO, IAD, LAX, NRT, GUM',
@@ -322,122 +335,13 @@ export function homeJsonLd({ lastmod }) {
         'METAR weather conditions for all hub airports',
         'Hub-to-hub traffic flow and route analytics',
         'Flight search by flight number, tail number, or route',
+        'Scheduled layover calculator and day-of-travel connection check',
         'Flight watch with browser push notifications on status changes',
         'Dark operations center interface optimized for mobile and desktop',
       ],
       isAccessibleForFree: true,
       browserRequirements: 'Requires JavaScript',
-      softwareVersion: '2.0',
       sameAs: ['https://x.com/theblueboard', 'https://github.com/jonahberg/the-blue-board'],
-    },
-    {
-      '@context': 'https://schema.org',
-      '@type': 'FAQPage',
-      mainEntity: [
-        {
-          '@type': 'Question',
-          name: 'How do I check if my United Airlines flight is on time?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text:
-              'The Blue Board shows real-time status for every United Airlines flight. Use the '
-              + 'search bar to look up your flight number (e.g., UA 1234) and see its current '
-              + 'position, delays, and estimated arrival. The hub health bar at the top shows '
-              + `at-a-glance delay conditions across ${HUB_LINE_LONG}.`,
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'Which United Airlines planes have Starlink WiFi?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text:
-              `The Blue Board tracks ${STARLINK_EQUIPPED_LABEL} United Airlines aircraft equipped `
-              + `with SpaceX Starlink satellite WiFi (as of ${STARLINK_AS_OF}), and the count is `
-              + "climbing weekly; United expects Starlink on 61% of its flights by the end of 2026 "
-              + 'and fleet-wide by the end of 2027. Starlink is free for MileagePlus members. Go to the Fleet tab and check '
-              + 'the Starlink section to search by tail number, aircraft type, or fleet. You can '
-              + 'also see WiFi status when looking up a specific flight.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'Are there delays at United Airlines hubs today?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text:
-              "The Blue Board monitors delays, cancellations, and ground stops at United's 8 hubs "
-              + "(Chicago O'Hare, Denver, Houston, Newark, San Francisco, Dulles, Los Angeles, "
-              + 'and Guam) plus the Tokyo-Narita gateway in real time. The hub health bar shows '
-              + 'on-time performance, and the IROPS monitor breaks down disruption types at each '
-              + 'hub.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'What is The Blue Board?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text:
-              'The Blue Board is a free, independent real-time operations dashboard for United '
-              + 'Airlines flights. It tracks every United flight on a live map, shows delays and '
-              + 'cancellations at all hubs, provides fleet and aircraft data, weather conditions, '
-              + 'and operational analytics. Built for the United community — not affiliated with '
-              + 'United Airlines, Inc.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'How do I track a United Airlines flight?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text:
-              "Use The Blue Board's free United flight tracker at theblueboard.co. Enter any UA "
-              + 'flight number (e.g., UA 875, UA 1234) in the search bar to see its live '
-              + 'position, altitude, speed, route, delay status, and aircraft details. The map '
-              + 'updates every 30 seconds with all 600+ United flights in the air.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'How do I check the status of a United Airlines flight by flight number?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text:
-              'Go to theblueboard.co and enter your United flight number (e.g., UA 1682, UA 354) '
-              + "in the search bar. You'll see the flight's real-time position on the map, "
-              + 'current delay status, estimated arrival time, aircraft type, and whether the '
-              + 'plane has Starlink WiFi. You can also visit theblueboard.co/?flight=UA1682 to go '
-              + 'directly to any flight.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'Is United Airlines delayed today?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text:
-              "The Blue Board shows real-time delay conditions across United's 8 hubs plus the "
-              + 'Tokyo-Narita gateway. The hub health bar at the top of the dashboard displays '
-              + 'on-time performance percentages and cancellation rates for ORD, DEN, IAH, EWR, '
-              + 'SFO, IAD, LAX, NRT, and GUM. Tap any hub to see its full schedule with delay '
-              + 'counts, ground stops, and weather conditions affecting operations.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'How does The Blue Board predict flight delays?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text:
-              'The Blue Board gives each flight a rule-based delay risk score from 0 to 100, '
-              + 'built from real-time signals including inbound aircraft delays, turnaround time '
-              + 'pressure, hub congestion, weather conditions, and FAA ground stops. Click any '
-              + 'risk badge for an AI-written, plain-language explanation of the contributing '
-              + "factors. This helps you anticipate delays before they're officially announced.",
-          },
-        },
-      ],
     },
     {
       '@context': 'https://schema.org',
@@ -447,7 +351,7 @@ export function homeJsonLd({ lastmod }) {
         'Real-time dataset of United Airlines flight positions, delays, cancellations, on-time '
         + `performance across ${HUB_LINE_LONG}, and fleet information including `
         + `${FLEET_COUNT_TEXT}+ aircraft with Starlink WiFi status, seat configurations, and `
-        + 'equipment details. Updated every 30 seconds.',
+        + 'equipment details. Flight positions refresh every 30 seconds.',
       url: SITE_URL,
       license: SITE_URL,
       creator: {
@@ -474,7 +378,7 @@ export function homeJsonLd({ lastmod }) {
           '@type': 'PropertyValue',
           name: 'Flight Status',
           description:
-            'Real-time position, delay, and cancellation status for every United Airlines flight',
+            'Position, delay and cancellation status for tracked United Airlines flights',
         },
         {
           '@type': 'PropertyValue',
@@ -514,7 +418,7 @@ export function homeJsonLd({ lastmod }) {
         '@type': 'SearchAction',
         target: {
           '@type': 'EntryPoint',
-          urlTemplate: `${SITE_URL}/?flight={flight_number}`,
+          urlTemplate: `${SITE_URL}/flight/{flight_number}`,
         },
         'query-input': 'required name=flight_number',
       },

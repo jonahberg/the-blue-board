@@ -6,7 +6,7 @@
 
 ## Overview
 
-The Blue Board (https://theblueboard.co) is the only real-time flight tracker built exclusively for United Airlines operations. It tracks every United Airlines flight in the air on a live map updated every 30 seconds, monitors delays and cancellations at all 8 United hubs plus the Tokyo-Narita gateway, tracks which aircraft have Starlink satellite WiFi, provides a searchable fleet database of 1,154 aircraft, and offers operational analytics including hub-to-hub traffic flow, fleet utilization, and route patterns.
+The Blue Board (https://theblueboard.co) is an independent tracker for United Airlines operations. It tracks airborne United Airlines flights on a live map updated every 30 seconds, monitors delays and cancellations at all 8 United hubs plus the Tokyo-Narita gateway, tracks which aircraft have Starlink satellite WiFi, provides a searchable fleet database of 1,154 aircraft, and offers operational analytics including hub-to-hub traffic flow, fleet utilization, and route patterns.
 
 The site is designed as a dark-themed operations dashboard, inspired by airline operations centers. It is free, community-built, and fully independent from United Airlines, Inc.
 
@@ -44,16 +44,19 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 | Job | URL |
 |-----|-----|
 | Live dashboard | `https://theblueboard.co/` |
-| Deep-link one flight | `https://theblueboard.co/?flight=UA1234` |
+| United flight status and departure history | `https://theblueboard.co/flight` · `https://theblueboard.co/flight/UA1234` |
+| Plan a layover | `https://theblueboard.co/connections` · `https://theblueboard.co/connections?hub=ORD` |
+| Check two flights on travel day | `https://theblueboard.co/?tab=myflight&section=connection` |
+| Locate a flight on the map | `https://theblueboard.co/?flight=UA1234` |
 | Hub status | `https://theblueboard.co/hubs/{ord\|den\|iah\|ewr\|sfo\|iad\|lax\|nrt\|gum}` |
 | Newark operations center | `https://theblueboard.co/newark` |
 | Fleet index / one type | `https://theblueboard.co/fleet` · `https://theblueboard.co/fleet/{slug}` |
 | News · RSS | `https://theblueboard.co/news` · `https://theblueboard.co/feed.xml` |
-| Every indexable URL | `https://theblueboard.co/sitemap.xml` |
+| Static pages | `https://theblueboard.co/sitemap.xml` |
 | About · Contact · Privacy | `https://theblueboard.co/about` · `https://theblueboard.co/contact` · `https://theblueboard.co/privacy` |
 | This summary · full documentation | `/llms.txt` · `/llms-full.txt` |
 
-Send `Accept: text/markdown` to `/`, `/fleet`, `/hubs` or `/news` and the site returns a
+Send `Accept: text/markdown` to `/`, `/flight`, `/fleet`, `/hubs` or `/news` and the site returns a
 Markdown version of that page instead of the HTML (see acceptmarkdown.com); every other
 page answers with its HTML. Responses carry `Vary: Accept`. A path outside the site's
 sections returns a real HTTP 404, with a Markdown body listing these same entry points when
@@ -62,6 +65,11 @@ Markdown was requested; a missing page inside the fleet, hubs or news sections (
 /flight/, a flight number such as /flight/UA929 answers with that number's flight page whether
 or not we have a record of it (ua929 or UAL929 redirect there first), and any other address
 answers 404 with the flight lookup page.
+
+Use a UA number without spaces or leading zeros for a flight link. Live times load with
+JavaScript. A page title or a successful response alone cannot confirm a flight is scheduled.
+Match the airports and departure date, then check the displayed update time before quoting
+a status. The layover calculator tests a delay scenario. It cannot guarantee a connection.
 
 The live flight, delay, and schedule feeds under `/api/` are internal to the dashboard,
 rate-limited, and marked `noindex` — please read the pages rather than scraping them.
@@ -76,7 +84,7 @@ The primary interface with 8 tabs, each with its own URL hash (#myflight, #live,
 
 1. **My Flights**: Saved flights with live position, route, aircraft and times, plus a watch list that sends browser push notifications on status changes. Stored on the visitor's own device.
 
-2. **Live Ops**: Interactive map showing all 600+ airborne United flights. Click any flight for details (flight number, aircraft type, route, altitude, speed, delay status). Hub health bar at top shows on-time % across all 8 United hubs plus the Tokyo-Narita gateway. The row under the header carries the ops brief, a short written read of the network whose every sentence cites its data, whenever a current one exists; otherwise a rotating ticker of disruption alerts.
+2. **Live Ops**: Interactive map showing tracked United flights in the air. Click any flight for details (flight number, aircraft type, route, altitude, speed, delay status). Hub health bar at top shows on-time % across all 8 United hubs plus the Tokyo-Narita gateway. The row under the header carries the ops brief, a short written read of the network whose every sentence cites its data, whenever a current one exists; otherwise a rotating ticker of disruption alerts.
 
 3. **Schedule**: Departure and arrival schedules at any United hub. Shows flight number, destination/origin, scheduled time, actual time, delay status, aircraft type, and equipment swap alerts. Filterable by hub.
 
@@ -149,7 +157,7 @@ Each hub page includes: live flight count, hub overview, delay patterns and seas
 ## Key Features in Detail
 
 ### Live Flight Tracking
-- Tracks every United Airlines flight airborne worldwide
+- Shows tracked United Airlines flights worldwide
 - Updated every 30 seconds using ADS-B data via Flightradar24
 - Interactive Leaflet map with dark theme tile layer
 - Click any flight icon to see: flight number, route, aircraft type/tail, altitude, speed, heading, delay status
@@ -166,7 +174,6 @@ Each hub page includes: live flight count, hub overview, delay patterns and seas
 - Includes both mainline and United Express regional jets
 - Searchable by tail number or aircraft type
 - Shows Starlink status when looking up a specific flight
-- This data is not available on any other flight tracker
 
 ### Fleet Database
 - 1,154 mainline aircraft across 19 types
@@ -234,7 +241,7 @@ Terms frequently used on The Blue Board:
 - **Data delivery**: Serverless API functions with rate limiting
 - **Rendering**: Homepage is a single-page application (a React island hydrated in the browser); hub, fleet and news pages are fully pre-rendered static HTML
 - **PWA**: Installable as a Progressive Web App on mobile and desktop
-- **Markdown content negotiation**: `/`, `/fleet`, `/hubs` and `/news` answer `Accept: text/markdown` with a Markdown version of the page, and every other page with its HTML; responses carry `Vary: Accept`, and an Accept header that rejects both representations gets a 406 listing what is available (acceptmarkdown.com)
+- **Markdown content negotiation**: `/`, `/flight`, `/fleet`, `/hubs` and `/news` answer `Accept: text/markdown` with a Markdown version of the page, and every other page with its HTML; responses carry `Vary: Accept`, and an Accept header that rejects both representations gets a 406 listing what is available (acceptmarkdown.com)
 - **Agent-friendly 404s**: nonexistent paths return a real HTTP 404 — never a 200 app shell — with a body pointing at /sitemap.xml, /llms.txt, and the section indexes
 
 ---

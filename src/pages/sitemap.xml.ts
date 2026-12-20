@@ -4,7 +4,9 @@ import { articles } from '../data/news/index.js';
 import {
   aboutLastmodPaths,
   contactLastmodPaths,
+  connectionsLastmodPaths,
   fleetIndexLastmodPaths,
+  flightIndexLastmodPaths,
   getFleetRouteLastmodPaths,
   getHubRouteLastmodPaths,
   getLastModified,
@@ -32,6 +34,8 @@ export function GET() {
   const fleetKeys = fleetOrder as Array<keyof typeof fleetTypes>;
   const urls = [
     renderUrl('/', getLastModified(homeLastmodPaths), 'daily', '1.0'),
+    renderUrl('/flight', getLastModified(flightIndexLastmodPaths), 'weekly', '0.9'),
+    renderUrl('/connections', getLastModified(connectionsLastmodPaths), 'weekly', '0.9'),
     renderUrl('/fleet', getLastModified(fleetIndexLastmodPaths), 'daily', '0.9'),
     ...fleetKeys.map((key) =>
       renderUrl(
