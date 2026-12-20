@@ -62,6 +62,7 @@ import { useHubHealth, useSchedule } from '../state/schedule';
 import { useUi } from '../state/ui';
 import { useWatch } from '../state/watch';
 import { useWeather } from '../state/weather';
+import { UnmatchedTripAlert } from './myflight/TripNotifications';
 import { TripBriefs } from './myflight/TripBriefs';
 import { ManualConnectionCheck } from './myflight/ConnectionPanel';
 import type { ConnectionPair, ConnectionRisk } from './myflight/ConnectionPanel';
@@ -410,6 +411,7 @@ export default function MyFlightsView() {
 
   return (
     <div className="space-y-4 p-4 md:p-6">
+      <UnmatchedTripAlert connections={connections} />
       {connections.length > 0 && (
         <TripBriefs connections={connections} cards={cards} active={active} minute={Math.floor(now / 60_000)} />
       )}

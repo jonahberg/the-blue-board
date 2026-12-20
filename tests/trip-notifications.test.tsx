@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WatchProvider, useWatch } from '../src/app/state/watch';
 import type { WatchValue } from '../src/app/state/watch';
-import { TripNotifications } from '../src/app/views/myflight/TripNotifications';
+import { MAX_CONNECTION_MINUTES } from '../src/lib/connection-pairing.js';
+import { TripNotifications, UnmatchedTripAlert } from '../src/app/views/myflight/TripNotifications';
 import { checkedTrip } from '../src/app/state/trip-alerts';
 
 const watchKey = 'bb_watched_flights';
@@ -19,13 +20,17 @@ const describeLeg = ({ flight, route, dep }: typeof pair.inbound) => ({
   td: {
     origin: { iata: route.slice(0, 3) }, destination: { iata: route.slice(-3) },
     departure: { gate: { scheduled: new Date(dep * 1000).toISOString() } },
+    arrival: { gate: { scheduled: new Date((dep + 7200) * 1000).toISOString() } },
   },
 });
 const conn = { hub: 'ORD', inbound: describeLeg(pair.inbound), outbound: describeLeg(pair.outbound) };
 let watch: WatchValue;
-function Probe() {
+function Probe({ connections }: { connections: typeof conn[] }) {
   watch = useWatch();
-  return <TripNotifications conn={conn} />;
+  return <>
+    <UnmatchedTripAlert connections={connections} />
+    {connections.map((item, i) => <TripNotifications key={i} conn={item} />)}
+  </>;
 }
 const request = vi.fn();
 const sent: Array<{ connections?: unknown[]; watches: { flight: string }[] }> = [];
@@ -53,8 +58,8 @@ afterEach(() => {
   vi.resetAllMocks();
   sent.length = 0;
 });
-async function mount() {
-  await act(async () => { render(<WatchProvider><Probe /></WatchProvider>); });
+async function mount(connections = [conn]) {
+  await act(async () => { render(<WatchProvider><Probe connections={connections} /></WatchProvider>); });
 }
 async function click(name: string) {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
@@ -165,4 +170,61 @@ it('drops local consent if browser permission is revoked, never resurrecting it 
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
   expect(sent.at(-1)?.connections).toEqual([]);
   expect(localStorage.getItem(choiceKey)).toBeNull();
+});
+
+it('keeps a standalone off switch when a reload has no flight times', async () => {
+  localStorage.setItem(choiceKey, JSON.stringify(pair));
+  await mount([]);
+  expect(screen.getByText(/UA1215 → UA786/)).toBeTruthy();
+  await click(turnOff);
+  expect(sent.at(-1)?.connections).toEqual([]);
+  expect(localStorage.getItem(choiceKey)).toBeNull();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('has one off switch with a matching card and one standalone retry on failed removal', async () => {
+  await mount();
+  await click(turnOn);
+  expect(screen.getAllByRole('button', { name: turnOff })).toHaveLength(1);
+  response.mockReturnValueOnce(Response.json({ error: 'offline' }, { status: 503 }));
+  await click(turnOff);
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  await click('Retry turning off');
+  expect(sent.at(-1)?.connections).toEqual([]);
+  expect(screen.queryByRole('button', { name: 'Retry turning off' })).toBeNull();
+  expect(screen.queryByText(/hasn’t confirmed/)).toBeNull();
+  expect(screen.getByRole('button', { name: turnOn })).toBeTruthy();
+});
+
+function withArrival(schedule: string) {
+  return { ...conn, inbound: { ...conn.inbound, td: { ...conn.inbound.td, arrival: { gate: {
+    scheduled: schedule, estimated: new Date((pair.outbound.dep - 900) * 1000).toISOString(),
+  } } } } };
+}
+
+it.each(['', 'invalid', new Date(pair.inbound.dep * 1000).toISOString(), new Date(pair.outbound.dep * 1000).toISOString()])(
+  'offers no new alert for an unusable scheduled arrival (%s), but preserves removal', async (schedule) => {
+    await mount([withArrival(schedule)]);
+    expect(screen.queryByRole('button')).toBeNull();
+    cleanup();
+    localStorage.setItem(choiceKey, JSON.stringify(pair));
+    await mount([withArrival(schedule)]);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    await click(turnOff);
+    expect(sent.at(-1)?.connections).toEqual([]);
+  },
+);
+
+it('rejects scheduled gaps at the cap even when the live gap is short, but accepts one minute under', async () => {
+  const outbound = { ...pair.outbound, dep: now + (MAX_CONNECTION_MINUTES + 120) * 60 };
+  localStorage.setItem(watchKey, JSON.stringify([legs[0], { ...legs[1], ...outbound, connectionDep: outbound.dep }]));
+  const connection = (gap: number) => ({
+    ...withArrival(new Date((outbound.dep - gap * 60) * 1000).toISOString()),
+    outbound: describeLeg(outbound),
+  });
+  await mount([connection(MAX_CONNECTION_MINUTES)]);
+  expect(screen.queryByRole('button')).toBeNull();
+  cleanup();
+  await mount([connection(MAX_CONNECTION_MINUTES - 1)]);
+  expect(screen.getByRole('button', { name: turnOn })).toBeTruthy();
 });

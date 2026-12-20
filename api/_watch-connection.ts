@@ -96,11 +96,13 @@ export function connectionCheck(watches: WatchEntry[], resolved: Map<string, any
   }) as { connectionMin: number | null; risk: string };
   const gap = risk.connectionMin;
   if (gap === null) return;
-  const baseline = first.connection.gap;
-  const alert = baseline !== undefined && gap <= baseline - 10 && !!a.arrival?.gate?.estimated &&
+  // Use the verified itinerary. Waiting for two consecutive fresh pairs can
+  // miss the only usable update before boarding at a lightly queried hub.
+  const baseline = Math.round((outbound - scheduled) / MIN);
+  const alert = gap <= baseline - 10 && !!a.arrival?.gate?.estimated &&
     (risk.risk === 'HIGH' || risk.risk === 'MISSED');
   return {
-    first, gap, alert,
+    first, alert,
     expires: Math.min(dep, arr, Math.min(a.boardUpdatedAt, b.boardUpdatedAt) + MAX_AGE),
     message: {
       title: hub + ' connection at risk',

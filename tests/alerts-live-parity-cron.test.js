@@ -189,6 +189,14 @@ describe('one opted-in connection warning', () => {
     a.arrival.gate.estimated = iso(onward - 20 * MIN);
   });
 
+  it('uses the scheduled gap when the first fresh pair already shows lost time', async () => {
+    db.rows.clear();
+    await post();
+    await run();
+    expect(sendPush).toHaveBeenCalledTimes(1);
+    expect(sendPush.mock.calls[0][1].title).toBe('SFO connection at risk');
+  });
+
   it('claims once even across simultaneous runs, an ambiguous delivery failure and a list sync', async () => {
     sendPush.mockResolvedValueOnce({ ok: false, statusCode: 0, stage: 'network' });
     await Promise.all([run(), run()]);

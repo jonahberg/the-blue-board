@@ -121,7 +121,7 @@ function Departures({ conn, minute }: Pick<Props, 'conn' | 'minute'>) {
               <li key={o.flight + o.leg.date} className="grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-1 py-2 sm:grid-cols-[6rem_1fr_1fr_1fr]">
                 <div className="row-span-2 sm:row-span-1">
                   <FlightLink className="font-mono text-sm font-semibold" ident={o.flight} leg={o.leg} />
-                  <div className="mt-1 text-muted-foreground">{o.gate ? 'Gate ' + o.gate : o.terminal ? 'T' + o.terminal : 'Gate TBD'}</div>
+                  <div className="mt-1 text-muted-foreground">{o.gate ? 'Gate ' + o.gate : o.terminal ? 'Terminal ' + o.terminal : 'Gate TBD'}</div>
                 </div>
                 <div><span className="text-muted-foreground">{o.origin} </span><span className="tabular-nums">{local(o.depMs, o.origin)}</span></div>
                 <div><span className="text-muted-foreground">{o.destination} </span><span className="tabular-nums">{local(o.arrMs, o.destination)}</span></div>

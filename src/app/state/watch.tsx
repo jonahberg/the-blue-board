@@ -304,29 +304,46 @@ export function WatchProvider({ children }: { children: ReactNode }) {
         const json = subscription.toJSON() as { endpoint?: string; keys?: Record<string, string> };
         // Re-read after the permission and service-worker awaits. Another tab may have
         // withdrawn consent or removed a leg in the meantime.
-        const latest = readLatest(safeLocalStorage());
-        if (!latest.length) return;
-        const raw = readString(STORAGE_KEYS.pushConnection);
-        const pair = checkedTrip(raw, latest);
-        const body = {
-          subscription: { endpoint: json.endpoint ?? subscription.endpoint, keys: json.keys ?? {} },
-          watches: tripWatches(latest, pair),
-          ...(raw ? { connections: pair ? [pair] : [] } : {}),
+        const snapshot = () => {
+          const latest = readLatest(safeLocalStorage());
+          const raw = readString(STORAGE_KEYS.pushConnection);
+          const pair = Notification.permission === 'granted' ? checkedTrip(raw, latest) : null;
+          return { raw, pair, watches: tripWatches(latest, pair) };
         };
-        let answer = await postPushSubscribe(body);
-        // The cron may have updated this record during the POST. Retry once only if our
-        // local choices are still current, never replaying a withdrawn pair.
-        if (answer?.error === 'Subscription changed' && raw === readString(STORAGE_KEYS.pushConnection) &&
-            JSON.stringify(latest) === JSON.stringify(readLatest(safeLocalStorage()))) {
-          answer = await postPushSubscribe(body);
+        const post = ({ raw, pair, watches }: ReturnType<typeof snapshot>, reconcile = false) =>
+          postPushSubscribe({
+            subscription: { endpoint: json.endpoint ?? subscription.endpoint, keys: json.keys ?? {} },
+            watches,
+            ...(raw || reconcile ? { connections: pair ? [pair] : [] } : {}),
+          });
+        let sent = snapshot();
+        if (!sent.watches.length) return;
+        let answer = await post(sent);
+        // A conflicting cron write is safe to retry only while the requested state still matches.
+        if (answer?.error === 'Subscription changed' && JSON.stringify(sent) === JSON.stringify(snapshot())) {
+          answer = await post(sent);
         }
-        if (!raw || raw !== readString(STORAGE_KEYS.pushConnection)) return;
+        // Another tab may have finished opting out before our earlier POST reached the
+        // server. Repair a successful stale write once, even if the other tab has already
+        // removed the "off" marker. Never replay the old pins or loop on another change.
+        const current = snapshot();
+        const stale = JSON.stringify(sent) !== JSON.stringify(current);
+        if (stale) {
+          if (!answer?.success) return;
+          sent = current;
+          answer = await post(sent, true);
+          if (JSON.stringify(sent) !== JSON.stringify(snapshot())) return;
+        }
+        const { raw, pair } = sent;
         if (!answer?.success || (pair && answer.connections !== 1)) {
           setConfirmed(null);
+          if (stale && !raw && sent.watches.length) storeTrip('off');
           return false;
         }
-        if (pair) setConfirmed(raw);
-        else storeTrip(null);
+        if (pair) {
+          setTripChoice(raw);
+          setConfirmed(raw);
+        } else if (raw || stale) storeTrip(null);
         return true;
       } catch {
         /* push is best-effort */

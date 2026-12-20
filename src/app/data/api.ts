@@ -101,10 +101,11 @@ export function fetchAirborneHistory(hours = 24): Promise<AirborneHistory> {
 }
 
 /** `from` pins the leg departing that airport (a multi-leg flight number, D2). */
-export function fetchFlightTimes(flight: string, signal?: AbortSignal, from?: string, dep?: number): Promise<FlightTimes> {
+export function fetchFlightTimes(flight: string, signal?: AbortSignal, from?: string, dep?: number, boardsOnly = false): Promise<FlightTimes> {
   const hint = from ? `&from=${encodeURIComponent(from)}` : '';
   const pin = dep ? `&dep=${encodeURIComponent(String(dep))}` : '';
-  return getJson<FlightTimes>(`/api/flight-times?flight=${encodeURIComponent(flight)}${hint}${pin}`, { signal });
+  const policy = boardsOnly ? '&officialFallback=0' : '';
+  return getJson<FlightTimes>(`/api/flight-times?flight=${encodeURIComponent(flight)}${hint}${pin}${policy}`, { signal });
 }
 
 export type PredictionResponse = {

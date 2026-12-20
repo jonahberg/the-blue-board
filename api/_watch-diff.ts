@@ -43,7 +43,7 @@ export interface WatchEntry {
   addedAt?: string;
   revision?: string;
   pin?: { dep: number; route: string };
-  connection?: { outbound: string; gap?: number; claimed?: boolean };
+  connection?: { outbound: string; claimed?: boolean };
   // Pre-Oct 2026 state, kept current for continuity; no longer drives a decision.
   lastStatus?: string;
   lastGate?: string;

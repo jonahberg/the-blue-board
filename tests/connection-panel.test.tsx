@@ -123,3 +123,21 @@ describe('ManualConnectionCheck', () => {
     expect(screen.queryByText(/departs from ICT/)).toBeNull();
   });
 });
+
+it('finds the inbound continuation of a through flight and prints the day on both legs', async () => {
+  const leg = (flight: string, from: string, to: string, dep: string, arr: string) => payload({
+    flight, from, to, fromTerminal: '', toTerminal: '',
+    depSched: '2026-12-20T' + dep + ':00Z', arrSched: '2026-12-20T' + arr + ':00Z',
+    depEst: '', arrEst: '', source: 'schedule-cache', status: 'scheduled',
+  });
+  payloads.byFlight = {
+    UA2663: leg('UA2663', 'ORD', 'EGE', '16:55', '17:57'),
+    'UA2663@EGE': leg('UA2663', 'EGE', 'DEN', '19:10', '20:27'),
+    UA1715: leg('UA1715', 'DEN', 'EWR', '21:30', '23:50'),
+  };
+  render(<ManualConnectionCheck initial={{ inbound: 'UA2663', outbound: 'UA1715' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+  const legLink = await screen.findByRole('link', { name: 'UA2663' });
+  expect(legLink.getAttribute('href')).toBe('/flight/UA2663?from=EGE&to=DEN&date=2026-12-20');
+  expect(screen.getAllByText('Sun, Dec 20')).toHaveLength(2);
+});

@@ -17,7 +17,7 @@ import type { WatchValue } from '../src/app/state/watch';
 
 const push = vi.hoisted(() => ({
   resolveConfig: null as null | ((c: { configured: boolean; vapidPublicKey?: string }) => void),
-  post: vi.fn(async (_body: unknown) => ({ success: true })),
+  post: vi.fn(async (_body: unknown): Promise<{ success: boolean; connections?: number }> => ({ success: true })),
 }));
 
 vi.mock('../src/app/data/api', async (importOriginal) => {
@@ -165,4 +165,41 @@ it('mirrors the complete checked pair exactly once, without sending routes or de
     subscription: { endpoint: 'https://push.example/abc', keys: { p256dh: 'k', auth: 'a' } },
     watches: [{ flight: 'UA1215' }, { flight: 'UA786' }],
   });
+});
+
+it.each(['off', 'replacement'] as const)('repairs a late opt-in after another tab confirmed %s', async (choice) => {
+  grantedBrowser();
+  const dep = Math.floor(Date.now() / 1000) + 1800;
+  const pair = {
+    inbound: { flight: 'UA1', route: 'ALB→ORD', dep },
+    outbound: { flight: 'UA2', route: 'ORD→DEN', dep: dep + 14400 },
+  };
+  const replacement = { ...pair, outbound: { ...pair.outbound, flight: 'UA3' } };
+  const seed = (saved: typeof pair) => localStorage.setItem(KEY, JSON.stringify(
+    [saved.inbound, saved.outbound].map(leg => ({ ...leg, connectionDep: leg.dep, status: '', ts: 1 })),
+  ));
+  seed(pair);
+  const tab = await mount();
+  await act(async () => { push.resolveConfig!({ configured: true, vapidPublicKey: 'BAAA' }); });
+  let finish!: () => void;
+  push.post.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ success: true, connections: 1 });
+  }));
+  await act(async () => { void tab.current!.push.trip.change(pair); });
+  expect(push.post.mock.calls[0][0]).toMatchObject({ connections: [pair] });
+
+  // The other tab's POST won first. Its storage event may still be in transit.
+  seed(replacement);
+  const latest = choice === 'off' ? null : JSON.stringify(replacement);
+  if (latest) localStorage.setItem('bb_push_connection', latest);
+  else localStorage.removeItem('bb_push_connection');
+  push.post.mockResolvedValueOnce({ success: true, connections: latest ? 1 : 0 });
+  await act(async () => { finish(); });
+  expect(push.post).toHaveBeenCalledTimes(2);
+  expect(push.post.mock.calls[1][0]).toMatchObject({
+    watches: [{ flight: 'UA1' }, { flight: 'UA3' }], connections: latest ? [replacement] : [],
+  });
+  expect(tab.current!.push.trip.selected).toBe(latest);
+  expect(tab.current!.push.trip.confirmed).toBe(!!latest);
+  expect(localStorage.getItem('bb_push_connection')).toBe(latest);
 });

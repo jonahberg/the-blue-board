@@ -3,7 +3,6 @@ import { memo, useMemo } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { connectionOutlook } from '@/lib/connection-outlook.js';
-import { legDay } from '@/lib/flight-leg.js';
 import { airportTz, formatTimeWithTz } from '@/lib/time-format.js';
 import type { FlightTimes } from '../../data/types';
 import { HubLink } from '../../features/EntityLinks';
@@ -11,7 +10,7 @@ import { FlightLink } from '../../features/FlightLink';
 import { useFeed } from '../../state/feed';
 import { usePublishTripAlert } from '../../state/trip-alert';
 import { useUi } from '../../state/ui';
-import type { ConnectionPair } from './ConnectionPanel';
+import { legPin, type ConnectionPair } from './ConnectionPanel';
 import type { MyFlightCardModel } from './FlightCard';
 import { Recovery } from './Recovery';
 import { TripNotifications } from './TripNotifications';
@@ -23,13 +22,6 @@ type Outlook = {
   changeMin: number | null; walkMin: number | null; marginMin: number | null;
 };
 const priority = { disrupted: 0, urgent: 1, watch: 2, unknown: 3, steady: 4, departed: 5 };
-
-function legPin(td: FlightTimes) {
-  const from = td.origin?.iata;
-  const to = td.destination?.iata;
-  const date = from && legDay(from, Date.parse(td.departure?.gate?.scheduled ?? '') / 1000);
-  return from && to && date ? { from, to, date } : null;
-}
 
 function Gate({ conn, ms, arriving }: { conn: ConnectionPair; ms: number; arriving?: boolean }) {
   const { w, td } = arriving ? conn.inbound : conn.outbound;
@@ -44,7 +36,7 @@ function Gate({ conn, ms, arriving }: { conn: ConnectionPair; ms: number; arrivi
       <div className="mt-1 font-mono text-xs font-semibold tabular-nums sm:text-base">{formatTimeWithTz(ms, zone)}</div>
       <div className="text-[11px] text-muted-foreground">
         {new Date(ms).toLocaleDateString('en-US', { weekday: 'short', timeZone: zone })}
-        {end?.gate ? ' · Gate ' + end.gate : end?.terminal ? ' · T' + end.terminal : ' · Gate TBD'}
+        {end?.gate ? ' · Gate ' + end.gate : end?.terminal ? ' · Terminal ' + end.terminal : ' · Gate TBD'}
       </div>
     </div>
   );

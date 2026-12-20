@@ -348,9 +348,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (ev.baseline) baselined++;
 
       const warning = check?.first === w && check.alert ? check : null;
-      if (check?.first === w && w.connection && w.connection.gap === undefined) {
-        ev.next.connection = { ...w.connection, gap: check.gap };
-      }
       const notify = ev.notify || !!warning;
       if (notify && failure) {
         // A send to this subscription already failed this run: its other alerts wait for a later
