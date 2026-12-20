@@ -188,7 +188,7 @@ export function BriefBody({ view, variant, renderHeadline }: BriefBodyProps) {
 
       {renderHeadline(
         view.headline,
-        cn('font-semibold leading-snug tracking-tight text-balance text-foreground', sheet ? 'text-lg' : 'text-base'),
+        'text-lg font-semibold leading-snug tracking-tight text-balance text-foreground',
       )}
 
       <ul className={cn(sheet ? 'space-y-4' : 'space-y-3')}>
@@ -268,7 +268,7 @@ export function BriefSidebarPanel() {
       // The sidebar's scroll viewport clips anything drawn outside the panel, so focus is an INSET
       // ring and the reveal is a background flash rather than an offset ring.
       className={cn(
-        'scroll-mt-2 border-b pb-3 transition-colors duration-300 outline-none focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none',
+        'scroll-mt-2 transition-colors duration-300 outline-none focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none',
         ringed && 'bg-accent/60',
       )}
     >

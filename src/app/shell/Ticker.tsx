@@ -1,15 +1,8 @@
-import { trackFeature } from '@/lib/feature-events';
 /**
- * The one-line row under the canopy: the brief's headline when there is a current brief, the
- * rotating ticker when there is not.
- *
- * THE BRIEF ROW. On every tab, one line: the tone (calm plain; watch and disrupted with an icon,
- * a word and a status colour) and the brief's headline, truncated with an ellipsis. It is a
- * button: below `lg`, and on every tab but Live at `lg`+, it opens the full brief as a sheet
- * (`features/BriefSheet`); on Live at `lg`+, where the full brief already sits open at the top of
- * the sidebar, it brings that panel into view and focuses it. Same 28 px as the ticker row it
- * replaces, so the page does not move; on a coarse pointer its hit area reaches 8 px up into the
- * header's bottom padding (36 px), never down into the hub chips. Not a live region.
+ * One headline row on phones, other tabs and the monitor. On desktop Live Ops, the
+ * Network brief already leads the sidebar. Show its headline here only while filters
+ * occupy the sidebar or a critical squawk must surface above the map. The row brings
+ * the report back into focus on desktop Live Ops and opens the sheet elsewhere.
  *
  * AN EMERGENCY SQUAWK IS NEVER HIDDEN BY THE BRIEF. The ticker's squawk lines (the items
  * `buildTickerItems` marks `critical`) take the row's text while they last — the tone word stays,
@@ -31,6 +24,7 @@ import { trackFeature } from '@/lib/feature-events';
 import { ChevronRight, History } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
+import { trackFeature } from '@/lib/feature-events';
 import { faaUnknownLine } from '@/lib/faa-freshness.js';
 import { decodeSquawk, isOnGround } from '@/lib/flight-phase.js';
 import { networkInputs } from '@/lib/hub-health.js';
@@ -116,10 +110,14 @@ function useTickerItems(): TickerItem[] {
 
 function BriefRow({ monitor, view, alert }: { monitor: boolean; view: BriefReady; alert: string | null }) {
   const { tab } = useUi();
-  const { sheetOpen, setSheetOpen, revealPanel } = useBrief();
+  const { sheetOpen, setSheetOpen, revealPanel, filtersOpen } = useBrief();
   // Keep in step with LiveView's sidebar query (DESIGN.md: the class and the query move together).
   const desktop = useMediaQuery('(min-width: 1024px)');
   const panelShowing = !monitor && desktop && tab === 'live';
+
+  // The first thing in the Live rail is the full report. Show this shortcut while
+  // filtering, on other views and on small screens. Emergency squawks always win.
+  if (panelShowing && !filtersOpen && !alert) return null;
 
   // Named by its own content (WCAG 2.5.3): the tone word and the headline (or the squawk) it
   // prints, plus sr-only words for the rest — "Watch: <headline>. Open the full brief." An
@@ -172,8 +170,8 @@ function BriefRow({ monitor, view, alert }: { monitor: boolean; view: BriefReady
         {parts.end ? <span className="sr-only">{parts.end}</span> : null}{' '}
         <span className="sr-only">{parts.rest}</span>
         {/* Decorative: the sr-only tail already says what pressing the row does. */}
-        <span aria-hidden="true" className="hidden shrink-0 text-muted-foreground sm:inline">
-          {panelShowing ? 'In the sidebar' : 'Full brief'}
+        <span aria-hidden="true" className="shrink-0 font-medium text-foreground">
+          {panelShowing ? 'Show brief' : 'Full brief'}
         </span>
         <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
       </button>

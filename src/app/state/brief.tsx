@@ -52,6 +52,8 @@ type BriefValue = {
   setSheetOpen: (open: boolean) => void;
   /** Bumped when the header row asks the Live sidebar's panel to show itself (≥ `lg` on Live). */
   revealKey: number;
+  filtersOpen: boolean;
+  setFiltersOpen: (open: boolean) => void;
   revealPanel: () => void;
 };
 
@@ -65,6 +67,8 @@ const FALLBACK: BriefValue = {
   sheetOpen: false,
   setSheetOpen: () => {},
   revealKey: 0,
+  filtersOpen: false,
+  setFiltersOpen: () => {},
   revealPanel: () => {},
 };
 
@@ -79,6 +83,7 @@ export function BriefProvider({ children }: { children: ReactNode }) {
   });
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [sheetOpenRaw, setSheetOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [revealKey, setRevealKey] = useState(0);
   const inFlight = useRef<AbortController | null>(null);
 
@@ -129,11 +134,14 @@ export function BriefProvider({ children }: { children: ReactNode }) {
     if (view.status !== 'ready') setSheetOpen(false);
   }, [view.status]);
 
-  const revealPanel = useCallback(() => setRevealKey((k) => k + 1), []);
+  const revealPanel = useCallback(() => {
+    setFiltersOpen(false);
+    setRevealKey((k) => k + 1);
+  }, []);
 
   const value = useMemo<BriefValue>(
-    () => ({ view, sheetOpen, setSheetOpen, revealKey, revealPanel }),
-    [view, sheetOpen, revealKey, revealPanel],
+    () => ({ view, sheetOpen, setSheetOpen, filtersOpen, setFiltersOpen, revealKey, revealPanel }),
+    [view, sheetOpen, filtersOpen, revealKey, revealPanel],
   );
   return <BriefContext.Provider value={value}>{children}</BriefContext.Provider>;
 }

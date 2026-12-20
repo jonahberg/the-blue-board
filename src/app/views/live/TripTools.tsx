@@ -44,10 +44,10 @@ export function OpenTripTools({ controls, phone }: { controls: Controls; phone?:
       onClick={controls.change}
       className={phone
         ? cn(MAP_BUTTON, 'pointer-events-auto shrink-0 gap-1 px-2')
-        : 'mb-2 min-h-11 w-full justify-start gap-2 text-sm pointer-fine:md:min-h-8'}>
+        : 'min-h-11 w-full justify-start gap-2 text-sm pointer-fine:md:min-h-8'}>
       <Route aria-hidden="true" className={phone ? 'max-[420px]:hidden' : 'size-4'} />
       Trip tools
-      {!phone && <ChevronDown aria-hidden="true" className="ml-auto size-4" />}
+      {!phone && <ChevronDown aria-hidden="true" className="ml-auto size-4 rotate-180" />}
     </Button>
   );
 }
@@ -65,7 +65,7 @@ export function TripTools({ controls }: { controls: Controls }) {
   const { watched } = useWatch();
   return (
     <section aria-labelledby={titleId} data-trip-tools=""
-      className="shrink-0 border-t bg-card px-3 pb-2 lg:-mx-3 lg:-mt-3 lg:mb-3 lg:border-t-0 lg:border-b lg:pb-2">
+      className="w-full min-w-0 shrink-0 border-t bg-card px-3 pb-2">
       <div className="flex min-h-11 items-center justify-between gap-1 pointer-fine:md:min-h-10">
         <h2 className="min-w-0 truncate text-sm font-semibold tracking-tight lg:text-base" id={titleId}>
           {watched.length ? (
@@ -82,8 +82,8 @@ export function TripTools({ controls }: { controls: Controls }) {
         </h2>
         <button type="button" ref={controls.short ? undefined : controls.toggle} onClick={controls.change} aria-expanded="true"
           aria-label="Hide trip tools" title="Hide trip tools"
-          className="-mr-1 inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground pointer-fine:md:min-h-8">
-          Hide <ChevronDown aria-hidden="true" className="size-4 lg:rotate-180" />
+          className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground pointer-fine:md:min-h-8">
+          Hide <ChevronDown aria-hidden="true" className="size-4" />
         </button>
       </div>
       <button type="button" aria-haspopup="dialog" onClick={() => { trackFeature('trip_tools', 'search', 'live'); closeSheet(); setSearchOpen(true); }}
@@ -92,9 +92,9 @@ export function TripTools({ controls }: { controls: Controls }) {
         Flight, route, tail or connection
         <ArrowRight aria-hidden="true" className="ml-auto size-4 shrink-0 text-primary max-[355px]:hidden" />
       </button>
-      <div className="mt-1.5 grid grid-cols-3 divide-x lg:mt-1 lg:grid-cols-1 lg:divide-x-0 lg:divide-y">
+      <div className="mt-1.5 grid grid-cols-3 divide-x">
         {actions.map(({ title, action, href, icon: Icon, detail }) => (
-          <a key={href} href={href} aria-label={title}
+          <a key={href} href={href} aria-label={title} title={detail}
             onClick={(event) => {
               trackFeature('trip_tools', action, 'live');
               if (href !== CHECK_CONNECTION_HREF || event.button || event.metaKey || event.ctrlKey ||
@@ -103,13 +103,9 @@ export function TripTools({ controls }: { controls: Controls }) {
               closeSheet();
               setTab('myflight', { scrollTo: 'myflight-check' });
             }}
-            className="group flex min-h-11 flex-col items-center justify-center gap-1 px-1 py-1.5 text-center text-xs font-medium hover:bg-accent lg:flex-row lg:justify-start lg:gap-3 lg:px-1.5 lg:text-left lg:text-sm">
+            className="flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 px-1 py-1.5 text-center text-xs font-medium hover:bg-accent">
             <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
-            <span className="max-lg:max-w-[6.6rem] max-lg:text-balance">
-              {title}
-              <span className="hidden text-xs font-normal text-muted-foreground lg:block [@media(min-width:1024px)_and_(max-height:785px)]:!hidden">{detail}</span>
-            </span>
-            <ArrowRight aria-hidden="true" className="ml-auto hidden size-3.5 text-muted-foreground group-hover:text-foreground lg:block" />
+            <span className="max-w-[min(100%,6.6rem)] text-balance [overflow-wrap:anywhere]">{title}</span>
           </a>
         ))}
       </div>

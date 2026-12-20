@@ -4,6 +4,13 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.43.1] - 2026-12-20
+
+### Changed
+
+- Live Ops opens with the full Network brief at the top of the desktop sidebar. Switch to Filters without losing the report or your selections. Trip tools stay within reach below both views.
+- The phone headline now has a visible Full brief action.
+
 ## [1.43.0] - 2026-12-20
 
 ### Added

@@ -39,7 +39,7 @@ vi.mock('../src/app/state/schedule', () => ({
 }));
 
 const { Ticker } = await import('../src/app/shell/Ticker');
-const { BriefSidebarPanel } = await import('../src/app/features/BriefPanel');
+const { LiveRail } = await import('../src/app/views/live/LiveRail');
 const { default: BriefSheet } = await import('../src/app/features/BriefSheet');
 const { BriefProvider } = await import('../src/app/state/brief');
 const { UiProvider, useUi } = await import('../src/app/state/ui');
@@ -107,7 +107,7 @@ function tree(extra: React.ReactNode = null) {
       <FollowProvider>
         <BriefProvider>
           <Ticker />
-          <BriefSidebarPanel />
+          {ctl.wide && <LiveRail count={0}><input aria-label="Map search" /></LiveRail>}
           <BriefSheet />
           {extra}
         </BriefProvider>
@@ -251,6 +251,16 @@ describe('the header row', () => {
 
 describe('an emergency squawk', () => {
   const squawking = { fr24id: 'x1', squawk: '7700', callsign: 'UAL123', flightIATA: 'UA123', onGround: false, alt: 35000, vr: 0, spd: 450 };
+
+  it('keeps an emergency visible above the map even with the full desktop brief in view', async () => {
+    ctl.wide = true;
+    ctl.flights = [squawking];
+    serve(body('calm-afternoon'));
+    mount();
+    await settle();
+    expect(screen.getByRole('button', { name: /EMERGENCY: UAL123/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'United is running smoothly right now.' })).toBeTruthy();
+  });
 
   it('takes the row\'s text while it lasts, keeps the tone word and the button, and the name says both', async () => {
     ctl.flights = [squawking];
@@ -408,6 +418,11 @@ describe('the sheet and the sidebar panel', () => {
     expect(panel.getAttribute('aria-live')).toBeNull();
     expect(within(panel).getByRole('heading', { level: 2, name: 'United is running smoothly right now.' })).toBeTruthy();
     expect(within(panel).getByText('This brief was listed straight from the data, with no AI text.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Network brief' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: /Go to the full brief/ })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Map search' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    expect(screen.getByRole('textbox', { name: 'Map search' })).toBeTruthy();
     const row = screen.getByRole('button', { name: /Go to the full brief/ });
     expect(row.getAttribute('aria-controls')).toBe('brief-panel');
     panel.scrollIntoView = vi.fn();
