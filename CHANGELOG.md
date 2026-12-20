@@ -4,6 +4,12 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.39.1] - 2026-12-20
+
+### Security
+
+- Updated the XML parser used by the FAA fallback, the Vite development and build tooling, and both semver lines. Updated their supporting packages and native binaries in the lockfile.
+
 ## [1.39.0] - 2026-12-20
 
 ### Added
