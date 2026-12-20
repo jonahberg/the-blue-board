@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { trackFeature } from '@/lib/feature-events';
 import { scrollBehavior } from '@/lib/motion.js';
 import {
   assignJargonFirsts,
@@ -116,7 +117,10 @@ export default function WeatherView() {
   return (
     <div className="grid h-full min-h-0 grid-cols-1 gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:p-4">
       <div className="min-h-[320px] lg:min-h-0">
-        <RadarPanel title={radarTitle(null) as string} hubs={radarHubs} onSelectHub={selectHub} />
+        <RadarPanel title={radarTitle(null) as string} hubs={radarHubs} onSelectHub={(hub) => {
+          trackFeature('weather', 'radar_station', 'weather');
+          selectHub(hub);
+        }} />
       </div>
 
       <div ref={panelRef} className="relative min-h-0 space-y-3 lg:overflow-y-auto lg:pr-1">

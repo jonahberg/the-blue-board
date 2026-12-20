@@ -44,10 +44,12 @@ const api = vi.fn(async (path: string) => {
   return Response.json(flight === 'UA1215' ? first : url.searchParams.get('from') === 'ORD' ? second : earlier);
 });
 
+const analytics = vi.fn();
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(now);
   vi.stubGlobal('fetch', api);
+  vi.stubGlobal('va', analytics.mockClear());
   api.mockClear();
 });
 afterEach(() => {
@@ -94,6 +96,11 @@ describe('saving a checked connection', () => {
       `/api/flight-times?flight=UA786&from=ORD&dep=${dep(270)}`,
     ]);
     expect(screen.getByRole('group', { name: 'Watching UA1215 to UA786 at ORD' })).toBeTruthy();
+    // Three lookups, two watches and a reload represent just two deliberate actions.
+    expect(analytics.mock.calls).toEqual([
+      ['event', { name: 'feature_used', data: { feature: 'connection', action: 'check', surface: 'my_flights' } }],
+      ['event', { name: 'feature_used', data: { feature: 'connection', action: 'watch_pair', surface: 'my_flights' } }],
+    ]);
   });
 
   it('does not silently follow a different day or an earlier leg on reload', async () => {
@@ -123,6 +130,7 @@ describe('saving a checked connection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Watch both flights' }));
     expect(screen.getByText(/different UA786 leg/)).toBeTruthy();
     expect(localStorage.getItem(key)).toBe(saved);
+    expect(analytics).toHaveBeenCalledTimes(1);
   });
 
   it('never offers to save a superseded or edited check', async () => {

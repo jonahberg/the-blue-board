@@ -1,3 +1,4 @@
+import { trackFeature } from '../lib/feature-events';
 import { routeLink } from '../lib/route-link.js';
 import {
   MAX_SAVED_ROUTES, SAVED_ROUTES_KEY, hasSavedRoute, savedRouteHref, savedRouteList, setSavedRoute,
@@ -42,7 +43,11 @@ function init(root: HTMLElement) {
 
   button.addEventListener('click', () => {
     if (!current || !routes) return;
-    routes = setSavedRoute(current, !saved);
+    const save = !saved;
+    routes = setSavedRoute(current, save);
+    if (routes && hasSavedRoute(routes, current) === save) {
+      trackFeature('route_compare', save ? 'save' : 'remove', 'route_page');
+    }
     render();
   });
   window.addEventListener('bb:route', (event) => {

@@ -29,6 +29,7 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command';
+import { trackFeature } from '@/lib/feature-events';
 import {
   FR24_LOOKUP_RE,
   classifyEmptyState,
@@ -233,6 +234,7 @@ export function SearchPalette() {
           {pair ? (
             <CommandGroup heading="Connecting flights">
               <CommandItem value="pair" className="min-h-11" onSelect={() => {
+                trackFeature('search', 'choose_connection', 'search_palette');
                 seedConnection(pair.inbound, pair.outbound);
                 setTab('myflight', { scrollTo: 'myflight-check' });
                 setSearchOpen(false);
@@ -247,6 +249,7 @@ export function SearchPalette() {
             <CommandGroup key={heading} heading={heading}>
               {items.map(({ id, title, hint, href }) => (
                 <CommandItem key={id} value={id} className="min-h-11 [&>svg:last-child]:hidden" onSelect={() => {
+                  trackFeature('search', 'choose_tool', 'search_palette');
                   setSearchOpen(false);
                   if (id === 'connect') setTab('myflight', { scrollTo: 'myflight-check' });
                   if (href) window.location.assign(href);
@@ -262,22 +265,33 @@ export function SearchPalette() {
           {hub ? (
             <CommandGroup heading={hub.code}>
               <CommandItem value="hub-board" className="min-h-11" onSelect={() => {
+                trackFeature('search', 'choose_airport', 'search_palette');
                 setCurrent({ hub: hub.code, dir: 'departures' }, 'link');
                 followScheduleLink(hub.code);
                 setTab('schedule');
                 setSearchOpen(false);
               }}>Departures at {hub.code}</CommandItem>
               <CommandItem value="hub-weather" className="min-h-11" onSelect={() => {
+                trackFeature('search', 'choose_airport', 'search_palette');
                 setTab('weather', { scrollTo: `hub-card-${hub.code}` });
                 setSearchOpen(false);
               }}>{hub.code} weather and FAA delays</CommandItem>
-              <CommandItem value="hub-compare" className="min-h-11" onSelect={() => window.location.assign(`/routes?from=${hub.code}`)}>
+              <CommandItem value="hub-compare" className="min-h-11" onSelect={() => {
+                trackFeature('search', 'choose_airport', 'search_palette');
+                window.location.assign(`/routes?from=${hub.code}`);
+              }}>
                 Compare flights from {hub.code}
               </CommandItem>
-              <CommandItem value="hub-plan" className="min-h-11" onSelect={() => window.location.assign(`/connections?hub=${hub.code}`)}>
+              <CommandItem value="hub-plan" className="min-h-11" onSelect={() => {
+                trackFeature('search', 'choose_airport', 'search_palette');
+                window.location.assign(`/connections?hub=${hub.code}`);
+              }}>
                 Test a delay at {hub.code}
               </CommandItem>
-              <CommandItem value="hub-guide" className="min-h-11" onSelect={() => window.location.assign(hub.href)}>
+              <CommandItem value="hub-guide" className="min-h-11" onSelect={() => {
+                trackFeature('search', 'choose_airport', 'search_palette');
+                window.location.assign(hub.href);
+              }}>
                 {hub.code} airport guide
               </CommandItem>
             </CommandGroup>
@@ -285,7 +299,10 @@ export function SearchPalette() {
 
           {route ? (
             <CommandGroup heading="Plan this route">
-              <CommandItem value="route" className="min-h-11" onSelect={() => window.location.assign(route.href)}>
+              <CommandItem value="route" className="min-h-11" onSelect={() => {
+                trackFeature('search', 'choose_route', 'search_palette');
+                window.location.assign(route.href);
+              }}>
                 Compare flights <span className="font-mono">{route.from} → {route.to}</span>
               </CommandItem>
             </CommandGroup>
@@ -302,6 +319,7 @@ export function SearchPalette() {
                   value={flight.fr24id}
                   className="[&>svg:last-child]:hidden"
                   onSelect={() => {
+                    trackFeature('search', 'choose_live', 'search_palette');
                     select({ kind: 'flight', flight });
                     // An airborne result goes to the map, centred on the flight (legacy parity).
                     if (Number.isFinite(flight.lat) && Number.isFinite(flight.lon)) {
@@ -334,6 +352,7 @@ export function SearchPalette() {
                   key={match.key}
                   value={match.key}
                   onSelect={() => {
+                    trackFeature('search', 'choose_schedule', 'search_palette');
                     goto({ hub: match.hub, dir: 'departures', day: match.day, flight: match.flight });
                     setTab('schedule');
                     setSearchOpen(false);
@@ -357,6 +376,7 @@ export function SearchPalette() {
                   <CommandItem
                     value={`aircraft-${tailReg}`}
                     onSelect={() => {
+                      trackFeature('search', 'choose_aircraft', 'search_palette');
                       openAircraft(tailReg);
                       setSearchOpen(false);
                     }}
@@ -370,6 +390,7 @@ export function SearchPalette() {
                   <CommandItem
                     value={`lookup-${lookupIdent}`}
                     onSelect={() => {
+                      trackFeature('search', 'choose_lookup', 'search_palette');
                       openFr24(lookupIdent);
                       setSearchOpen(false);
                     }}
@@ -382,6 +403,7 @@ export function SearchPalette() {
                 <CommandItem
                   value="goto-schedule"
                   onSelect={() => {
+                    trackFeature('search', 'choose_tool', 'search_palette');
                     setTab('schedule');
                     setSearchOpen(false);
                   }}

@@ -112,3 +112,35 @@ export function StatsBar({
     </div>
   );
 }
+
+/** The graph always shows the network. Every other figure follows the active map filters. */
+export function MonitorStats({ stats, history, onOpenGraph, ready }: {
+  stats: LiveStats; history: AirborneHistory | null; onOpenGraph: () => void; ready: boolean;
+}) {
+  return (
+    <div className="flex shrink-0 items-stretch divide-x overflow-x-auto border-t bg-card tabular-nums">
+      <button type="button" aria-haspopup="dialog" onClick={onOpenGraph}
+        className="flex min-h-11 flex-1 items-center justify-center gap-3 px-3 py-2 text-left text-primary hover:bg-accent lg:px-5 2xl:py-3"
+        aria-label="Network airborne, open the 24-hour graph">
+        <span className="hidden flex-col items-center gap-1 text-xs text-muted-foreground lg:flex">
+          <AirborneSparkline history={history} width={80} height={24} />
+          24h
+        </span>
+        <span>
+          <span className="block whitespace-nowrap text-[11px] font-medium tracking-wide text-muted-foreground uppercase 2xl:text-sm">Airborne now</span>
+          <span className="font-mono text-xl font-semibold lg:text-2xl 2xl:text-3xl">{ready ? stats.airborneAll.toLocaleString() : '—'}</span>
+        </span>
+      </button>
+      {[
+        ...(stats.note ? [['Airborne here', stats.airborne]] : []),
+        ['Climbing', stats.climbing], ['Cruising', stats.cruising], ['Descending', stats.descending],
+        ['On ground', stats.ground], ['Avg altitude', stats.avgAlt], ['Avg speed', stats.avgSpd],
+      ].map(([label, value]) => (
+        <div key={label} className="flex flex-1 flex-col justify-center whitespace-nowrap px-3 py-2 lg:px-4 2xl:py-3">
+          <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase 2xl:text-sm">{label}</span>
+          <span className="font-mono text-xl font-semibold lg:text-2xl 2xl:text-3xl">{ready ? value.toLocaleString() : '—'}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

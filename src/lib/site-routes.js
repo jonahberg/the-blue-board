@@ -42,6 +42,7 @@ export const ASSET_PREFIXES = [
 
 /** Individual non-HTML files at the site root. */
 export const ASSET_PATHS = [
+  '/analytics-privacy.js',
   '/favicon.ico',
   '/favicon.svg',
   '/feed.xml',

@@ -73,7 +73,7 @@ const activeLinkClass = `${linkBase} font-medium text-foreground bg-accent`;
       {
         LINKS.map((link) => (
           <a
-            href={link.href}
+            href={link.href} data-feature-nav={link.key}
             aria-current={current === link.key ? 'page' : undefined}
             class={current === link.key ? activeLinkClass : linkClass}
           >
@@ -126,7 +126,7 @@ const activeLinkClass = `${linkBase} font-medium text-foreground bg-accent`;
         {
           LINKS.map((link) => (
             <a
-              href={link.href}
+              href={link.href} data-feature-nav={link.key}
               aria-current={current === link.key ? 'page' : undefined}
               class={`flex min-h-11 items-center rounded-sm px-3 text-sm ${
                 current === link.key ? 'font-medium text-foreground bg-accent' : 'text-muted-foreground hover:bg-accent hover:text-foreground'

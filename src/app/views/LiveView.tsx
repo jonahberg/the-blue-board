@@ -10,8 +10,8 @@
  * sidebar counts is exactly what the map draws.
  */
 
-import { SlidersHorizontal, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Monitor, SlidersHorizontal, X } from 'lucide-react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { focusContentOnOpen } from '@/components/ui/dialog';
@@ -41,9 +41,13 @@ import type { LayerKey } from './live/MapControls';
 import { MapLegend } from './live/MapLegend';
 import { useVisibleTripAlert } from '../state/trip-alert';
 import { OpenTripTools, TripTools, useTripTools } from './live/TripTools';
-import { AirborneChip, StatsBar } from './live/StatsBar';
+import { MonitorContext } from '../state/monitor';
+import { trackFeature } from '@/lib/feature-events';
+import { AirborneChip, MonitorStats, StatsBar } from './live/StatsBar';
 import type { LiveStats } from './live/stats';
 import { makeIsStarlinkFlight } from './live/starlink-match';
+
+const OpsMonitor = lazy(() => import('./live/OpsMonitor'));
 
 type Airport = { iata: string; lat: number; lon: number; hub?: boolean };
 
@@ -56,9 +60,18 @@ const HUB_CODES: string[] = HUB_ORDER as string[];
 
 export default function LiveView() {
   const feed = useFeed();
+  const controls = useContext(MonitorContext);
+  const monitor = !!controls?.active;
+  const surface = monitor ? 'ops_monitor' : 'live_map';
+  const trigger = useRef<HTMLButtonElement>(null);
+  const previous = useRef(monitor);
+  const { tab, selection, select, focus, focusOn, announce, starlinkFilter, setStarlinkFilter, arrivalSearch } = useUi();
+  useEffect(() => {
+    if (!monitor && previous.current && tab === 'live') trigger.current?.focus({ preventScroll: true });
+    previous.current = monitor;
+  }, [monitor, tab]);
   const { fleetDb, fleetByReg, starlink } = useFleet();
   const { homeAirport } = usePrefs();
-  const { selection, select, focus, focusOn, announce, starlinkFilter, setStarlinkFilter, arrivalSearch } = useUi();
   const watch = useWatch();
 
   // Every layer except Starlink is local. Starlink's toggle is shared state because the
@@ -88,6 +101,16 @@ export default function LiveView() {
   const airborneHistory = useAirborneHistory();
   const [graphOpen, setGraphOpen] = useState(false);
 
+  function enterMonitor() {
+    setSidebarOpen(false);
+    trackFeature('ops_monitor', 'open', 'live_map');
+    controls?.enter();
+  }
+  function openGraph() {
+    trackFeature('airborne_history', 'open', surface);
+    setGraphOpen(true);
+  }
+
   const starlinkAvailable = starlink.tails.size > 0 && !starlink.degraded;
   const isStarlinkFlight = useMemo(
     () => makeIsStarlinkFlight(starlink.tails, fleetByReg),
@@ -110,10 +133,12 @@ export default function LiveView() {
 
   const onLayersChange = useCallback(
     (next: LayerKey[]) => {
+      const added = next.find(key => !activeLayers.includes(key));
+      if (added) trackFeature('map_layers', added === 'wx' ? 'radar' : added, surface);
       setStarlinkFilter(next.includes('starlink'));
       setLayers(next.filter((key) => key !== 'starlink'));
     },
-    [setStarlinkFilter],
+    [activeLayers, setStarlinkFilter, surface],
   );
 
   // The lib modules are JSDoc'd against `Object` (they predate this TSX layer and stay
@@ -133,12 +158,13 @@ export default function LiveView() {
   // LiveMap keeps a separately selected flight visible (search, a link or a tail
   // dialog), even when the filters exclude it. It isn't part of the matching count.
   const selectedId = selection?.kind === 'flight' ? selection.flight.fr24id : null;
-  const extraSelection = useMemo(() => Boolean(aircraftFilter && selectedId &&
+  const extraSelection = useMemo(() => Boolean((aircraftFilter || hubFilter || phaseFilter) && selectedId &&
     !filtered.some((flight) => flight.fr24id === selectedId) &&
     feed.flights.some((flight) => flight.fr24id === selectedId)),
-    [aircraftFilter, selectedId, filtered, feed.flights]);
+    [aircraftFilter, hubFilter, phaseFilter, selectedId, filtered, feed.flights]);
 
   const onAircraftFilter = useCallback((code: string) => {
+    if (code) trackFeature('map_filters', 'filter_type', surface);
     setAircraftFilter(code);
     setSidebarOpen(false);
     if (!code) {
@@ -147,7 +173,7 @@ export default function LiveView() {
     }
     const count = aircraftTypes.find((item) => item.code === code)?.count ?? 0;
     announce(`${code} filter on. ${count} matching flight${count === 1 ? '' : 's'}.`);
-  }, [aircraftTypes, announce]);
+  }, [aircraftTypes, announce, surface]);
 
   const stats = useMemo(
     () =>
@@ -160,26 +186,28 @@ export default function LiveView() {
   );
 
   const watchedIdents = useMemo(
-    () => new Set(watch.watched.map((entry) => entry.flight)),
-    [watch.watched],
+    () => new Set(monitor ? [] : watch.watched.map((entry) => entry.flight)),
+    [watch.watched, monitor],
   );
 
   const onSelect = useCallback(
     (flight: Flight) => {
+      trackFeature('flight_detail', 'open', surface);
       select({ kind: 'flight', flight });
       setSidebarOpen(false);
     },
-    [select],
+    [select, surface],
   );
 
   const onHubFilter = useCallback(
     (hub: string) => {
+      if (hub) trackFeature('map_filters', 'filter_hub', surface);
       setHubFilter(hub);
       const airport = HUB_AIRPORTS.find((a) => a.iata === hub);
       if (airport) focusOn(airport.lat, airport.lon);
       setSidebarOpen(false);
     },
-    [focusOn],
+    [focusOn, surface],
   );
 
   // Centre on a deep-linked hub once, on mount.
@@ -196,9 +224,9 @@ export default function LiveView() {
     setHubFilter('');
     setPhaseFilter('');
     setAircraftFilter('');
-    setStarlinkFilter(false);
+    if (!monitor) setStarlinkFilter(false);
     announce('Map filters cleared');
-  }, [setStarlinkFilter, announce]);
+  }, [setStarlinkFilter, announce, monitor]);
 
   const sidebar = (
     <LiveSidebar
@@ -213,21 +241,24 @@ export default function LiveView() {
       onAircraftFilter={onAircraftFilter}
       phaseCounts={stats.phaseGroups}
       onHubFilter={onHubFilter}
-      onPhaseFilter={setPhaseFilter}
+      onPhaseFilter={phase => {
+        if (phase) trackFeature('map_filters', 'filter_phase', surface);
+        setPhaseFilter(phase);
+      }}
       onClearFilters={clearFilters}
       onSelect={onSelect}
       // The brief sits open in the desktop sidebar only; below `lg` the header row opens it
       // as a sheet, and the phone Filters sheet stays filters.
-      lead={desktop ? <BriefSidebarPanel /> : null}
+      lead={desktop && !monitor ? <BriefSidebarPanel /> : null}
       // Below `lg` the sidebar is the Filters sheet: a link followed in place from it (a hub, a
       // tail, "Check the Schedule tab") closes it, or it would stay open over where it went.
-      onFollowInPlace={desktop ? undefined : closeSidebar}
+      onFollowInPlace={desktop && !monitor ? undefined : closeSidebar}
     />
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-0 flex-1">
+    <div data-ops-monitor={monitor || undefined} className="flex h-full min-h-0 flex-col">
+      <div className={cn("flex min-h-0 flex-1", monitor && 'max-md:flex-col')}>
         {/* isolate: keeps Leaflet's z-400 panes out of the page's stacking order. */}
         <div
           className="relative isolate z-0 min-h-0 flex-1"
@@ -273,18 +304,32 @@ export default function LiveView() {
             {/* Pinned outside the scroller, so nothing can slide under it. An icon on a phone
                 (below `sm`, or on its side), like the layer toggles, with its name kept for
                 assistive tech. */}
-            {!desktop ? (
+            {!monitor && controls && (
+              <Button type="button" variant="outline" ref={trigger}
+                className={cn(MAP_BUTTON, 'pointer-events-auto hidden shrink-0 gap-2 px-3 md:inline-flex')}
+                onClick={enterMonitor} title="Live traffic, hub performance, METARs and fleet activity">
+                <Monitor aria-hidden="true" /> Ops Monitor
+              </Button>
+            )}
+            {!desktop || monitor ? (
               <Button
                 variant="outline"
                 className={cn(MAP_BUTTON, 'pointer-events-auto shrink-0 gap-1.5 px-2.5', ICON_ONLY)}
-                onClick={() => setSidebarOpen(true)}
+                onClick={() => { trackFeature('map_filters', 'filters', surface); setSidebarOpen(true); }}
               >
                 <SlidersHorizontal aria-hidden="true" /> <span className={LABEL}>Filters</span>
               </Button>
             ) : null}
           </div>
 
-          {aircraftFilter ? (
+          {monitor && (hubFilter || aircraftFilter || phaseFilter) ? (
+            <Button type="button" variant="outline" className={cn(MAP_BUTTON, 'absolute top-14 left-2 z-[500] gap-2 px-3')}
+              onClick={clearFilters} aria-label="Clear map filters">
+              <span className="font-mono">{[hubFilter, phaseFilter, aircraftFilter].filter(Boolean).join(' · ')}</span>
+              {filtered.length.toLocaleString()} matched{extraSelection ? ' + selected' : ''}
+              <X aria-hidden="true" />
+            </Button>
+          ) : aircraftFilter ? (
             <Button
               type="button"
               variant="outline"
@@ -307,21 +352,22 @@ export default function LiveView() {
               reached the start of the OpenStreetMap/CARTO credit, which must stay legible. */}
           {/* The map key replaces the old desktop-only "Starlink-equipped" chip. */}
           <MapLegend
+            watching={!monitor}
             className="pointer-events-none absolute bottom-2 left-2 z-[500] max-sm:bottom-6"
             longhaulLayer={layers.includes('longhaul')}
             starlinkLayer={starlinkHighlight}
             hubsLayer={layers.includes('hubs')}
-            aside={
+            aside={!monitor && (
               <>
                 <AirborneChip
                   className={cn('pointer-events-auto min-[1081px]:hidden', !desktop && compact && 'max-[420px]:[&_svg]:hidden')}
                   airborne={stats.airborneAll}
                   history={airborneHistory.data}
-                  onOpen={() => setGraphOpen(true)}
+                  onOpen={openGraph}
                 />
                 {!alert && !desktop && compact && <OpenTripTools controls={tools} phone />}
               </>
-            }
+            )}
           />
 
           {/* The overlay appears only when the feed has NEVER produced flights: one failed
@@ -339,7 +385,13 @@ export default function LiveView() {
           ) : null}
         </div>
 
-        {desktop ? (
+        {monitor && (
+          <Suspense fallback={<div className="p-4 text-sm text-muted-foreground">Loading monitor…</div>}>
+            <OpsMonitor hub={hubFilter} onHub={onHubFilter} aircraft={aircraftFilter} onAircraft={onAircraftFilter}
+              flights={feed.flights} inScope={inScope} filtered={filtered} />
+          </Suspense>
+        )}
+        {desktop && !monitor ? (
           <aside className="hidden w-80 shrink-0 flex-col overflow-hidden border-l bg-background p-3 lg:flex xl:w-[22rem]">
             {!alert && (compact ? <OpenTripTools controls={tools} /> : <TripTools controls={tools} />)}
             <div className="min-h-0 flex-1">{sidebar}</div>
@@ -347,7 +399,7 @@ export default function LiveView() {
         ) : (
           <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
             <SheetContent
-              side="bottom"
+              side={monitor && desktop ? "right" : "bottom"}
               className="data-[side=bottom]:h-[80vh]"
               // Radix focuses the first tabbable element on open, which is the search input:
               // on a phone that raises the soft keyboard over the sheet the visitor opened to
@@ -364,9 +416,9 @@ export default function LiveView() {
         )}
       </div>
 
-      {!alert && !desktop && !compact && <TripTools controls={tools} />}
+      {!monitor && !alert && !desktop && !compact && <TripTools controls={tools} />}
       {/* A landscape phone needs its whole map. Only open a sheet on explicit request. */}
-      {short && !alert && (
+      {!monitor && short && !alert && (
         <Sheet open={tools.show} onOpenChange={(open) => { if (open !== tools.show) tools.change(); }}>
           <SheetContent side="bottom" className="max-h-[95svh] overflow-y-auto p-0" showCloseButton={false}
             onOpenAutoFocus={focusContentOnOpen}>
@@ -375,7 +427,8 @@ export default function LiveView() {
           </SheetContent>
         </Sheet>
       )}
-      <StatsBar stats={stats} history={airborneHistory.data} onOpenGraph={() => setGraphOpen(true)} />
+      {monitor ? <MonitorStats stats={stats} ready={!!feed.flights.length} history={airborneHistory.data} onOpenGraph={openGraph} /> :
+        <StatsBar stats={stats} history={airborneHistory.data} onOpenGraph={openGraph} />}
       {/* One graph, opened from the map chip below 1081 px or the stat bar's "24h" above it. */}
       <AirborneHistoryDialog
         open={graphOpen}

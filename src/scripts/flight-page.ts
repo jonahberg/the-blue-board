@@ -20,6 +20,7 @@
  * say "Watching" on the button; it never writes it.
  */
 
+import { trackFeature } from '../lib/feature-events';
 import { LINK_TONE } from '../app/features/link-style';
 import { readWatched } from '../lib/watch-utils.js';
 import { watchLinkHref } from '../lib/watch-link.js';
@@ -179,6 +180,7 @@ if (root) {
       lookupInput?.focus();
       return;
     }
+    trackFeature('flight_lookup', 'submit', 'flight_page');
     window.location.assign(flightPagePath(next.ident));
   };
   q<HTMLButtonElement>(root, '[data-fp-lookup-go]')?.addEventListener('click', go);
@@ -491,6 +493,7 @@ if (root) {
     try {
       if (typeof navigator.share === 'function') {
         await navigator.share({ title: `${ident} on The Blue Board`, text, url });
+        trackFeature('flight_detail', 'share', 'flight_page');
         say('');
         return;
       }
@@ -499,6 +502,7 @@ if (root) {
     }
     try {
       await navigator.clipboard.writeText(url);
+      trackFeature('flight_detail', 'share', 'flight_page');
       say('Link copied.');
     } catch {
       say(`Copy this link: ${url}`);
@@ -511,6 +515,7 @@ if (root) {
     const label = q<HTMLElement>(readCard, '[data-f="ask-label"]');
     const riskEl = q<HTMLElement>(readCard, '[data-f="risk"]')!;
     const answer = q<HTMLElement>(readCard, '[data-f="answer"]')!;
+    trackFeature('flight_detail', 'explain_delay', 'flight_page');
     readAsk.disabled = true;
     if (label) label.textContent = 'Asking…';
     try {

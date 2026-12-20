@@ -4,6 +4,17 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.43.0] - 2026-12-20
+
+### Added
+
+- Open Ops Monitor on the live map or in More. Bookmark the view, go fullscreen and keep the map in place as you switch between hubs, traffic, weather reports and fleet activity.
+- See local hub clocks and FAA disruptions, read raw and decoded METARs, and follow individual aircraft. The movement log compares consecutive fresh observations while the display is open.
+
+### Changed
+
+- Vercel Web Analytics counts selected feature actions by area of the site. The new events use fixed labels. Analytics URLs omit queries and fragments, and numbered flight pages are grouped together.
+
 ## [1.42.0] - 2026-12-20
 
 ### Added

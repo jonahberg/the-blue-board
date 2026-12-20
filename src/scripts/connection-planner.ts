@@ -1,3 +1,4 @@
+import { trackFeature } from '../lib/feature-events';
 import { MAX_DELAY, MAX_LAYOVER, planConnection } from '../lib/connection-planner.js';
 
 function initPlanner() {
@@ -50,9 +51,15 @@ function initPlanner() {
     get('advice').textContent = plan.advice;
   }
 
+  // Record a valid interaction once per page, never every slider movement.
+  let adjusted = false;
   scenario.addEventListener('input', (event) => {
     if (event.target === slider) delay.value = slider.value;
     render();
+    if (!adjusted && !get('result').hidden) {
+      adjusted = true;
+      trackFeature('layover_planner', 'adjust', 'connections_page');
+    }
   });
   get('on-time').addEventListener('click', () => {
     delay.value = '0';

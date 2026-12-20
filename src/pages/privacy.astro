@@ -92,8 +92,11 @@ const description =
         </li>
         <li>
           <strong class="font-semibold text-foreground">Vercel</strong> — hosts the site and collects
-          cookieless, anonymized usage data: page views and interaction events via Vercel Web
-          Analytics.
+          cookieless page views and interaction counts through Vercel Web Analytics. For example,
+          we count how often someone compares flights or opens a map filter. Feature events use
+          fixed labels for the tool, action and part of the site. They exclude form entries,
+          flight numbers and saved trips. We remove query strings and fragments from analytics
+          URLs and group numbered flight pages under /flight. Public guide paths remain visible.
         </li>
         <li>
           <strong class="font-semibold text-foreground">Anthropic</strong> —

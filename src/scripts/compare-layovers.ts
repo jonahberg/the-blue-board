@@ -1,3 +1,4 @@
+import { trackFeature } from '../lib/feature-events';
 import { compareLayovers } from '../lib/compare-layovers.js';
 import { bindComparison } from './route-controls';
 import { routeLink } from '../lib/route-link.js';
@@ -66,6 +67,7 @@ export function initLayovers(form: HTMLElement) {
     const { error } = compareLayovers(input);
     section.hidden = true;
     if (error) { notice.textContent = error; return; }
+    trackFeature('layover_compare', 'submit', 'compare_page');
     const legs = plans.flatMap(({hub}) => [[from,hub],[hub,to]]);
     const key = legs.join('|');
     controller?.abort();
@@ -110,6 +112,7 @@ export function initLayovers(form: HTMLElement) {
         return link;
       }));
       section.hidden = false;
+      trackFeature('layover_compare', 'results', 'compare_page');
       byId('heading').focus();
     } catch {
       if (controller === request) notice.textContent = 'The comparison is unavailable. Please try again.';

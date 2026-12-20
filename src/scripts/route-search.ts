@@ -1,3 +1,4 @@
+import { trackFeature } from '../lib/feature-events';
 import { bindComparison } from './route-controls';
 import { routeLink } from '../lib/route-link.js';
 
@@ -9,7 +10,7 @@ export function setupRouteSearch(form: HTMLElement) {
   const normalize = (value: string | null) => (value || '').trim().toUpperCase();
   const valid = (value: string) => /^[A-Z]{3}$/.test(value);
   let hasResults = false;
-  const publish = (start = '', end = '') => {
+  const publish = (start = '', end = '', submitted = false) => {
     const pair = routeLink(start, end);
     hasResults = !!pair;
     const guide = pair && document.querySelector<HTMLAnchorElement>('[data-route-guide="' + pair.from + pair.to + '"]');
@@ -21,7 +22,7 @@ export function setupRouteSearch(form: HTMLElement) {
       shortcut.removeAttribute('href');
       shortcut.textContent = '';
     }
-    window.dispatchEvent(new CustomEvent('bb:route', { detail: { from: start, to: end } }));
+    window.dispatchEvent(new CustomEvent('bb:route', { detail: { from: start, to: end, submitted } }));
   };
   // Retire the previous comparison as soon as editing starts, even if native
   // validation blocks submission. Keep the last submitted URL for Back.
@@ -45,7 +46,8 @@ export function setupRouteSearch(form: HTMLElement) {
     from.value = start;
     to.value = end;
     if (!replace && location.pathname + location.search !== pair.href) history.pushState(null, '', pair.href);
-    publish(start, end);
+    if (!replace) trackFeature('route_compare', 'submit', 'route_page');
+    publish(start, end, !replace);
   }
   function restore() {
     const query = new URLSearchParams(location.search);

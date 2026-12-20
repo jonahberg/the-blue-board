@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { ChevronDown, Copy } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { trackFeature } from '@/lib/feature-events';
 import { getStartOfHubDay } from '@/lib/hubTz.js';
 import { rankConnectingOptions, rankRecoveryOptions } from '@/lib/recovery-options.js';
 import { airportTz, formatTimeWithTz } from '@/lib/time-format.js';
@@ -258,7 +259,10 @@ function Departures({ conn, minute }: Pick<Props, 'conn' | 'minute'>) {
           <button type="button" aria-expanded={oneStop} aria-controls={panel}
             className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-xs font-medium"
             onClick={() => {
-              if (!oneStop) extend(true);
+              if (!oneStop) {
+                trackFeature('recovery', 'one_stop', 'my_flights');
+                extend(true);
+              }
               setOneStop(!oneStop);
             }}>
             Compare one-stop routes
@@ -270,7 +274,10 @@ function Departures({ conn, minute }: Pick<Props, 'conn' | 'minute'>) {
           </div>
         </div>
       )}
-      <NearbyOptions conn={conn} boards={available} nowMs={Date.now()} onExpand={() => extend(true)} />
+      <NearbyOptions conn={conn} boards={available} nowMs={Date.now()} onExpand={() => {
+        trackFeature('recovery', 'nearby', 'my_flights');
+        extend(true);
+      }} />
     </div>
   );
 }
@@ -283,7 +290,10 @@ export function Recovery({ id, conn, minute, active, urgent }: Props) {
   return (
     <div className="border-y">
       <button id={id} type="button" className="flex min-h-11 w-full items-center justify-between text-left text-sm font-medium"
-        aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        aria-expanded={expanded} onClick={() => {
+          if (!expanded) trackFeature('recovery', 'open', 'my_flights');
+          setExpanded(!expanded);
+        }}>
         Backup flights to {conn.outbound.td.destination?.iata}
         <ChevronDown className={expanded ? 'size-4 rotate-180' : 'size-4'} aria-hidden="true" />
       </button>

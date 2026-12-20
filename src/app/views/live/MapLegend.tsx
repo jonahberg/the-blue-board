@@ -37,6 +37,7 @@ export function MapLegend({
   longhaulLayer,
   starlinkLayer,
   hubsLayer = false,
+  watching = true,
   aside,
   className,
 }: {
@@ -44,6 +45,7 @@ export function MapLegend({
   aside?: ReactNode;
   /** The Hubs layer is on, so the hub rings are on the map. */
   hubsLayer?: boolean;
+  watching?: boolean;
   /** The Long-haul layer is on, so amber markers can appear. */
   longhaulLayer: boolean;
   /** The Starlink roster has tails, so violet markers can appear. */
@@ -72,7 +74,7 @@ export function MapLegend({
         className="pointer-events-auto rounded-md border bg-background px-2 py-1.5 text-[11px]"
       >
         <ul className="space-y-1">
-          {rows.map((row) => (
+          {rows.filter(row => watching || row.id !== 'watched').map((row) => (
             <li key={row.id} className="flex items-center gap-2" data-legend={row.id}>
               {/* A 16 px cell holds every size, so the labels line up while each plane keeps
                   its real on-map size (watched 16, long-haul 14, default 10, Express 8.5). */}

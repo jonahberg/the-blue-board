@@ -15,6 +15,7 @@ vi.mock('../src/app/views/live/MapControls', () => ({ MAP_BUTTON: '' }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   localStorage.clear();
   ui.watched = [];
 });
@@ -27,15 +28,22 @@ const button = (name: string) => screen.getByRole('button', { name });
 const link = (name: string) => screen.getByRole('link', { name });
 
 it('opens the right tool for each task and keeps an ordinary link to the checker', () => {
+  const va = vi.fn();
+  vi.stubGlobal('va', va);
   render(<Panel />);
   expect(link('Compare flights').getAttribute('href')).toBe('/routes');
   expect(link('Compare layovers').getAttribute('href')).toBe('/routes/compare');
+  expect(va).not.toHaveBeenCalled();
   fireEvent.click(button('Flight, route, tail or connection'));
   expect(ui.setSearchOpen).toHaveBeenCalledWith(true);
   const checker = link('Check my connection');
   expect(checker.getAttribute('href')).toBe('/?tab=myflight&section=connection');
   fireEvent.click(checker);
   expect(ui.setTab).toHaveBeenCalledWith('myflight', { scrollTo: 'myflight-check' });
+  expect(va.mock.calls).toEqual([
+    ['event', { name: 'feature_used', data: { feature: 'trip_tools', action: 'search', surface: 'live' } }],
+    ['event', { name: 'feature_used', data: { feature: 'trip_tools', action: 'check_connection', surface: 'live' } }],
+  ]);
 });
 
 it('keeps the manual map choice and keyboard focus through a reload and a turn to landscape', () => {

@@ -1,3 +1,4 @@
+import { trackFeature } from '@/lib/feature-events';
 /**
  * The one-line row under the canopy: the brief's headline when there is a current brief, the
  * rotating ticker when there is not.
@@ -53,13 +54,13 @@ const FADE_MS = 400;
 
 type TickerItem = { text: string; cls: string };
 
-export function Ticker() {
+export function Ticker({ monitor = false }: { monitor?: boolean }) {
   const { view } = useBrief();
   const items = useTickerItems();
   return view.status === 'ready' ? (
-    <BriefRow view={view} alert={briefAlertLine(items)} />
+    <BriefRow monitor={monitor} view={view} alert={briefAlertLine(items)} />
   ) : (
-    <RotatingTicker items={items} />
+    <RotatingTicker monitor={monitor} items={items} />
   );
 }
 
@@ -113,12 +114,12 @@ function useTickerItems(): TickerItem[] {
   }, [feed.flights, fleetDb.length, starlink.tails, weather.faaIndex, weather.faaUnknownSince, irops.score, irops.data]);
 }
 
-function BriefRow({ view, alert }: { view: BriefReady; alert: string | null }) {
+function BriefRow({ monitor, view, alert }: { monitor: boolean; view: BriefReady; alert: string | null }) {
   const { tab } = useUi();
   const { sheetOpen, setSheetOpen, revealPanel } = useBrief();
   // Keep in step with LiveView's sidebar query (DESIGN.md: the class and the query move together).
   const desktop = useMediaQuery('(min-width: 1024px)');
-  const panelShowing = desktop && tab === 'live';
+  const panelShowing = !monitor && desktop && tab === 'live';
 
   // Named by its own content (WCAG 2.5.3): the tone word and the headline (or the squawk) it
   // prints, plus sr-only words for the rest — "Watch: <headline>. Open the full brief." An
@@ -135,15 +136,20 @@ function BriefRow({ view, alert }: { view: BriefReady; alert: string | null }) {
   );
 
   return (
-    <div className="flex h-7 shrink-0 border-b bg-card/40">
+    <div className={cn("flex h-7 shrink-0 border-b bg-card/40", monitor && "sm:h-11 2xl:h-12")}>
       <button
         type="button"
-        onClick={() => (panelShowing ? revealPanel() : setSheetOpen(true))}
+        onClick={() => {
+          if (tab === 'live') trackFeature('brief', 'open', monitor ? 'ops_monitor' : 'live_map');
+          if (panelShowing) revealPanel();
+          else setSheetOpen(true);
+        }}
         aria-haspopup={panelShowing ? undefined : 'dialog'}
         aria-expanded={panelShowing ? undefined : sheetOpen}
         aria-controls={panelShowing ? 'brief-panel' : undefined}
         className={cn(
           'relative flex min-w-0 flex-1 items-center gap-2 px-3 text-left text-[11px] transition-colors duration-100 hover:bg-accent/50 md:px-4',
+          monitor && 'text-xs sm:text-sm xl:text-base 2xl:text-lg',
           'pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-top-2 pointer-coarse:after:bottom-0',
         )}
       >
@@ -175,7 +181,7 @@ function BriefRow({ view, alert }: { view: BriefReady; alert: string | null }) {
   );
 }
 
-function RotatingTicker({ items }: { items: TickerItem[] }) {
+function RotatingTicker({ items, monitor }: { monitor: boolean; items: TickerItem[] }) {
   const [index, setIndex] = useState(0);
   const [fading, setFading] = useState(false);
 
@@ -202,11 +208,12 @@ function RotatingTicker({ items }: { items: TickerItem[] }) {
     <div
       // Never "polite": see the file header.
       aria-live="off"
-      className="flex h-7 shrink-0 items-center overflow-hidden border-b bg-card/40 px-3 md:px-4"
+      className={cn("flex h-7 shrink-0 items-center overflow-hidden border-b bg-card/40 px-3 md:px-4", monitor && "sm:h-11 2xl:h-12")}
     >
       <p
         className={cn(
           'flex min-w-0 items-center gap-1.5 text-[11px] transition-opacity duration-300 motion-reduce:transition-none',
+          monitor && 'text-xs sm:text-sm xl:text-base 2xl:text-lg',
           fading ? 'opacity-0' : 'opacity-100',
           item.cls === 'advisory' && 'text-bb-warn',
           item.cls === 'critical' && 'font-medium text-destructive',

@@ -23,9 +23,12 @@ describe.skipIf(!built)('built route controls', () => {
     render('routes');
     history.replaceState(null, '', '/routes?from=ord&to=lga');
     const listener = vi.fn();
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
     window.addEventListener('bb:route', listener);
     setupRouteSearch(get('#route-search'));
     expect(get<HTMLAnchorElement>('#guide-shortcut').pathname).toBe('/routes/ord-lga');
+    expect(va).not.toHaveBeenCalled();
     get('#swap-airports').click();
     expect(location.search).toBe('?from=LGA&to=ORD');
     expect(get<HTMLAnchorElement>('#guide-shortcut').pathname).toBe('/routes/lga-ord');
@@ -43,6 +46,9 @@ describe.skipIf(!built)('built route controls', () => {
     window.dispatchEvent(new PopStateEvent('popstate'));
     expect(field('to').value).toBe('');
     expect(get('#guide-shortcut').hasAttribute('href')).toBe(false);
+    // Only a valid swap and the keyboard submission count. No restore, invalid input or Back.
+    expect(va).toHaveBeenCalledTimes(2);
+    expect(va).toHaveBeenCalledWith('event', {name:'feature_used',data:{feature:'route_compare',action:'submit',surface:'route_page'}});
     window.removeEventListener('bb:route', listener);
   });
   it('reuses the same four legs after time edits and exposes partial coverage without picking a winner', async () => {
@@ -54,11 +60,14 @@ describe.skipIf(!built)('built route controls', () => {
     });
     vi.stubGlobal('fetch',fetcher);
     initLayovers(get('#layover-pair'));
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
     const result = get('#compare-result');
     expect(fetcher).not.toHaveBeenCalled();
     click();
     await vi.waitFor(()=>expect(result.hidden).toBe(false));
     expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(va.mock.calls.map(([, event]) => event.data.action)).toEqual(['submit', 'results']);
     field('minutes-a').value = '120';
     field('minutes-a').dispatchEvent(new Event('input',{bubbles:true}));
     expect(result.hidden).toBe(true);

@@ -3,6 +3,7 @@ import { ArrowRight, ChevronDown, MoveRight, PlaneTakeoff, Route, Search, Split 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { trackFeature } from '@/lib/feature-events';
 import { CHECK_CONNECTION_HREF } from '@/lib/tab-links.js';
 import { cn } from '@/lib/utils';
 import { STORAGE_KEYS, readString, writeString } from '../../state/storage';
@@ -52,10 +53,10 @@ export function OpenTripTools({ controls, phone }: { controls: Controls; phone?:
 }
 
 const actions = [
-  { title: 'Compare flights', icon: PlaneTakeoff, href: '/routes', detail: 'Times, aircraft and backup options' },
-  { title: 'Compare layovers', icon: Split, href: '/routes/compare', detail: 'Choose between two itineraries' },
-  { title: 'Check my connection', icon: Route, href: CHECK_CONNECTION_HREF, detail: 'Check two booked flights' },
-];
+  { title: 'Compare flights', action: 'compare_flights', icon: PlaneTakeoff, href: '/routes', detail: 'Times, aircraft and backup options' },
+  { title: 'Compare layovers', action: 'compare_layovers', icon: Split, href: '/routes/compare', detail: 'Choose between two itineraries' },
+  { title: 'Check my connection', action: 'check_connection', icon: Route, href: CHECK_CONNECTION_HREF, detail: 'Check two booked flights' },
+] as const;
 
 export function TripTools({ controls }: { controls: Controls }) {
   const titleId = useId();
@@ -85,16 +86,17 @@ export function TripTools({ controls }: { controls: Controls }) {
           Hide <ChevronDown aria-hidden="true" className="size-4 lg:rotate-180" />
         </button>
       </div>
-      <button type="button" aria-haspopup="dialog" onClick={() => { closeSheet(); setSearchOpen(true); }}
+      <button type="button" aria-haspopup="dialog" onClick={() => { trackFeature('trip_tools', 'search', 'live'); closeSheet(); setSearchOpen(true); }}
         className="flex min-h-11 w-full items-center gap-2 rounded-md border border-primary/55 bg-primary/10 px-3 text-left text-sm font-medium hover:bg-primary/20 pointer-fine:md:min-h-10">
         <Search className="size-4 shrink-0 text-primary" aria-hidden="true" />
         Flight, route, tail or connection
         <ArrowRight aria-hidden="true" className="ml-auto size-4 shrink-0 text-primary max-[355px]:hidden" />
       </button>
       <div className="mt-1.5 grid grid-cols-3 divide-x lg:mt-1 lg:grid-cols-1 lg:divide-x-0 lg:divide-y">
-        {actions.map(({ title, href, icon: Icon, detail }) => (
+        {actions.map(({ title, action, href, icon: Icon, detail }) => (
           <a key={href} href={href} aria-label={title}
             onClick={(event) => {
+              trackFeature('trip_tools', action, 'live');
               if (href !== CHECK_CONNECTION_HREF || event.button || event.metaKey || event.ctrlKey ||
                   event.shiftKey || event.altKey) return;
               event.preventDefault();
