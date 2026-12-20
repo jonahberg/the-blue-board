@@ -4,10 +4,8 @@
  *  1. The Stripe-Signature check: HMAC-SHA256 over `<t>.<raw body>`, every v1, constant time,
  *     5-minute tolerance. Signatures here are computed in the test with the real algorithm.
  *  2. The raw body: read from the request stream, never from `req.body`, and proven on a real
- *     HTTP request both bare and after the INSTALLED @vercel/node helpers have read and restored
- *     it (their `readBody`/`restoreBody` source is lifted from node_modules at test time, so a
- *     change there fails here). The body is pretty-printed and carries a é escape, so a
- *     parsed-and-re-serialized body would not verify.
+ *     HTTP request both bare and after a middleware consumes and replays the original bytes.
+ *     The pretty-printed body includes an escape, so reserializing it changes the signature.
  *  3. What is stored (an allowlist: no email, no customer, no card), what is refused, and that
  *     it is idempotent on redelivery and monotonic on refunds — against an in-memory table.
  *  4. The owner's payment alert (Dec 2026, api/_payment-alert.ts): when it goes out, that it
@@ -20,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -270,17 +269,29 @@ describe('the raw body', () => {
     expect(verifyStripeSignature(Buffer.from(JSON.stringify(JSON.parse(raw))), header, SECRET).ok).toBe(false);
   });
 
-  // The installed @vercel/node helpers, lifted from its dist so this follows the package.
-  const devServer = readFileSync(join(process.cwd(), 'node_modules/@vercel/node/dist/dev-server.mjs'), 'utf8');
-  const lift = (name) => {
-    const m = devServer.match(new RegExp(`(?:async )?function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`));
-    if (!m) throw new Error(`@vercel/node no longer defines ${name}() — re-check how the raw body is read`);
-    return m[0];
-  };
+  // Model the platform boundary on an already-consumed request. Only data/end are
+  // replayed. Transport errors still come from the socket, and reading the lazy
+  // parsed property would lose the original formatting.
+  async function replayBody(req) {
+    const bytes = await buffer(req);
+    const replay = new PassThrough();
+    const on = req.on.bind(req);
+    req.on = req.addListener = (name, listener) =>
+      name === 'data' || name === 'end' ? replay.on(name, listener) : on(name, listener);
+    Object.defineProperty(req, 'body', {
+      get() { throw new Error('The webhook must never read the parsed body'); },
+    });
+    replay.end(bytes);
+    return bytes;
+  }
 
-  it('finds @vercel/node\'s read-then-restore helpers in the installed package', () => {
-    expect(lift('restoreBody')).toMatch(/name === "data" \|\| name === "end"/);
-    expect(lift('addHelpers')).toMatch(/await readBody\(req\)/);
+  it('reads the restored bytes even though the original stream has ended', async () => {
+    const req = new PassThrough();
+    const raw = rawBodyOf(sessionEvent());
+    req.end(raw);
+    await replayBody(req);
+    expect(req.readableEnded).toBe(true);
+    expect((await readRawBody(req)).toString('utf8')).toBe(raw);
   });
 
   async function serveOnce(prepare) {
@@ -323,23 +334,10 @@ describe('the raw body', () => {
     }
   });
 
-  it('verifies on a real HTTP request AFTER @vercel/node has read and restored the body, ignoring the parsed req.body', async () => {
-    const { streamToBuffer } = await import('@vercel/build-utils');
-    // Test-only: evaluates the helper source shipped in node_modules (trusted, local), so the
-    // proof runs the package's own code rather than a copy that could drift from it.
-    const readBody = new Function(
-      'PassThrough',
-      'streamToBuffer',
-      `${lift('serializeBody')}\n${lift('restoreBody')}\n${lift('readBody')}\nreturn readBody;`,
-    )(PassThrough, streamToBuffer);
-
+  it('verifies on a real HTTP request after body replay and ignores the parsed req.body', async () => {
     let consumedByHelpers = null;
     const server = await serveOnce(async (req) => {
-      // What addHelpers does for a request with a content-type: read it all, restore it, and
-      // back a lazy `req.body` with the parsed JSON.
-      const body = await readBody(req);
-      consumedByHelpers = body.toString('utf8');
-      Object.defineProperty(req, 'body', { value: JSON.parse(body.toString('utf8')), configurable: true });
+      consumedByHelpers = (await replayBody(req)).toString('utf8');
     });
     try {
       const raw = rawBodyOf(sessionEvent());

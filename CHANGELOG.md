@@ -4,6 +4,12 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.39.2] - 2026-12-20
+
+### Security
+
+- Updated Astro and its script policy, the build tooling, the flight card compressor and the route matcher. Removed two development tools from the installation while retaining the HTTP types and UI states the site uses.
+
 ## [1.39.1] - 2026-12-20
 
 ### Security
