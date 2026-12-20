@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getStartOfHubDay } from '../src/lib/hubTz.js';
-import { rankRecoveryOptions } from '../src/lib/recovery-options.js';
+import { rankConnectingOptions, rankRecoveryOptions } from '../src/lib/recovery-options.js';
 import fixture from './fixtures/schedule-board-rows.json';
 
 // Real SFO → ORD row. Numbers below are elapsed minutes after the observation.
@@ -111,5 +111,116 @@ describe('backup departures from an existing connection', () => {
     expect(result.options[0]).toMatchObject({ partial: true, stale: true });
     expect(rank([old]).coverage).toMatchObject({ stale: true, days: [] });
     expect(rank([old]).options).toEqual([]);
+  });
+});
+
+// At the fixture time it's Saturday evening in San Francisco and Denver. The
+// flight to Denver leaves on Saturday and connects after midnight on Sunday.
+function leg(number, from, to, dep, arr, fromTerminal = '2', toTerminal = 'B') {
+  return { ...row(number, dep, arr), airport: {
+    origin: { code: { iata: from }, info: { gate: 'D5', terminal: fromTerminal } },
+    destination: { code: { iata: to }, info: { terminal: toTerminal } },
+  } };
+}
+function onward(hub, rows, extra = {}) {
+  return board(rows, 1, { hub, dayStartSec: getStartOfHubDay(hub, 1, new Date(nowMs)), ...extra });
+}
+const toDenver = () => leg(3, 'SFO', 'DEN', 90, 230);
+const toChicago = () => leg(4, 'DEN', 'ORD', 300, 450, 'A');
+function via(rows, onwardBoards, overrides) {
+  return rankConnectingOptions({ conn: connection(), boards: { today: board(rows) }, onwardBoards, nowMs, ...overrides });
+}
+
+describe('one-stop alternatives', () => {
+  it('pins both local days and scores actual terminals and the smaller margin, even for a canceled original', () => {
+    const conn = connection();
+    conn.outbound.td.cancelled = true;
+    const result = via([toDenver()], [onward('DEN', [toChicago()])], { conn });
+    expect(result.reason).toBeNull();
+    expect(result.options).toMatchObject([{
+      via: 'DEN', marginMin: 0, arrMs: seconds(450) * 1000, stale: false, partial: false,
+      first: { href: '/flight/UA3?from=SFO&to=DEN&date=2026-09-26', day: 0, gate: 'D5',
+        connectionMin: 75, walkMin: 5, marginMin: 10 },
+      second: { href: '/flight/UA4?from=DEN&to=ORD&date=2026-09-27', day: 1, terminal: 'A',
+        connectionMin: 70, walkMin: 10, marginMin: 0 },
+    }]);
+  });
+
+  it('requires both targets without relying on early arrivals, later departures or a long stopover', () => {
+    const early = toDenver();
+    early.time.estimated = { arrival: seconds(220) };
+    const late = leg(6, 'DEN', 'ORD', 299, 455);
+    late.time.estimated = { departure: seconds(330) };
+    const long = leg(7, 'DEN', 'ORD', 710, 850);
+    const tight = leg(8, 'SFO', 'DEN', 79, 205);
+    expect(via([early, tight], [onward('DEN', [late, long])]).options).toEqual([]);
+  });
+
+  it('propagates the first departure slip once and respects a separately estimated arrival', () => {
+    const first = toDenver();
+    first.time.estimated = { departure: seconds(110) };
+    const also = leg(5, 'DEN', 'ORD', 320, 470);
+    const next = [onward('DEN', [toChicago(), also])];
+    expect(via([first], next).options).toMatchObject([{
+      first: { arrMs: seconds(250) * 1000 }, second: { flight: 'UA5', connectionMin: 70 },
+    }]);
+    first.time.estimated.arrival = first.time.scheduled.arrival;
+    expect(via([first], next).options.map(o => o.second.flight)).toEqual(['UA5']);
+    first.time.estimated.arrival = seconds(245);
+    expect(via([first], next).options[0].second.connectionMin).toBe(75);
+    const older = board([first], 0, { meta: { dataAge: 3600 } });
+    expect(via([], next, { boards: [older] }).options[0].second.connectionMin).toBe(70);
+  });
+
+  it('keeps the earliest arrivals across different hubs, removes duplicates and fills remaining slots', () => {
+    const rows = [toDenver(), toDenver(), leg(5, 'SFO', 'IAH', 100, 300)];
+    const boards = [
+      onward('DEN', [leg(6, 'DEN', 'ORD', 320, 475), toChicago(), toChicago()]),
+      onward('IAH', [leg(7, 'IAH', 'ORD', 390, 545)]),
+    ];
+    const result = via(rows, boards);
+    expect(result.options.map(({ second }) => second.flight)).toEqual(['UA4', 'UA7', 'UA6']);
+    expect(via(rows, boards, { limit: 1 }).options).toEqual(result.options.slice(0, 1));
+  });
+
+  it('prefers fresh data, labels older and partial legs, and excludes expired or superseded departures', () => {
+    const older = onward('DEN', [toChicago()], { partial: true, meta: { dataAge: 3600 } });
+    const fresh = onward('IAH', [leg(7, 'IAH', 'ORD', 390, 545)]);
+    const choices = via([toDenver(), leg(5, 'SFO', 'IAH', 100, 300)], [older, fresh]).options;
+    expect(choices).toMatchObject([
+      { via: 'IAH', stale: false },
+      { via: 'DEN', stale: true, partial: true, asOfMs: nowMs - 3600000, second: { stale: true } },
+    ]);
+    for (const extra of [{ meta: { dataAge: 21600 } }, { dayStartSec: 0 }, { meta: { providerDeferred: true } }]) {
+      expect(via([toDenver()], [{ ...older, ...extra }]).options).toEqual([]);
+    }
+    const removed = onward('DEN', []);
+    expect(via([toDenver()], [{ ...older, fetchedAt: nowMs - 1 }, removed]).options).toEqual([]);
+  });
+
+  it('avoids international transfers and cross-country detours for short hops', () => {
+    const conn = connection();
+    conn.outbound.td.destination.iata = 'SAN';
+    expect(via([toDenver()], [onward('DEN', [leg(5, 'DEN', 'SAN', 300, 460)])], { conn }).options).toEqual([]);
+    expect(via([leg(5, 'SFO', 'NRT', 90, 660)], [
+      onward('NRT', [leg(6, 'NRT', 'ORD', 800, 1450)]),
+    ]).options).toEqual([]);
+  });
+
+  it('rejects unavailable, duplicate-number, canceled, departed, misrouted and physically impossible legs', () => {
+    const next = onward('DEN', [
+      toChicago(), { ...toChicago(), status: { text: 'Canceled' } },
+      leg(2, 'DEN', 'ORD', 320, 470), leg(3, 'DEN', 'ORD', 330, 480),
+      leg(6, 'DEN', 'ORD', 400, 410), leg(7, 'DEN', 'MDW', 330, 475),
+      { ...leg(8, 'DEN', 'ORD', 350, 490), status: { text: 'CanceledUncertain' } },
+      { ...leg(9, 'DEN', 'ORD', 360, 490), status: { text: 'Departed' } },
+    ]);
+    expect(via([toDenver()], [next]).options).toEqual([]);
+    const valid = [onward('DEN', [toChicago()])];
+    for (const inbound of [{ cancelled: true }, { boardUpdatedAt: nowMs - 3600001 }, { origin: { iata: 'DEN' } }]) {
+      const conn = connection();
+      Object.assign(conn.inbound.td, inbound);
+      expect(via([toDenver()], valid, { conn }).options).toEqual([]);
+    }
   });
 });

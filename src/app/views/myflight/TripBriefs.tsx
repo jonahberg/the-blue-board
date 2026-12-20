@@ -13,6 +13,7 @@ import { useUi } from '../../state/ui';
 import { legPin, type ConnectionPair } from './ConnectionPanel';
 import type { MyFlightCardModel } from './FlightCard';
 import { Recovery } from './Recovery';
+import { TripChanges } from './TripChanges';
 import { TripNotifications } from './TripNotifications';
 
 type Outlook = {
@@ -119,6 +120,7 @@ export const TripBriefs = memo(function TripBriefs({ connections, cards, active,
           aria-label={'Watching ' + conn.inbound.w.flight + ' to ' + conn.outbound.w.flight + ' at ' + conn.hub}
           className="space-y-3 rounded-lg border bg-card p-3.5 focus-visible:ring-2 focus-visible:ring-ring sm:p-5">
           <Summary conn={conn} outlook={outlook} />
+          <TripChanges conn={conn} outlook={outlook} />
           {outlook.canRecover || outlook.level === 'steady' ? (
             <Recovery conn={conn} active={active} minute={minute} urgent={outlook.canRecover} />
           ) : null}

@@ -26,7 +26,7 @@ import FlightTrip from '../../components/site/FlightTrip.astro';
 import { hubNavLabels, hubOrder } from '../../data/hubs/index.js';
 import { FLIGHT_EXAMPLES, FLIGHT_GUIDE } from '../../lib/flight-guide.js';
 import { flightPagePath } from '../../lib/flight-page.js';
-import { MY_FLIGHTS_HREF } from '../../lib/tab-links.js';
+import { CHECK_CONNECTION_HREF, MY_FLIGHTS_HREF } from '../../lib/tab-links.js';
 import { donationHref, flightPageSupportCopy } from '../../lib/donations.js';
 
 const supportLine = flightPageSupportCopy();
@@ -157,12 +157,12 @@ const description =
             </span>
             <ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0" />
           </a>
-          <a class="flex items-start gap-3 p-4 hover:bg-accent" href="/?tab=myflight&section=connection">
+          <a class="flex items-start gap-3 p-4 hover:bg-accent" href={CHECK_CONNECTION_HREF}>
             <PlaneLanding aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
             <span class="flex-1">
               <span class="text-sm font-semibold">Check my connection</span>
               <span class="mt-1 block text-sm leading-relaxed text-muted-foreground">
-                Watch both flights to see time lost to delays and compare later nonstops.
+                Watch both flights in My Flights. Compare later nonstops and one-stop routes if time gets tight.
               </span>
             </span>
             <ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0" />

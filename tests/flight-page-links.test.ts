@@ -63,6 +63,9 @@ describe.skipIf(!hasDist)('flight page: flight numbers are links', () => {
     const root = document.querySelector<HTMLElement>('[data-flight-page]')!;
     await vi.waitFor(() => expect(root.dataset.state).toBe('live'));
 
+    // The numbered page drops the finder guide. The loaded timeline still links to the two-flight check.
+    expect(root.querySelector('[data-fp-trip]:not([hidden]) a[href="/?tab=myflight&section=connection"]')).toBeTruthy();
+
     const legs = [...document.querySelectorAll('[data-f="legs"] > li [data-f="flight"]')];
     expect(legs.map((a) => a.textContent)).toEqual(['UA930', 'UA929', 'UA9999']);
     expect(legs.map((a) => a.getAttribute('href'))).toEqual(['/flight/UA930', null, '/flight/UA9999']);

@@ -13,6 +13,7 @@ import { TAB_HASHES } from '../src/app/tabs';
 import { NAS_STATUS_HREF, hubStatusLink } from '../src/lib/hub-link.js';
 import { STARLINK_TAB_HREF } from '../src/lib/starlink-link.js';
 import {
+  CHECK_CONNECTION_HREF,
   FLEET_AIRBORNE_HREF,
   FLEET_TAB_HREF,
   LIVE_TAB_HREF,
@@ -38,7 +39,11 @@ describe('the whole-tab addresses', () => {
   });
 });
 
-describe('the two addresses that name more than a tab', () => {
+describe('addresses that name more than a tab', () => {
+  it('the two-flight checker in My Flights', () => {
+    expect(resolveDeepLink(CHECK_CONNECTION_HREF)).toEqual({ ...NOTHING_ELSE, tab: 'myflight', scrollTo: 'myflight-check' });
+  });
+
   it('the Fleet tab on Airborne Now, with no filter', () => {
     expect(resolveDeepLink(FLEET_AIRBORNE_HREF)).toEqual({ ...NOTHING_ELSE, tab: 'fleet', fleet: { filter: null, view: 'airborne' } });
   });
@@ -76,7 +81,7 @@ function stringLiterals(file, source = readFileSync(resolve(ROOT, file), 'utf8')
 
 describe('one home per address', () => {
   const HOMES = {
-    'src/lib/tab-links.js': [LIVE_TAB_HREF, SCHEDULE_TAB_HREF, FLEET_TAB_HREF, FLEET_AIRBORNE_HREF, WEATHER_TAB_HREF, MY_FLIGHTS_HREF],
+    'src/lib/tab-links.js': [LIVE_TAB_HREF, SCHEDULE_TAB_HREF, FLEET_TAB_HREF, FLEET_AIRBORNE_HREF, WEATHER_TAB_HREF, MY_FLIGHTS_HREF, CHECK_CONNECTION_HREF],
     'src/lib/starlink-link.js': [STARLINK_TAB_HREF],
     'src/lib/hub-link.js': [NAS_STATUS_HREF],
   };
