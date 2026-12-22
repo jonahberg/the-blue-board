@@ -75,9 +75,11 @@ describe.skipIf(!hasDist)('fleet type pages: the registry links every tail', () 
       const label = [...doc.querySelectorAll('main a')].find((a) => a.textContent.trim() === 'Aircraft');
       expect(label, slug).toBeTruthy();
       expect(label.getAttribute('href'), slug).toBe(href);
-      // The same address as the page's "Explore … in Interactive Database" button.
-      const cta = [...doc.querySelectorAll('main a')].find((a) => /in Interactive Database/.test(a.textContent));
-      expect(label.getAttribute('href'), slug).toBe(cta.getAttribute('href'));
+      // The same address as the live strip's database shortcut. All three static
+      // links remain available if a live read fails.
+      const tools = doc.querySelector('[data-fleet-guide] [data-fleet-live] nav');
+      expect([...tools.querySelectorAll('a')].map((a) => a.getAttribute('href')), slug)
+        .toEqual([href, '/#starlink', '#registry']);
       // The whole tile is the target, and the figure sits beside the link, not in it.
       const tile = label.parentElement;
       expect(classes(tile)).toContain('relative');
@@ -95,7 +97,8 @@ describe.skipIf(!hasDist)('fleet type pages: the registry links every tail', () 
       const link = doc.querySelector('[data-fleet-live] a[data-fl-count-link]');
       expect(link.getAttribute('href'), slug).toBe(`/?tab=fleet&type=${encodeURIComponent(fleetTypes[slug].typeCode)}&view=airborne`);
       expect(link.querySelector('[data-fl-count]')).not.toBeNull();
-      expect(link.textContent).toContain(', list them in the dashboard');
+      expect(link.textContent).toContain('View all flights');
+      expect(link.textContent).toContain(fleetTypes[slug].displayName);
     }
   });
 

@@ -14,6 +14,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { checkerSeed, type ConnectionLeg, type ConnectionSeed } from '@/lib/connection-seed';
 import { bmacEligible } from '@/lib/engagement.js';
 import { DEFAULT_TAB, TAB_HASHES } from '../tabs';
 import { safeLocalStorage } from './storage';
@@ -71,9 +72,9 @@ export type UiValue = {
   /** Set when a tab change asked for a scroll target (e.g. `?tab=irops`). */
   pendingScroll: string | null;
   clearPendingScroll: () => void;
-  /** A pair explicitly picked in search stays in this tab, outside URLs and storage. */
-  connectionSeed: { inbound: string; outbound: string; seq: number } | null;
-  seedConnection: (inbound: string, outbound: string) => void;
+  /** A flight from a sheet or a pair from search stays in memory in this tab. */
+  connectionSeed: (ConnectionSeed & { seq: number }) | null;
+  seedConnection: (inbound: string, outbound: string, leg?: ConnectionLeg) => void;
 
   selection: Selection;
   select: (selection: Selection) => void;
@@ -201,9 +202,12 @@ function initialFleetLink(): FleetDeepLinks {
 
 export function UiProvider({ children }: { children: ReactNode }) {
   const [tab, setTabState] = useState<TabId>(initialTab);
-  const [connectionSeed, setConnectionSeed] = useState<UiValue['connectionSeed']>(null);
-  const seedConnection = useCallback((inbound: string, outbound: string) => {
-    setConnectionSeed((prev) => ({ inbound, outbound, seq: (prev?.seq ?? 0) + 1 }));
+  const [connectionSeed, setConnectionSeed] = useState<UiValue['connectionSeed']>(() => {
+    const seed = typeof window !== 'undefined' && checkerSeed(window.location, Date.now() / 1000);
+    return seed ? { ...seed, seq: 1 } : null;
+  });
+  const seedConnection = useCallback((inbound: string, outbound: string, leg?: ConnectionLeg) => {
+    setConnectionSeed((prev) => ({ inbound, outbound, leg, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
   const [pendingScroll, setPendingScroll] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);

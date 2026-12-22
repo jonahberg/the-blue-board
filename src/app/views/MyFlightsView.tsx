@@ -22,6 +22,7 @@
  * inputs by the time anyone reaches this tab.
  */
 
+import { trackFeature, trackWatch } from '@/lib/feature-events';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -104,6 +105,7 @@ function SavedRouteLinks() {
       <span className="text-muted-foreground">Saved routes</span>
       {routes.map(pair => (
         <a key={pair.from + pair.to} href={savedRouteHref(pair)}
+          onClick={() => trackFeature('route_compare', 'open', 'my_flights')}
           className="inline-flex min-h-11 items-center rounded-md border px-3 font-mono text-xs font-semibold text-primary hover:bg-accent">
           {pair.from} → {pair.to}
         </a>
@@ -411,6 +413,7 @@ export default function MyFlightsView() {
 
   const onViewOnMap = useCallback(
     (flight: Flight) => {
+      trackFeature('flight_detail', 'open', 'my_flights');
       select({ kind: 'flight', flight });
       focusOn(flight.lat, flight.lon);
       setTab('live');
@@ -424,7 +427,7 @@ export default function MyFlightsView() {
         announce(`${flight} is already on your watch list`);
         return;
       }
-      watch.toggle(flight, '', '');
+      trackWatch(watch.toggle(flight, '', ''), 'my_flights');
       announce(`👁️ Watching ${flight}`);
     },
     [watch, announce],
@@ -432,7 +435,7 @@ export default function MyFlightsView() {
 
   const onUnwatch = useCallback(
     (flight: string) => {
-      watch.toggle(flight);
+      trackWatch(watch.toggle(flight), 'my_flights');
       announce(`✕ Removed ${flight} from watched flights`);
     },
     [watch, announce],
@@ -476,6 +479,7 @@ export default function MyFlightsView() {
               className="min-h-11 text-xs pointer-fine:md:min-h-0"
               onClick={() => {
                 watch.clearAll();
+                trackFeature('watch', 'clear_all', 'my_flights');
                 announce('Watch list cleared');
               }}
             >

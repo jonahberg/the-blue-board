@@ -16,6 +16,7 @@
  * /flight/UA564?from=ORD&to=IAH&date=2026-12-10 — so the page shows the leg that was clicked.
  */
 
+import { trackFeature } from '@/lib/feature-events';
 import type { ReactNode } from 'react';
 
 import { flightLegHref } from '@/lib/flight-leg.js';
@@ -27,6 +28,8 @@ import type { LinkHit, LinkTone } from './link-style';
 export type FlightLinkProps = {
   /** The flight number exactly as it is printed. */
   ident: string;
+  /** Keep click analytics separate from row opens and passive list refreshes. */
+  source?: 'schedule' | 'nonstop_flight' | 'one_stop_flight' | 'nearby_flight';
   /** Classes for both renderings (font, size, weight). */
   className?: string;
   /** Classes for the link only. */
@@ -39,14 +42,21 @@ export type FlightLinkProps = {
   leg?: { from: string; to: string; date: string } | null;
 };
 
-export function FlightLink({ ident, className, linkClassName, tone = 'identity', hit = 'box', children, leg = null }: FlightLinkProps) {
+export function FlightLink({ ident, source, className, linkClassName, tone = 'identity', hit = 'box', children, leg = null }: FlightLinkProps) {
   // The link is decided by `ident` as the row knows it: a provider letter-suffix number (UA526H)
   // is a different flight from UA526 and has no page, so it prints (as `children`) with no link.
+  function follow(event: React.MouseEvent) {
+    if (!source || event.defaultPrevented || (event.button !== 0 && event.button !== 1)) return;
+    if (source === 'schedule') trackFeature('flight_detail', 'flight_page', 'schedule');
+    else trackFeature('recovery', source, 'my_flights');
+  }
   const href = flightLegHref(ident, leg);
   if (!href) return <span className={className}>{children ?? ident}</span>;
   return (
     <a
       href={href}
+      onClick={source ? follow : undefined}
+      onAuxClick={source ? follow : undefined}
       data-flight-link={flightLink(ident)?.ident}
       className={cn(LINK_TONE[tone], LINK_HIT[hit], className, linkClassName)}
     >

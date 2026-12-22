@@ -10,10 +10,11 @@
  * type's registrations ride along in `data-tails` (built from the registry rows the page already
  * renders); matching is by tail, not by the feed's type designator (src/lib/fleet-live.js).
  *
- * Static first: with no JS, or a failed read, the strip is its heading and one quiet line. While
+ * Static first: the database, Starlink and registry shortcuts work without a live read. While
  * scripting is enabled the count line and the rows reserve their height, so the strip arriving
  * moves nothing. No `aria-live` — it refreshes every two minutes.
  */
+import { ArrowRight, Map } from 'lucide-react';
 
 interface Props {
   displayName: string;
@@ -39,7 +40,7 @@ const total = tails.length;
 >
   <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-4 pt-3">
     <h2 id="fleet-live-title" class="text-sm font-semibold tracking-tight text-foreground">
-      {displayName} in the air right now
+      {displayName} flights
     </h2>
     <p
       class="w-full font-mono text-[11px] text-muted-foreground tabular-nums sm:w-auto [@media(scripting:enabled)]:min-h-4"
@@ -51,37 +52,30 @@ const total = tails.length;
   <!-- Reserved height: the 44 px count line, 8 px, the list's 1 px rule and four 44 px rows on a
        phone (two rows from md), 12 px under them. -->
   <div
-    class="px-4 pb-3 [@media(scripting:enabled)]:min-h-[15.0625rem] md:[@media(scripting:enabled)]:min-h-[9.5625rem]"
+    class="px-4 pt-2 pb-1 [@media(scripting:enabled)]:min-h-[15.0625rem] md:[@media(scripting:enabled)]:min-h-[9.5625rem]"
     data-fl-body
   >
-    <p class="pt-1.5 text-xs leading-relaxed text-muted-foreground" data-fl-fallback>
-      Live positions for United's {total}
-      {displayName} aircraft are on the dashboard's map.
+    <p class="pb-2 text-xs leading-relaxed text-muted-foreground" data-fl-fallback>
+      Check the fleet database for United’s {total} {displayName} aircraft.
     </p>
 
     <div data-fl-live hidden>
-      <!-- The count summarizes the dashboard's Airborne list for this type, so it links there
-           (quiet, the whole 44 px line). The words are filled in by the script. -->
-      <p class="flex h-11 text-xs whitespace-nowrap text-muted-foreground">
-        {
-          listHref ? (
-            <a
-              class="inline-flex h-full items-baseline gap-2 pt-1.5 underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-current focus-visible:decoration-current"
-              href={listHref}
-              data-fl-count-link
-            >
-              <span class="font-mono text-2xl leading-none font-bold text-foreground tabular-nums" data-fl-count></span>
-              <span data-fl-count-label></span>
-              <span class="sr-only">, list them in the dashboard</span>
-            </a>
-          ) : (
-            <span class="inline-flex items-baseline gap-2 pt-1.5">
-              <span class="font-mono text-2xl leading-none font-bold text-foreground tabular-nums" data-fl-count></span>
-              <span data-fl-count-label></span>
-            </span>
-          )
-        }
-      </p>
+      <!-- The whole count row opens the exact registry-matched list. The script removes
+           the link and button treatment if there is no current flight to show. -->
+      <a
+        class="group flex min-h-11 flex-wrap items-center justify-between gap-1 rounded-md text-xs text-muted-foreground no-underline"
+        href={listHref}
+        data-fl-count-link
+      >
+        <span class="inline-flex items-baseline gap-1.5">
+          <span class="font-mono text-2xl leading-none font-bold text-foreground tabular-nums" data-fl-count></span>
+          <span data-fl-count-label></span>
+        </span>
+        <span class="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-primary-fill px-3 font-semibold text-primary-foreground group-hover:bg-primary-fill/90 group-[:not([href])]:hidden">
+          <span>View all<span class="max-[24rem]:sr-only"> flights</span><span class="sr-only"> for the {displayName}</span></span>
+          <ArrowRight aria-hidden="true" className="size-4" />
+        </span>
+      </a>
       <ul
         class="mt-2 grid grid-cols-1 border-t border-border md:grid-cols-2 md:gap-x-6"
         aria-label={`United ${displayName} aircraft airborne now`}
@@ -90,6 +84,8 @@ const total = tails.length;
       </ul>
     </div>
   </div>
+
+  <slot />
 
   <!-- Every link in a row is a sibling; none is nested in another (src/lib/fleet-live.js
        fleetLiveRowLinks decides them, src/scripts/fleet-live.ts paints them):
@@ -103,14 +99,17 @@ const total = tails.length;
        order); with a mouse every name links. The number and the row take in the row's 1 px rule,
        so each is 44 px. A number the site has no page for stays text (an `<a>` with no href). -->
   <template data-fl-row>
-    <li class="relative grid h-11 grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border font-mono text-xs hover:bg-accent/40">
+    <li class="relative grid h-11 grid-cols-[3.75rem_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-border pr-14 font-mono text-xs hover:bg-accent/40">
       <a
-        class="relative z-10 flex h-[calc(100%+1px)] items-center self-start justify-self-start font-semibold text-primary underline-offset-2 hover:underline [&:not([href])]:text-foreground [&:not([href])]:no-underline"
+        class="relative z-10 flex h-[calc(100%+1px)] min-w-11 items-center self-start justify-self-start font-semibold text-primary underline-offset-2 hover:underline [&:not([href])]:text-foreground [&:not([href])]:no-underline"
         data-f="ident"></a
       >
       <span class="min-w-0 truncate text-foreground" data-f="route"></span>
       <span class="text-[11px] text-muted-foreground" data-f="reg"></span>
-      <a class="absolute inset-x-0 top-0 -bottom-px no-underline" data-f="link"><span class="sr-only" data-f="link-name"></span></a>
+      <a class="absolute inset-x-0 top-0 -bottom-px flex items-center justify-end gap-1 font-sans text-xs text-primary no-underline hover:underline" data-f="link">
+        <Map className="size-3.5" aria-hidden="true" />
+        <span aria-hidden="true">Map</span><span class="sr-only" data-f="link-name"></span>
+      </a>
     </li>
   </template>
 </section>

@@ -137,6 +137,7 @@ export const SchedulePhoneRow = memo(function SchedulePhoneRow({
           <div className="flex min-w-0 items-center gap-1.5 leading-5">
             {hasIdent ? (
               <FlightLink
+                source="schedule"
                 ident={row.ident}
                 leg={row.leg}
                 className="z-10 shrink-0 font-mono text-xs font-semibold"

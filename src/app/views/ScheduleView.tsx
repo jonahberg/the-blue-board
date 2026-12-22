@@ -30,7 +30,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { trackFeature } from '@/lib/feature-events';
+import { trackFeature, trackWatch } from '@/lib/feature-events';
 import { getTypicalFleetStats } from '@/lib/equipment-swaps.js';
 import { faaFeedCurrent } from '@/lib/faa-freshness.js';
 import { getHubDayLabel } from '@/lib/hubTz.js';
@@ -294,7 +294,7 @@ export default function ScheduleView() {
 
   const onToggleWatch = useCallback(
     (row: RowModel) => {
-      watch.toggle(row.ident, row.watchRoute, row.status.text);
+      trackWatch(watch.toggle(row.ident, row.watchRoute, row.status.text), 'schedule');
     },
     [watch],
   );
@@ -304,7 +304,9 @@ export default function ScheduleView() {
   const { select } = ui;
   const onOpenFlight = useCallback(
     (row: RowModel) => {
-      if (row.ident && row.ident !== '—') select({ kind: 'ident', ident: row.ident });
+      if (!row.ident || row.ident === '—') return;
+      trackFeature('flight_detail', 'open', 'schedule');
+      select({ kind: 'ident', ident: row.ident });
     },
     [select],
   );

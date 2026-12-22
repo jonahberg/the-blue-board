@@ -8,6 +8,7 @@
  * registry rows against the cached live feed (src/lib/fleet-live.js).
  */
 import { fleetOrder, fleetNavLabels } from '../data/fleet/index.js';
+import { Database, List, Zap } from 'lucide-react';
 import BaseLayout from '../components/site/BaseLayout.astro';
 import Breadcrumbs from '../components/site/Breadcrumbs.astro';
 import ContentSection from '../components/site/ContentSection.astro';
@@ -26,11 +27,14 @@ import { fleetLiveListHref } from '../lib/fleet-live.js';
 import { fleetTypeLink } from '../lib/fleet-type-link.js';
 import { isStarlinkWifi, registryRowLinks } from '../lib/fleet-registry-links.js';
 import { registryStarlinkNote } from '../lib/starlink-facts.js';
+import { STARLINK_TAB_HREF } from '../lib/starlink-link.js';
 
 const { data } = Astro.props;
 const slug: string = data.slug;
 const typeCode: string = data.typeCode;
 const seo = fleetSeo(data);
+const databaseHref = fleetTypeLink(typeCode, 'dashboard')?.href;
+const shortcut = 'inline-flex min-h-11 items-center justify-center gap-1.5 px-1 text-xs font-medium text-foreground underline decoration-muted-foreground/40 underline-offset-4 hover:bg-accent hover:decoration-current focus-visible:decoration-current';
 
 // Filter fleet.json for this aircraft type at build time
 const typeAircraft = (fleetDb as any[])
@@ -138,7 +142,7 @@ function statusClass(status: string | undefined): string {
   twitterDescription={seo.twitterDescription}
   jsonLd={[faqSchemaObj, aircraftGuideSchema]}
 >
-  <div class="mx-auto max-w-4xl px-4 py-8">
+  <div class="mx-auto max-w-4xl px-4 py-8" data-fleet-guide>
     <Breadcrumbs items={[{ label: 'Fleet', href: '/fleet' }, { label: data.breadcrumbName }]} />
 
     <header class="mt-6 border-b border-border pb-5">
@@ -154,7 +158,7 @@ function statusClass(status: string | undefined): string {
     {/* "Aircraft" counts the type, and the dashboard's Fleet tab filtered to the type lists every
         one of them, so that tile links there. The other three count nothing a page lists. */}
     <div class="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-      <StatTile label="Aircraft" value={data.count} href={fleetTypeLink(typeCode, 'dashboard')?.href} />
+      <StatTile label="Aircraft" value={data.count} href={databaseHref} />
       <StatTile label="Total Seats" value={data.seatConfig.total} />
       <StatTile label="Deliveries" value={data.deliveryRange} />
       <StatTile label="Body Type" value={data.bodyType === 'widebody' ? 'Wide' : 'Narrow'} />
@@ -164,20 +168,22 @@ function statusClass(status: string | undefined): string {
       displayName={data.displayName}
       tails={typeAircraft.map((a: any) => String(a.r || '')).filter(Boolean)}
       listHref={fleetLiveListHref(typeCode)}
-    />
-
-    <div class="mt-6 text-center">
-      <a
-        class="inline-flex min-h-11 items-center justify-center rounded-md bg-primary-fill px-6 py-2 text-center text-sm leading-snug font-semibold text-balance text-primary-foreground hover:bg-primary-fill/90"
-        href={`/?tab=fleet&type=${encodeURIComponent(typeCode)}`}
-      >
-        Explore {data.displayName} in Interactive Database &rarr;
-      </a>
-    </div>
-
-    <p id="scrollHint" class="pt-4 text-center text-xs text-muted-foreground">
-      Explore aircraft details below <span aria-hidden="true">&darr;</span>
-    </p>
+    >
+      <nav aria-label={`${typeCode} aircraft tools`} class="grid grid-cols-3 divide-x divide-border border-t border-border">
+        <a href={databaseHref} class={shortcut}>
+          <Database aria-hidden="true" className="size-4 shrink-0 max-[24rem]:hidden" />
+          <span>Fleet database<span class="sr-only"> for the {typeCode}</span></span>
+        </a>
+        <a href={STARLINK_TAB_HREF} class={shortcut}>
+          <Zap aria-hidden="true" className="size-4 shrink-0 text-bb-starlink max-[24rem]:hidden" />
+          <span>Starlink<span class="hidden sm:inline"> tracker</span></span>
+        </a>
+        <a href="#registry" class={shortcut}>
+          <List aria-hidden="true" className="size-4 shrink-0 max-[24rem]:hidden" />
+          <span><span class="hidden sm:inline">Aircraft </span>Registry</span>
+        </a>
+      </nav>
+    </FleetLive>
 
     <JumpNav items={data.jumpNav} />
 
@@ -294,5 +300,4 @@ function statusClass(status: string | undefined): string {
     </ContentSection>
   </div>
 
-  <script src="../scripts/scroll-hint.ts"></script>
 </BaseLayout>

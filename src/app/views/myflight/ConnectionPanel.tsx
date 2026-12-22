@@ -22,7 +22,9 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { trackFeature } from '@/lib/feature-events';
 import { routeLink } from '@/lib/route-link.js';
-import { planConnectionWatch } from '@/lib/connection-watch.js';
+import { useVisibleSignal } from '../../hooks/useVisibleSignal';
+import type { ConnectionLeg, ConnectionSeed } from '@/lib/connection-seed';
+import { matchesConnectionPin, planConnectionWatch } from '@/lib/connection-watch.js';
 import { legDay, legDayWords } from '@/lib/flight-leg.js';
 import { FLIGHT_IDENT_RE } from '@/lib/flight-page.js';
 import { cityFor } from '@/lib/airports.js';
@@ -91,7 +93,9 @@ const LEG_ARROW = 'mx-3 pointer-fine:md:mx-1';
  * title, the far ends where they first print; the repeats are plain. Any of them links only when it
  * is a hub with a board (the manual check can meet anywhere).
  */
-export function ConnectionCard({ conn, risk }: { conn: ConnectionPair; risk: ConnectionRisk }) {
+export function ConnectionCard({ conn, risk, verdictRef }: {
+  conn: ConnectionPair; risk: ConnectionRisk; verdictRef?: React.Ref<HTMLDivElement>;
+}) {
   const detail = connectionDetailLine(risk) as { tone: string; text: string };
   const names = connectionCardNames(conn) as CardNames;
   const arriving = legPin(conn.inbound.td as FlightTimes);
@@ -101,7 +105,7 @@ export function ConnectionCard({ conn, risk }: { conn: ConnectionPair; risk: Con
       className="gap-2 border-l-4 p-3 text-[11px]"
       style={{ borderLeftColor: risk.color }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div ref={verdictRef} className="flex flex-wrap items-center justify-between gap-2">
         {/* 44 px tall on touch (`hit="inline"`): a box would reach down over the first leg's. */}
         <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
           Connection at <HubLink code={names.hub} hit="inline" /> ({cityFor(names.hub) || names.hub})
@@ -143,27 +147,40 @@ export function ConnectionCard({ conn, risk }: { conn: ConnectionPair; risk: Con
 
 type CheckedPair = ConnectionPair & { inbound: { td: FlightTimes }; outbound: { td: FlightTimes } };
 
+// A manual verdict is measured only when its heading has actually been in view.
+function riskSignal(risk: string) {
+  switch (risk) {
+    case 'SAFE': return 'result_safe';
+    case 'MODERATE': return 'result_moderate';
+    case 'HIGH': return 'result_high';
+    case 'MISSED': return 'result_missed';
+    case 'AT RISK': return 'result_disrupted';
+    default: return 'result_insufficient';
+  }
+}
+
 type ManualState =
   | { phase: 'idle' }
   | { phase: 'checking' }
-  | { phase: 'message'; tone: 'muted' | 'error'; text: string }
+  | { phase: 'message'; tone: 'muted' | 'error'; text: string; signal?: 'result_unmatched' | 'result_outage' }
   | { phase: 'result'; conn: CheckedPair; rawInbound: FlightTimes; checkedAt: number };
 
 const PLANNING_TOOLS = [
-  { href: '/routes', label: 'Compare flights', detail: 'Departure times and backups', icon: PlaneTakeoff },
-  { href: '/routes/compare', label: 'Compare layovers', detail: 'Choose between two tickets', icon: Route },
-  { href: '/connections', label: 'Test a delay', detail: 'See how much time you’d have', icon: Clock3 },
-];
+  { href: '/routes', action: 'compare_flights', label: 'Compare flights', detail: 'Departure times and backups', icon: PlaneTakeoff },
+  { href: '/routes/compare', action: 'compare_layovers', label: 'Compare layovers', detail: 'Choose between two tickets', icon: Route },
+  { href: '/connections', action: 'connections', label: 'Test a delay', detail: 'See how much time you’d have', icon: Clock3 },
+] as const;
 
 export function PlanningLinks() {
   return (
     <nav aria-labelledby="planning-heading">
       <h2 id="planning-heading" className="mb-2 text-xl font-semibold tracking-tight md:mb-3 md:text-2xl">Before you book</h2>
       <div className="grid divide-y overflow-hidden rounded-xl border bg-card md:grid-cols-3 md:divide-x md:divide-y-0">
-        {PLANNING_TOOLS.map(({ href, label, detail, icon: Icon }, i) => (
+        {PLANNING_TOOLS.map(({ href, label, detail, icon: Icon, action }, i) => (
           <a
             key={href}
             href={href}
+            onClick={() => trackFeature('trip_tools', action, 'my_flights')}
             aria-label={label}
             aria-describedby={`planning-detail-${i}`}
             className="group flex min-h-11 items-center gap-3 px-4 py-2 text-primary hover:bg-accent focus-visible:-outline-offset-2 md:py-5"
@@ -181,10 +198,16 @@ export function PlanningLinks() {
   );
 }
 
+function matchesLeg(leg: ConnectionLeg, td: FlightTimes, flight: string) {
+  return leg.dep
+    ? matchesConnectionPin(td, flight, leg.dep, leg.from + '→' + leg.to)
+    : td.success && td.origin?.iata === leg.from && td.destination?.iata === leg.to;
+}
+
 /** `flights` is the live feed, so an airborne inbound is scored on its live ETA (D1). */
 export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, showEmptyState = false }: {
   showEmptyState?: boolean;
-  initial?: { inbound: string; outbound: string } | null;
+  initial?: ConnectionSeed | null;
   flights?: Flight[];
   watch?: Pick<WatchValue, 'watched' | 'addConnection'>;
   onSaved?: (conn: ConnectionPair) => void;
@@ -192,6 +215,15 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
   const [inbound, setInbound] = useState(initial?.inbound ?? '');
   const [outbound, setOutbound] = useState(initial?.outbound ?? '');
   const [state, setState] = useState<ManualState>({ phase: 'idle' });
+  const [selected, setSelected] = useState<'first' | 'second' | null>(
+    initial?.inbound && !initial.outbound ? 'first' : null,
+  );
+  const leg = selected ? initial?.leg : undefined;
+  const date = leg?.dep && legDay(leg.from, leg.dep);
+  const risk = state.phase === 'result' ? computeConnectionRisk(state.conn) as ConnectionRisk : null;
+  const signal = risk ? riskSignal(risk.risk) : state.phase === 'message' ? state.signal : null;
+  const visible = useVisibleSignal('connection', 'visible', 'my_flights');
+  const seen = useVisibleSignal('connection', signal ?? 'result_unmatched', 'my_flights', Boolean(signal));
 
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
@@ -218,9 +250,9 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
     setState({ phase: 'checking' });
 
     /** null means the REQUEST failed — a feed outage, not a bad flight number. */
-    const lookup = async (flight: string, from?: string, boardsOnly = false): Promise<FlightTimes | null> => {
+    const lookup = async (flight: string, from?: string, boardsOnly = false, dep?: number): Promise<FlightTimes | null> => {
       try {
-        return await fetchFlightTimes(flight, controller.signal, from, undefined, boardsOnly);
+        return await fetchFlightTimes(flight, controller.signal, from, dep, boardsOnly);
       } catch (error) {
         if (error instanceof ApiError || error instanceof Error) return null;
         return null;
@@ -228,9 +260,20 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
     };
 
     try {
-      const [incoming, first] = await Promise.all([lookup(inFlight), lookup(outFlight)]);
+      const inLeg = selected === 'first' ? leg : undefined;
+      const outLeg = selected === 'second' ? leg : undefined;
+      const [incoming, first] = await Promise.all([
+        lookup(inFlight, inLeg?.from, false, inLeg?.dep),
+        lookup(outFlight, outLeg?.from, false, outLeg?.dep),
+      ]);
       let inboundTd = incoming;
       if (controller.signal.aborted) return;
+      const chosen = inLeg ? incoming : first;
+      if (leg && chosen && !matchesLeg(leg, chosen, inLeg ? inFlight : outFlight)) {
+        setState({ phase: 'message', tone: 'error', signal: 'result_unmatched',
+          text: 'We couldn’t verify the selected leg. Check the route and date with United before relying on a connection.' });
+        return;
+      }
       // D2: a multi-leg flight number answers with whichever leg is flying. Before saying the
       // flights don't connect, ask for the leg departing where the inbound lands.
       let r2 = first;
@@ -240,11 +283,11 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
         // Look for a continuation from its current destination using only the
         // schedule cache. Require a real, chronological pair before offering it.
         const hub = first?.origin?.iata;
-        const pinned = await lookup(outFlight, hint);
+        const pinned = outLeg ? null : await lookup(outFlight, hint);
         if (controller.signal.aborted) return;
         if (pinned && pinned.success !== false && pinned.origin?.iata === hint) {
           r2 = pinned;
-        } else if (hub && hub !== hint) {
+        } else if (!inLeg && hub && hub !== hint) {
           const continuation = await lookup(inFlight, hint, true);
           if (controller.signal.aborted) return;
           const junction = continuation?.destination?.iata;
@@ -252,7 +295,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
             // Both numbers can still be flying their previous legs. Only try one
             // further, cache-only lookup when those legs point to the same hub.
             const onward = junction === hub ? first :
-              first?.destination?.iata === junction ? await lookup(outFlight, junction, true) : null;
+              !outLeg && first?.destination?.iata === junction ? await lookup(outFlight, junction, true) : null;
             if (controller.signal.aborted) return;
             if (onward?.origin?.iata === junction &&
                 findWatchedConnections([{ flight: inFlight }, { flight: outFlight }], [continuation, onward], [junction])
@@ -271,11 +314,11 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
         conn?: CheckedPair;
       };
       if (outcome.kind === 'outage') {
-        setState({ phase: 'message', tone: 'muted', text: outcome.message ?? '' });
+        setState({ phase: 'message', tone: 'muted', signal: 'result_outage', text: outcome.message ?? '' });
         return;
       }
       if (outcome.kind !== 'ok' || !outcome.conn || !inboundTd) {
-        setState({ phase: 'message', tone: 'error', text: outcome.message ?? '' });
+        setState({ phase: 'message', tone: 'error', signal: 'result_unmatched', text: outcome.message ?? '' });
         return;
       }
       const conn = outcome.conn;
@@ -287,7 +330,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
       });
     } catch {
       if (controller.signal.aborted) return;
-      setState({ phase: 'message', tone: 'error', text: 'Error checking connection. Try again.' });
+      setState({ phase: 'message', tone: 'error', signal: 'result_outage', text: 'Error checking connection. Try again.' });
     }
   }
 
@@ -329,10 +372,27 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
         ? 'min-w-0 rounded-xl border bg-card p-4 focus-visible:ring-2 focus-visible:ring-ring md:p-5'
         : 'rounded-md border p-3.5 focus-visible:ring-2 focus-visible:ring-ring'}
     >
-      <h2 id="connection-heading" className={showEmptyState ? 'text-lg font-semibold tracking-tight' : 'mb-2.5 text-xs font-medium'}>
+      <h2 ref={visible} id="connection-heading" className={showEmptyState ? 'text-lg font-semibold tracking-tight' : 'mb-2.5 text-xs font-medium'}>
         Check my connection
       </h2>
-      {showEmptyState && <p className="mb-4 mt-1 text-sm text-muted-foreground">Enter both United flights in travel order.</p>}
+      {selected ? (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 text-xs">
+          <span>
+            <strong>{initial?.inbound}</strong> is your {selected} flight
+            {leg && <span className="font-mono"> · {leg.from} → {leg.to}</span>}
+            {date && ' · ' + legDayWords(date)}
+          </span>
+          <button type="button" className="min-h-11 text-primary underline underline-offset-4"
+            onClick={() => {
+              reset();
+              setInbound(outbound);
+              setOutbound(inbound);
+              setSelected(selected === 'first' ? 'second' : 'first');
+            }}>
+            Use as {selected === 'first' ? 'second' : 'first'} flight
+          </button>
+        </div>
+      ) : showEmptyState && <p className="mb-4 mt-1 text-sm text-muted-foreground">Enter both United flights in travel order.</p>}
       <div className="flex flex-wrap gap-2">
         <Input
           id="conn-inbound"
@@ -344,7 +404,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
           // 16px below md: iOS Safari zooms into any focused input smaller than that (F63).
           className={inputClass}
           value={inbound}
-          onChange={(event) => { reset(); setInbound(event.target.value); }}
+          onChange={(event) => { reset(); if (selected === 'first') setSelected(null); setInbound(event.target.value); }}
           onKeyDown={onEnter}
         />
         <Input
@@ -357,7 +417,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
           // 16px below md: iOS Safari zooms into any focused input smaller than that (F63).
           className={inputClass}
           value={outbound}
-          onChange={(event) => { reset(); setOutbound(event.target.value); }}
+          onChange={(event) => { reset(); if (selected === 'second') setSelected(null); setOutbound(event.target.value); }}
           onKeyDown={onEnter}
         />
         {/* Below `sm` the two fields share a row and the button takes the next: three in one
@@ -374,12 +434,15 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
       <div id="conn-manual-result" aria-live="polite" className="mt-2.5 space-y-2 empty:mt-0">
         {state.phase === 'message' ? (
           <p
+            ref={seen}
             className={`text-[11px] ${state.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}`}
           >
             {state.text}
           </p>
         ) : null}
-        {state.phase === 'result' ? <ConnectionCard conn={state.conn} risk={computeConnectionRisk(state.conn) as ConnectionRisk} /> : null}
+        {state.phase === 'result' && risk && (
+          <ConnectionCard key={state.checkedAt} conn={state.conn} risk={risk} verdictRef={seen} />
+        )}
         {plan?.label ? (
           <Button variant="outline" className="min-h-11 w-full text-xs pointer-fine:md:min-h-9 sm:w-auto" onClick={save}>
             {plan.label}
@@ -389,11 +452,12 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
       </div>
       {(!showEmptyState || onward) && (
         <div className="mt-2 flex flex-wrap items-center gap-x-4 text-xs">
-          {PLANNING_TOOLS.map(({ href, label }) => {
+          {PLANNING_TOOLS.map(({ href, label, action }) => {
             const route = href === '/routes' ? onward : null;
             if (showEmptyState && !route) return null;
             return (
-              <a key={href} href={route?.href ?? href} className="inline-flex min-h-11 items-center gap-1.5 text-primary underline underline-offset-4 pointer-fine:md:min-h-7">
+              <a key={href} href={route?.href ?? href} onClick={() => trackFeature('trip_tools', action, 'my_flights')}
+                className="inline-flex min-h-11 items-center gap-1.5 text-primary underline underline-offset-4 pointer-fine:md:min-h-7">
                 {label}{' '}
                 {route && <span className="font-mono">{route.from} → {route.to}</span>}
               </a>

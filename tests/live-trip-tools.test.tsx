@@ -20,9 +20,9 @@ afterEach(() => {
   ui.watched = [];
 });
 
-function Panel({ short = false }) {
+function Panel({ short = false, mobile = false }) {
   const tools = useTripTools(short);
-  return tools.show ? <TripTools controls={tools} /> : <OpenTripTools controls={tools} phone />;
+  return tools.show ? <TripTools controls={tools} mobile={mobile} /> : <OpenTripTools controls={tools} phone />;
 }
 const button = (name: string) => screen.getByRole('button', { name });
 const link = (name: string) => screen.getByRole('link', { name });
@@ -78,4 +78,30 @@ it('restores saved flights when a warning is dismissed while continuing to suppr
   expect(screen.queryByText('Support prompt')).toBeNull();
   fireEvent.click(button('My flights, UA123 and 1 more'));
   expect(ui.setTab).toHaveBeenCalledWith('myflight');
+});
+
+it('puts one search action below the phone map with watched flights and a reversible hide control', () => {
+  const va = vi.fn();
+  vi.stubGlobal('va', va);
+  ui.watched = [{ flight: 'UA123' }];
+  render(<Panel mobile />);
+  expect(screen.queryByRole('link')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Find a flight/ }));
+  expect(ui.setSearchOpen).toHaveBeenCalledWith(true);
+  fireEvent.click(button('My flights, UA123'));
+  expect(ui.setTab).toHaveBeenCalledWith('myflight');
+  fireEvent.click(button('Hide trip tools'));
+  fireEvent.click(button('Trip tools'));
+  expect(document.activeElement).toBe(button('Hide trip tools'));
+  expect(va.mock.calls.map(([, event]) => event.data.action)).toEqual(['search', 'my_flights', 'collapse', 'expand']);
+  expect(JSON.stringify(va.mock.calls)).not.toContain('UA123');
+});
+
+it('does not treat selecting search in the landscape sheet as a manual collapse', () => {
+  const va = vi.fn();
+  vi.stubGlobal('va', va);
+  render(<Panel short />);
+  fireEvent.click(button('Trip tools'));
+  fireEvent.click(button('Flight, route, tail or connection'));
+  expect(va.mock.calls.map(([, event]) => event.data.action)).toEqual(['expand', 'search']);
 });

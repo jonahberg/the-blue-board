@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { afterEach, expect, it, vi } from 'vitest';
-import { trackFeature } from '../src/lib/feature-events';
+import { trackFeature, trackSignal } from '../src/lib/feature-events';
 import { installPageFeatures } from '../src/scripts/page-features';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -17,6 +17,20 @@ it('accepts only fixed action labels, even from JS, and copies no extra fields',
   trackFeature(...args, { extra: 'UA929' });
   expect(va.mock.calls).toEqual([['event', { name: 'feature_used', data: {
     feature: 'connection', action: 'check', surface: 'my_flights',
+  } }]]);
+});
+
+it('keeps passive signals separate and rejects private fields at runtime', () => {
+  const va = vi.fn();
+  vi.stubGlobal('va', va);
+  trackFeature('connection', 'result_high', 'my_flights');
+  trackSignal('watch', 'watch_add', 'flight_sheet');
+  trackSignal('connection', 'result_high', 'UA123');
+  trackSignal('UA123', 'visible', 'live');
+  trackSignal('connection', 'UA123', 'my_flights');
+  trackSignal('connection', 'result_high', 'my_flights', { route: 'ORD' });
+  expect(va.mock.calls).toEqual([['event', { name: 'feature_signal', data: {
+    feature: 'connection', action: 'result_high', surface: 'my_flights',
   } }]]);
 });
 

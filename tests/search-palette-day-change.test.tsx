@@ -33,6 +33,7 @@ vi.mock('../src/app/state/ui', async (importOriginal) => ({
       setSearchOpen: () => {},
       select: () => {},
       openFr24: () => {},
+      openDelayExplain: () => {},
       openAircraft: () => {},
       setTab: () => {},
       focusOn: () => {},

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { routeLink } from '../src/lib/route-link.js';
-import { comparisonQuery, travelTools, normalizeQuery, matchLiveFlights, matchScheduleFlights, classifyEmptyState, FR24_LOOKUP_RE, rankLiveFlight, rankLiveFlights } from '../src/lib/global-search.js';
+import { flightActions, comparisonQuery, travelTools, normalizeQuery, matchLiveFlights, matchScheduleFlights, classifyEmptyState, FR24_LOOKUP_RE, rankLiveFlight, rankLiveFlights } from '../src/lib/global-search.js';
 
 const live = (over = {}) => ({ callsign: 'UAL373', flightIATA: 'UA373', reg: 'N37502', origin: 'ORD', dest: 'DEN', icao24: 'a1b2c3', ...over });
 const sched = (over = {}) => ({
@@ -231,4 +231,13 @@ describe('travel tool names', () => {
     }
     expect(normalizeQuery('LGA / ORD').qNorm).toBe('LGAORD');
   });
+});
+
+it('only uses the route of a single exact live flight for alternatives', () => {
+  const live = { flightIATA: 'UA99', origin: 'ORD', dest: 'SFO' };
+  expect(flightActions('UAL99', [live]).alternatives.href).toBe('/routes?from=ORD&to=SFO');
+  expect(flightActions('99', [live, { ...live, dest: 'IAH' }]).alternatives).toBeNull();
+  expect(flightActions('UA99', [{ ...live, origin: 'BOS', dest: 'LGA' }]).alternatives).toBeNull();
+  expect(flightActions('UA9', [live]).leg).toBeNull();
+  expect(flightActions('UA0', [])).toBeNull();
 });

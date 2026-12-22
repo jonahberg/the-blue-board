@@ -44,7 +44,7 @@ export function MonitorHeader({ controls }: { controls: MonitorControls }) {
       <h2 className="whitespace-nowrap text-sm font-semibold tracking-tight sm:text-base 2xl:text-xl">Ops Monitor</h2>
       <FeedClock />
       <div className="flex items-center gap-0.5 sm:ml-2 sm:border-l sm:pl-3">
-        <Button variant="ghost" size="icon" className="size-11" aria-haspopup="dialog" aria-label="Search flights and aircraft" title="Search flights and aircraft" onClick={() => setSearchOpen(true)}>
+        <Button variant="ghost" size="icon" className="size-11" aria-haspopup="dialog" aria-label="Search flights and aircraft" title="Search flights and aircraft" onClick={() => { trackFeature('search', 'open', 'ops_monitor'); setSearchOpen(true); }}>
           <Search aria-hidden="true" />
         </Button>
         {controls.available && <Button variant="ghost" className="min-h-11 gap-2 max-lg:size-11 max-lg:p-0" title={label} aria-label={label}

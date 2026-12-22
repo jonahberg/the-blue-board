@@ -512,7 +512,7 @@ export const ScheduleTable = forwardRef<
                       attributes, the watch toggle and the palette keep the raw `ident`. The
                       number is a link to its flight page (Nov 2026: it was blue and did nothing). */}
                   <TableCell className="font-mono font-semibold">
-                    <FlightLink ident={row.ident} leg={row.leg} hit="inline">
+                    <FlightLink source="schedule" ident={row.ident} leg={row.leg} hit="inline">
                       {row.identDisplay}
                     </FlightLink>
                   </TableCell>

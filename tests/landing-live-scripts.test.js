@@ -338,14 +338,15 @@ describe.skipIf(!hasDist)('src/scripts/fleet-live.ts on /fleet/787-9-dreamliner'
     expect(links.length).toBeGreaterThan(0);
     expect(links.length).toBeLessThanOrEqual(4);
     for (const a of links) expect(a.getAttribute('href')).toMatch(/^\/\?flight=/);
-    expect(links[0].textContent).toMatch(/^Open (UA\d+|N\w+) on the live map$/);
+    expect(links[0].querySelector('[data-f="link-name"]').textContent).toMatch(/^Open (UA\d+|N\w+) on the live map$/);
+    expect(links[0].querySelector('span[aria-hidden]').textContent).toBe('Map');
     // The flight number is its own link (never nested in the map link) to the flight page.
     for (const li of strip().querySelectorAll('[data-fl-list] > li')) {
       const ident = li.querySelector('[data-f="ident"]');
       expect(ident.closest('[data-f="link"]')).toBeNull();
       if (/^UA\d{1,4}$/.test(ident.textContent)) {
         expect(ident.getAttribute('href')).toBe(`/flight/${ident.textContent}`);
-        expect(li.querySelector('[data-f="link"]').textContent).toBe(`Open ${ident.textContent} on the live map`);
+        expect(li.querySelector('[data-f="link-name"]').textContent).toBe(`Open ${ident.textContent} on the live map`);
       } else {
         expect(ident.hasAttribute('href')).toBe(false);
       }

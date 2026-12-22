@@ -31,6 +31,7 @@
  * out of the button (`ViewOnMapBlock`).
  */
 
+import { trackWatch } from '@/lib/feature-events';
 import { Eye, RotateCw, Share2, Star, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
@@ -649,6 +650,7 @@ export default function AircraftDetailDialog() {
                       `${liveFlight.origin || '?'}→${liveFlight.dest || '?'}`,
                       'airborne',
                     );
+                    trackWatch(nowWatched, 'aircraft_dialog');
                     announce(
                       nowWatched ? `Watching ${watchIdent}` : `Stopped watching ${watchIdent}`,
                     );
