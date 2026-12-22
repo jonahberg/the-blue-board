@@ -79,12 +79,17 @@ export function gateObservation(td, end) {
   return td?.gateUpdatedAt?.[end] ?? td?.boardUpdatedAt;
 }
 
-export function staleConnectionGate(conn, nowMs) {
+export function staleConnectionGates(conn, nowMs) {
   const stale = (ts) => ts !== undefined && (!Number.isFinite(ts) ||
     nowMs - ts > GATE_READING_MAX_AGE_MS || ts > nowMs + 5 * 60_000);
-  if (stale(gateObservation(conn.inbound.td, 'arrival'))) return 'arrival';
-  if (stale(gateObservation(conn.outbound.td, 'departure'))) return 'departure';
-  return '';
+  return [
+    ...(stale(gateObservation(conn.inbound.td, 'arrival')) ? ['arrival'] : []),
+    ...(stale(gateObservation(conn.outbound.td, 'departure')) ? ['departure'] : []),
+  ];
+}
+
+export function staleConnectionGate(conn, nowMs) {
+  return staleConnectionGates(conn, nowMs)[0] ?? '';
 }
 
 /**

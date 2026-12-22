@@ -258,6 +258,14 @@ function loadBoardsMemo(keys: string[], flightNum: string): Promise<BoardsListin
   return p;
 }
 
+/** Several people can wait on one refresh: reads this close together still share an answer. */
+const FRESH_SHARE_MS = 3_000;
+function forgetBoards(flightNum: string): void {
+  for (const [key, entry] of snapshotMemo) {
+    if (key.startsWith(`${flightNum}|`) && Date.now() - entry.ts > FRESH_SHARE_MS) snapshotMemo.delete(key);
+  }
+}
+
 /** A batch of boards could not be read: the schedule tier cannot say which leg this is. */
 class BoardsUnavailableError extends Error {
   constructor() {
@@ -603,7 +611,7 @@ const NOT_FOUND = Object.freeze({
 // the gate times every consumer needs. FR24 is then asked only about that leg, and only once it
 // could have started — an hour before its departure — so a not-yet-departed flight never pays for
 // (or is answered with) the previous day's leg.
-async function respondFromChain(res: VercelResponse, flight: string, cacheKey: string, dateParam = '', allowOfficial = true, origin = '', depSec = 0, clientKey = 'unknown') {
+async function respondFromChain(res: VercelResponse, flight: string, cacheKey: string, dateParam = '', allowOfficial = true, origin = '', depSec = 0, clientKey = 'unknown', fresh = false) {
   // allowOfficial=false lets a caller (e.g. api/cron/watch-alerts.ts) skip the paid FR24 official
   // API tier entirely and resolve only from the free schedule-snapshot cache.
   //
@@ -644,7 +652,7 @@ async function respondFromChain(res: VercelResponse, flight: string, cacheKey: s
   }
   if (result) {
     setCache(cacheKey, result);
-    res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
+    res.setHeader('Cache-Control', fresh ? 'no-store' : 's-maxage=60, stale-while-revalidate=300');
     return res.status(200).json(result);
   }
   if (unavailable) {
@@ -723,7 +731,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // The official-tier flag is part of the key (F138): an officialFallback=0 caller (the watch cron)
   // must never be handed an answer the paid tier produced for somebody else.
   const cacheKey = `ft:${flight}:${dateParam}:${origin}:${pinnedDep || ''}:${allowOfficial ? 1 : 0}`;
-  const cached = getCached(cacheKey);
+  // fresh=1: a connection check waiting for a board it just asked for reads the stored copy, past
+  // the minute-long memories. Boards only, so repeating it can never spend a paid call.
+  const fresh = !allowOfficial && getQuery(req).fresh === '1';
+  const cached = fresh ? null : getCached(cacheKey);
   if (cached === NOT_FOUND) {
     // A fresh 60-second network-cache life on an answer up to a minute old: see respondFromChain.
     res.setHeader('Cache-Control', 's-maxage=60');
@@ -738,5 +749,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).json({ success: false, error: 'Rate limited' });
   }
 
-  return await respondFromChain(res, flight, cacheKey, dateParam, allowOfficial, origin, pinnedDep, getClientIp(req));
+  if (fresh) forgetBoards(flight.replace('UAL', 'UA'));
+  return await respondFromChain(res, flight, cacheKey, dateParam, allowOfficial, origin, pinnedDep, getClientIp(req), fresh);
 }

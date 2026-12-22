@@ -37,6 +37,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bookedConnectionLeg, connectionPin, currentConnectionDeparture, matchesConnectionPin } from '@/lib/connection-watch.js';
 import { findLiveFlight, liveLegOrigin } from '@/lib/my-flights.js';
 import { flightTimesCacheTtl, flightTimesNotFoundWaitMs } from '@/lib/watch-utils.js';
+import { withNewestBoard } from '@/lib/connection-refresh.js';
 import { ApiError, fetchFlightTimes } from '../../data/api';
 import type { Flight, FlightTimes, WatchedFlight } from '../../data/types';
 
@@ -70,6 +71,15 @@ export function primeConnectionLeg(flight: string, data: FlightTimes, checkedAt:
   cache.set(key, { data, ts: checkedAt });
   failures.delete(key);
   notFound.delete(key);
+}
+
+/** Newer gate times for a watched leg (refresh-connection.ts), told to every holder. */
+export function updateFlightTimes(entry: WatchedFlight, data: FlightTimes): void {
+  const key = connectionPin(entry);
+  const held = cache.get(key);
+  if (!held) return;
+  cache.set(key, { ...held, data: withNewestBoard(held.data, data) as FlightTimes });
+  for (const publish of Array.from(subscribers)) publish(key);
 }
 
 /** Exported for the view's "force a refresh" control and for test isolation. */
@@ -114,7 +124,9 @@ async function fetchOne(flight: string, from?: string): Promise<void> {
     if (dep && !matchesConnectionPin(data, ident, Number(dep), route)) {
       throw new ApiError(404, 'The checked leg is no longer available');
     }
-    cache.set(flight, { data: dep ? bookedConnectionLeg(data, route) : data, ts: Date.now(), ...(from ? { from } : {}) });
+    // A cached answer can carry an older board than the one a connection check just fetched.
+    const newest = withNewestBoard(dep ? bookedConnectionLeg(data, route) : data, cache.get(flight)?.data) as FlightTimes;
+    cache.set(flight, { data: newest, ts: Date.now(), ...(from ? { from } : {}) });
     failures.set(flight, 0);
     notFound.delete(flight);
   } catch (error) {

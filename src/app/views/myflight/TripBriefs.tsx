@@ -85,9 +85,9 @@ function Summary({ conn, outlook: o }: { conn: ConnectionPair; outlook: Outlook 
   );
 }
 
-type Props = { connections: ConnectionPair[]; cards: MyFlightCardModel[]; active: boolean; minute: number };
+type Props = { connections: ConnectionPair[]; cards: MyFlightCardModel[]; active: boolean; minute: number; refreshing?: ReadonlySet<string> };
 
-export const TripBriefs = memo(function TripBriefs({ connections, cards, active, minute }: Props) {
+export const TripBriefs = memo(function TripBriefs({ connections, cards, active, minute, refreshing }: Props) {
   const { freshness } = useFeed();
   const { openDelayExplain } = useUi();
   const trips = useMemo(() => {
@@ -100,11 +100,12 @@ export const TripBriefs = memo(function TripBriefs({ connections, cards, active,
       const key = id + '-' + (outbound.td as FlightTimes).departure?.gate?.scheduled;
       const outlook = connectionOutlook({
         conn, inboundCard: first, outboundCard: second, feedFreshness: freshness, nowMs: Date.now(),
+        refreshing: refreshing?.has(inbound.w.flight + '-' + outbound.w.flight),
       }) as Outlook;
       return { conn, id, backupId: id + '-backups', key, outlook, explain: first?.explainContext };
     }).sort((a, b) => priority[a.outlook.level] - priority[b.outlook.level] ||
       (a.outlook.departureMs ?? Infinity) - (b.outlook.departureMs ?? Infinity));
-  }, [cards, connections, freshness, minute]);
+  }, [cards, connections, freshness, minute, refreshing]);
   const now = Date.now();
   const actionable = trips.filter(({ outlook: o }) => (priority[o.level] <= 2 || o.canRecover) &&
     o.departureMs && o.departureMs < now + 86_400_000 && o.departureMs > now - 3_600_000);

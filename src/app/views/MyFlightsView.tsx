@@ -71,6 +71,7 @@ import type { ConnectionPair, ConnectionRisk } from './myflight/ConnectionPanel'
 import { FlightCard } from './myflight/FlightCard';
 import type { MyFlightCardModel, RiskModel } from './myflight/FlightCard';
 import { QuickAdd } from './myflight/QuickAdd';
+import { useConnectionRefresh } from './myflight/refresh-connection';
 import { useAircraftJourney } from './myflight/useAircraftJourney';
 import { useFlightTimes } from './myflight/useFlightTimes';
 
@@ -441,12 +442,13 @@ export default function MyFlightsView() {
     [watch, announce],
   );
 
+  const refreshing = useConnectionRefresh({ connections, times, watched, flights, active, minute: Math.floor(now / 60_000) });
   const showEmptyState = watched.length === 0;
   return (
     <div className={showEmptyState ? 'mx-auto max-w-5xl space-y-4 p-4 md:space-y-6 md:p-6' : 'space-y-4 p-4 md:p-6'}>
       <UnmatchedTripAlert connections={connections} />
       {connections.length > 0 && (
-        <TripBriefs connections={connections} cards={cards} active={active} minute={Math.floor(now / 60_000)} />
+        <TripBriefs connections={connections} cards={cards} active={active} minute={Math.floor(now / 60_000)} refreshing={refreshing} />
       )}
       {showEmptyState && <PlanningLinks />}
       <SavedRouteLinks />

@@ -108,6 +108,20 @@ export function fetchFlightTimes(flight: string, signal?: AbortSignal, from?: st
   return getJson<FlightTimes>(`/api/flight-times?flight=${encodeURIComponent(flight)}${hint}${pin}${policy}`, { signal });
 }
 
+/** The stored boards' gate times for one leg, past the caches. Never reaches a paid source. */
+export function fetchStoredGates(flight: string, from: string, dep: number, signal: AbortSignal): Promise<FlightTimes> {
+  const query = new URLSearchParams({ flight, from, dep: String(dep), officialFallback: '0', fresh: '1' });
+  return getJson<FlightTimes>('/api/flight-times?' + query, { signal });
+}
+
+/** Ask for an old board so the server fetches a new one. The answer is the old copy, so drop it. */
+export async function requestBoardRefresh(
+  { hub, dir, timestamp }: { hub: string; dir: string; timestamp: number }, signal: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`/api/schedule?${new URLSearchParams({ hub, dir, timestamp: String(timestamp) })}`, { signal });
+  await res.body?.cancel();
+}
+
 export type PredictionResponse = {
   probability?: number;
   n_observations?: number;

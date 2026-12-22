@@ -6,9 +6,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ## [1.44.1] - 2026-12-22
 
+### Changed
+
+- A connection check on gate times over an hour old now gets new ones before it answers, usually within seconds. Saved connections do the same while My Flights is open. If no newer times are available, the check still says so.
+
 ### Fixed
 
-- Connection checks use the arriving aircraft's live position when the arrivals board is old. An old departure board still gets no verdict.
+- Connection checks use the arriving aircraft's live position when the arrivals board is old.
 - A canceled or diverted flight shows as such on a saved connection, even when its board is old. Backup flights need a current arrival time.
 - A saved connection keeps its flight alerts after a schedule change of up to two hours, and reports a diversion.
 - A donation prompt you answered stays away after you leave Ops Monitor. Prompts also stay away after a trip alert clears.

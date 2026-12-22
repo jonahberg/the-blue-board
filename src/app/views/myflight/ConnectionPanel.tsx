@@ -43,6 +43,7 @@ import type { Flight, FlightTimes } from '../../data/types';
 import { HubLink } from '../../features/EntityLinks';
 import { FlightLink } from '../../features/FlightLink';
 import type { WatchValue } from '../../state/watch';
+import { boardsNeeded, refreshConnection } from './refresh-connection';
 import { primeConnectionLeg } from './useFlightTimes';
 
 export type ConnectionRisk = {
@@ -161,7 +162,7 @@ function riskSignal(risk: string) {
 
 type ManualState =
   | { phase: 'idle' }
-  | { phase: 'checking' }
+  | { phase: 'checking'; refreshing?: boolean }
   | { phase: 'message'; tone: 'muted' | 'error'; text: string; signal?: 'result_unmatched' | 'result_outage' }
   | { phase: 'result'; conn: CheckedPair; rawInbound: FlightTimes; checkedAt: number };
 
@@ -246,7 +247,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    const checkedAt = Date.now();
+    let checkedAt = Date.now();
     setState({ phase: 'checking' });
 
     /** null means the REQUEST failed — a feed outage, not a bad flight number. */
@@ -305,6 +306,14 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
             }
           }
         }
+      }
+      // The schedule boards behind these gate times can be hours old. Ask for new ones and wait.
+      if (inboundTd && r2 && boardsNeeded({ inbound: inboundTd, outbound: r2 }, flights).length) {
+        setState({ phase: 'checking', refreshing: true });
+        const legs = await refreshConnection({ inbound: inboundTd, outbound: r2 }, flights, controller.signal);
+        inboundTd = legs.inbound;
+        r2 = legs.outbound;
+        checkedAt = Date.now();
       }
       // D1: an airborne inbound is scored against its live-position ETA.
       const r1 = reconcileLiveArrival(inboundTd, liveFlightForLeg(flights, inFlight, inboundTd), Date.now()) as FlightTimes | null;
@@ -432,6 +441,9 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
       </div>
 
       <div id="conn-manual-result" aria-live="polite" className="mt-2.5 space-y-2 empty:mt-0">
+        {state.phase === 'checking' && state.refreshing ? (
+          <p className="text-[11px] text-muted-foreground">Getting the latest gate times. This takes a few seconds.</p>
+        ) : null}
         {state.phase === 'message' ? (
           <p
             ref={seen}

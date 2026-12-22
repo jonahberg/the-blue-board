@@ -56,7 +56,7 @@ function earlySignal(card, td, flight, margin, feedFreshness) {
  * changeMin is the gain or loss vs the booked gap. marginMin is the time above
  * our planning target after walking, never a boarding deadline or a probability.
  */
-export function connectionOutlook({ conn, inboundCard, outboundCard, feedFreshness, nowMs }) {
+export function connectionOutlook({ conn, inboundCard, outboundCard, feedFreshness, nowMs, refreshing = false }) {
   const incoming = conn?.inbound;
   const onward = conn?.outbound;
   const a = incoming?.td;
@@ -91,6 +91,10 @@ export function connectionOutlook({ conn, inboundCard, outboundCard, feedFreshne
   }
   // An old reading cannot score a layover, but a reported cancellation or diversion still stands.
   const staleGate = staleConnectionGate(conn, nowMs);
+  if (staleGate && !firstIssue && !secondIssue && refreshing) {
+    return { ...unknown('The ' + staleGate + ' update is over an hour old.'),
+      title: 'Getting the latest gate times', source: 'Updating now', advice: 'This takes a few seconds.' };
+  }
   if (staleGate && !firstIssue && !secondIssue) return unknown('The ' + staleGate + ' update is out of date.');
   const arrivalMs = gateTimeMs(arr);
   const departureMs = gateTimeMs(dep);

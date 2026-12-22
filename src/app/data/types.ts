@@ -185,6 +185,7 @@ export type FlightTimesEndpoint = {
 
 export type FlightTimes = {
   success: boolean;
+  flight?: string;
   boardUpdatedAt?: number;
   gateUpdatedAt?: { arrival: number; departure: number };
   source?: string;
