@@ -129,12 +129,59 @@ describe('SearchPalette', () => {
     expect(ctl.preload).not.toHaveBeenCalled();
   });
 
+  it('offers fleet tracking and route alternatives, with no preload and no flight identifier in analytics', () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    render(<SearchPalette />);
+    expect(screen.getByText('Find alternatives')).toBeTruthy();
+    fireEvent.click(screen.getByText('Track an aircraft'));
+    expect(ctl.setTab).toHaveBeenCalledWith('fleet', { scrollTo: 'fleet-lookup-zone' });
+    expect(ctl.preload).not.toHaveBeenCalled();
+    expect(va.mock.calls).toEqual([
+      ['event', { name: 'feature_used', data: { feature: 'search', action: 'fleet', surface: 'search_palette' } }],
+    ]);
+  });
+
+  it('seeds a single live leg beside its exact result without exposing it to analytics', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    ctl.flights = [flight(123), flight(1234, { origin: 'DEN' })];
+    render(<SearchPalette />);
+    await type('UAL 123');
+    const options = screen.getAllByRole('option');
+    expect(options[0].getAttribute('aria-selected')).toBe('true');
+    expect(options[0].textContent).toContain('UA123SFO');
+    expect(options[1].textContent).toContain('Times and gates for UA123');
+    expect(options[3].textContent).toContain('SFO → EWR');
+    expect(options[4].textContent).toContain('UA1234DEN');
+    fireEvent.click(screen.getByText('Check connection after UA123'));
+    expect(ctl.seed).toHaveBeenCalledWith('UA123', '', { from: 'SFO', to: 'EWR' });
+    expect(ctl.setTab).toHaveBeenCalledWith('myflight', { scrollTo: 'myflight-check' });
+    expect(va.mock.calls).toEqual([
+      ['event', { name: 'feature_used', data: { feature: 'search', action: 'check_connection', surface: 'search_palette' } }],
+    ]);
+  });
+
+  it('does not use the route of a similar flight number for a connection or backup', async () => {
+    ctl.flights = [flight(1234)];
+    render(<SearchPalette />);
+    await type('123');
+    expect(screen.queryByText('Find alternatives')).toBeNull();
+    fireEvent.click(screen.getByText('Check connection after UA123'));
+    expect(ctl.seed).toHaveBeenCalledWith('UA123', '', undefined);
+  });
+
   it('supports older task names and chooses the trip tool without preloading schedules', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
     render(<SearchPalette />);
     await type('compare two layovers');
     expect(screen.getByRole('option').textContent).toContain('Compare layovers');
     await type('check a connection');
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    expect(va.mock.calls).toEqual([
+      ['event', { name: 'feature_used', data: { feature: 'search', action: 'choose_checker', surface: 'search_palette' } }],
+    ]);
     expect(ctl.setTab).toHaveBeenCalledWith('myflight', { scrollTo: 'myflight-check' });
     expect(ctl.preload).not.toHaveBeenCalled();
   });
@@ -172,7 +219,7 @@ describe('SearchPalette', () => {
     render(<SearchPalette />);
     await type('UA2');
     const options = screen.getAllByRole('option');
-    expect(options).toHaveLength(20);
+    expect(options.filter(item => item.getAttribute('data-value')?.startsWith('fr-'))).toHaveLength(20);
     expect(options[0].textContent).toContain('UA2SFO');
   });
 

@@ -14,8 +14,10 @@
  */
 
 import { LINK_TONE } from '../app/features/link-style';
+import { trackSignal } from '../lib/feature-events';
 import { airborneOfType } from '../lib/fleet-live.js';
 import { parseStaleHeader } from '../lib/feed-health.js';
+import { observeVisible } from '../lib/observe-visible';
 import { replaceChildrenKeepingFocus } from './flight-link';
 
 const REFRESH_MS = 120_000;
@@ -50,6 +52,8 @@ if (root) {
   const stamp = q<HTMLElement>('[data-fl-stamp]');
   const fallback = q<HTMLElement>('[data-fl-fallback]');
   const live = q<HTMLElement>('[data-fl-live]');
+  const countLink = q<HTMLAnchorElement>('[data-fl-count-link]');
+  const listHref = countLink?.getAttribute('href');
   const count = q<HTMLElement>('[data-fl-count]');
   const countLabel = q<HTMLElement>('[data-fl-count-label]');
   const list = q<HTMLUListElement>('[data-fl-list]');
@@ -58,6 +62,27 @@ if (root) {
   let shown = false;
   let lastLoad = 0;
   let loading = false;
+  let exposed = false;
+  let stopObserving: (() => void) | undefined;
+
+  // A single opportunity to open a populated, current list per page. A background
+  // refresh can change eligibility, but cannot generate another impression.
+  function setListAvailable(available: boolean) {
+    if (!countLink || !listHref) return;
+    if (!available) {
+      countLink.removeAttribute('href');
+      stopObserving?.();
+      stopObserving = undefined;
+      return;
+    }
+    countLink.setAttribute('href', listHref);
+    if (!exposed && !stopObserving) {
+      stopObserving = observeVisible(countLink, () => {
+        exposed = true;
+        trackSignal('fleet_guide', 'visible', 'fleet_guide');
+      });
+    }
+  }
 
   const release = () => {
     root.dataset.state = 'unavailable';
@@ -65,7 +90,7 @@ if (root) {
     if (stamp) stamp.style.minHeight = '0';
   };
 
-  const paint = (result: NonNullable<ReturnType<typeof airborneOfType>>, asOfMs: number) => {
+  const paint = (result: NonNullable<ReturnType<typeof airborneOfType>>, staleMs: number) => {
     if (count) count.textContent = String(result.airborne);
     if (countLabel) countLabel.textContent = `of ${tails.length} airborne`;
 
@@ -110,7 +135,7 @@ if (root) {
     if (list) replaceChildrenKeepingFocus(list, rows.filter((li): li is HTMLElement => li !== null));
 
     if (stamp) {
-      stamp.textContent = `Live feed · ${new Date(asOfMs).toLocaleTimeString('en-US', {
+      stamp.textContent = `${staleMs ? 'Last seen' : 'Live feed'} · ${new Date(lastLoad - staleMs).toLocaleTimeString('en-US', {
         hour: 'numeric',
         minute: '2-digit',
         timeZoneName: 'short',
@@ -118,8 +143,10 @@ if (root) {
     }
     if (fallback) fallback.hidden = true;
     if (live) live.hidden = false;
+    if (body) body.style.minHeight = result.airborne ? '' : '0';
     root.dataset.state = 'live';
     shown = true;
+    setListAvailable(result.airborne > 0 && !staleMs);
   };
 
   const load = async () => {
@@ -136,9 +163,13 @@ if (root) {
       // A stale-served body says how old it is; the stamp says so too (feed-health.js).
       const staleMs = parseStaleHeader(response.headers.get('X-BB-Feed-Stale'));
       lastLoad = Date.now();
-      paint(result, Date.now() - staleMs);
+      paint(result, staleMs);
     } catch {
       if (!shown) release();
+      else {
+        setListAvailable(false);
+        if (stamp) stamp.textContent = stamp.textContent?.replace('Live feed', 'Last seen') ?? '';
+      }
     } finally {
       clearTimeout(timer);
       loading = false;

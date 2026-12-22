@@ -23,6 +23,7 @@
 import { trackFeature } from '../lib/feature-events';
 import { LINK_TONE } from '../app/features/link-style';
 import { readWatched } from '../lib/watch-utils.js';
+import { checkerHref, connectionLeg } from '../lib/connection-seed';
 import { watchLinkHref } from '../lib/watch-link.js';
 import { parseFlightIdent, flightPagePath } from '../lib/flight-page.js';
 import { flightLegPath, legQuery, liveFlightIsLeg, parseLegPin } from '../lib/flight-leg.js';
@@ -211,6 +212,10 @@ if (root) {
       return;
     }
     const f = (name: string) => q<HTMLElement>(trip, `[data-f="${name}"]`);
+    const checker = q<HTMLAnchorElement>(trip, '[data-fp-connection]');
+    if (checker) checker.href = checkerHref(ident, connectionLeg(
+      t.origin.code, t.dest.code, Number(payload?.leg?.row?.time?.scheduled?.departure),
+    ));
     // A hub end links to its hub page; any other airport is text.
     replaceChildrenKeepingFocus(f('origin')!, [linkOrText(t.origin.code, t.origin.href, `${QUIET} ${HIT_BOX}`)]);
     f('origin-city')!.textContent = t.origin.city;

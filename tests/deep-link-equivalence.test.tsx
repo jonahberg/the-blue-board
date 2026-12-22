@@ -387,6 +387,16 @@ describe('a cold load and an in-place click of the same address end in the same 
     expect(await inPlace('/?tab=fleet&type=B789')).toEqual(coldState);
   });
 
+  it('uses a standalone flight handoff once and clears the flight from the address', async () => {
+    const dep = Math.floor(Date.now() / 1000);
+    const result = await cold('/?tab=myflight&section=connection#connect-UA929-ORD-LHR-' + dep);
+    expect(result).toMatchObject({ tab: 'myflight', weatherScroll: 'myflight-check' });
+    expect(seen.ui!.connectionSeed).toMatchObject({ inbound: 'UA929', outbound: '', leg: { from: 'ORD', to: 'LHR', dep } });
+    expect(window.location.search + window.location.hash).toBe('?tab=myflight&section=connection#myflight');
+    await cold(window.location.href);
+    expect(seen.ui!.connectionSeed).toBeNull();
+  });
+
   it('opens the connection checker directly on a cold load or an in-place link', async () => {
     const address = '/?tab=myflight&section=connection';
     const coldState = await cold(address);

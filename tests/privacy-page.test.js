@@ -108,7 +108,7 @@ describe('privacy page', () => {
 
   it('says when it was last updated, beside when it took effect', () => {
     expect(text).toContain('Effective November 10, 2026');
-    expect(text).toContain('Last updated December 20, 2026');
+    expect(text).toContain('Last updated December 22, 2026');
   });
 
   it('says a donor display name reaches the owner by email', () => {

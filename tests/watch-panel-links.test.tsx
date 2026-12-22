@@ -149,3 +149,32 @@ describe('"N of 20 slots used"', () => {
     expect(ui!.tab).toBe('live');
   });
 });
+
+it('keeps a first-watch notification request off the flight and connection controls', () => {
+  vi.useFakeTimers();
+  WATCH.justAddedFirst = true;
+  WATCH.push.prompted = false;
+  const list = WATCH.watched;
+  try {
+    mount();
+    fireEvent.click(rowOf('UA576').querySelector('button')!);
+    act(() => { vi.advanceTimersByTime(600); });
+    const prompt = () => screen.queryByText('Enable notifications');
+    expect(prompt()).toBeNull();
+    act(() => ui!.select(null));
+    expect(prompt()).toBeTruthy();
+    act(() => {
+      ui!.seedConnection('UA576', '');
+      ui!.setTab('myflight');
+    });
+    expect(prompt()).toBeNull();
+    WATCH.watched = [];
+    act(() => ui!.setTab('live'));
+    expect(prompt()).toBeNull();
+  } finally {
+    WATCH.watched = list;
+    WATCH.justAddedFirst = false;
+    WATCH.push.prompted = true;
+    vi.useRealTimers();
+  }
+});

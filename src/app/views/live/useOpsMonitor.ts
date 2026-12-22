@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { trackFeature } from '@/lib/feature-events';
+import { trackFeature, trackSignal } from '@/lib/feature-events';
+import { observeMonitorTime } from '@/lib/monitor-time';
 import { removeFromAddress } from '../../state/address';
 
 function bookmarked() {
@@ -130,6 +131,13 @@ export function useOpsMonitor(activeTab: boolean) {
     };
   }, [active, exit]);
 
+  useEffect(() => {
+    if (!active) return;
+    return observeMonitorTime(document, action => trackSignal('ops_monitor', action, 'ops_monitor'));
+  }, [active]);
+  useEffect(() => {
+    if (fullscreen && owned.current) trackSignal('ops_monitor', 'fullscreen_entered', 'ops_monitor');
+  }, [fullscreen]);
   useScreenLock(fullscreen);
   return { active, enter, exit, fullscreen, toggleFullscreen, available };
 }

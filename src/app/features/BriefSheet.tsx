@@ -12,6 +12,7 @@
  * sits at the end of the text, where the thumb already is when the reading is done.
  */
 
+import { useVisibleSignal } from '../hooks/useVisibleSignal';
 import { Button } from '@/components/ui/button';
 import { focusContentOnOpen } from '@/components/ui/dialog';
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet';
@@ -19,8 +20,9 @@ import { useBrief } from '../state/brief';
 import { useMediaQuery } from '../state/hooks';
 import { BriefBody } from './BriefPanel';
 
-export default function BriefSheet() {
+export default function BriefSheet({ monitor = false }: { monitor?: boolean }) {
   const { view, sheetOpen, setSheetOpen } = useBrief();
+  const visible = useVisibleSignal('brief', 'visible', monitor ? 'ops_monitor' : 'brief_sheet', sheetOpen, 5000);
   const wide = useMediaQuery('(min-width: 1024px)');
 
   return (
@@ -42,7 +44,7 @@ export default function BriefSheet() {
             <BriefBody
               view={view}
               variant="sheet"
-              renderHeadline={(text, className) => <SheetTitle className={className}>{text}</SheetTitle>}
+              renderHeadline={(text, className) => <SheetTitle ref={visible} className={className}>{text}</SheetTitle>}
             />
             {!wide ? (
               <SheetClose asChild>

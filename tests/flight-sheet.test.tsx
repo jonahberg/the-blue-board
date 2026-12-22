@@ -292,6 +292,18 @@ describe('FlightSheet operating carrier (v1.14.0)', () => {
 });
 
 describe('FlightSheet times (F11)', () => {
+  it('does not report another sector’s cancellation on a live flight with the same number', async () => {
+    viewport(390);
+    h.times = {
+      success: true, flight: 'UA2106', cancelled: true,
+      origin: { iata: 'SFO' }, destination: { iata: 'LAX' },
+    };
+    await open(flight());
+    expect(screen.queryByText('Cancelled')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Compare flights ORD → SFO' })).toBeTruthy();
+    expect(screen.getByText(/schedule returned a different leg/)).toBeTruthy();
+  });
+
   it('labels an ORD takeoff in Chicago time even when the payload has no tz', async () => {
     viewport(1280);
     h.times = {
@@ -463,4 +475,22 @@ describe('FlightSheet: Watch adds the flight as the live site does (the search p
     fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
     expect(watch.toggle.mock.calls).toEqual([['UA2106', 'ORD→SFO', expect.any(String)]]);
   });
+});
+
+it('offers Watch beside the flight and seeds the checker with the selected route without logging its identity', async () => {
+  const seedConnection = vi.fn(), setTab = vi.fn(), analytics = vi.fn();
+  Object.assign(ui, { seedConnection, setTab });
+  vi.stubGlobal('va', analytics);
+  viewport(390);
+  await open(flight());
+  const toggle = screen.getByRole('button', { name: 'Watch' });
+  expect(toggle.closest('[data-slot="sheet-header"]')).toBeTruthy();
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
+  expect(seedConnection).toHaveBeenCalledWith('UA2106', '', { from: 'ORD', to: 'SFO' });
+  expect(setTab).toHaveBeenCalledWith('myflight', { scrollTo: 'myflight-check' });
+  expect(analytics.mock.calls).toEqual([
+    ['event', { name: 'feature_used', data: { feature: 'watch', action: 'watch_add', surface: 'flight_sheet' } }],
+    ['event', { name: 'feature_used', data: { feature: 'flight_detail', action: 'check_connection', surface: 'flight_sheet' } }],
+  ]);
 });

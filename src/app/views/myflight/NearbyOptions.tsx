@@ -44,7 +44,7 @@ function Results({ conn, boards, nowMs }: Omit<Props, 'onExpand'>) {
             <li key={o.destination} className="grid items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-3">
               <div>
                 <div className="font-semibold">{cityFor(o.destination)} ({o.destination})</div>
-                <FlightLink ident={o.flight} leg={o.leg} className="font-mono text-sm font-medium" />
+                <FlightLink source="nearby_flight" ident={o.flight} leg={o.leg} className="font-mono text-sm font-medium" />
                 <span className="ml-3 text-muted-foreground">{o.estimated ? 'Estimated' : 'Scheduled'}</span>
               </div>
               <div className="space-y-1">

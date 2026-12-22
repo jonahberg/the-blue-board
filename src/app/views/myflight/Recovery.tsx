@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { ChevronDown, Copy } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { useVisibleSignal } from '../../hooks/useVisibleSignal';
 import { trackFeature } from '@/lib/feature-events';
 import { getStartOfHubDay } from '@/lib/hubTz.js';
 import { rankConnectingOptions, rankRecoveryOptions } from '@/lib/recovery-options.js';
@@ -39,6 +40,7 @@ function AgentNote({ conn, options, via }: { conn: ConnectionPair; options: Choi
     '. If I miss my connection, could you check seats and rebooking options to ' +
     options.at(-1)!.destination + ' on ' + choices.join(via ? ' connecting to ' : ' or ') + '?';
   async function copy() {
+    trackFeature('recovery', via ? 'copy_route' : 'copy_message', 'my_flights');
     try {
       await navigator.clipboard.writeText(note);
       setFeedback('copied');
@@ -75,7 +77,7 @@ type Via = {
 function Segment({ leg }: { leg: Choice }) {
   return (
     <div className="grid grid-cols-[4.5rem_1fr] items-baseline gap-x-2 gap-y-0.5 sm:grid-cols-[5rem_1fr_1fr]">
-      <FlightLink className="font-mono text-sm font-semibold" ident={leg.flight} leg={leg.leg} />
+      <FlightLink source="one_stop_flight" className="font-mono text-sm font-semibold" ident={leg.flight} leg={leg.leg} />
       <span className="tabular-nums">{leg.origin} {local(leg.depMs, leg.origin)}</span>
       <span className="col-start-2 tabular-nums sm:col-start-3">{leg.destination} {local(leg.arrMs, leg.destination)}</span>
     </div>
@@ -229,7 +231,7 @@ function Departures({ conn, minute }: Pick<Props, 'conn' | 'minute'>) {
             {options.map((o) => (
               <li key={o.flight + o.leg.date} className="grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-1 py-2 sm:grid-cols-[6rem_1fr_1fr_1fr]">
                 <div className="row-span-2 sm:row-span-1">
-                  <FlightLink className="font-mono text-sm font-semibold" ident={o.flight} leg={o.leg} />
+                  <FlightLink source="nonstop_flight" className="font-mono text-sm font-semibold" ident={o.flight} leg={o.leg} />
                   <div className="mt-1 text-muted-foreground">{o.gate ? 'Gate ' + o.gate : o.terminal ? 'Terminal ' + o.terminal : 'Gate TBD'}</div>
                 </div>
                 <div><span className="text-muted-foreground">{o.origin} </span><span className="tabular-nums">{local(o.depMs, o.origin)}</span></div>
@@ -251,7 +253,10 @@ function Departures({ conn, minute }: Pick<Props, 'conn' | 'minute'>) {
       </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {options.length > 0 && <AgentNote key={options.map(o => o.flight + o.depMs).join()} conn={conn} options={options} />}
-        {more && <Button variant="ghost" disabled={loading} className="min-h-11 px-1 text-xs" onClick={() => extend(true)}>Check tomorrow</Button>}
+        {more && <Button variant="ghost" disabled={loading} className="min-h-11 px-1 text-xs" onClick={() => {
+          trackFeature('recovery', 'tomorrow', 'my_flights');
+          extend(true);
+        }}>Check tomorrow</Button>}
         {!loading && (failed || !coverage.days.length) && <Button variant="ghost" className="min-h-11 text-xs" onClick={() => setRetry((n) => n + 1)}>Try again</Button>}
       </div>
       {destination && (
@@ -285,14 +290,20 @@ function Departures({ conn, minute }: Pick<Props, 'conn' | 'minute'>) {
 export function Recovery({ id, conn, minute, active, urgent }: Props) {
   const { pendingScroll } = useUi();
   const requested = pendingScroll === id;
-  const [expanded, setExpanded] = useState(urgent);
-  useEffect(() => { if (urgent || requested) setExpanded(true); }, [urgent, requested]);
+  const [reason, setReason] = useState<'shown_auto' | 'shown_link' | 'shown_manual' | null>(
+    requested ? 'shown_link' : urgent ? 'shown_auto' : null,
+  );
+  useEffect(() => {
+    if (requested || urgent) setReason(current => current ?? (requested ? 'shown_link' : 'shown_auto'));
+  }, [urgent, requested]);
+  const expanded = reason !== null;
+  const shown = useVisibleSignal('recovery', reason ?? 'shown_auto', 'my_flights', active && expanded);
   return (
     <div className="border-y">
-      <button id={id} type="button" className="flex min-h-11 w-full items-center justify-between text-left text-sm font-medium"
+      <button ref={shown} id={id} type="button" className="flex min-h-11 w-full items-center justify-between text-left text-sm font-medium"
         aria-expanded={expanded} onClick={() => {
           if (!expanded) trackFeature('recovery', 'open', 'my_flights');
-          setExpanded(!expanded);
+          setReason(expanded ? null : 'shown_manual');
         }}>
         Backup flights to {conn.outbound.td.destination?.iata}
         <ChevronDown className={expanded ? 'size-4 rotate-180' : 'size-4'} aria-hidden="true" />

@@ -8,6 +8,7 @@
  * for the case where the feed has never produced flights at all.
  */
 
+import { trackFeature } from '@/lib/feature-events';
 import { CircleHelp, Eye, HandHeart, House, Search } from 'lucide-react';
 import { useRef } from 'react';
 
@@ -137,7 +138,7 @@ export function Header({
           )}
           onPointerEnter={onSearchIntent}
           onFocus={onSearchIntent}
-          onClick={() => setSearchOpen(true)}
+          onClick={() => { trackFeature('search', 'open', 'site_header'); setSearchOpen(true); }}
           // Named by its own label, which is `sr-only` (never `hidden`, which would drop the name
           // too) below `sm`. No aria-label: one over the visible "Find a flight ⌘K" announced
           // different words from the ones on screen (WCAG 2.5.3). The ⌘K hint is aria-hidden and

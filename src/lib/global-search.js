@@ -5,6 +5,7 @@
 // Debouncing, keyboard selection and schedule preloading stay in SearchPalette.
 
 import { routeLink } from './route-link.js';
+import { parseFlightIdent } from './flight-page.js';
 
 /** A query that looks like a United flight number, so an FR24 lookup is offered. */
 export const FR24_LOOKUP_RE = /^(UA[L]?\s*\d{1,4}|\d{1,4})$/i;
@@ -34,6 +35,8 @@ const tools = [
       aliases: 'check a connection,check connection,connection checker,connections,connecting flights,transfer,will I make my connection,can I make my connection,tight connection,missed connection' },
     { id: 'find', title: 'Find a flight', hint: 'Status and gates', href: '/flight',
       aliases: 'flight status,status,gates,flight tracker,track a flight,track my flight,flight number,find my flight' },
+    { id: 'alternatives', title: 'Find alternatives', hint: 'Later nonstops', href: '/routes#route-search',
+      aliases: 'alternatives,alternate flights,other flights,rebook,rebooking,canceled flight,cancelled flight,backup flights,find a backup,later flights' },
   ] },
   { heading: 'Before you book', items: [
     { id: 'compare', title: 'Compare flights', hint: 'History and backups', href: '/routes',
@@ -44,6 +47,8 @@ const tools = [
       aliases: 'plan a layover,layover calculator,connection calculator,connection time,minimum connection time,minimum connecting time,transfer time,calculator,what if I am late,what if my flight is delayed' },
   ] },
   { heading: 'Airport and aircraft', items: [
+    { id: 'fleet', title: 'Track an aircraft', hint: 'Fleet and tails',
+      aliases: 'aircraft,plane,planes,fleet,tail,tail number,registration,find my plane,track a plane,aircraft lookup' },
     { id: 'weather', title: 'Weather & delays', hint: 'Radar and FAA',
       aliases: 'weather radar,radar,ground stops,ground delays,FAA,delays,airport delays,flight delays,disruption,airports' },
     { id: 'starlink', title: 'Find Starlink', hint: 'Onboard Wi-Fi',
@@ -64,6 +69,21 @@ export function travelTools(query) {
     heading,
     items: items.filter((item) => item.keys.some((term) => term === key || (key.length > 3 && term.startsWith(key)))),
   })).filter((group) => group.items.length);
+}
+
+/**
+ * An exact query can seed a connection without a network request. Only one
+ * unambiguous live leg can supply its route. UA270 is never evidence for UA27.
+ *
+ * @param {string} qNorm
+ * @param {Array<{flightIATA: string, callsign: string, origin: string, dest: string}>} matches
+ */
+export function flightActions(qNorm, matches) {
+  const ident = parseFlightIdent(qNorm)?.ident;
+  if (!ident) return null;
+  const exact = matches.filter(f => parseFlightIdent(f.flightIATA || f.callsign)?.ident === ident);
+  const leg = exact.length === 1 ? exact[0] : null;
+  return { ident, leg, alternatives: leg && routeLink(leg.origin, leg.dest) };
 }
 
 /** Keep the order the traveler typed, even though live matches go both ways. */

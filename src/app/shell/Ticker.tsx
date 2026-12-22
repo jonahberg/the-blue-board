@@ -138,7 +138,7 @@ function BriefRow({ monitor, view, alert }: { monitor: boolean; view: BriefReady
       <button
         type="button"
         onClick={() => {
-          if (tab === 'live') trackFeature('brief', 'open', monitor ? 'ops_monitor' : 'live_map');
+          trackFeature('brief', 'open', monitor ? 'ops_monitor' : tab === 'live' ? 'live_map' : 'brief_sheet');
           if (panelShowing) revealPanel();
           else setSheetOpen(true);
         }}

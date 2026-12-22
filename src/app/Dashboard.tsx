@@ -15,6 +15,7 @@
  * ticker reads fleet + weather + hub health, and the deep-link handler reads the feed.
  */
 
+import { trackFeature } from '@/lib/feature-events';
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 
 import { Skeleton } from '@/components/ui/skeleton';
@@ -150,12 +151,14 @@ function DashboardShell() {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        if (event.repeat || searchOpen) return;
+        trackFeature('search', 'open', 'keyboard');
         setSearchOpen(true);
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setSearchOpen]);
+  }, [setSearchOpen, searchOpen]);
 
   return (
     // `viewport-fit=cover` (Seo.astro) lets the page run under a landscape iPhone's notch; the
@@ -242,7 +245,7 @@ function DashboardShell() {
       </AfterFirstOpen>
       <AfterFirstOpen open={searchOpen} onDismiss={() => setSearchOpen(false)}><SearchPalette /></AfterFirstOpen>
       <WatchPanel open={watchOpen} onOpenChange={setWatchOpen} />
-      <AfterFirstOpen open={sheetOpen} onDismiss={() => setSheetOpen(false)}><BriefSheet /></AfterFirstOpen>
+      <AfterFirstOpen open={sheetOpen} onDismiss={() => setSheetOpen(false)}><BriefSheet monitor={monitor.active} /></AfterFirstOpen>
       <AfterFirstOpen open={isPhoneSheetFrom(supportFrom)} onDismiss={closeSupportSheet}><SupportSheet /></AfterFirstOpen>
       <AfterFirstOpen open={!!aircraftReg} onDismiss={() => openAircraft(null)}><AircraftDetailDialog /></AfterFirstOpen>
       <AfterFirstOpen open={!!delayExplain} onDismiss={() => openDelayExplain(null)}><DelayExplainDialog /></AfterFirstOpen>

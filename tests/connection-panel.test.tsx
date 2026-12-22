@@ -160,3 +160,24 @@ it('resolves both preceding legs only when the onward flight follows the inbound
   fireEvent.click(screen.getByRole('button', { name: 'Check' }));
   expect(await screen.findByText(/don't connect/)).toBeTruthy();
 });
+
+it('swaps the selected leg without losing the typed number and rejects a different service date', async () => {
+  const dep = Date.parse('2026-12-20T21:30:00Z') / 1000;
+  payloads.byFlight = {
+    UA2663: leg('UA2663', 'EGE', 'DEN', '19:10', '20:27'),
+    'UA1715@DEN': leg('UA1715', 'DEN', 'EWR', '21:30', '23:50'),
+  };
+  render(<ManualConnectionCheck initial={{ inbound: 'UA1715', outbound: '', leg: { from: 'DEN', to: 'EWR', dep } }} />);
+  fireEvent.change(screen.getByLabelText('Outbound flight number'), { target: { value: '2663' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use as second flight' }));
+  expect((screen.getByLabelText('Inbound flight number') as HTMLInputElement).value).toBe('2663');
+  expect((screen.getByLabelText('Outbound flight number') as HTMLInputElement).value).toBe('UA1715');
+  fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+  expect(await screen.findByRole('link', { name: 'UA1715' })).toBeTruthy();
+  const other = leg('UA1715', 'DEN', 'EWR', '21:30', '23:50');
+  other.departure.gate.scheduled = '2026-12-21T21:30:00Z';
+  payloads.byFlight['UA1715@DEN'] = other;
+  fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+  expect(await screen.findByText(/verify the selected leg/)).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'UA1715' })).toBeNull();
+});

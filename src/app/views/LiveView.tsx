@@ -421,7 +421,7 @@ export default function LiveView() {
         )}
       </div>
 
-      {!monitor && !alert && !desktop && !compact && <TripTools controls={tools} />}
+      {!monitor && !alert && !desktop && !compact && <TripTools controls={tools} mobile />}
       {/* A landscape phone needs its whole map. Only open a sheet on explicit request. */}
       {!monitor && short && !alert && (
         <Sheet open={tools.show} onOpenChange={(open) => { if (open !== tools.show) tools.change(); }}>

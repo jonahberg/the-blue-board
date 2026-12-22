@@ -17,7 +17,7 @@
  * single most common reason for an empty result.
  */
 
-import { CalendarDays, Info, Plane, Search } from 'lucide-react';
+import { CalendarDays, CloudRain, History, Info, Plane, PlaneTakeoff, Route, Search, Split, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
 import {
@@ -29,12 +29,13 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command';
+import { connectionLeg } from '@/lib/connection-seed';
 import { trackFeature } from '@/lib/feature-events';
 import {
-  FR24_LOOKUP_RE,
   classifyEmptyState,
   comparisonQuery,
   connectionQuery,
+  flightActions,
   matchScheduleFlights,
   normalizeQuery,
   rankLiveFlights,
@@ -43,11 +44,20 @@ import {
 import { hubLink } from '@/lib/hub-link.js';
 import { boardIsForDay } from '@/lib/schedule-load.js';
 import { FR24_LOOKUP_AVAILABLE } from '@/lib/fr24-lookup.js';
+import { useVisibleSignal } from '../hooks/useVisibleSignal';
 import { useFeed } from '../state/feed';
 import { useSchedule } from '../state/schedule';
 import { useUi } from '../state/ui';
 
 const MAX_RESULTS = 20;
+const TOOL_ICONS: Record<string, typeof Plane> = {
+  find: Search, connect: Route, alternatives: CalendarDays, compare: PlaneTakeoff, layovers: Split,
+  plan: History, weather: CloudRain, fleet: Plane, starlink: Zap,
+};
+const TOOL_ACTIONS: Record<string, Parameters<typeof trackFeature>[1]> = {
+  connect: 'choose_checker', find: 'flight', alternatives: 'alternatives', compare: 'compare_flights',
+  layovers: 'compare_layovers', plan: 'connections', fleet: 'fleet', weather: 'weather', starlink: 'starlink',
+};
 const SEARCH_LABEL = 'Search by flight number, route, tail number or two connecting flights';
 
 /** One schedule row a query matched, as `matchScheduleFlights()` shapes it. */
@@ -61,10 +71,22 @@ type ScheduleMatch = {
 
 export function SearchPalette() {
   const { searchOpen, setSearchOpen, select, openFr24, openAircraft, setTab, focusOn, seedConnection, followScheduleLink } = useUi();
+  const visible = useVisibleSignal('search', 'visible', 'search_palette', searchOpen);
   const { flights } = useFeed();
   const { boards, goto, preload, setCurrent } = useSchedule();
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
+  // Mobile keyboards can cover most of the layout viewport without changing dvh.
+  // Keep every result reachable in the scroller above the keyboard.
+  const [viewportHeight, setViewportHeight] = useState<number>();
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!searchOpen || !viewport) return;
+    const resize = () => setViewportHeight(viewport.height);
+    resize();
+    viewport.addEventListener('resize', resize);
+    return () => viewport.removeEventListener('resize', resize);
+  }, [searchOpen]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(query), 150);
@@ -136,17 +158,9 @@ export function SearchPalette() {
     preload();
   }, [qNorm, direct, hub?.code, route?.href, matches.length, scheduleMatches.length, preload]);
 
-  /**
-   * A bare number means a UA flight number — "1234" and "UA1234" are the same query.
-   * Null while the lookup cannot answer (see `FR24_LOOKUP_AVAILABLE`): the palette must not
-   * offer a row that opens nothing.
-   */
-  const lookupIdent =
-    FR24_LOOKUP_AVAILABLE && FR24_LOOKUP_RE.test(qNorm)
-      ? qNorm.startsWith('UA')
-        ? qNorm
-        : `UA${qNorm}`
-      : null;
+  const actions = direct || qNorm.length < 2 ? null : flightActions(qNorm, matches);
+  const alternatives = actions?.alternatives;
+  const lookupIdent = FR24_LOOKUP_AVAILABLE ? actions?.ident : null;
   const empty = classifyEmptyState(qNorm) as { kind: string; display: string };
   /**
    * D5 (live audit Sep 28 2026): a registration that is not airborne (N14534 at the gate)
@@ -192,23 +206,98 @@ export function SearchPalette() {
           ? `${empty.display} is not in the live feed right now.`
           : 'Nothing airborne matches that.';
 
+  // Keep the top live result selected for Enter. Its actions come before
+  // partial matches, without using up any of the 20 live result slots.
+  const renderLive = (rows: typeof flights, heading: string) => rows.length > 0 && (
+    <CommandGroup heading={heading}>
+      {rows.map((flight) => (
+        // The shadcn item appends a hidden check icon with its own `ml-auto`; two auto
+        // margins split the free space and the aircraft column drifted with the ident
+        // length (F66). These rows never show a check, so the icon is hidden.
+        <CommandItem
+          key={flight.fr24id}
+          value={flight.fr24id}
+          className="min-h-11 pointer-fine:md:min-h-8"
+          onSelect={() => {
+            trackFeature('search', 'choose_live', 'search_palette');
+            select({ kind: 'flight', flight });
+            // An airborne result goes to the map, centred on the flight (legacy parity).
+            if (Number.isFinite(flight.lat) && Number.isFinite(flight.lon)) {
+              focusOn(flight.lat, flight.lon);
+            }
+            setSearchOpen(false);
+          }}
+        >
+          <Plane aria-hidden="true" />
+          {/* Fixed-width ident so the route column starts in the same place for
+              UA19 and UA1844 (7ch also fits a UAL callsign fallback). */}
+          <span className="w-[7ch] shrink-0 font-mono font-medium">
+            {flight.flightIATA || flight.callsign}
+          </span>
+          <span className="shrink-0 font-mono text-muted-foreground">
+            {flight.origin || '?'} → {flight.dest || '?'}
+          </span>
+          <span className="ml-auto text-right font-mono text-xs text-muted-foreground tabular-nums">
+            {flight.acType} {flight.reg}
+          </span>
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  );
+
+  const flightShortcuts = actions && (
+    <CommandGroup heading={actions.ident}>
+      {lookupIdent && (
+        <CommandItem value={`lookup-${lookupIdent}`} onSelect={() => {
+          trackFeature('search', 'choose_lookup', 'search_palette');
+          openFr24(lookupIdent);
+          setSearchOpen(false);
+        }}>
+          <Search aria-hidden="true" /> Times and gates for {lookupIdent}
+        </CommandItem>
+      )}
+      <CommandItem value="check-flight" onSelect={() => {
+        trackFeature('search', 'check_connection', 'search_palette');
+        seedConnection(actions.ident, '', connectionLeg(actions.leg?.origin, actions.leg?.dest));
+        setTab('myflight', { scrollTo: 'myflight-check' });
+        setSearchOpen(false);
+      }}>
+        <Route aria-hidden="true" /> Check connection after {actions.ident}
+      </CommandItem>
+      {alternatives && (
+        <CommandItem value="alternatives" onSelect={() => {
+          trackFeature('search', 'alternatives', 'search_palette');
+          window.location.assign(alternatives.href);
+        }}>
+          <CalendarDays aria-hidden="true" /> Find alternatives
+          <span className="font-mono">{alternatives.from} → {alternatives.to}</span>
+        </CommandItem>
+      )}
+    </CommandGroup>
+  );
+
   return (
     <CommandDialog
       open={searchOpen}
       onOpenChange={setSearchOpen}
       title="Find flights and plan a trip"
       description={SEARCH_LABEL}
-      className="top-[12dvh] max-sm:top-4 [&_[data-slot=input-group]]:min-h-11"
+      className="top-[min(12dvh,4rem)] max-sm:top-2 max-sm:max-w-[calc(100%-1rem)] pointer-coarse:top-2 [&_[data-slot=input-group]]:min-h-11"
     >
       <Command
+        ref={visible}
         shouldFilter={false}
         value={selected}
         onValueChange={setSelected}
         label={SEARCH_LABEL}
+        className="max-h-[85dvh] [&_[data-slot=command-input-wrapper]]:shrink-0 [&_[data-slot=command-input-wrapper]]:pr-12"
+        style={viewportHeight ? { maxHeight: `min(85dvh, ${Math.max(120, viewportHeight - 24)}px)` } : undefined}
       >
         <CommandInput
           className="min-h-11"
-          placeholder="Flight, route, tail or two flights"
+          placeholder="Flight, route, tail or pair"
+          autoCapitalize="characters"
+          spellCheck={false}
           value={query}
           onValueChange={(value) => {
             setQuery(value);
@@ -222,13 +311,17 @@ export function SearchPalette() {
             }
           }}
         />
+        <button type="button" aria-label="Close search" onClick={() => setSearchOpen(false)}
+          className="absolute top-2 right-1 flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
+          <X aria-hidden="true" className="size-4" />
+        </button>
         {!query && (
           <p className="px-3 pt-2 text-xs text-muted-foreground">
             Try <span className="font-mono">UA123</span>, <span className="font-mono">ORD to LGA</span>,{' '}
             <span className="font-mono">N14534</span> or <span className="font-mono whitespace-nowrap">UA708 / UA43</span>
           </p>
         )}
-        <CommandList className="max-h-[min(26rem,60dvh)] pointer-coarse:[&_[cmdk-item]]:min-h-11">
+        <CommandList className="min-h-0 max-h-[min(32rem,68dvh)] [&_[cmdk-item]>svg:last-child]:hidden pointer-coarse:[&_[cmdk-item]]:min-h-11">
           <CommandEmpty>{emptyMessage}</CommandEmpty>
 
           {pair ? (
@@ -247,18 +340,23 @@ export function SearchPalette() {
 
           {groups.map(({ heading, items }) => (
             <CommandGroup key={heading} heading={heading}>
-              {items.map(({ id, title, hint, href }) => (
-                <CommandItem key={id} value={id} className="min-h-11 [&>svg:last-child]:hidden" onSelect={() => {
-                  trackFeature('search', 'choose_tool', 'search_palette');
-                  setSearchOpen(false);
-                  if (id === 'connect') setTab('myflight', { scrollTo: 'myflight-check' });
-                  if (href) window.location.assign(href);
-                  if (id === 'weather' || id === 'starlink') setTab(id);
-                }}>
-                  <span className="font-medium">{title}</span>{' '}
-                  <span className="ml-auto text-right text-xs text-muted-foreground">{hint}</span>
-                </CommandItem>
-              ))}
+              {items.map(({ id, title, hint, href }) => {
+                const Icon = TOOL_ICONS[id];
+                return (
+                  <CommandItem key={id} value={id} className="min-h-11" onSelect={() => {
+                    trackFeature('search', TOOL_ACTIONS[id] ?? 'choose_tool', 'search_palette');
+                    setSearchOpen(false);
+                    if (id === 'connect') setTab('myflight', { scrollTo: 'myflight-check' });
+                    if (id === 'fleet') setTab('fleet', { scrollTo: 'fleet-lookup-zone' });
+                    if (href) window.location.assign(href);
+                    if (id === 'weather' || id === 'starlink') setTab(id);
+                  }}>
+                    <Icon aria-hidden="true" />
+                    <span className="font-medium">{title}</span>{' '}
+                    <span className="ml-auto text-right text-xs text-muted-foreground max-[360px]:hidden">{hint}</span>
+                  </CommandItem>
+                );
+              })}
             </CommandGroup>
           ))}
 
@@ -308,42 +406,9 @@ export function SearchPalette() {
             </CommandGroup>
           ) : null}
 
-          {matches.length > 0 ? (
-            <CommandGroup heading="Airborne now">
-              {matches.map((flight) => (
-                // The shadcn item appends a hidden check icon with its own `ml-auto`; two auto
-                // margins split the free space and the aircraft column drifted with the ident
-                // length (F66). These rows never show a check, so the icon is hidden.
-                <CommandItem
-                  key={flight.fr24id}
-                  value={flight.fr24id}
-                  className="[&>svg:last-child]:hidden"
-                  onSelect={() => {
-                    trackFeature('search', 'choose_live', 'search_palette');
-                    select({ kind: 'flight', flight });
-                    // An airborne result goes to the map, centred on the flight (legacy parity).
-                    if (Number.isFinite(flight.lat) && Number.isFinite(flight.lon)) {
-                      focusOn(flight.lat, flight.lon);
-                    }
-                    setSearchOpen(false);
-                  }}
-                >
-                  <Plane aria-hidden="true" />
-                  {/* Fixed-width ident so the route column starts in the same place for
-                      UA19 and UA1844 (7ch also fits a UAL callsign fallback). */}
-                  <span className="w-[7ch] shrink-0 font-mono font-medium">
-                    {flight.flightIATA || flight.callsign}
-                  </span>
-                  <span className="shrink-0 font-mono text-muted-foreground">
-                    {flight.origin || '?'} → {flight.dest || '?'}
-                  </span>
-                  <span className="ml-auto text-right font-mono text-xs text-muted-foreground tabular-nums">
-                    {flight.acType} {flight.reg}
-                  </span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ) : null}
+          {renderLive(actions ? matches.slice(0, 1) : matches, 'Airborne now')}
+          {matches.length > 0 && flightShortcuts}
+          {actions && renderLive(matches.slice(1), 'More live flights')}
 
           {scheduleMatches.length > 0 ? (
             <CommandGroup heading="On a loaded board">
@@ -364,6 +429,8 @@ export function SearchPalette() {
             </CommandGroup>
           ) : null}
 
+          {matches.length === 0 && scheduleMatches.length > 0 && flightShortcuts}
+
           {!direct && !hub && !route && qNorm.length >= 2 && matches.length === 0 && scheduleMatches.length === 0 ? (
             <>
               {/* role=presentation for the same reason cmdk gives its own CommandEmpty one:
@@ -371,6 +438,7 @@ export function SearchPalette() {
               <p role="presentation" className="px-3 pt-3 pb-1 text-xs text-muted-foreground">
                 {emptyMessage}
               </p>
+              {flightShortcuts}
               <CommandGroup heading="Not airborne">
                 {tailReg ? (
                   <CommandItem
@@ -384,20 +452,6 @@ export function SearchPalette() {
                     <Info aria-hidden="true" />
                     Open aircraft details for{' '}
                     <span className="font-mono font-medium">{tailReg}</span>
-                  </CommandItem>
-                ) : null}
-                {lookupIdent ? (
-                  <CommandItem
-                    value={`lookup-${lookupIdent}`}
-                    onSelect={() => {
-                      trackFeature('search', 'choose_lookup', 'search_palette');
-                      openFr24(lookupIdent);
-                      setSearchOpen(false);
-                    }}
-                  >
-                    <Search aria-hidden="true" />
-                    Look up <span className="font-mono font-medium">{lookupIdent}</span> times and
-                    gates
                   </CommandItem>
                 ) : null}
                 <CommandItem

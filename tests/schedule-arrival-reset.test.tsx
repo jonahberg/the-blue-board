@@ -540,7 +540,17 @@ describe('a board row\'s Watch adds the flight as the live site does', () => {
   it('passes the flight, the row\'s route and its status, and nothing else', async () => {
     mountAt('/?tab=schedule&hub=DEN', '/#stats');
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Watch UA211' }));
-    expect(watchSpy.toggle.mock.calls).toEqual([['UA211', 'DEN→LAX', expect.any(String)]]);
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    try {
+      watchSpy.toggle.mockReturnValueOnce(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Watch UA211' }));
+      expect(watchSpy.toggle.mock.calls).toEqual([['UA211', 'DEN→LAX', expect.any(String)]]);
+      expect(va).toHaveBeenCalledWith('event', {
+        name: 'feature_used', data: { feature: 'watch', action: 'watch_add', surface: 'schedule' },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

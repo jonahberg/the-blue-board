@@ -28,6 +28,7 @@
  * decides between "select this aircraft" and "offer a lookup".
  */
 
+import { trackSignal } from '@/lib/feature-events';
 import { useEffect, useRef } from 'react';
 
 import { fleetDeepLinksFrom as readFleetParams } from '@/lib/fleet-address.js';
@@ -248,6 +249,7 @@ export function useDeepLinks(deps: DeepLinkDeps) {
       if (clean) window.history.replaceState(window.history.state, '', clean);
       if (watch) {
         const added = depsRef.current.addWatch(watch.flight, watch.route, '', watch.dep);
+        if (added) trackSignal('watch', 'watch_added', 'watch_link');
         depsRef.current.setTab('myflight');
         depsRef.current.announce(added ? `Watching ${watch.flight}` : `${watch.flight} is already on your watch list`);
       }

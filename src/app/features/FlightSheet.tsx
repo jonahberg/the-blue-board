@@ -25,7 +25,7 @@
  * title stays plain; "Open flight page" under it is the flight's link.
  */
 
-import { Eye, Star, Zap } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, PlaneLanding, Split, Star, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -49,8 +49,11 @@ import { matchAircraft, unmatchedAircraftNote } from '@/lib/fleet-match.js';
 import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { getFlightPopupMetrics } from '@/lib/flight-popup.js';
 import { openFocusOptions } from '@/lib/input-modality.js';
-import { flightPagePath, parseFlightIdent } from '@/lib/flight-page.js';
-import { routeLink } from '@/lib/route-link.js';
+import { parseFlightIdent } from '@/lib/flight-page.js';
+import { flightLegPath, legDay } from '@/lib/flight-leg.js';
+import { flightActions } from '@/lib/flight-actions';
+import { trackFeature, trackWatch } from '@/lib/feature-events';
+import { useVisibleSignal } from '../hooks/useVisibleSignal';
 import { unmatchedTailLinks } from '@/lib/name-links.js';
 import { STARLINK_TAB_HREF } from '@/lib/starlink-link.js';
 import { liveryForTail } from '@/lib/special-livery.js';
@@ -192,7 +195,7 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof useOpeningInput> }) {
-  const { selection, select, focusOn, announce } = useUi();
+  const { selection, select, focusOn, announce, seedConnection, setTab } = useUi();
   const { flights } = useFeed();
   const { fleetByReg, expressByReg, starlink, special, loading: fleetLoading } = useFleet();
   const watch = useWatch();
@@ -220,10 +223,6 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
   // viewer asks to see the map.
   const wide = useMediaQuery('(min-width: 1024px)');
   const [expanded, setExpanded] = useState(false);
-  const selectionKey =
-    selection?.kind === 'flight' ? `f:${selection.flight.fr24id}` : selection ? `i:${selection.ident}` : '';
-  useEffect(() => setExpanded(false), [selectionKey]);
-
   /** The freshest row for the selected aircraft, so the panel tracks the poll. */
   const flight: Flight | null = useMemo(() => {
     if (!selection) return null;
@@ -244,11 +243,17 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
         ? flight.flightIATA || flight.callsign
         : null;
 
-  const [times, setTimes] = useState<{
+  const selectionKey = selection?.kind === 'flight' ? `f:${selection.flight.fr24id}:${ident}` : ident || '';
+  useEffect(() => setExpanded(false), [selectionKey]);
+  const visible = useVisibleSignal('flight_detail', 'visible', 'flight_sheet', Boolean(ident));
+  const [answer, setTimes] = useState<{
+    key: string;
     data: FlightTimes | null;
     error: string | null;
     loading: boolean;
-  }>({ data: null, error: null, loading: false });
+  }>({ key: '', data: null, error: null, loading: false });
+  // Switching markers must drop the previous departure before the new effect runs.
+  const response = answer.key === selectionKey ? answer : { data: null, error: null, loading: true };
 
   // `?flight=` mirrors the open panel — but only ever CLEARS the param on a real close.
   // Clearing it on mount would wipe the incoming deep link before the feed has answered and
@@ -263,21 +268,25 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
 
   useEffect(() => {
     if (!open || !ident) {
-      setTimes({ data: null, error: null, loading: false });
+      setTimes({ key: '', data: null, error: null, loading: false });
       return undefined;
     }
     const controller = new AbortController();
-    setTimes({ data: null, error: null, loading: true });
+    setTimes({ key: selectionKey, data: null, error: null, loading: true });
     fetchFlightTimes(ident, controller.signal).then(
-      (data) =>
+      (data) => {
+        if (controller.signal.aborted) return;
         setTimes({
+          key: selectionKey,
           data: data.success ? data : null,
           error: data.success ? null : (data.error ?? 'No schedule data for this flight today.'),
           loading: false,
-        }),
+        });
+      },
       (err: unknown) => {
         if (controller.signal.aborted) return;
         setTimes({
+          key: selectionKey,
           data: null,
           error: flightTimesErrorText(err instanceof ApiError ? err.status : null),
           loading: false,
@@ -285,11 +294,23 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
       },
     );
     return () => controller.abort();
-  }, [open, ident]);
+  }, [open, ident, selectionKey]);
 
   // Resolved once in src/app/data/route.ts so the map draws exactly the route this panel
   // names — including an estimated one.
-  const route = useMemo(() => resolveFlightRoute(flight), [flight]);
+  const liveRoute = useMemo(() => resolveFlightRoute(flight), [flight]);
+  const { leg, compare, alternatives, inbound, delayed, mismatch } = flightActions(
+    ident ?? '', flight, response.data, flights, Date.now() / 1000,
+  );
+  const routeVisible = useVisibleSignal(
+    'flight_detail', alternatives ? 'alternatives_visible' : 'compare_visible', 'flight_sheet', !response.loading,
+  );
+  const times = mismatch
+    ? { loading: false, data: null, error: 'The schedule returned a different leg. Check United for times on this flight.' }
+    : response;
+  const route = !flight && leg ? { ...liveRoute, originIata: leg.from, destIata: leg.to } : liveRoute;
+  const united = parseFlightIdent(ident)?.ident;
+  const pageLeg = leg?.dep ? { ...leg, date: legDay(leg.from, leg.dep) } : null;
 
   const aircraft = useMemo(
     () => (flight ? (matchAircraft(flight, fleetByReg) as Record<string, unknown> | null) : null),
@@ -307,6 +328,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
     const url = new URL(window.location.href);
     url.hash = '';
     url.searchParams.set('flight', ident);
+    trackFeature('flight_detail', 'share', 'flight_sheet');
     const result = await shareUrl(url.toString());
     announce(result === 'copied' ? `Link to ${ident} copied` : `Link to ${ident} ready to copy`);
   }, [ident, announce]);
@@ -343,11 +365,6 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
     times.data?.origin?.tz || airportTz(times.data?.origin?.iata || route.originIata) || undefined;
   const destTz =
     times.data?.destination?.tz || airportTz(times.data?.destination?.iata || route.destIata) || undefined;
-  // Use the reported endpoints together. A heading-based guess or another leg's times
-  // must never autocomplete the route a traveler is comparing.
-  const compare = flight ? routeLink(flight.origin, flight.dest)
-    : routeLink(times.data?.origin?.iata, times.data?.destination?.iata);
-
   return (
     <Sheet
       open={open}
@@ -376,12 +393,45 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
             : `gap-0 overflow-y-auto rounded-t-xl ${expanded ? 'max-h-[85dvh]' : 'max-h-[40dvh]'}`
         }
       >
-        <SheetHeader>
+        <SheetHeader className="gap-1 pb-2 pt-2">
           {/* pr-12 keeps the row clear of the sheet's absolutely-placed close button. */}
-          <div className="flex flex-wrap items-center gap-2 pr-12">
+          <div key={selectionKey} ref={visible} className="flex flex-wrap items-center gap-2 pr-12">
             <SheetTitle ref={titleRef} tabIndex={-1} className="font-mono text-xl">
               {ident ?? 'Flight'}
             </SheetTitle>
+            {ident && (
+              <Button
+                size="sm"
+                className="min-h-11 pointer-fine:md:min-h-9"
+                variant={watched ? 'default' : 'outline'}
+                onClick={() => {
+                  const nowWatched = watch.toggle(
+                    ident,
+                    leg ? `${leg.from}→${leg.to}` : '',
+                    phase?.phase ?? '',
+                  );
+                  trackWatch(nowWatched, 'flight_sheet');
+                  announce(nowWatched ? `Watching ${ident}` : `Stopped watching ${ident}`);
+                }}
+                aria-pressed={watched}
+              >
+                <Eye aria-hidden="true" /> {watched ? 'Watching' : 'Watch'}
+              </Button>
+            )}
+            {!wide ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="ml-auto min-h-11 min-w-11 text-xs"
+                aria-expanded={expanded}
+                onClick={() => setExpanded((value) => !value)}
+              >
+                {expanded ? <ChevronDown aria-hidden="true" /> : <ChevronUp aria-hidden="true" />}
+                <span className="max-sm:sr-only">{expanded ? 'Show map' : 'More details'}</span>
+              </Button>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             {phase ? (
               <Badge variant="secondary">
                 <span aria-hidden="true">{phase.icon}</span> {phase.phase}
@@ -391,23 +441,15 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
             )}
             {times.data?.cancelled ? <Badge variant="destructive">Cancelled</Badge> : null}
             {times.data?.diverted ? <Badge variant="destructive">Diverted</Badge> : null}
-            {!wide ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="min-h-11 text-xs"
-                aria-expanded={expanded}
-                onClick={() => setExpanded((value) => !value)}
-              >
-                {expanded ? 'Show map' : 'More details'}
-              </Button>
-            ) : null}
+            {delayed && !times.data?.cancelled && !times.data?.diverted && (
+              <Badge variant="outline" className="text-bb-warn">Delayed</Badge>
+            )}
+            <SheetDescription className="text-xs">
+              {route.originIata || route.destIata
+                ? `${cityFor(route.originIata) || route.originIata || '?'} → ${cityFor(route.destIata) || route.destIata || '?'}`
+                : 'Flight details'}
+            </SheetDescription>
           </div>
-          <SheetDescription>
-            {route.originIata || route.destIata
-              ? `${cityFor(route.originIata) || route.originIata || '?'} → ${cityFor(route.destIata) || route.destIata || '?'}`
-              : 'Flight details'}
-          </SheetDescription>
           {/* Who actually flies it, from the callsign (the feed's airline field is always UAL).
               Display only — the ident above stays the feed's own. An Express flight also shows
               the operator's own callsign (SKW5123), which is what ATC and FR24 call it. */}
@@ -431,7 +473,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
             </p>
           ) : null}
 
-          <div className="rounded-lg border bg-card p-4">
+          <div className="rounded-lg border bg-card px-3 py-2">
             {/* A hub end links to its Schedule board (quiet); any other airport is plain. */}
             <div className="flex items-center justify-between">
               <div className="font-mono text-3xl font-semibold">
@@ -449,13 +491,41 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
                 Route estimated from position and heading — not reported by the feed.
               </p>
             ) : null}
-            {compare ? (
-              <a className="mt-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3 border-t pt-2 text-xs text-primary underline-offset-4 hover:underline"
-                href={compare.href}>
-                Compare flights{' '}
-                <span className="font-mono">{compare.from} → {compare.to}</span>
-              </a>
-            ) : null}
+            {(united || compare) && (
+              <div className="mt-2 grid auto-cols-fr grid-flow-col divide-x border-t text-xs font-medium">
+                {united && (
+                  <button type="button" className="flex min-h-11 items-center justify-center gap-1.5 px-1 text-primary hover:underline"
+                    onClick={() => {
+                      trackFeature('flight_detail', 'check_connection', 'flight_sheet');
+                      seedConnection(united, '', leg);
+                      select(null);
+                      setTab('myflight', { scrollTo: 'myflight-check' });
+                    }}>
+                    <Split className="size-4 shrink-0" aria-hidden="true" /> Check connection
+                  </button>
+                )}
+                {compare && (
+                  <a key={selectionKey} ref={routeVisible} className="flex min-h-11 items-center justify-center gap-1.5 px-1 text-center text-primary hover:underline"
+                    href={compare.href}
+                    onClick={() => trackFeature('flight_detail', alternatives ? 'alternatives' : 'compare_flights', 'flight_sheet')}>
+                    {alternatives ? 'Find alternatives' : 'Compare flights'}{' '}
+                    <span className="sr-only">{compare.from} → {compare.to}</span>
+                  </a>
+                )}
+              </div>
+            )}
+            {inbound && (
+              <button type="button" className="flex min-h-11 w-full items-center gap-2 border-t text-left text-xs text-primary hover:underline"
+                onClick={() => {
+                  trackFeature('flight_detail', 'inbound', 'flight_sheet');
+                  select({ kind: 'flight', flight: inbound });
+                  focusOn(inbound.lat, inbound.lon);
+                }}>
+                <PlaneLanding className="size-4 shrink-0" aria-hidden="true" />
+                Track inbound aircraft
+                <span className="ml-auto font-mono">{inbound.flightIATA || inbound.callsign} {inbound.origin} → {inbound.dest}</span>
+              </button>
+            )}
           </div>
 
           {flight && metrics ? (
@@ -688,23 +758,6 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
           <Separator />
 
           <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              className="min-h-11 pointer-fine:md:min-h-9"
-              variant={watched ? 'default' : 'outline'}
-              onClick={() => {
-                if (!ident) return;
-                const nowWatched = watch.toggle(
-                  ident,
-                  `${route.originIata}→${route.destIata}`,
-                  phase?.phase ?? '',
-                );
-                announce(nowWatched ? `Watching ${ident}` : `Stopped watching ${ident}`);
-              }}
-              aria-pressed={watched}
-            >
-              <Eye aria-hidden="true" /> {watched ? 'Watching' : 'Watch'}
-            </Button>
             <Button size="sm" variant="outline" className="min-h-11 pointer-fine:md:min-h-9" onClick={() => void onShare()}>
               Share
             </Button>
@@ -712,10 +765,11 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
 
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
             {/* The flight's own page (/flight/UA929): times, its 30-day record, a link to share. */}
-            {ident && parseFlightIdent(ident) ? (
+            {united ? (
               <a
                 className="text-primary underline-offset-2 hover:underline"
-                href={flightPagePath(parseFlightIdent(ident)!.ident)}
+                href={flightLegPath(united, pageLeg)}
+                onClick={() => trackFeature('flight_detail', 'flight_page', 'flight_sheet')}
               >
                 Open flight page
               </a>

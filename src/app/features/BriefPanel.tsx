@@ -12,6 +12,8 @@
  * row is a live region — `IropsAnnouncer` is the page's one disruption announcer (DESIGN.md).
  */
 
+import { trackFeature } from '@/lib/feature-events';
+import { useVisibleSignal } from '../hooks/useVisibleSignal';
 import { ChevronRight, RadioTower } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
@@ -59,6 +61,7 @@ function useFollow(variant: 'sidebar' | 'sheet') {
   const { setSheetOpen } = useBrief();
   const fromOverlay = variant === 'sheet';
   return (intent: ChipIntent) => {
+    trackFeature('brief', 'chip', fromOverlay ? 'brief_sheet' : 'live_map');
     setSheetOpen(false);
     if (fromOverlay) follow(intent, { fromOverlay: true });
     else follow(intent);
@@ -242,6 +245,7 @@ const REVEAL_RING_MS = 1500;
  */
 export function BriefSidebarPanel() {
   const { view, revealKey } = useBrief();
+  const visible = useVisibleSignal('brief', 'visible', 'live_map', view.status === 'ready', 5000);
   const ref = useRef<HTMLElement>(null);
   const [ringed, setRinged] = useState(false);
 
@@ -276,7 +280,7 @@ export function BriefSidebarPanel() {
         view={view}
         variant="sidebar"
         renderHeadline={(text, className) => (
-          <h2 id="brief-panel-headline" className={className}>
+          <h2 ref={visible} id="brief-panel-headline" className={className}>
             {text}
           </h2>
         )}

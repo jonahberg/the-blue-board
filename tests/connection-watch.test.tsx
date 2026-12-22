@@ -192,7 +192,12 @@ it('puts a shrinking connection first, shares the board and copies only dated al
     const link = group.querySelector('[data-flight-link="UA991"]');
     expect(link?.getAttribute('href')).toBe('/flight/UA991?from=ORD&to=LGA&date=2026-09-28');
     expect(group.textContent).toContain('39m later');
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    fireEvent(link!, new MouseEvent('auxclick', { button: 1, bubbles: true }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy message for United' })); });
+    expect(va.mock.calls).toEqual(['nonstop_flight', 'copy_message'].map(action =>
+      ['event', { name: 'feature_used', data: { feature: 'recovery', action, surface: 'my_flights' } }]));
     expect(writeText.mock.calls[0][0]).toContain('UA991');
     expect(writeText.mock.calls[0][0]).not.toContain('UA990');
     await act(async () => { vi.advanceTimersByTime(5000); });

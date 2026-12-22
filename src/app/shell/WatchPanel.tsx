@@ -31,6 +31,7 @@
  * over My Flights with focus trapped in it.
  */
 
+import { trackFeature, trackWatch } from '@/lib/feature-events';
 import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -73,7 +74,7 @@ function notificationEnv() {
 
 export function WatchPanel({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const watch = useWatch();
-  const { select, announce } = useUi();
+  const { select, announce, tab, connectionSeed, selection, searchOpen } = useUi();
   const follow = useFollowDeepLink();
   const [showPushPrompt, setShowPushPrompt] = useState(false);
   const [enabling, setEnabling] = useState(false);
@@ -97,6 +98,11 @@ export function WatchPanel({ open, onOpenChange }: { open: boolean; onOpenChange
       clearTimeout(hide);
     };
   }, [watch.justAddedFirst, watch.push.prompted, watch.push.permission]);
+
+  // The floating prompt can cover the flight actions or the Check button on
+  // phones. Keep the original timeout running and never ask for an empty list.
+  const canPrompt = watch.watched.length > 0 && !open && !selection && !searchOpen &&
+    !(tab === 'myflight' && connectionSeed);
 
   async function onEnablePush() {
     setShowPushPrompt(false);
@@ -164,6 +170,7 @@ export function WatchPanel({ open, onOpenChange }: { open: boolean; onOpenChange
                           type="button"
                           className="flex min-h-11 items-center text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring pointer-fine:md:min-h-0"
                           onClick={() => {
+                            trackFeature('flight_detail', 'open', 'watch_panel');
                             select({ kind: 'ident', ident: entry.flight });
                             onOpenChange(false);
                           }}
@@ -189,7 +196,7 @@ export function WatchPanel({ open, onOpenChange }: { open: boolean; onOpenChange
                           variant="ghost"
                           className={`relative z-10 min-h-11 pointer-fine:md:h-8 pointer-fine:md:min-h-0 ${entry.status ? '' : 'ml-auto'}`}
                           onClick={() => {
-                            watch.toggle(entry.flight);
+                            trackWatch(watch.toggle(entry.flight), 'watch_panel');
                             announce(`Stopped watching ${entry.flight}`);
                           }}
                           aria-label={`Stop watching ${entry.flight}`}
@@ -206,6 +213,7 @@ export function WatchPanel({ open, onOpenChange }: { open: boolean; onOpenChange
                   className="min-h-11 pointer-fine:md:min-h-0"
                   onClick={() => {
                     watch.clearAll();
+                    trackFeature('watch', 'clear_all', 'watch_panel');
                     announce('Watch list cleared');
                   }}
                 >
@@ -247,7 +255,7 @@ export function WatchPanel({ open, onOpenChange }: { open: boolean; onOpenChange
           The full-width positioning wrapper lets taps through (`pointer-events-none`); only
           the card itself blocks them, so the My Flights card actions either side of it stay
           reachable while the prompt is up. */}
-      {showPushPrompt && !watch.push.prompted && watch.push.permission === 'default' ? (
+      {canPrompt && showPushPrompt && !watch.push.prompted && watch.push.permission === 'default' ? (
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex justify-center px-4">
           <div className="pointer-events-auto max-w-md rounded-md border bg-card p-3 text-sm shadow-lg">
             <p className="mb-2">Get a notification when a watched flight changes?</p>
