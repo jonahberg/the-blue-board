@@ -1,6 +1,6 @@
 // One explicitly selected connection per endpoint. Never infer intent from adjacent watches.
 import { randomUUID } from 'node:crypto';
-import { currentConnectionDeparture, matchesConnectionPin } from '../src/lib/connection-watch.js';
+import { currentConnectionDeparture, matchesConnectionPin, PIN_TOLERANCE_SEC } from '../src/lib/connection-watch.js';
 import { computeConnectionRisk, gateObservation, MAX_CONNECTION_MINUTES } from '../src/lib/connection-pairing.js';
 import { HUB_ORDER } from '../src/lib/hub-health.js';
 import { resolveLegState } from '../src/lib/watch-leg.js';
@@ -37,8 +37,10 @@ export function subscriptionWatches(list: WatchEntry[], prior: WatchEntry[], pai
     const leg = !watch.date && [pair?.inbound, pair?.outbound].find(p => p?.flight === watch.flight);
     if (!leg) return base;
     if (pin?.dep !== leg.dep || pin.route !== leg.route) samePair = false;
-    const sameLeg = Date.parse(base.legDep || '') === leg.dep * 1000 &&
-      base.legOrigin + '→' + base.legDest === leg.route;
+    // The stored leg follows a retime or a diversion, as matchesConnectionPin does. Resetting it
+    // here would repeat an alert already sent, or lose a cancellation.
+    const sameLeg = Math.abs(Date.parse(base.legDep || '') / 1000 - leg.dep) <= PIN_TOLERANCE_SEC &&
+      base.legOrigin === leg.route.slice(0, 3);
     return { ...(sameLeg ? base : list[i]), pin: { dep: leg.dep, route: leg.route } };
   });
   if (pair) {

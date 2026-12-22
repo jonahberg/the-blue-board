@@ -21,7 +21,7 @@ export function connectionPin(entry) {
 }
 
 /** A retimed departure within this much of the saved one is the same leg (the server's own limit). */
-const PIN_TOLERANCE_SEC = 2 * 3600;
+export const PIN_TOLERANCE_SEC = 2 * 3600;
 
 /**
  * Check the returned leg as well. The server accepts nearby departures and ignores expired pins.

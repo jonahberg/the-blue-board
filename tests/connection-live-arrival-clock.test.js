@@ -40,15 +40,27 @@ describe('the live position dates the arrival', () => {
     expect(['HIGH', 'MISSED']).toContain(verdict(live(), outbound(60)));
   });
 
-  it('scores the live estimate, not the old board time, even when the two are close', () => {
+  it('keeps the later time when an old board and the position roughly agree', () => {
+    const late = inbound();
+    late.arrival.gate.estimated = iso(75);
+    const result = reconcileLiveArrival(late, live(), NOW);
+    expect(result.arrival.gate.estimated).toBe(iso(75));
+    expect(gateObservation(result, 'arrival')).toBe(NOW - 20_000);
+    // The same trip reads no better at 61 minutes old than it did at 59.
+    const at = (age) => verdict(live(), outbound(120), { ...late, boardUpdatedAt: NOW - age * MIN });
+    expect(at(61)).toBe(at(59));
+  });
+
+  it('dates the arrival by the position when it is the later one', () => {
     const td = inbound();
+    td.arrival.gate.estimated = iso(35);
     const result = reconcileLiveArrival(td, live(), NOW);
     expect(result.arrival.etaSource).toBe('live');
     expect(result.arrival.gate.estimated).not.toBe(td.arrival.gate.estimated);
     expect(gateObservation(result, 'arrival')).toBe(NOW - 20_000);
     // The departure still carries the board's clock, and the cached answer is untouched.
     expect(gateObservation(result, 'departure')).toBe(OLD);
-    expect(td).toEqual(inbound());
+    expect(td.boardUpdatedAt).toBe(OLD);
   });
 
   it('keeps a current board estimate that agrees with the sky', () => {

@@ -1,6 +1,7 @@
 // A saved connection must never hide the news it is watched for: a cancellation on an old board,
 // a small schedule change, or a diversion.
 import { describe, expect, it } from 'vitest';
+import { subscriptionWatches } from '../api/_watch-connection.ts';
 import { evaluateWatch } from '../api/_watch-diff.ts';
 import { mergeFr24IntoSchedule } from '../api/flight-times.ts';
 import { connectionOutlook } from '../src/lib/connection-outlook.js';
@@ -53,6 +54,17 @@ describe('a saved leg', () => {
     const pinned = evaluateWatch({ ...watch, pin }, answer, NOW);
     expect(plain.notify).toBe(true);
     expect(pinned).toMatchObject({ notify: true, title: plain.title });
+  });
+
+  it('keeps its alert state when the browser subscribes again after a retime', () => {
+    const pair = { inbound: { flight: 'UA1', dep: sec(-60), route: 'LGA→ORD' }, outbound: { flight: 'UA2', ...pin } };
+    const list = [{ flight: 'UA1' }, { flight: 'UA2' }];
+    const moved = { ...watch, pin, legDep: iso(125), delayBucket: 60 };
+    const [, again] = subscriptionWatches(list, [{ flight: 'UA1' }, moved], pair);
+    expect(again).toMatchObject({ legDep: iso(125), delayBucket: 60, phase: 'scheduled' });
+    expect(evaluateWatch(again, leg('UA2', 'ORD', 'DEN', 125, 300, 5, canceled), NOW).notify).toBe(true);
+    const [, other] = subscriptionWatches(list, [{ flight: 'UA1' }, { ...moved, legDep: iso(300) }], pair);
+    expect(other.legDep).toBeUndefined();
   });
 
   it('rejects another departure, route or flight', () => {

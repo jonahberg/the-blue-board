@@ -24,7 +24,7 @@ import { trackFeature } from '@/lib/feature-events';
 import { routeLink } from '@/lib/route-link.js';
 import { useVisibleSignal } from '../../hooks/useVisibleSignal';
 import type { ConnectionLeg, ConnectionSeed } from '@/lib/connection-seed';
-import { matchesConnectionPin, planConnectionWatch } from '@/lib/connection-watch.js';
+import { bookedConnectionLeg, matchesConnectionPin, planConnectionWatch } from '@/lib/connection-watch.js';
 import { legDay, legDayWords } from '@/lib/flight-leg.js';
 import { FLIGHT_IDENT_RE } from '@/lib/flight-page.js';
 import { cityFor } from '@/lib/airports.js';
@@ -275,10 +275,13 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
           text: 'We couldn’t verify the selected leg. Check the route and date with United before relying on a connection.' });
         return;
       }
+      // A diverted leg names another airport. Keep the booked one, so the pair reads "diverted".
+      const booked = leg && chosen ? bookedConnectionLeg(chosen, leg.from + '→' + leg.to) as FlightTimes : null;
+      if (booked && inLeg) inboundTd = booked;
       // D2: a multi-leg flight number answers with whichever leg is flying. Before saying the
       // flights don't connect, ask for the leg departing where the inbound lands.
-      let r2 = first;
-      const hint = outboundNeedsOriginHint(inboundTd, first) as string;
+      let r2 = booked && outLeg ? booked : first;
+      const hint = outboundNeedsOriginHint(inboundTd, r2) as string;
       if (hint) {
         // The inbound may also be on its preceding leg (e.g. ORD–EGE–DEN).
         // Look for a continuation from its current destination using only the

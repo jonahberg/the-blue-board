@@ -381,18 +381,20 @@ function reconcileImpl(td, liveFlight, nowMs) {
   if (!live) return td;
   const current = td.arrival?.gate?.estimated || td.arrival?.gate?.scheduled || '';
   const currentMs = Date.parse(current);
-  // An old board estimate no longer outranks the sky, however close the two are.
+  // An old board estimate is dated by the position instead. The position knows nothing of holding
+  // or routing, so when the two roughly agree the later one stands: a trip must not look more
+  // comfortable because its data aged.
   const boardReadAt = gateObservation(td, 'arrival');
   const outdated = seenAt > 0 && boardReadAt !== undefined && !(nowMs - boardReadAt <= GATE_READING_MAX_AGE_MS);
-  if (!outdated && Number.isFinite(currentMs) && Math.abs(currentMs - Date.parse(live.etaISO)) <= LIVE_ETA_CONTRADICTION_MIN * 60000) {
-    return td;
-  }
+  const agrees = Number.isFinite(currentMs) && Math.abs(currentMs - Date.parse(live.etaISO)) <= LIVE_ETA_CONTRADICTION_MIN * 60000;
+  if (agrees && !outdated) return td;
+  const estimated = agrees && currentMs > Date.parse(live.etaISO) ? current : live.etaISO;
   return {
     ...td,
     ...liveGateClocks(td, seenAt),
     arrival: {
       ...td.arrival,
-      gate: { scheduled: '', actual: '', ...(td.arrival?.gate || {}), estimated: live.etaISO },
+      gate: { scheduled: '', actual: '', ...(td.arrival?.gate || {}), estimated },
       etaSource: 'live',
       providerEstimate: td.arrival?.gate?.estimated || '',
     },
