@@ -81,9 +81,6 @@ export function connectionOutlook({ conn, inboundCard, outboundCard, feedFreshne
     return unknown('The last update failed. Saved times may have changed.');
   }
 
-  const staleGate = staleConnectionGate(conn, nowMs);
-  if (staleGate) return unknown('The ' + staleGate + ' update is out of date.');
-
   const first = incoming.w?.flight || 'Your inbound flight';
   const second = onward.w?.flight || 'Your onward flight';
   const firstIssue = disruption(a);
@@ -92,6 +89,9 @@ export function connectionOutlook({ conn, inboundCard, outboundCard, feedFreshne
       a.destination?.iata !== conn.hub || b.origin?.iata !== conn.hub) {
     return unknown('The reported route differs from the one you’re watching.');
   }
+  // An old reading cannot score a layover, but a reported cancellation or diversion still stands.
+  const staleGate = staleConnectionGate(conn, nowMs);
+  if (staleGate && !firstIssue && !secondIssue) return unknown('The ' + staleGate + ' update is out of date.');
   const arrivalMs = gateTimeMs(arr);
   const departureMs = gateTimeMs(dep);
   const liveArrival = Boolean(a.arrival?.etaSource) && !arr?.actual;
@@ -100,7 +100,7 @@ export function connectionOutlook({ conn, inboundCard, outboundCard, feedFreshne
     : (arrivalMs < nowMs && a.arrival?.etaSource !== 'live-ground') ||
       (a.arrival?.landing?.actual && !arr?.estimated);
   const inboundUncertain = phaseOfStatusText(a.status) === 'likely_canceled';
-  const canRoute = Boolean(!inboundUncertain && b.destination?.iata && arrivalMs && !stalePosition && !staleArrival);
+  const canRoute = Boolean(!inboundUncertain && staleGate !== 'arrival' && b.destination?.iata && arrivalMs && !stalePosition && !staleArrival);
   if (firstIssue || secondIssue) {
     const disrupted = firstIssue ? first : second;
     return {

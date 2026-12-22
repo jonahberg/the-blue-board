@@ -52,6 +52,11 @@ export type SupportStripTrigger = 'time' | 'clicks' | 'flights' | 'post';
 let latched: DeepUseAsk | undefined;
 let random: () => number = Math.random;
 
+/** What this page load has already settled. The dashboard takes the prompts off the page during
+ *  Ops Monitor and trip alerts, so these cannot live in the components. */
+const freshVisit = () => ({ quiet: false, stripShown: false, stripAnswered: false, flightsOpened: new Set<string>() });
+export let promptVisit = freshVisit();
+
 /** This page load's landing address and referrer, read for `arrivedFromPost`. */
 function readArrival(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
@@ -95,18 +100,21 @@ export function deepUseAskThisVisit(now = Date.now()): DeepUseAsk {
 export function resetDeepUseAsk(nextRandom: () => number = Math.random): void {
   latched = undefined;
   random = nextRandom;
+  promptVisit = freshVisit();
   fromPost = readArrival();
 }
 
 /** Keep the rest of the page load quiet, even when a trip alert clears or a tab changes.
- * The three passive surfaces stay mounted for the life of the dashboard. The header
- * support link and intentional sign-ups stay available throughout. */
+ * The dashboard shell calls this too, because an alert removes the passive surfaces from the
+ * page before they can record it. The header support link and intentional sign-ups stay available throughout. */
 export function useQuietVisit(tab: TabId): boolean {
   const alert = useTripAlert();
   const urgent = tab === 'myflight' || tab === 'weather' || !!alert;
-  const [quiet, setQuiet] = useState(false);
+  const [quiet, setQuiet] = useState(promptVisit.quiet);
   useEffect(() => {
-    if (urgent) setQuiet(true);
+    if (!urgent) return;
+    promptVisit.quiet = true;
+    setQuiet(true);
   }, [urgent]);
   return urgent || quiet;
 }

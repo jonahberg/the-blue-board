@@ -34,7 +34,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { connectionPin, currentConnectionDeparture, matchesConnectionPin } from '@/lib/connection-watch.js';
+import { bookedConnectionLeg, connectionPin, currentConnectionDeparture, matchesConnectionPin } from '@/lib/connection-watch.js';
 import { findLiveFlight, liveLegOrigin } from '@/lib/my-flights.js';
 import { flightTimesCacheTtl, flightTimesNotFoundWaitMs } from '@/lib/watch-utils.js';
 import { ApiError, fetchFlightTimes } from '../../data/api';
@@ -114,7 +114,7 @@ async function fetchOne(flight: string, from?: string): Promise<void> {
     if (dep && !matchesConnectionPin(data, ident, Number(dep), route)) {
       throw new ApiError(404, 'The checked leg is no longer available');
     }
-    cache.set(flight, { data, ts: Date.now(), ...(from ? { from } : {}) });
+    cache.set(flight, { data: dep ? bookedConnectionLeg(data, route) : data, ts: Date.now(), ...(from ? { from } : {}) });
     failures.set(flight, 0);
     notFound.delete(flight);
   } catch (error) {

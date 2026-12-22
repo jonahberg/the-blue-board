@@ -13,7 +13,7 @@ vi.mock('../src/app/state/trip-alert', () => ({ useTripAlert: () => trip.alert }
 import BmacToast from '../src/app/features/BmacToast';
 import SupportStrip from '../src/app/features/SupportStrip';
 import WaitlistStrip from '../src/app/features/WaitlistStrip';
-import { T2_SETTLE_MS, deepUseAskThisVisit, resetDeepUseAsk } from '../src/app/state/deep-use';
+import { T2_SETTLE_MS, deepUseAskThisVisit, resetDeepUseAsk, useQuietVisit } from '../src/app/state/deep-use';
 import { resetEngagement } from '../src/app/state/engagement';
 import { STORAGE_KEYS } from '../src/app/state/storage';
 import { closeSupportSheet, openSupportSheet } from '../src/app/state/support-sheet';
@@ -178,6 +178,42 @@ describe('quiet visits', () => {
     expect(ask()).toBeNull();
     expect(donateEvents()).toEqual(['shown']);
     expect(stored()).toBeNull();
+  });
+
+  // The dashboard takes the prompts off the page during Ops Monitor and trip alerts.
+  const shell = (prompts: boolean) => <UiProvider><SelectProbe />{prompts && <SupportStrip />}</UiProvider>;
+
+  it.each([['Dismiss', 'later'], ['donate', 'donate']])('stays answered after %s when Ops Monitor removes and restores it', async (button, outcome) => {
+    const view = render(shell(true));
+    await reachDeepUse();
+    fireEvent.click(button === 'Dismiss' ? screen.getByRole('button', { name: 'Dismiss' }) : ask()!);
+    view.rerender(shell(false));
+    view.rerender(shell(true));
+    await reachDeepUse();
+    expect(ask()).toBeNull();
+    expect(donateEvents()).toEqual(['shown', outcome]);
+  });
+
+  it('counts one showing when an unanswered prompt comes back after Ops Monitor', async () => {
+    const view = render(shell(true));
+    await reachDeepUse();
+    view.rerender(shell(false));
+    view.rerender(shell(true));
+    await reachDeepUse();
+    expect(ask()).not.toBeNull();
+    expect(donateEvents()).toEqual(['shown']);
+  });
+
+  it('stays quiet after a trip alert removed it from the page', async () => {
+    const Shell = () => { useQuietVisit('live'); return trip.alert ? null : <SupportStrip />; };
+    const page = () => <UiProvider><Shell /></UiProvider>;
+    const view = render(page());
+    trip.alert = { message: 'Connection tight' };
+    view.rerender(page());
+    trip.alert = null;
+    view.rerender(page());
+    await reachDeepUse();
+    expect(ask()).toBeNull();
   });
 
   it('cancels a pending email without counting or storing a prompt when a trip alert appears', async () => {

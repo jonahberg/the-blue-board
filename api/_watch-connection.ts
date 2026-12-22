@@ -79,7 +79,8 @@ export function connectionCheck(watches: WatchEntry[], resolved: Map<string, any
   const arrivalAt = gateObservation(a, 'arrival');
   const departureAt = gateObservation(b, 'departure');
   for (const [w, td, asOf] of [[first, a, arrivalAt], [second, b, departureAt]] as const) {
-    if (td?.flight !== w.flight || !matchesConnectionPin(td, w.flight, w.pin!.dep, w.pin!.route) ||
+    // This warning scores the saved gap, so it holds when the schedule itself has moved.
+    if (td?.flight !== w.flight || Date.parse(td.departure?.gate?.scheduled) !== w.pin!.dep * 1000 || !matchesConnectionPin(td, w.flight, w.pin!.dep, w.pin!.route) ||
         !Number.isFinite(asOf) || asOf > now || now - asOf > MAX_AGE ||
         td.cancelled || td.diverted || td.arrival?.gate?.actual || td.arrival?.landing?.actual) return;
     const phase = resolveLegState(td, now)?.phase;

@@ -45,6 +45,8 @@ export function parseFr24Feed(data) {
       // usually over an ocean); the flight panel says so rather than present it as a fix.
       positionEstimated: isEstimatedPosition(arr[7]),
     };
+    // Index 10 is when THIS position was seen (epoch seconds), whatever time the feed arrived.
+    if (Number(arr[10]) > 0) f.positionAt = Number(arr[10]) * 1000;
     if (f.lat && f.lon) parsed.push(f);
   }
   return parsed;

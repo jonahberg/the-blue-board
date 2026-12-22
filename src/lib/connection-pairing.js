@@ -71,6 +71,9 @@ export function findWatchedConnections(flights, timeDataArray, hubCodes) {
   return connections;
 }
 
+/** A gate time read longer ago than this is not scored. */
+export const GATE_READING_MAX_AGE_MS = 60 * 60_000;
+
 /** Single-board and older responses carry one source clock for both ends. */
 export function gateObservation(td, end) {
   return td?.gateUpdatedAt?.[end] ?? td?.boardUpdatedAt;
@@ -78,7 +81,7 @@ export function gateObservation(td, end) {
 
 export function staleConnectionGate(conn, nowMs) {
   const stale = (ts) => ts !== undefined && (!Number.isFinite(ts) ||
-    nowMs - ts > 60 * 60_000 || ts > nowMs + 5 * 60_000);
+    nowMs - ts > GATE_READING_MAX_AGE_MS || ts > nowMs + 5 * 60_000);
   if (stale(gateObservation(conn.inbound.td, 'arrival'))) return 'arrival';
   if (stale(gateObservation(conn.outbound.td, 'departure'))) return 'departure';
   return '';

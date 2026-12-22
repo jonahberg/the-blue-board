@@ -4,6 +4,15 @@ All notable changes to The Blue Board are documented here.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.44.1] - 2026-12-22
+
+### Fixed
+
+- Connection checks use the arriving aircraft's live position when the arrivals board is old. An old departure board still gets no verdict.
+- A canceled or diverted flight shows as such on a saved connection, even when its board is old. Backup flights need a current arrival time.
+- A saved connection keeps its flight alerts after a schedule change of up to two hours, and reports a diversion.
+- A donation prompt you answered stays away after you leave Ops Monitor. Prompts also stay away after a trip alert clears.
+
 ## [1.44.0] - 2026-12-20
 
 ### Changed

@@ -8,6 +8,7 @@
 // placeholder rotator). The classification of the flight itself stays in
 // ./flight-status-resolve.js; this module is what the card does with that answer.
 
+import { GATE_READING_MAX_AGE_MS, gateObservation } from './connection-pairing.js';
 import { AIRPORT_COORDS } from './airports.js';
 import { haversineNm } from './geo.js';
 import { liveFlightIsLeg } from './flight-leg.js';
@@ -174,6 +175,27 @@ export const LIVE_ETA_ALLOWANCE_MIN = 10;
 /** An ADB/provider arrival estimate further than this from the live ETA is ignored. */
 export const LIVE_ETA_CONTRADICTION_MIN = 30;
 
+/** A real (not projected) position this recent counts as a new reading of the arrival time. */
+const LIVE_POSITION_MAX_AGE_MS = 5 * 60000;
+
+/** When the live position behind an arrival estimate was seen, or 0 if it cannot date one. */
+function livePositionAt(liveFlight, nowMs) {
+  const at = Number(liveFlight?.positionAt);
+  if (!(at > 0) || liveFlight.positionEstimated) return 0;
+  const age = nowMs - at;
+  return age <= LIVE_POSITION_MAX_AGE_MS && age >= -LIVE_POSITION_MAX_AGE_MS ? Math.min(at, nowMs) : 0;
+}
+
+/**
+ * The gate clocks once the arrival time comes from the live position: the arrival was read when
+ * the aircraft was seen, and the departure keeps the board's clock. The boards refresh every few
+ * hours, so without this an airborne inbound with a current ETA read as "out of date" (Dec 2026).
+ */
+function liveGateClocks(td, seenAt) {
+  if (!seenAt || td.boardUpdatedAt === undefined) return {};
+  return { gateUpdatedAt: { departure: gateObservation(td, 'departure'), arrival: seenAt } };
+}
+
 /** Below this groundspeed a "live" position is a taxi or a stale fix, not a flight. */
 const LIVE_ETA_MIN_KT = 80;
 
@@ -233,7 +255,8 @@ export function liveArrivalEstimate(liveFlight, destIata, nowMs = Date.now()) {
  * Returns a NEW payload whose `arrival.gate.estimated` is the live ETA — labelled
  * `arrival.etaSource = 'live'` — when the provider's estimate (or, lacking one, the
  * schedule) is more than `LIVE_ETA_CONTRADICTION_MIN` away from it. Within that margin the
- * provider's gate estimate stands: it knows the gate, we only know the sky. The input is
+ * provider's gate estimate stands: it knows the gate, we only know the sky. That holds only while
+ * its reading is current (`GATE_READING_MAX_AGE_MS`); after that a recent position replaces it. The input is
  * never mutated (it is the flight-times cache entry), and anything that is not an
  * airborne, un-landed leg comes back as the same object.
  *
@@ -337,12 +360,14 @@ function reconcileImpl(td, liveFlight, nowMs) {
   // Another leg of the same flight number says nothing about this one.
   if (liveFlight && !liveFlightMatchesTimes(liveFlight, td, nowMs)) return td;
   const dest = td.destination?.iata || liveFlight?.dest || '';
+  const seenAt = livePositionAt(liveFlight, nowMs);
   // On the ground at the destination: it has landed, whatever a stale provider estimate says
   // (phone QA Oct 4 2026: "2h 21m to arrival" on UA2059 as it touched down at ORD).
   if (liveFlight && onGroundAt(liveFlight, dest) && (td.departure?.gate?.actual || td.departure?.takeoff?.actual || /depart|route|air/i.test(String(td.status || '')))) {
     const nowISO = new Date(nowMs).toISOString();
     return {
       ...td,
+      ...liveGateClocks(td, seenAt),
       status: 'landed',
       arrival: {
         ...td.arrival,
@@ -356,11 +381,15 @@ function reconcileImpl(td, liveFlight, nowMs) {
   if (!live) return td;
   const current = td.arrival?.gate?.estimated || td.arrival?.gate?.scheduled || '';
   const currentMs = Date.parse(current);
-  if (Number.isFinite(currentMs) && Math.abs(currentMs - Date.parse(live.etaISO)) <= LIVE_ETA_CONTRADICTION_MIN * 60000) {
+  // An old board estimate no longer outranks the sky, however close the two are.
+  const boardReadAt = gateObservation(td, 'arrival');
+  const outdated = seenAt > 0 && boardReadAt !== undefined && !(nowMs - boardReadAt <= GATE_READING_MAX_AGE_MS);
+  if (!outdated && Number.isFinite(currentMs) && Math.abs(currentMs - Date.parse(live.etaISO)) <= LIVE_ETA_CONTRADICTION_MIN * 60000) {
     return td;
   }
   return {
     ...td,
+    ...liveGateClocks(td, seenAt),
     arrival: {
       ...td.arrival,
       gate: { scheduled: '', actual: '', ...(td.arrival?.gate || {}), estimated: live.etaISO },
