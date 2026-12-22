@@ -34,6 +34,7 @@ vi.mock('../src/app/state/ui', async (importOriginal) => ({
       setSearchOpen: ctl.setSearchOpen,
       select: ctl.select,
       openFr24: () => {},
+      openDelayExplain: () => {},
       openAircraft: ctl.openAircraft,
       setTab: ctl.setTab,
       seedConnection: ctl.seed,
@@ -155,6 +156,8 @@ describe('SearchPalette', () => {
     expect(options[3].textContent).toContain('SFO → EWR');
     expect(options[4].textContent).toContain('UA1234DEN');
     fireEvent.click(screen.getByText('Check connection after UA123'));
+    expect(ctl.select).toHaveBeenCalledWith(null);
+    expect(ctl.setSearchOpen).toHaveBeenCalledWith(false);
     expect(ctl.seed).toHaveBeenCalledWith('UA123', '', { from: 'SFO', to: 'EWR' });
     expect(ctl.setTab).toHaveBeenCalledWith('myflight', { scrollTo: 'myflight-check' });
     expect(va.mock.calls).toEqual([

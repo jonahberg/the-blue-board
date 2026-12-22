@@ -46,6 +46,7 @@ import { boardIsForDay } from '@/lib/schedule-load.js';
 import { FR24_LOOKUP_AVAILABLE } from '@/lib/fr24-lookup.js';
 import { useVisibleSignal } from '../hooks/useVisibleSignal';
 import { useFeed } from '../state/feed';
+import { closeOverlays } from '../state/follow-link';
 import { useSchedule } from '../state/schedule';
 import { useUi } from '../state/ui';
 
@@ -70,7 +71,8 @@ type ScheduleMatch = {
 };
 
 export function SearchPalette() {
-  const { searchOpen, setSearchOpen, select, openFr24, openAircraft, setTab, focusOn, seedConnection, followScheduleLink } = useUi();
+  const ui = useUi();
+  const { searchOpen, setSearchOpen, select, openFr24, openAircraft, focusOn, seedConnection, followScheduleLink } = ui;
   const visible = useVisibleSignal('search', 'visible', 'search_palette', searchOpen);
   const { flights } = useFeed();
   const { boards, goto, preload, setCurrent } = useSchedule();
@@ -206,6 +208,13 @@ export function SearchPalette() {
           ? `${empty.display} is not in the live feed right now.`
           : 'Nothing airborne matches that.';
 
+  // A keyboard search can begin above another flight. Dismiss its sheet and
+  // clear its address when handing off to a tool, even on the current tab.
+  function openTab(...args: Parameters<typeof ui.setTab>) {
+    closeOverlays(ui, { keepAircraft: false });
+    ui.setTab(...args);
+  }
+
   // Keep the top live result selected for Enter. Its actions come before
   // partial matches, without using up any of the 20 live result slots.
   const renderLive = (rows: typeof flights, heading: string) => rows.length > 0 && (
@@ -259,8 +268,7 @@ export function SearchPalette() {
       <CommandItem value="check-flight" onSelect={() => {
         trackFeature('search', 'check_connection', 'search_palette');
         seedConnection(actions.ident, '', connectionLeg(actions.leg?.origin, actions.leg?.dest));
-        setTab('myflight', { scrollTo: 'myflight-check' });
-        setSearchOpen(false);
+        openTab('myflight', { scrollTo: 'myflight-check' });
       }}>
         <Route aria-hidden="true" /> Check connection after {actions.ident}
       </CommandItem>
@@ -329,8 +337,7 @@ export function SearchPalette() {
               <CommandItem value="pair" className="min-h-11" onSelect={() => {
                 trackFeature('search', 'choose_connection', 'search_palette');
                 seedConnection(pair.inbound, pair.outbound);
-                setTab('myflight', { scrollTo: 'myflight-check' });
-                setSearchOpen(false);
+                openTab('myflight', { scrollTo: 'myflight-check' });
               }}>
                 <Plane aria-hidden="true" />
                 Check my connection <span className="font-mono">{pair.inbound} → {pair.outbound}</span>
@@ -345,11 +352,10 @@ export function SearchPalette() {
                 return (
                   <CommandItem key={id} value={id} className="min-h-11" onSelect={() => {
                     trackFeature('search', TOOL_ACTIONS[id] ?? 'choose_tool', 'search_palette');
-                    setSearchOpen(false);
-                    if (id === 'connect') setTab('myflight', { scrollTo: 'myflight-check' });
-                    if (id === 'fleet') setTab('fleet', { scrollTo: 'fleet-lookup-zone' });
-                    if (href) window.location.assign(href);
-                    if (id === 'weather' || id === 'starlink') setTab(id);
+                    if (id === 'connect') openTab('myflight', { scrollTo: 'myflight-check' });
+                    else if (id === 'fleet') openTab('fleet', { scrollTo: 'fleet-lookup-zone' });
+                    else if (id === 'weather' || id === 'starlink') openTab(id);
+                    else if (href) window.location.assign(href);
                   }}>
                     <Icon aria-hidden="true" />
                     <span className="font-medium">{title}</span>{' '}
@@ -366,13 +372,11 @@ export function SearchPalette() {
                 trackFeature('search', 'choose_airport', 'search_palette');
                 setCurrent({ hub: hub.code, dir: 'departures' }, 'link');
                 followScheduleLink(hub.code);
-                setTab('schedule');
-                setSearchOpen(false);
+                openTab('schedule');
               }}>Departures at {hub.code}</CommandItem>
               <CommandItem value="hub-weather" className="min-h-11" onSelect={() => {
                 trackFeature('search', 'choose_airport', 'search_palette');
-                setTab('weather', { scrollTo: `hub-card-${hub.code}` });
-                setSearchOpen(false);
+                openTab('weather', { scrollTo: `hub-card-${hub.code}` });
               }}>{hub.code} weather and FAA delays</CommandItem>
               <CommandItem value="hub-compare" className="min-h-11" onSelect={() => {
                 trackFeature('search', 'choose_airport', 'search_palette');
@@ -419,8 +423,7 @@ export function SearchPalette() {
                   onSelect={() => {
                     trackFeature('search', 'choose_schedule', 'search_palette');
                     goto({ hub: match.hub, dir: 'departures', day: match.day, flight: match.flight });
-                    setTab('schedule');
-                    setSearchOpen(false);
+                    openTab('schedule');
                   }}
                 >
                   <span className="font-mono text-muted-foreground">{match.label}</span>
@@ -458,8 +461,7 @@ export function SearchPalette() {
                   value="goto-schedule"
                   onSelect={() => {
                     trackFeature('search', 'choose_tool', 'search_palette');
-                    setTab('schedule');
-                    setSearchOpen(false);
+                    openTab('schedule');
                   }}
                 >
                   <CalendarDays aria-hidden="true" />

@@ -255,7 +255,10 @@ function replaceWithTab(to: TabId) {
  * close: the brief sheet (`useBrief().setSheetOpen`, which its chips already do) and the watch
  * panel (Dashboard.tsx's own state).
  */
-function closeOverlays(stores: Latest, { keepAircraft }: { keepAircraft: boolean }) {
+export function closeOverlays(
+  stores: Pick<UiValue, 'select' | 'fr24Query' | 'openFr24' | 'openDelayExplain' | 'setSearchOpen' | 'openAircraft'>,
+  { keepAircraft }: { keepAircraft: boolean },
+) {
   stores.select(null);
   // The lookup's flight link (`?flight=` / `?q=` naming its flight) leaves with it, as when the
   // visitor closes the lookup itself; a link that stays on the tab showing rewrites no address.
