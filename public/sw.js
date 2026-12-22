@@ -121,7 +121,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (isDataRequest) {
-    const offlineSafe = isOfflineSafeData(url.pathname);
+    // A connection check's own board request (officialFallback=0) is a one-off address: keeping it
+    // would push boards someone opened out of the cache.
+    const offlineSafe = isOfflineSafeData(url.pathname) && !url.searchParams.has('officialFallback');
     event.respondWith((async () => {
       try {
         // 'no-cache', not 'no-store': still always asks the network, but revalidates with the

@@ -3,7 +3,7 @@
  * choice and the stored quiet periods. A dismissal lasts 30 days, a donation tap 90 days.
  * The optional monthly flight count stays on this device and never enters analytics.
  *
- * This component also keeps that count: it is always mounted, so it watches the flight panel's
+ * This component also keeps that count: while it is on the page it watches the flight panel's
  * selection and adds one per new flight opened (the same flight twice in one page load is one).
  * The same page-load count is the second-flight moment above.
  *
@@ -15,7 +15,7 @@
  */
 
 import { HandHeart, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { donationHref, supportStripCopy } from '@/lib/donations.js';
@@ -23,7 +23,7 @@ import { donatePromptRecord } from '@/lib/donate-prompt.js';
 import { supportStripMayShow } from '@/lib/support-moment.js';
 import { track } from '@/lib/track.js';
 import { readFlightCount, recordFlightOpen } from '@/lib/usage-count.js';
-import { deepUseAskThisVisit, useQuietVisit, useSupportStripMoment } from '../state/deep-use';
+import { deepUseAskThisVisit, promptVisit, useQuietVisit, useSupportStripMoment } from '../state/deep-use';
 import { STORAGE_KEYS, safeLocalStorage, writeString } from '../state/storage';
 import { useBrief } from '../state/brief';
 import { useMediaQuery, usePageVisible } from '../state/hooks';
@@ -46,13 +46,13 @@ function flightKey(selection: ReturnType<typeof useUi>['selection']): string {
 function useFlightOpenCount(): { distinct: number; open: boolean } {
   const { selection } = useUi();
   const key = flightKey(selection);
-  const seen = useRef(new Set<string>());
-  const [distinct, setDistinct] = useState(0);
+  const [distinct, setDistinct] = useState(promptVisit.flightsOpened.size);
   useEffect(() => {
-    if (!key || seen.current.has(key)) return;
-    seen.current.add(key);
+    const seen = promptVisit.flightsOpened;
+    if (!key || seen.has(key)) return;
+    seen.add(key);
     recordFlightOpen(safeLocalStorage());
-    setDistinct(seen.current.size);
+    setDistinct(seen.size);
   }, [key]);
   return { distinct, open: selection !== null };
 }
@@ -62,7 +62,7 @@ export default function SupportStrip() {
   const quiet = useQuietVisit(tab);
   const flights = useFlightOpenCount();
   const trigger = useSupportStripMoment(flights.distinct, flights.open);
-  const [answered, setAnswered] = useState(false);
+  const [answered, setAnswered] = useState(promptVisit.stripAnswered);
 
   // `trigger` first: the latch is decided when a moment fires, never before.
   const asking = !quiet && trigger !== null && !answered && supportStripMayShow({ ask: deepUseAskThisVisit(), trigger });
@@ -74,10 +74,9 @@ export default function SupportStrip() {
   const show = useSupportStripVisible(asking, blocked);
   const copy = show ? supportStripCopy({ flightsThisMonth: readFlightCount(safeLocalStorage()) }) : null;
 
-  const shownTracked = useRef(false);
   useEffect(() => {
-    if (!copy || !trigger || shownTracked.current) return;
-    shownTracked.current = true;
+    if (!copy || !trigger || promptVisit.stripShown) return;
+    promptVisit.stripShown = true;
     track('donate_prompt', { action: 'shown', trigger });
   }, [copy, trigger]);
 
@@ -85,6 +84,7 @@ export default function SupportStrip() {
     (outcome: 'later' | 'donate') => {
       writeString(STORAGE_KEYS.donatePrompt, donatePromptRecord(outcome));
       track('donate_prompt', trigger ? { action: outcome, trigger } : { action: outcome });
+      promptVisit.stripAnswered = true;
       setAnswered(true);
     },
     [trigger],

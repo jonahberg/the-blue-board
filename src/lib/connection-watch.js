@@ -4,6 +4,7 @@ import { findWatchedConnections } from './connection-pairing.js';
 import { FLIGHT_IDENT_RE, parseFlightIdent } from './flight-page.js';
 import { HUB_ORDER } from './hub-health.js';
 import { MAX_WATCHED } from './watch-utils.js';
+import { airportTz } from './time-format.js';
 import { WATCH_DEP_FUTURE_SEC, WATCH_DEP_PAST_SEC } from './watch-link.js';
 
 const routeOf = (td) => `${td?.origin?.iata}→${td?.destination?.iata}`;
@@ -19,10 +20,26 @@ export function connectionPin(entry) {
     ? `${entry.flight}@${entry.connectionDep}@${entry.route}` : entry.flight;
 }
 
-/** Check the returned leg as well. The server accepts nearby departures and ignores expired pins. */
+/** A retimed departure within this much of the saved one is the same leg (the server's own limit). */
+export const PIN_TOLERANCE_SEC = 2 * 3600;
+
+/**
+ * Check the returned leg as well. The server accepts nearby departures and ignores expired pins.
+ * A small schedule change keeps the leg, and so does a diversion, which names another airport as
+ * the destination: dropping either would hide the news the pair is watched for.
+ */
 export function matchesConnectionPin(td, flight, dep, route) {
+  const sameRoute = routeOf(td) === route ||
+    (td?.diverted === true && routePattern.test(route) && td.origin?.iata === route.slice(0, 3));
   return td?.success !== false && (!td?.flight || parseFlightIdent(td.flight)?.ident === flight) &&
-    routeOf(td) === route && departure(td) === dep;
+    sameRoute && Math.abs(departure(td) - dep) <= PIN_TOLERANCE_SEC;
+}
+
+/** A diverted leg keeps its booked route, so the pair still meets at its hub and says "diverted". */
+export function bookedConnectionLeg(td, route) {
+  const to = route.slice(-3);
+  if (!td.diverted || td.destination?.iata === to) return td;
+  return { ...td, destination: { ...td.destination, iata: to, name: '', tz: airportTz(to) } };
 }
 
 /** Preview the whole change, then run it again against the latest list on click. Never eject a watch. */

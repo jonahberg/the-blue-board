@@ -52,6 +52,7 @@ import { IropsProvider } from './state/irops';
 import { PrefsProvider, usePrefs } from './state/prefs';
 import { ScheduleProvider, useSchedule } from './state/schedule';
 import { closeSupportSheet, isPhoneSheetFrom, useSupportSheet } from './state/support-sheet';
+import { useQuietVisit } from './state/deep-use';
 import { TripAlertProvider, TripBanner, useTripAlert } from './state/trip-alert';
 import { UiProvider, useUi } from './state/ui';
 import { WatchProvider, useWatch } from './state/watch';
@@ -117,6 +118,7 @@ function DashboardShell() {
   const { sheetOpen, setSheetOpen } = useBrief();
   const supportFrom = useSupportSheet();
   const tripAlert = useTripAlert();
+  useQuietVisit(tab);
   const monitor = useOpsMonitor(tab === 'live');
   const { flights } = useFeed();
   const { setCurrent } = useSchedule();

@@ -32,6 +32,8 @@ export type Flight = {
   airline: string;
   /** FR24 projected this position (receiver "F-EST", out of range — usually over an ocean). */
   positionEstimated?: boolean;
+  /** When this position was seen, epoch ms. Absent when the feed row carries no time. */
+  positionAt?: number;
 };
 
 /** A row of `/data/fleet.json`. */
@@ -183,8 +185,11 @@ export type FlightTimesEndpoint = {
 
 export type FlightTimes = {
   success: boolean;
+  flight?: string;
   boardUpdatedAt?: number;
   gateUpdatedAt?: { arrival: number; departure: number };
+  /** When each board behind the answer was read, newest first. */
+  boardsReadAt?: number[];
   source?: string;
   registration?: string | null;
   aircraft?: string | null;

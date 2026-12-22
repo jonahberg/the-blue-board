@@ -85,6 +85,35 @@ describe('flight-times when the boards cannot be read', () => {
     delete process.env.FR24_API_TOKEN;
   });
 
+  it('fresh=1 reads the stored boards again past the memories, and only for a boards-only ask', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const k = key('ORD', 'departures', 0);
+      const ask = async (query) => {
+        const res = createRes();
+        await handler(createReq({ flight: 'UA9100', officialFallback: '0', ...query }), res);
+        return res;
+      };
+      const first = boardWith(600);
+      serveBatches({ boards: { [k]: first } });
+      expect((await ask({})).body.boardUpdatedAt).toBe(first.refreshedAt);
+      vi.setSystemTime(Date.now() + 8_000);
+      const second = { ...first, refreshedAt: Date.now() };
+      serveBatches({ boards: { [k]: second } });
+      expect((await ask({})).body.boardUpdatedAt).toBe(first.refreshedAt);
+      const fresh = await ask({ fresh: '1' });
+      expect(fresh.body.boardUpdatedAt).toBe(second.refreshedAt);
+      expect(fresh.headers['Cache-Control']).toBe('no-store');
+      const reads = snapshotMocks.loadBoardsListingFlight.mock.calls.length;
+      await ask({ fresh: '1' });
+      expect(snapshotMocks.loadBoardsListingFlight.mock.calls.length).toBe(reads);
+      const paid = await ask({ officialFallback: '1', fresh: '1' });
+      expect(paid.headers['Cache-Control']).not.toBe('no-store');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not answer with tomorrow's leg when today's boards did not answer", async () => {
     serveBatches({ failToday: true, boards: { [key('ORD', 'departures', 1)]: boardWith(20 * 3600) } });
     const res = createRes();

@@ -81,11 +81,14 @@ function itinerary(conn, nowMs) {
   if (disruption(first)) return { reason: 'Ask United to reroute you from your current airport.' };
   const eta = gateTimeMs(first.arrival?.gate);
   const bookedMs = gateTimeMs({ scheduled: last.departure?.gate?.scheduled });
+  // A canceled onward flight has no departure left to confirm. Only the arrival must be current.
+  const staleGate = staleConnectionGate(conn, nowMs);
+  const unconfirmed = staleGate === 'arrival' || (staleGate && !disruption(last));
   const overdue = eta < nowMs && !first.arrival?.gate?.actual && first.arrival?.etaSource !== 'live-ground';
   const runwayOnly = first.arrival?.landing?.actual && !first.arrival.gate?.actual && !first.arrival.gate?.estimated;
   if (!eta || !bookedMs || overdue || runwayOnly || first.timesUnavailable || !Number.isFinite(nowMs) ||
       (first.arrival.gate.actual && eta > nowMs) || phaseOfStatusText(first.status) === 'likely_canceled' ||
-      staleConnectionGate(conn, nowMs)) {
+      unconfirmed) {
     return { reason: 'Confirm your gate times with United before choosing a backup.' };
   }
   return { hub, dest, first, readyMs: Math.max(eta, nowMs), bookedMs, flight: conn.outbound.w?.flight };
