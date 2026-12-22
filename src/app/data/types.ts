@@ -188,6 +188,8 @@ export type FlightTimes = {
   flight?: string;
   boardUpdatedAt?: number;
   gateUpdatedAt?: { arrival: number; departure: number };
+  /** When each board behind the answer was read, newest first. */
+  boardsReadAt?: number[];
   source?: string;
   registration?: string | null;
   aircraft?: string | null;

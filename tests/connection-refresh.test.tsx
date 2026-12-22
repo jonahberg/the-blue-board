@@ -168,10 +168,15 @@ it('updates a saved connection on screen, and a later cached answer cannot undo 
   await tick(5_000);
   expect(result.current.refreshing.size).toBe(0);
   expect(result.current.times.UA2.data?.boardUpdatedAt).toBe(NOW);
-  await tick(20 * MIN);
+  await tick(8 * MIN);
   expect(api.fetchFlightTimes.mock.calls.filter(([f]) => f === 'UA2').length).toBeGreaterThan(1);
   expect(result.current.times.UA2.data?.boardUpdatedAt).toBe(NOW);
   expect(api.requestBoardRefresh).toHaveBeenCalledTimes(1);
+  // Past the caches' reach the server's word stands, whatever its clocks say.
+  api.fetchStoredGates.mockResolvedValue(null);
+  api.fetchFlightTimes.mockImplementation(async (f: string) => (f === 'UA2' ? { ...old.UA2, cancelled: true, status: 'canceled' } : old[f]));
+  await tick(8 * MIN);
+  expect(result.current.times.UA2.data?.cancelled).toBe(true);
 });
 
 describe('the rules', () => {
@@ -197,8 +202,9 @@ describe('the rules', () => {
 
   it('takes a new delay or cancellation although the other hub has not heard of it', () => {
     const clocks = (departure: number, arrival: number) => ({ gateUpdatedAt: { departure: NOW - departure * MIN, arrival: NOW - arrival * MIN } });
-    const before = { ...old.UA2, ...clocks(70, 70) };
-    const canceled = leg('UA2', 'ORD', 'DEN', 300, 450, 180, { ...clocks(0, 180), cancelled: true, status: 'canceled' });
+    const boards = (...ages: number[]) => ({ boardsReadAt: ages.map((age) => NOW - age * MIN) });
+    const before = { ...old.UA2, ...clocks(70, 70), ...boards(70, 180) };
+    const canceled = leg('UA2', 'ORD', 'DEN', 300, 450, 180, { ...clocks(180, 180), ...boards(0, 180), cancelled: true, status: 'canceled' });
     expect(withNewestBoard(before, canceled)).toMatchObject({ cancelled: true });
     // And the old answer, seen again through a cache, does not undo it.
     expect(withNewestBoard(before, withNewestBoard(before, canceled)).cancelled).toBe(true);

@@ -275,7 +275,7 @@ class BoardsUnavailableError extends Error {
 }
 
 export type ScheduleLegPhase = 'active' | 'recent' | 'upcoming' | 'landed';
-export interface ScheduleLeg { row: any; boardUpdatedAt?: number; gateUpdatedAt?: { departure: number; arrival: number }; dir: 'departures' | 'arrivals'; schedDep: number; off: number; }
+export interface ScheduleLeg { row: any; boardUpdatedAt?: number; boardsReadAt?: number[]; gateUpdatedAt?: { departure: number; arrival: number }; dir: 'departures' | 'arrivals'; schedDep: number; off: number; }
 
 /** Where a board row's leg is at `nowSec`. Boards can be an hour stale, so a leg whose times say
  *  it should be flying counts as active even before a real departure lands in the snapshot. */
@@ -425,7 +425,7 @@ async function collectScheduleLegs(
     for (const row of rows) {
       const schedDep = row?.time?.scheduled?.departure || 0;
       const existing = byDep.get(schedDep);
-      if (!existing) { byDep.set(schedDep, { row, dir, schedDep, off, boardUpdatedAt }); continue; }
+      if (!existing) { byDep.set(schedDep, { row, dir, schedDep, off, boardUpdatedAt, boardsReadAt: [boardUpdatedAt] }); continue; }
       if (dir === 'arrivals' && existing.dir === 'departures') {
         // A merged time is only as fresh as its oldest contributing board.
         const sameRoute = existing.row?.airport?.destination?.code?.iata === row?.airport?.destination?.code?.iata &&
@@ -451,13 +451,14 @@ async function collectScheduleLegs(
         existing.gateUpdatedAt = { departure: gateAt('departure', depAt), arrival: gateAt('arrival', priorArrAt) };
         existing.boardUpdatedAt = sameRoute ? Math.min(existing.boardUpdatedAt || 0, boardUpdatedAt) : 0;
         existing.row = merged;
+        existing.boardsReadAt = [...(existing.boardsReadAt ?? []), boardUpdatedAt].sort((a, b) => b - a);
       }
     }
   }
   return [...byDep.values()];
 }
 
-function scheduleLegPayload(flightNum: string, { row: match, boardUpdatedAt, gateUpdatedAt }: ScheduleLeg) {
+function scheduleLegPayload(flightNum: string, { row: match, boardUpdatedAt, gateUpdatedAt, boardsReadAt }: ScheduleLeg) {
   const time = match.time || {};
   const generic = match.status?.generic?.status || {};
   const originIata = match.airport?.origin?.code?.iata || '';
@@ -503,6 +504,9 @@ function scheduleLegPayload(flightNum: string, { row: match, boardUpdatedAt, gat
     source: 'schedule-cache',
     boardUpdatedAt,
     ...(gateUpdatedAt ? { gateUpdatedAt } : {}),
+    // Every board behind this answer, newest first: which of two answers is later. The gate clocks
+    // above say how old each TIME is, and a new board can turn those back (a cancellation without times).
+    ...(boardsReadAt ? { boardsReadAt } : {}),
     cached: false,
   };
 }

@@ -1,7 +1,7 @@
 // A connection check needs a current arrival reading and a current departure reading at one hub.
 // These rules name the boards behind a reading that is too old to score, and combine a leg with a
 // newer reading of the same boards. The requests live in src/app/views/myflight/refresh-connection.ts.
-import { gateObservation, staleConnectionGates } from './connection-pairing.js';
+import { staleConnectionGates } from './connection-pairing.js';
 import { getStartOfHubDay, HUB_TZ } from './hubTz.js';
 import { phaseOfStatusText } from './watch-rules.js';
 
@@ -37,15 +37,16 @@ function sameLeg(a, b) {
 }
 
 /**
- * Whether `a` holds a later board reading than `b`. A hub-to-hub leg has a clock per gate, and one
- * goes BACK when a new board reports a delay the other hub's old board has not heard of. So the
- * latest clock decides, and the earlier one only breaks a tie.
+ * Whether answer `a` was built from later boards than `b`. A stored board is only ever replaced by
+ * a newer one, so the read times, newest first, put two answers in order. The gate clocks cannot:
+ * they go BACK when a new board reports a delay or cancellation the other hub has not heard of.
  */
 function newerReading(a, b) {
-  const clocks = (td) => ['arrival', 'departure'].map((end) => gateObservation(td, end) || 0).sort((x, y) => y - x);
-  const [a1, a2] = clocks(a);
-  const [b1, b2] = clocks(b);
-  return a1 > b1 || (a1 === b1 && a2 > b2);
+  const [ra, rb] = [a, b].map((td) => td.boardsReadAt ?? [td.boardUpdatedAt]);
+  for (let i = 0; i < Math.min(ra.length, rb.length); i += 1) {
+    if (ra[i] !== rb[i]) return ra[i] > rb[i];
+  }
+  return false;
 }
 
 /**

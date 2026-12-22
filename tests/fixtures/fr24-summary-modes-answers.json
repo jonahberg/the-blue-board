@@ -582,6 +582,9 @@
         "diverted": false,
         "source": "schedule-cache+fr24",
         "boardUpdatedAt": 1797098372000,
+        "boardsReadAt": [
+          1797098372000
+        ],
         "cached": false
       },
       "outside": [
@@ -1027,6 +1030,9 @@
         "diverted": false,
         "source": "schedule-cache+fr24",
         "boardUpdatedAt": 1797098443000,
+        "boardsReadAt": [
+          1797098443000
+        ],
         "cached": false
       },
       "outside": [
@@ -1421,6 +1427,9 @@
         "diverted": false,
         "source": "schedule-cache+fr24",
         "boardUpdatedAt": 1797098443000,
+        "boardsReadAt": [
+          1797098443000
+        ],
         "cached": false
       },
       "outside": [
@@ -2319,6 +2328,9 @@
         "diverted": false,
         "source": "schedule-cache+fr24",
         "boardUpdatedAt": 1797098372000,
+        "boardsReadAt": [
+          1797098372000
+        ],
         "cached": false
       },
       "outside": [
@@ -2670,6 +2682,9 @@
         "diverted": false,
         "source": "schedule-cache",
         "boardUpdatedAt": 1797098443000,
+        "boardsReadAt": [
+          1797098443000
+        ],
         "cached": false
       },
       "outside": [],
@@ -2873,6 +2888,9 @@
         "diverted": false,
         "source": "schedule-cache",
         "boardUpdatedAt": 1797098443000,
+        "boardsReadAt": [
+          1797098443000
+        ],
         "cached": false
       },
       "outside": [],

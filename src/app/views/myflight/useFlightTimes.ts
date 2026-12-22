@@ -48,7 +48,9 @@ export type FlightTimesMap = Record<string, FlightTimesEntry>;
 const SWEEP_MS = 15000;
 
 /** `from` = the origin the answer was pinned to, when the sweep asked for a specific leg. */
-type CacheEntry = { data: FlightTimes; ts: number; from?: string };
+type CacheEntry = { data: FlightTimes; ts: number; from?: string; refreshedAt?: number };
+/** Longer than the network cache can repeat an answer from before a connection check's refresh. */
+const CACHED_ANSWER_MS = 10 * 60_000;
 
 const cache = new Map<string, CacheEntry>();
 const failures = new Map<string, number>();
@@ -68,7 +70,7 @@ export function primeConnectionLeg(flight: string, data: FlightTimes, checkedAt:
   const connectionDep = Math.floor(Date.parse(data.departure.gate.scheduled ?? '') / 1000);
   const key = connectionPin({ flight, route, connectionDep });
   if (key === flight || (cache.get(key)?.ts ?? 0) >= checkedAt) return;
-  cache.set(key, { data, ts: checkedAt });
+  cache.set(key, { data, ts: checkedAt, refreshedAt: checkedAt });
   failures.delete(key);
   notFound.delete(key);
 }
@@ -78,7 +80,7 @@ export function updateFlightTimes(entry: WatchedFlight, data: FlightTimes): void
   const key = connectionPin(entry);
   const held = cache.get(key);
   if (!held) return;
-  cache.set(key, { ...held, data: withNewestBoard(held.data, data) as FlightTimes });
+  cache.set(key, { ...held, data: withNewestBoard(held.data, data) as FlightTimes, refreshedAt: Date.now() });
   for (const publish of Array.from(subscribers)) publish(key);
 }
 
@@ -125,8 +127,12 @@ async function fetchOne(flight: string, from?: string): Promise<void> {
       throw new ApiError(404, 'The checked leg is no longer available');
     }
     // A cached answer can carry an older board than the one a connection check just fetched.
-    const newest = withNewestBoard(dep ? bookedConnectionLeg(data, route) : data, cache.get(flight)?.data) as FlightTimes;
-    cache.set(flight, { data: newest, ts: Date.now(), ...(from ? { from } : {}) });
+    // Only for as long as that can happen: after it, the server's answer always stands.
+    const { data: held, refreshedAt = 0 } = cache.get(flight) ?? {};
+    const answer = dep ? bookedConnectionLeg(data, route) : data;
+    const guard = Date.now() - refreshedAt < CACHED_ANSWER_MS;
+    const newest = guard ? withNewestBoard(answer, held) as FlightTimes : answer;
+    cache.set(flight, { data: newest, ts: Date.now(), ...(guard ? { refreshedAt } : {}), ...(from ? { from } : {}) });
     failures.set(flight, 0);
     notFound.delete(flight);
   } catch (error) {
