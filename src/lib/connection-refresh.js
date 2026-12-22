@@ -7,6 +7,7 @@ import { phaseOfStatusText } from './watch-rules.js';
 
 const SAME_LEG_MS = 2 * 3600_000;
 const DAY_MS = 86_400_000;
+const ASK_WINDOW_MS = 5 * 60_000;
 
 /**
  * The boards a connection's out-of-date gates come from. Only hubs have boards, and nobody is
@@ -18,11 +19,13 @@ export function staleGateBoards(conn, nowMs) {
     const td = end === 'arrival' ? conn.inbound.td : conn.outbound.td;
     const atMs = Date.parse(td[end]?.gate?.scheduled ?? '');
     if (!(Math.abs(atMs - nowMs) <= DAY_MS)) return [];
-    // Ask with the current time when it falls on that board's day: the network cache keys on it,
-    // and an hour-old copy there would answer without the server ever seeing the request.
-    const today = getStartOfHubDay(conn.hub, 0, new Date(nowMs)) === getStartOfHubDay(conn.hub, 0, new Date(atMs));
-    return [{ end, hub: conn.hub, dir: end === 'arrival' ? 'arrivals' : 'departures',
-      timestamp: Math.floor((today ? nowMs : atMs) / 1000) }];
+    // Ask with the current time (to five minutes) when it falls on that board's day: the network
+    // cache keys on it, and an hour-old copy there would answer without the server ever seeing the
+    // request. People asking together still share one.
+    const day = getStartOfHubDay(conn.hub, 0, new Date(atMs));
+    const today = getStartOfHubDay(conn.hub, 0, new Date(nowMs)) === day;
+    return [{ end, hub: conn.hub, dir: end === 'arrival' ? 'arrivals' : 'departures', day,
+      timestamp: today ? Math.floor(nowMs / ASK_WINDOW_MS) * ASK_WINDOW_MS / 1000 : Math.floor(atMs / 1000) }];
   });
 }
 
@@ -33,9 +36,16 @@ function sameLeg(a, b) {
     Math.abs(dep(a) - dep(b)) <= SAME_LEG_MS;
 }
 
+/**
+ * Whether `a` holds a later board reading than `b`. A hub-to-hub leg has a clock per gate, and one
+ * goes BACK when a new board reports a delay the other hub's old board has not heard of. So the
+ * latest clock decides, and the earlier one only breaks a tie.
+ */
 function newerReading(a, b) {
-  const ends = ['arrival', 'departure'].map((end) => gateObservation(a, end) - gateObservation(b, end));
-  return ends.every((d) => d >= 0) && ends.some((d) => d > 0);
+  const clocks = (td) => ['arrival', 'departure'].map((end) => gateObservation(td, end) || 0).sort((x, y) => y - x);
+  const [a1, a2] = clocks(a);
+  const [b1, b2] = clocks(b);
+  return a1 > b1 || (a1 === b1 && a2 > b2);
 }
 
 /**
@@ -58,7 +68,8 @@ export function withNewestBoard(td, other) {
     destination: td.diverted ? td.destination : other.destination,
     diverted: Boolean(td.diverted || other.diverted),
     status: flown && !other.cancelled ? td.status : other.status,
-    registration: td.registration || other.registration,
+    // The aircraft that flew is known. Before that, the newer board may have swapped it.
+    registration: (flown && td.registration) || other.registration || td.registration,
     aircraft: other.aircraft || td.aircraft,
   };
 }

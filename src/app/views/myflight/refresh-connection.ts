@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { manualConnectionOutcome } from '@/lib/connection-pairing.js';
+import { bookedConnectionLeg } from '@/lib/connection-watch.js';
 import { staleGateBoards, withNewestBoard } from '@/lib/connection-refresh.js';
 import { liveFlightForLeg, reconcileLiveArrival } from '@/lib/my-flights.js';
 import { fetchStoredGates, requestBoardRefresh } from '../../data/api';
@@ -17,16 +18,49 @@ import type { ConnectionPair } from './ConnectionPanel';
 import { type FlightTimesMap, updateFlightTimes } from './useFlightTimes';
 
 export type Legs = { inbound: FlightTimes; outbound: FlightTimes };
-type StaleBoard = { end: 'arrival' | 'departure'; hub: string; dir: string; timestamp: number };
+type StaleBoard = { end: 'arrival' | 'departure'; hub: string; dir: string; day: number; timestamp: number };
 
-/** A new board is usually stored within seven seconds. */
-export const READ_AGAIN_MS = [5_000, 6_000, 9_000];
+/** When to read again after a board was asked for. A new one is usually stored within seven seconds. */
+const READ_AT_MS = [5_000, 11_000, 20_000];
 /** The server lets a failed refresh try again after five minutes, so asking sooner does nothing. */
 const ASK_AGAIN_MS = 5 * 60_000;
+const ASK_TIMEOUT_MS = 30_000;
+const READ_TIMEOUT_MS = 6_000;
+/** Pairs that share a leg share its read, and only this many pairs update at once. */
+const SHARE_READ_MS = 3_000;
+const MAX_AT_ONCE = 3;
 const asked = new Map<string, number>();
+const reads = new Map<string, { at: number; answer: Promise<FlightTimes | null> }>();
 
 export function __resetConnectionRefreshForTests() {
   asked.clear();
+  reads.clear();
+}
+
+/** When this board was last asked for, asking now if that was too long ago. Nobody waits on the reply. */
+function askFor(board: StaleBoard, now: number): number {
+  const key = board.hub + board.dir + board.day;
+  const last = asked.get(key);
+  if (last !== undefined && now - last < ASK_AGAIN_MS) return last;
+  asked.set(key, now);
+  requestBoardRefresh(board, AbortSignal.timeout(ASK_TIMEOUT_MS)).catch(() => {
+    if (asked.get(key) === now) asked.delete(key);
+  });
+  return now;
+}
+
+/** The stored gate times for one leg, with a diverted leg kept on its booked route. */
+async function readLeg(td: FlightTimes): Promise<FlightTimes> {
+  const dep = Math.floor(Date.parse(td.departure.gate.scheduled ?? '') / 1000);
+  const route = td.origin.iata + '→' + td.destination.iata;
+  const key = td.flight + '@' + dep + '@' + route;
+  const now = Date.now();
+  for (const [id, { at }] of reads) if (now - at >= SHARE_READ_MS) reads.delete(id);
+  const shared = reads.get(key) ?? { at: now, answer:
+    fetchStoredGates(td.flight!, td.origin.iata!, dep, AbortSignal.timeout(READ_TIMEOUT_MS))
+      .then((next) => (next?.success ? bookedConnectionLeg(next, route) as FlightTimes : null), () => null) };
+  reads.set(key, shared);
+  return withNewestBoard(td, await shared.answer) as FlightTimes;
 }
 
 function wait(ms: number, signal: AbortSignal) {
@@ -50,22 +84,16 @@ export function boardsNeeded(legs: Legs, flights: Flight[], now = Date.now()): S
 export async function refreshConnection(start: Legs, flights: Flight[], signal: AbortSignal): Promise<Legs> {
   let legs = start;
   const now = Date.now();
-  const due = boardsNeeded(legs, flights, now).filter(({ hub, dir }) => now - (asked.get(hub + dir) ?? 0) >= ASK_AGAIN_MS);
-  for (const { hub, dir } of due) asked.set(hub + dir, now);
-  await Promise.all(due.map((board) => requestBoardRefresh(board, signal).catch(() => {})));
-  // Nothing to wait for when these boards were just asked for. Read once, in case they landed.
-  for (const ms of due.length ? READ_AGAIN_MS : [0]) {
-    await wait(ms, signal);
-    const read = async (td: FlightTimes) => {
-      const dep = Math.floor(Date.parse(td.departure.gate.scheduled ?? '') / 1000);
-      const next = await fetchStoredGates(td.flight!, td.origin.iata!, dep, signal).catch(() => null);
-      return withNewestBoard(td, next) as FlightTimes;
-    };
+  const askedAt = Math.max(...boardsNeeded(legs, flights, now).map((board) => askFor(board, now)));
+  // Someone may have asked for these boards a moment ago: wait out what is left. Long ago: read once.
+  const due = READ_AT_MS.map((ms) => askedAt + ms - now).filter((ms) => ms > 0);
+  for (const ms of due.length ? due : [0]) {
+    await wait(now + ms - Date.now(), signal);
     const ends = boardsNeeded(legs, flights).map(({ end }) => end);
     if (!ends.length) break;
     const [inbound, outbound] = await Promise.all([
-      ends.includes('arrival') ? read(legs.inbound) : legs.inbound,
-      ends.includes('departure') ? read(legs.outbound) : legs.outbound,
+      ends.includes('arrival') ? readLeg(legs.inbound) : legs.inbound,
+      ends.includes('departure') ? readLeg(legs.outbound) : legs.outbound,
     ]);
     signal.throwIfAborted();
     legs = { inbound, outbound };
@@ -75,6 +103,7 @@ export async function refreshConnection(start: Legs, flights: Flight[], signal: 
 }
 
 const pairId = (conn: ConnectionPair) => conn.inbound.w.flight + '-' + conn.outbound.w.flight;
+const departs = (conn: ConnectionPair) => Date.parse((conn.outbound.td as FlightTimes).departure?.gate?.scheduled ?? '') || Infinity;
 /** A trip whose onward flight left this long ago is over. */
 const TRIP_OVER_MS = 3 * 3600_000;
 
@@ -99,7 +128,10 @@ export function useConnectionRefresh({ connections, times, watched, flights, act
     const signal = unmounted.current?.signal;
     if (!active || document.hidden || !signal) return;
     const now = Date.now();
-    for (const conn of connections) {
+    let running = refreshing.size;
+    const soonest = connections.slice().sort((a, b) => departs(a) - departs(b));
+    for (const conn of soonest) {
+      if (running >= MAX_AT_ONCE) break;
       const id = pairId(conn);
       const inbound = times[conn.inbound.w.flight]?.data;
       const outbound = times[conn.outbound.w.flight]?.data;
@@ -107,6 +139,7 @@ export function useConnectionRefresh({ connections, times, watched, flights, act
           Date.parse(outbound.departure.gate.scheduled ?? '') < now - TRIP_OVER_MS ||
           !boardsNeeded({ inbound, outbound }, flights, now).length) continue;
       tried.current.set(id, now);
+      running += 1;
       setRefreshing((prev) => new Set(prev).add(id));
       void refreshConnection({ inbound, outbound }, flights, signal).then((legs) => {
         for (const td of [legs.inbound, legs.outbound]) {
@@ -117,6 +150,6 @@ export function useConnectionRefresh({ connections, times, watched, flights, act
         if (!signal.aborted) setRefreshing((prev) => new Set([...prev].filter((other) => other !== id)));
       });
     }
-  }, [active, connections, times, watched, flights, minute]);
+  }, [active, connections, times, watched, flights, minute, refreshing]);
   return refreshing;
 }

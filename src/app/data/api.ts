@@ -114,12 +114,17 @@ export function fetchStoredGates(flight: string, from: string, dep: number, sign
   return getJson<FlightTimes>('/api/flight-times?' + query, { signal });
 }
 
-/** Ask for an old board so the server fetches a new one. The answer is the old copy, so drop it. */
+/**
+ * Ask for an old board so the server fetches a new one from the schedule provider. The answer is
+ * the old copy, so drop it. officialFallback=0 keeps the paid FR24 service out of it.
+ */
 export async function requestBoardRefresh(
   { hub, dir, timestamp }: { hub: string; dir: string; timestamp: number }, signal: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(`/api/schedule?${new URLSearchParams({ hub, dir, timestamp: String(timestamp) })}`, { signal });
+  const query = new URLSearchParams({ hub, dir, timestamp: String(timestamp), officialFallback: '0' });
+  const res = await fetch('/api/schedule?' + query, { signal });
   await res.body?.cancel();
+  if (!res.ok) throw new ApiError(res.status, 'Board refresh → HTTP ' + res.status);
 }
 
 export type PredictionResponse = {

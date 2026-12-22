@@ -49,7 +49,7 @@ describe('the manual check', () => {
     render(<ManualConnectionCheck />);
     await check();
     expect(screen.getByText(/Getting the latest gate times/)).toBeTruthy();
-    expect(api.requestBoardRefresh.mock.calls.map(([b]) => b)).toEqual([
+    expect(api.requestBoardRefresh.mock.calls.map(([b]) => b)).toMatchObject([
       { end: 'departure', hub: 'ORD', dir: 'departures', timestamp: NOW / 1000 },
     ]);
     await tick(5_000);
@@ -65,6 +65,7 @@ describe('the manual check', () => {
     await tick(20_000);
     expect(screen.getByText(/departure update is out of date/)).toBeTruthy();
     expect(api.fetchStoredGates).toHaveBeenCalledTimes(3);
+    await tick(4_000);
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     await tick(100);
     expect(screen.getByText(/departure update is out of date/)).toBeTruthy();
@@ -85,6 +86,67 @@ describe('the manual check', () => {
     await tick(30_000);
     expect(api.fetchStoredGates).not.toHaveBeenCalled();
     expect(screen.queryByText(/connection ·/)).toBeNull();
+  });
+});
+
+describe('waiting', () => {
+  it('a second check on a board just asked for waits for it instead of giving up', async () => {
+    api.fetchStoredGates.mockImplementation(async () => (Date.now() - NOW < 7_000 ? old.UA2 : leg('UA2', 'ORD', 'DEN', 300, 450, 0)));
+    render(<ManualConnectionCheck />);
+    await check();
+    await tick(2_000);
+    fireEvent.change(screen.getByLabelText('Outbound flight number'), { target: { value: 'UA3' } });
+    await check();
+    expect(screen.getByText(/Getting the latest gate times/)).toBeTruthy();
+    await tick(10_000);
+    expect(screen.getByText(/120min connection/)).toBeTruthy();
+    expect(api.requestBoardRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('never waits on the refresh request itself, and may ask again when one fails', async () => {
+    api.requestBoardRefresh.mockReturnValue(new Promise(() => {}));
+    render(<ManualConnectionCheck />);
+    await check();
+    await tick(5_000);
+    expect(screen.getByText(/120min connection/)).toBeTruthy();
+    cleanup();
+    __resetConnectionRefreshForTests();
+    api.requestBoardRefresh.mockReset().mockRejectedValue(new Error('429'));
+    api.fetchStoredGates.mockResolvedValue(old.UA2);
+    render(<ManualConnectionCheck />);
+    await check();
+    await tick(20_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await tick(0);
+    expect(api.requestBoardRefresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers a known cancellation at once', async () => {
+    api.fetchFlightTimes.mockImplementation(async (flight: string) =>
+      (flight === 'UA2' ? { ...old.UA2, cancelled: true, status: 'canceled' } : old[flight]));
+    render(<ManualConnectionCheck />);
+    await check();
+    expect(screen.getByText('AT RISK')).toBeTruthy();
+    expect(api.requestBoardRefresh).not.toHaveBeenCalled();
+  });
+
+  it('shares reads between many saved pairs, stays under the rate limit and updates them all', async () => {
+    const ins = ['UA11', 'UA12', 'UA13', 'UA14'], outs = ['UA21', 'UA22', 'UA23', 'UA24'];
+    const make = (f: string, age: number) => (ins.includes(f) ? leg(f, 'LGA', 'ORD', 60, 180, age) : leg(f, 'ORD', 'DEN', 300, 450, age));
+    api.fetchFlightTimes.mockImplementation(async (f: string) => make(f, 90));
+    api.fetchStoredGates.mockImplementation(async (f: string) => make(f, 0));
+    const idents = [...ins, ...outs], watched = idents.map((flight) => ({ flight })) as any[], flights: any[] = [];
+    const { result } = renderHook(() => {
+      const { times } = useFlightTimes(idents, flights, watched);
+      const w = (f: string) => ({ w: { flight: f }, td: times[f]?.data ?? {} });
+      const connections = ins.flatMap((a) => outs.map((b) => ({ hub: 'ORD', inbound: w(a), outbound: w(b) }))) as any[];
+      useConnectionRefresh({ connections, times, watched, flights, active: true, minute: 0 });
+      return times;
+    });
+    for (let i = 0; i < 30; i += 1) await tick(1_000);
+    expect(idents.map((f) => result.current[f].data?.boardUpdatedAt)).toEqual(idents.map(() => NOW));
+    expect(api.requestBoardRefresh).toHaveBeenCalledTimes(2);
+    expect(api.fetchStoredGates.mock.calls.length + api.fetchFlightTimes.mock.calls.length).toBeLessThan(30);
   });
 });
 
@@ -131,6 +193,16 @@ describe('the rules', () => {
     });
     const canceled = leg('UA2', 'ORD', 'DEN', 300, 450, 0, { cancelled: true, status: 'canceled' });
     expect(withNewestBoard(old.UA2, canceled)).toMatchObject({ cancelled: true, status: 'canceled' });
+  });
+
+  it('takes a new delay or cancellation although the other hub has not heard of it', () => {
+    const clocks = (departure: number, arrival: number) => ({ gateUpdatedAt: { departure: NOW - departure * MIN, arrival: NOW - arrival * MIN } });
+    const before = { ...old.UA2, ...clocks(70, 70) };
+    const canceled = leg('UA2', 'ORD', 'DEN', 300, 450, 180, { ...clocks(0, 180), cancelled: true, status: 'canceled' });
+    expect(withNewestBoard(before, canceled)).toMatchObject({ cancelled: true });
+    // And the old answer, seen again through a cache, does not undo it.
+    expect(withNewestBoard(before, withNewestBoard(before, canceled)).cancelled).toBe(true);
+    expect(withNewestBoard(canceled, before)).toBe(canceled);
   });
 
   it('ignores an older reading, another day and a failed answer', () => {

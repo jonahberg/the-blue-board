@@ -311,7 +311,9 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
         }
       }
       // The schedule boards behind these gate times can be hours old. Ask for new ones and wait.
-      if (inboundTd && r2 && boardsNeeded({ inbound: inboundTd, outbound: r2 }, flights).length) {
+      // A reported cancellation or diversion is the answer already.
+      const disrupted = [inboundTd, r2].some((td) => td?.cancelled || td?.diverted);
+      if (inboundTd && r2 && !disrupted && boardsNeeded({ inbound: inboundTd, outbound: r2 }, flights).length) {
         setState({ phase: 'checking', refreshing: true });
         const legs = await refreshConnection({ inbound: inboundTd, outbound: r2 }, flights, controller.signal);
         inboundTd = legs.inbound;
