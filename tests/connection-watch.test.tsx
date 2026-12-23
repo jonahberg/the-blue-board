@@ -96,8 +96,9 @@ describe('saving a checked connection', () => {
       `/api/flight-times?flight=UA786&from=ORD&dep=${dep(270)}`,
     ]);
     expect(screen.getByRole('group', { name: 'Watching UA1215 to UA786 at ORD' })).toBeTruthy();
-    // Three lookups, two watches and a reload represent just two deliberate actions.
+    // Start, check and save count once each, including across the automatic reload.
     expect(analytics.mock.calls).toEqual([
+      ['event', { name: 'feature_used', data: { feature: 'connection', action: 'start', surface: 'my_flights' } }],
       ['event', { name: 'feature_used', data: { feature: 'connection', action: 'check', surface: 'my_flights' } }],
       ['event', { name: 'feature_used', data: { feature: 'connection', action: 'watch_pair', surface: 'my_flights' } }],
     ]);
@@ -130,7 +131,7 @@ describe('saving a checked connection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Watch both flights' }));
     expect(screen.getByText(/different UA786 leg/)).toBeTruthy();
     expect(localStorage.getItem(key)).toBe(saved);
-    expect(analytics).toHaveBeenCalledTimes(1);
+    expect(analytics.mock.calls.map(([, event]) => event.data.action)).toEqual(['start', 'check']);
   });
 
   it('never offers to save a superseded or edited check', async () => {
