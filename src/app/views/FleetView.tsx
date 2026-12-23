@@ -25,7 +25,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { trackFeature } from '@/lib/feature-events';
+import { trackFeature, trackSignal } from '@/lib/feature-events';
+import { fleetTypeLink } from '@/lib/fleet-type-link.js';
 import { TYPE_ORDER, typeUtilization } from '@/lib/analytics.js';
 import {
   FLEET_DB_AS_OF,
@@ -120,7 +121,7 @@ export default function FleetView() {
     expressStatus,
   } = useFleet();
   const { flights, lastGoodTs, freshness } = useFeed();
-  const { setTab, fleetLink, coldFleetLink } = useUi();
+  const { tab, setTab, fleetLink, coldFleetLink } = useUi();
 
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -373,6 +374,18 @@ export default function FleetView() {
   // opened the tab on the pulse cards, with the filtered table a long scroll down, and read as if
   // nothing had happened (found by the reviewer on the preview build, Nov 12 2026).
   const [linkScroll, setLinkScroll] = useState<{ to: 'controls' | 'panel' } | null>(null);
+  // A guide landing is a load outcome, not a click or a claim that a visitor read the list.
+  // Check the referrer locally. No address, identifier or type goes into the event.
+  const [guideType, setGuideType] = useState('');
+  useEffect(() => {
+    if (!guideType) return;
+    if (tab === 'fleet' && !fleetLink && subView === 'airborne' && typeFilter === guideType && !search) {
+      if (feedStale || !flights.length) return;
+      if (airborneRows.length) trackSignal('fleet_guide', 'airborne_loaded', 'fleet');
+    }
+    // Stop on the first current result (even if empty), or if the reader navigated away.
+    setGuideType('');
+  }, [guideType, tab, fleetLink, subView, typeFilter, search, feedStale, flights.length, airborneRows.length]);
   //
   // A link followed while this tab is already showing (`fleetLink.arriving` false, the links plan's
   // ruling 2) is not an arrival: it sets only the filter or sub-view it names (`fleetStayTarget`),
@@ -400,6 +413,12 @@ export default function FleetView() {
         scrollTo: 'controls' | 'panel';
       } | null;
       if (!target) return;
+      if (how === 'cold' && target.subView === 'airborne' && target.filter?.type) {
+        const guide = fleetTypeLink(target.filter.type, 'site');
+        if (guide && document.referrer.split(/[?#]/, 1)[0].replace(/\/$/, '') === location.origin + guide.href) {
+          setGuideType(target.filter.type);
+        }
+      }
       if (how === 'arrive') {
         setSearch('');
         setWifiFilter('');

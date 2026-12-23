@@ -18,7 +18,7 @@
  */
 
 import { CalendarDays, CloudRain, History, Info, Plane, PlaneTakeoff, Route, Search, Split, X, Zap } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   Command,
@@ -30,7 +30,8 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { connectionLeg } from '@/lib/connection-seed';
-import { trackFeature } from '@/lib/feature-events';
+import { trackFeature, trackSignal } from '@/lib/feature-events';
+import { flightSearchOutcome } from '@/lib/search-outcome';
 import {
   classifyEmptyState,
   comparisonQuery,
@@ -77,6 +78,7 @@ export function SearchPalette() {
   const { flights } = useFeed();
   const { boards, goto, preload, setCurrent } = useSchedule();
   const [query, setQuery] = useState('');
+  const lastEdit = useRef(0);
   const [debounced, setDebounced] = useState('');
   // Mobile keyboards can cover most of the layout viewport without changing dvh.
   // Keep every result reachable in the scroller above the keyboard.
@@ -154,15 +156,56 @@ export function SearchPalette() {
    * runs. A query that finds nothing anywhere kicks the preload so the same search a moment
    * later can answer — `preload()` is itself TTL-guarded, so this cannot stampede.
    */
+  const [checking, setChecking] = useState(false);
+  const needsBoards = searchOpen && !direct && !hub && !route && qNorm.length >= 2 &&
+    !matches.length && !scheduleMatches.length;
   useEffect(() => {
-    if (direct || hub || route?.href || qNorm.length < 2) return;
-    if (matches.length || scheduleMatches.length) return;
-    preload();
-  }, [qNorm, direct, hub?.code, route?.href, matches.length, scheduleMatches.length, preload]);
+    let active = true;
+    setChecking(false);
+    if (needsBoards) preload(pending => {
+      setChecking(true);
+      const finish = () => { if (active) setChecking(false); };
+      void pending.then(finish, finish);
+    });
+    return () => { active = false; };
+  }, [qNorm, needsBoards, preload]);
 
   const actions = direct || qNorm.length < 2 ? null : flightActions(qNorm, matches);
   const alternatives = actions?.alternatives;
   const lookupIdent = FR24_LOOKUP_AVAILABLE ? actions?.ident : null;
+  const outcome = useMemo(() => actions?.ident
+    ? flightSearchOutcome(actions.ident, matches, scheduleMatches, boards)
+    : null, [actions?.ident, matches, scheduleMatches, boards]);
+  const fallback = Boolean(lookupIdent && outcome !== 'match_live' && outcome !== 'match_schedule');
+  // Delay passive results until typing and board loading settle. Ignore feed refreshes
+  // for an unchanged query. A quick fallback tap still counts the offered lookup.
+  const reported = useRef({ result: false, lookup: false });
+  useEffect(() => {
+    reported.current = { result: false, lookup: false };
+  }, [searchOpen, qNorm]);
+  function offerLookup() {
+    if (reported.current.lookup) return;
+    reported.current.lookup = true;
+    trackSignal('search', 'lookup_available', 'search_palette');
+  }
+  useEffect(() => {
+    if (!searchOpen || !outcome || query !== debounced) return;
+    // Capture the time to the rendered answer before the reporting delay.
+    // Only a bucket leaves the page, and only for exact local matches.
+    const elapsed = performance.now() - lastEdit.current;
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'hidden') return;
+      if (fallback) offerLookup();
+      if (!checking && !reported.current.result) {
+        reported.current.result = true;
+        trackSignal('search', outcome, 'search_palette');
+        if (outcome === 'match_live' || outcome === 'match_schedule') {
+          trackSignal('search', elapsed < 1000 ? 'result_under_1s' : elapsed < 3000 ? 'result_1_to_3s' : 'result_3s_plus', 'search_palette');
+        }
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [searchOpen, query, debounced, checking, fallback, outcome]);
   const empty = classifyEmptyState(qNorm) as { kind: string; display: string };
   /**
    * D5 (live audit Sep 28 2026): a registration that is not airborne (N14534 at the gate)
@@ -174,6 +217,7 @@ export function SearchPalette() {
   const firstValue =
     (pair ? 'pair' : groups[0]?.items[0]?.id) ??
     (route ? 'route' : null) ??
+    (fallback ? `lookup-${lookupIdent}` : null) ??
     matches[0]?.fr24id ??
     scheduleMatches[0]?.key ??
     (hub ? 'hub-board' : null) ??
@@ -191,7 +235,7 @@ export function SearchPalette() {
 
   /**
    * The contextual empty state (inventory §4). It is rendered in two places on purpose:
-   * `CommandEmpty` only mounts while cmdk counts ZERO items, and the "Not airborne" group
+   * `CommandEmpty` only mounts while cmdk counts ZERO items, and the "More options" group
    * below always offers at least the Schedule row — so relying on `CommandEmpty` alone
    * would silently swallow this sentence for every no-match query.
    */
@@ -199,11 +243,13 @@ export function SearchPalette() {
     qNorm.length < 2
       ? 'Type a flight number, tail number, or route.'
       : empty.kind === 'flight'
-        ? `${empty.display} is not airborne right now — ${
-            FR24_LOOKUP_AVAILABLE
-              ? 'try the schedule lookup below, or the Schedule tab.'
-              : 'check the Schedule tab for its board.'
-          }`
+        ? checking
+          ? 'Checking departures…'
+          : outcome === 'no_coverage'
+            ? 'Departure boards unavailable. Check the Schedule tab for a specific hub.'
+            : outcome === 'partial_coverage'
+              ? 'Only some departures are available. No exact match on those boards.'
+              : 'No exact match in the live feed or loaded departures.'
         : empty.kind === 'tail'
           ? `${empty.display} is not in the live feed right now.`
           : 'Nothing airborne matches that.';
@@ -254,17 +300,20 @@ export function SearchPalette() {
     </CommandGroup>
   );
 
+  const lookup = lookupIdent && (
+    <CommandItem value={`lookup-${lookupIdent}`} className="min-h-11" onSelect={() => {
+      if (fallback) offerLookup();
+      trackFeature('search', 'choose_lookup', 'search_palette');
+      if (fallback) openFr24(lookupIdent, 'search_miss');
+      else openFr24(lookupIdent);
+      setSearchOpen(false);
+    }}>
+      <Search aria-hidden="true" /> Times and gates for {lookupIdent}
+    </CommandItem>
+  );
   const flightShortcuts = actions && (
     <CommandGroup heading={actions.ident}>
-      {lookupIdent && (
-        <CommandItem value={`lookup-${lookupIdent}`} onSelect={() => {
-          trackFeature('search', 'choose_lookup', 'search_palette');
-          openFr24(lookupIdent);
-          setSearchOpen(false);
-        }}>
-          <Search aria-hidden="true" /> Times and gates for {lookupIdent}
-        </CommandItem>
-      )}
+      {!fallback && lookup}
       <CommandItem value="check-flight" onSelect={() => {
         trackFeature('search', 'check_connection', 'search_palette');
         seedConnection(actions.ident, '', connectionLeg(actions.leg?.origin, actions.leg?.dest));
@@ -308,6 +357,7 @@ export function SearchPalette() {
           spellCheck={false}
           value={query}
           onValueChange={(value) => {
+            lastEdit.current = performance.now();
             setQuery(value);
             if (!value || connectionQuery(value)) setDebounced(value);
           }}
@@ -410,7 +460,13 @@ export function SearchPalette() {
             </CommandGroup>
           ) : null}
 
-          {renderLive(actions ? matches.slice(0, 1) : matches, 'Airborne now')}
+          {fallback && (
+            <>
+              <p role="presentation" className="px-3 pt-3 pb-1 text-xs text-muted-foreground">{emptyMessage}</p>
+              <CommandGroup>{lookup}</CommandGroup>
+            </>
+          )}
+          {renderLive(actions ? matches.slice(0, 1) : matches, fallback ? 'Similar live flights' : 'Airborne now')}
           {matches.length > 0 && flightShortcuts}
           {actions && renderLive(matches.slice(1), 'More live flights')}
 
@@ -438,11 +494,11 @@ export function SearchPalette() {
             <>
               {/* role=presentation for the same reason cmdk gives its own CommandEmpty one:
                   this sits inside the list's role="listbox" and is not an option. */}
-              <p role="presentation" className="px-3 pt-3 pb-1 text-xs text-muted-foreground">
+              {!fallback && <p role="presentation" className="px-3 pt-3 pb-1 text-xs text-muted-foreground">
                 {emptyMessage}
-              </p>
+              </p>}
               {flightShortcuts}
-              <CommandGroup heading="Not airborne">
+              <CommandGroup heading="More options">
                 {tailReg ? (
                   <CommandItem
                     value={`aircraft-${tailReg}`}

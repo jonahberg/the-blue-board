@@ -24,6 +24,7 @@ const ctl = vi.hoisted(() => ({
   seed: vi.fn(), setTab: vi.fn(), preload: vi.fn(),
   setSearchOpen: vi.fn(),
   openAircraft: vi.fn(),
+  openFr24: vi.fn(),
 }));
 
 vi.mock('../src/app/state/ui', async (importOriginal) => ({
@@ -33,7 +34,7 @@ vi.mock('../src/app/state/ui', async (importOriginal) => ({
       searchOpen: true,
       setSearchOpen: ctl.setSearchOpen,
       select: ctl.select,
-      openFr24: () => {},
+      openFr24: ctl.openFr24,
       openDelayExplain: () => {},
       openAircraft: ctl.openAircraft,
       setTab: ctl.setTab,
@@ -91,6 +92,7 @@ beforeEach(() => {
   ctl.preload.mockReset();
   ctl.setSearchOpen.mockReset();
   ctl.openAircraft.mockReset();
+  ctl.openFr24.mockReset();
   ctl.flights = [];
 });
 
@@ -109,6 +111,57 @@ async function type(value: string) {
 }
 
 describe('SearchPalette', () => {
+  it('offers the lookup while departures load and never reports a pending board as a miss', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    ctl.preload.mockImplementationOnce(onPending => onPending(pending));
+    render(<SearchPalette />);
+    await type('UA328');
+    expect(screen.getByText('Checking departures…')).toBeTruthy();
+    expect(screen.getAllByRole('option')[0].textContent).toContain('Times and gates for UA328');
+    await act(async () => { vi.advanceTimersByTime(600); });
+    expect(va.mock.calls.map(([, event]) => event.data.action)).toEqual(['lookup_available']);
+    await act(async () => { finish(); });
+    expect(screen.queryByText('Checking departures…')).toBeNull();
+    expect(screen.getByText(/Departure boards unavailable/)).toBeTruthy();
+    await act(async () => { vi.advanceTimersByTime(600); });
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    expect(ctl.openFr24).toHaveBeenCalledWith('UA328', 'search_miss');
+    expect(va.mock.calls.map(([, event]) => event.data.action)).toEqual(['lookup_available', 'no_coverage', 'choose_lookup']);
+    expect(JSON.stringify(va.mock.calls)).not.toContain('328');
+    expect(ctl.preload).toHaveBeenCalledTimes(1);
+  });
+
+  it('prioritizes the requested number over a longer live number, including on quick Enter', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    ctl.flights = [flight(1234)];
+    render(<SearchPalette />);
+    await type('UA123');
+    expect(screen.getAllByRole('option')[0].getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    expect(ctl.openFr24).toHaveBeenCalledWith('UA123', 'search_miss');
+    expect(ctl.select).not.toHaveBeenCalled();
+    expect(va.mock.calls.map(([, event]) => event.data.action)).toEqual(['lookup_available', 'choose_lookup']);
+  });
+
+  it('counts a settled exact answer once even as the feed refreshes', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    ctl.flights = [flight(123)];
+    const view = render(<SearchPalette />);
+    await type('UA123');
+    await act(async () => { vi.advanceTimersByTime(600); });
+    ctl.flights = [flight(123), flight(1234)];
+    view.rerender(<SearchPalette />);
+    await act(async () => { vi.advanceTimersByTime(600); });
+    expect(va.mock.calls).toEqual(['match_live', 'result_under_1s'].map(action => ['event', {
+      name: 'feature_signal', data: { feature: 'search', action, surface: 'search_palette' },
+    }]));
+  });
+
   it('offers useful destinations on open, then hands off a pasted pair without warming boards', async () => {
     const va = vi.fn();
     vi.stubGlobal('va', va);

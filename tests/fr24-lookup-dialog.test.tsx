@@ -13,13 +13,16 @@ const lookup = vi.hoisted(() => ({ response: null as unknown }));
 
 // One stable object: the dialog's effect depends on `openFr24`/`announce`, and fresh functions
 // per render would re-run the lookup forever.
-const ui = vi.hoisted(() => ({ fr24Query: 'UA2278', openFr24: () => {}, openAircraft: () => {}, announce: () => {} }));
+const ui = vi.hoisted(() => ({ fr24Query: 'UA2278', fr24FromSearchMiss: false, openFr24: () => {}, openAircraft: () => {}, announce: () => {} }));
 vi.mock('../src/app/state/ui', () => ({ useUi: () => ui }));
 const fleet = vi.hoisted(() => ({ fleetDb: [] as Record<string, unknown>[], fleetByReg: {} as Record<string, unknown> }));
 vi.mock('../src/app/state/fleet', () => ({ useFleet: () => fleet }));
 // The dialog's names are dashboard links; where a click lands is tests/overlay-follow-focus.test.tsx.
 vi.mock('../src/app/state/follow-link', () => ({ useFollowDeepLink: () => () => {} }));
-vi.mock('../src/app/data/api', () => ({ fetchFr24Flight: async () => lookup.response }));
+vi.mock('../src/app/data/api', () => ({ fetchFr24Flight: async () => {
+  if (lookup.response instanceof Error) throw lookup.response;
+  return lookup.response;
+} }));
 
 import { TailLink } from '../src/app/features/EntityLinks';
 import Fr24LookupDialog from '../src/app/features/Fr24LookupDialog';
@@ -50,8 +53,56 @@ function response(previousLeg: boolean) {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  ui.fr24FromSearchMiss = false;
   fleet.fleetDb = [];
   fleet.fleetByReg = {};
+});
+
+it.each([true, false])('attributes results only to no-match lookups (fallback %s)', async fromMiss => {
+  const va = vi.fn();
+  vi.stubGlobal('va', va);
+  ui.fr24FromSearchMiss = fromMiss;
+  lookup.response = response(false);
+  render(<Fr24LookupDialog />);
+  expect(await screen.findByText('Arr Actual')).toBeTruthy();
+  expect(va.mock.calls).toEqual(fromMiss ? [['event', { name: 'feature_signal', data: {
+    feature: 'search', action: 'lookup_success', surface: 'search_palette',
+  } }]] : []);
+});
+
+it('separates a previous leg from a successful current lookup', async () => {
+  const va = vi.fn();
+  vi.stubGlobal('va', va);
+  ui.fr24FromSearchMiss = true;
+  lookup.response = response(true);
+  render(<Fr24LookupDialog />);
+  await screen.findByText(/Last operated/);
+  expect(va.mock.calls.map(([, event]) => event.data.action)).toEqual(['lookup_previous']);
+});
+
+it.each([[404, 'lookup_empty'], [500, 'lookup_error']] as const)('classifies HTTP %s without logging the query', async (status, action) => {
+  const va = vi.fn();
+  vi.stubGlobal('va', va);
+  ui.fr24FromSearchMiss = true;
+  lookup.response = Object.assign(new Error('No data for UA2278'), { status });
+  render(<Fr24LookupDialog />);
+  await screen.findByRole('button', { name: 'Dismiss', hidden: true });
+  expect(va.mock.calls).toEqual([['event', { name: 'feature_signal', data: {
+    feature: 'search', action, surface: 'search_palette',
+  } }]]);
+});
+
+it('does not put the failed query or response in the search outcome', async () => {
+  const va = vi.fn();
+  vi.stubGlobal('va', va);
+  ui.fr24FromSearchMiss = true;
+  lookup.response = { success: false, error: 'No leg for UA2278' };
+  render(<Fr24LookupDialog />);
+  expect(await screen.findByRole('button', { name: 'Dismiss', hidden: true })).toBeTruthy();
+  expect(va.mock.calls).toEqual([['event', { name: 'feature_signal', data: {
+    feature: 'search', action: 'lookup_empty', surface: 'search_palette',
+  } }]]);
 });
 
 describe('Fr24LookupDialog previous-leg label (F0)', () => {

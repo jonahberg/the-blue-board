@@ -20,7 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { trackFeature } from '@/lib/feature-events';
+import { trackFeature, trackSignal } from '@/lib/feature-events';
 import { routeLink } from '@/lib/route-link.js';
 import { useVisibleSignal } from '../../hooks/useVisibleSignal';
 import type { ConnectionLeg, ConnectionSeed } from '@/lib/connection-seed';
@@ -225,6 +225,14 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
   const signal = risk ? riskSignal(risk.risk) : state.phase === 'message' ? state.signal : null;
   const visible = useVisibleSignal('connection', 'visible', 'my_flights');
   const seen = useVisibleSignal('connection', signal ?? 'result_unmatched', 'my_flights', Boolean(signal));
+  // The first edit, swap or Check counts once per mounted checker. A preset
+  // pair, a visible heading and a background watch refresh are not starts.
+  const started = useRef(false);
+  function start() {
+    if (started.current) return;
+    started.current = true;
+    trackFeature('connection', 'start', 'my_flights');
+  }
 
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
@@ -239,7 +247,9 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
     const inFlight = normalizeConnectionFlight(inbound) as string;
     const outFlight = normalizeConnectionFlight(outbound) as string;
     if (state.phase === 'checking') return;
+    start();
     if (!FLIGHT_IDENT_RE.test(inFlight) || !FLIGHT_IDENT_RE.test(outFlight)) {
+      trackSignal('connection', !inbound.trim() || !outbound.trim() ? 'validation_missing' : 'validation_invalid', 'my_flights');
       setState({ phase: 'message', tone: 'error', text: 'Enter both United flight numbers, like UA708 and UA43.' });
       return;
     }
@@ -398,6 +408,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
           </span>
           <button type="button" className="min-h-11 text-primary underline underline-offset-4"
             onClick={() => {
+              start();
               reset();
               setInbound(outbound);
               setOutbound(inbound);
@@ -418,7 +429,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
           // 16px below md: iOS Safari zooms into any focused input smaller than that (F63).
           className={inputClass}
           value={inbound}
-          onChange={(event) => { reset(); if (selected === 'first') setSelected(null); setInbound(event.target.value); }}
+          onChange={(event) => { start(); reset(); if (selected === 'first') setSelected(null); setInbound(event.target.value); }}
           onKeyDown={onEnter}
         />
         <Input
@@ -431,7 +442,7 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
           // 16px below md: iOS Safari zooms into any focused input smaller than that (F63).
           className={inputClass}
           value={outbound}
-          onChange={(event) => { reset(); if (selected === 'second') setSelected(null); setOutbound(event.target.value); }}
+          onChange={(event) => { start(); reset(); if (selected === 'second') setSelected(null); setOutbound(event.target.value); }}
           onKeyDown={onEnter}
         />
         {/* Below `sm` the two fields share a row and the button takes the next: three in one

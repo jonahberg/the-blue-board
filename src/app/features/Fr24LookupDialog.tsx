@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
+import { trackSignal } from '@/lib/feature-events';
 import { normalizeWifi } from '@/lib/fleet-utils.js';
 import { tailLink } from '@/lib/tail-link.js';
 import { cn } from '@/lib/utils';
@@ -134,7 +135,7 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 
 export default function Fr24LookupDialog() {
-  const { fr24Query, openFr24, announce, selection } = useUi();
+  const { fr24Query, fr24FromSearchMiss, openFr24, announce, selection } = useUi();
   const { fleetDb, fleetByReg } = useFleet();
   const [state, setState] = useState<LookupState>({ phase: 'loading' });
   const [failure, setFailure] = useState<string | null>(null);
@@ -156,8 +157,9 @@ export default function Fr24LookupDialog() {
     let cancelled = false;
     const lookupFailed = `Lookup failed for ${normalised} — try again in a moment.`;
     /** Close, say what happened, and get out of the way. */
-    const fail = (message: string) => {
+    const fail = (message: string, reason: 'lookup_error' | 'lookup_paused' | 'lookup_empty') => {
       if (cancelled || generation.current !== run) return;
+      if (fr24FromSearchMiss) trackSignal('search', reason, 'search_palette');
       setFailure(message);
       announce(message);
       openFr24(null);
@@ -169,8 +171,12 @@ export default function Fr24LookupDialog() {
         if (!data.success || !data.flight) {
           // Paused until the daily reset (ceiling mode) says so; a reset time that would name a wrong
           // day gets the plain failure line. Anything else as before.
-          fail(isFr24LookupPaused(data) ? (fr24PausedMessage(data) ?? lookupFailed) : fr24FailureMessage(normalised, data.error));
+          if (isFr24LookupPaused(data)) fail(fr24PausedMessage(data) ?? lookupFailed, 'lookup_paused');
+          else fail(fr24FailureMessage(normalised, data.error), 'lookup_empty');
           return;
+        }
+        if (fr24FromSearchMiss) {
+          trackSignal('search', data.previousLeg ? 'lookup_previous' : 'lookup_success', 'search_palette');
         }
         setState({
           phase: 'done',
@@ -184,12 +190,17 @@ export default function Fr24LookupDialog() {
           legDate: data.legDate,
         });
       },
-      () => fail(lookupFailed),
+      (error: unknown) => {
+        // The API rejects with HTTP 404 when a lookup has no matching leg.
+        if (error && typeof error === 'object' && 'status' in error && error.status === 404) {
+          fail(fr24FailureMessage(normalised, undefined), 'lookup_empty');
+        } else fail(lookupFailed, 'lookup_error');
+      },
     );
     return () => {
       cancelled = true;
     };
-  }, [fr24Query, announce, openFr24]);
+  }, [fr24Query, fr24FromSearchMiss, announce, openFr24]);
 
   const flight = state.phase === 'done' ? state.flight : null;
   const statusColor = fr24StatusColor(flight?.status);

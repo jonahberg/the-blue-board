@@ -6,7 +6,12 @@
       (window.vaq = window.vaq || []).push(arguments);
     };
   }
+  // Decide once, before initial pageview. A dashboard URL rewrite during
+  // a manual QA run must not turn tracking back on for this document.
+  const testing = window.navigator?.webdriver === true ||
+    /[?&]bb_qa=1(?:&|$)/.test(window.location.search || '');
   window.va('beforeSend', (event) => {
+    if (testing) return null;
     try {
       const url = new URL(event.url);
       if (url.origin !== window.location.origin) return null;

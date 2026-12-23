@@ -97,8 +97,7 @@ describe.skipIf(!hasDist)('fleet type pages: the registry links every tail', () 
       const link = doc.querySelector('[data-fleet-live] a[data-fl-count-link]');
       expect(link.getAttribute('href'), slug).toBe(`/?tab=fleet&type=${encodeURIComponent(fleetTypes[slug].typeCode)}&view=airborne`);
       expect(link.querySelector('[data-fl-count]')).not.toBeNull();
-      expect(link.textContent).toContain('View all flights');
-      expect(link.textContent).toContain(fleetTypes[slug].displayName);
+      expect(link.textContent).toContain(`See live ${fleetTypes[slug].displayName} flights`);
     }
   });
 

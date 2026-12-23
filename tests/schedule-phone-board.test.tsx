@@ -160,11 +160,19 @@ describe('SchedulePhoneRow', () => {
 
   it('a tap on the row opens the flight sheet through a named, stretched button', () => {
     const props = renderRow(departedLate);
+    const cue = screen.getByRole('listitem').querySelector('.lucide-chevron-right');
+    expect(cue?.getAttribute('aria-hidden')).toBe('true');
+    expect(cue?.classList.contains('pointer-events-none')).toBe(true);
     const open = screen.getByRole('button', { name: 'UA2059 flight details' });
     expect(open.className).toMatch(/after:absolute/);
     expect(open.className).toMatch(/after:inset-0/);
     fireEvent.click(open);
     expect(props.onOpenFlight).toHaveBeenCalledWith(departedLate);
+  });
+
+  it('omits the chevron when there is no sheet action', () => {
+    renderRow(rowModel(0, { ident: '—' }));
+    expect(screen.getByRole('listitem').querySelector('.lucide-chevron-right')).toBeNull();
   });
 
   it('the flight number is a link to its flight page above the row button; the rest of the row still opens the sheet', () => {
@@ -354,6 +362,7 @@ function renderBoard(rows: RowModel[], dividerIndex: number) {
       <ScheduleTable
         ref={ref}
         compact
+        visibleBoard="ORD:departures:0"
         onOpenFlight={onOpenFlight}
         rows={rows}
         dividerIndex={dividerIndex}
@@ -377,6 +386,43 @@ function renderBoard(rows: RowModel[], dividerIndex: number) {
 }
 
 describe('ScheduleTable compact (phone) mode', () => {
+  it('measures a visible populated scroller once, omitting the board key and rows', () => {
+    const va = vi.fn();
+    const reveal: (() => void)[] = [];
+    vi.useFakeTimers();
+    vi.stubGlobal('va', va);
+    vi.stubGlobal('IntersectionObserver', class {
+      callback: (entries: unknown[]) => void;
+      constructor(callback: (entries: unknown[]) => void) { this.callback = callback; }
+      observe(node: Element) {
+        if (node.hasAttribute('data-schedule-scroller')) reveal.push(() => this.callback([{
+          isIntersecting: true, intersectionRatio: 1, intersectionRect: { width: 360, height: 240 },
+        }]));
+      }
+      disconnect() {}
+    });
+    try {
+      renderBoard([], -1);
+      expect(reveal).toHaveLength(0);
+      cleanup();
+      renderBoard([departedLate], -1);
+      expect(reveal.length).toBeGreaterThan(0);
+      const events = () => va.mock.calls.filter(([, event]) => event?.data?.action === 'compact_visible');
+      reveal.at(-1)!();
+      act(() => { vi.advanceTimersByTime(999); });
+      expect(events()).toHaveLength(0);
+      act(() => { vi.advanceTimersByTime(1); });
+      reveal.at(-1)!();
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(events()).toEqual([['event', {
+        name: 'feature_signal', data: { feature: 'schedule', action: 'compact_visible', surface: 'schedule' },
+      }]]);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
   it('paints a list, not a table, and keeps the same painted window around NOW', () => {
     renderBoard(Array.from({ length: 640 }, (_, i) => rowModel(i)), 300);
     expect(document.querySelector('table')).toBeNull();

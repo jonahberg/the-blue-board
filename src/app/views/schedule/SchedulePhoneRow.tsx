@@ -34,7 +34,7 @@
  * `src/lib/schedule-phone-row.js` with a test. Nothing here re-derives a status or a delay.
  */
 
-import { Eye, Star, Wifi, Zap } from 'lucide-react';
+import { ChevronRight, Eye, Star, Wifi, Zap } from 'lucide-react';
 import { memo } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -150,7 +150,8 @@ export const SchedulePhoneRow = memo(function SchedulePhoneRow({
             )}
             <RouteEnds ends={row.routeEnds} finePointerOnly className="shrink-0 font-mono text-xs" />
 
-            <span className="ml-auto flex min-w-0 items-center gap-1">
+            {/* The risk button's 44 px hit box extends into line two. Keep it off the arrow. */}
+            <span className={cn('ml-auto flex min-w-0 items-center gap-1', hasIdent && risk && 'mr-5')}>
               <span
                 className={cn(
                   'min-w-0 truncate rounded-sm border px-1 text-[10px] leading-4 font-medium',
@@ -258,6 +259,9 @@ export const SchedulePhoneRow = memo(function SchedulePhoneRow({
                   </span>
                 )}
               </>
+            ) : null}
+            {hasIdent ? (
+              <ChevronRight aria-hidden="true" className="pointer-events-none ml-auto size-3.5 min-w-0" />
             ) : null}
           </div>
 

@@ -49,6 +49,8 @@ import {
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { scrollBehavior } from '@/lib/motion.js';
+import { trackSignal } from '@/lib/feature-events';
+import { observeVisible } from '@/lib/observe-visible';
 import { regDetailParts, regDetailText } from '@/lib/schedule-reg-line.js';
 import { riskControl, statusEvidenceNote } from '@/lib/schedule-row-display.js';
 import { liveryForTail } from '@/lib/special-livery.js';
@@ -157,6 +159,8 @@ export const ScheduleTable = forwardRef<
     onClearFilters: () => void;
     /** Paint the phone list instead of the table (below `md`). */
     compact?: boolean;
+    /** Local key of the active board. Never sent to analytics. */
+    visibleBoard?: string;
     /** A phone row was tapped: open its flight sheet. */
     onOpenFlight?: (row: RowModel) => void;
     /** The board's direction: a runway-time delay is wheels-up on one, touchdown on the other. */
@@ -179,6 +183,7 @@ export const ScheduleTable = forwardRef<
     emptySubject,
     onClearFilters,
     compact = false,
+    visibleBoard,
     onOpenFlight,
     dir = 'departures',
   },
@@ -198,6 +203,14 @@ export const ScheduleTable = forwardRef<
     setWindowState(win);
   }
   const { start, end } = clampWindow(win, rows.length);
+  // Observe the viewport, not the long list. A changed sort, a refresh or scrolling through
+  // another window of rows is still the same opportunity to choose a flight.
+  const populated = compact && rows.some((row, i) => i >= start && i < end && row.ident && row.ident !== '—');
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node || !visibleBoard || !populated) return;
+    return observeVisible(node, () => trackSignal('schedule', 'compact_visible', 'schedule'));
+  }, [visibleBoard, populated]);
   const setWin = (next: { start: number; end: number }) => setWindowState({ key: windowKey, ...next });
 
   // A scroll/reveal that targets a row outside the window grows the window first and finishes

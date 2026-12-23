@@ -29,7 +29,7 @@ import type { FleetDeepLinks } from './deep-links';
 /** What the flight sheet is showing: a live aircraft, or a flight number to look up. */
 export type Selection =
   | { kind: 'flight'; flight: Flight }
-  | { kind: 'ident'; ident: string }
+  | { kind: 'ident'; ident: string; source?: 'schedule' }
   | null;
 
 /** A map "look here" request. `key` makes repeated focuses on the same point distinct. */
@@ -133,7 +133,8 @@ export type UiValue = {
   delayExplain: Record<string, unknown> | null;
   openDelayExplain: (context: Record<string, unknown> | null) => void;
   fr24Query: string | null;
-  openFr24: (query: string | null) => void;
+  fr24FromSearchMiss?: boolean;
+  openFr24: (query: string | null, source?: 'search_miss') => void;
   waitlistOpen: boolean;
   setWaitlistOpen: (open: boolean) => void;
   /** The canopy's "?" reopens onboarding; `features/Onboarding.tsx` renders it. */
@@ -224,6 +225,11 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [aircraftReg, setAircraftReg] = useState<string | null>(null);
   const [delayExplain, setDelayExplain] = useState<Record<string, unknown> | null>(null);
   const [fr24Query, setFr24Query] = useState<string | null>(null);
+  const [fr24FromSearchMiss, setFr24FromSearchMiss] = useState(false);
+  const openFr24 = useCallback((query: string | null, source?: 'search_miss') => {
+    setFr24FromSearchMiss(Boolean(query && source === 'search_miss'));
+    setFr24Query(query);
+  }, []);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [disclaimerOpen, setDisclaimerOpen] = useState(false);
@@ -384,7 +390,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
       delayExplain,
       openDelayExplain: setDelayExplain,
       fr24Query,
-      openFr24: setFr24Query,
+      fr24FromSearchMiss,
+      openFr24,
       waitlistOpen,
       setWaitlistOpen,
       onboardingOpen,
@@ -418,6 +425,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
       aircraftReg,
       delayExplain,
       fr24Query,
+      fr24FromSearchMiss,
+      openFr24,
       waitlistOpen,
       onboardingOpen,
       disclaimerOpen,

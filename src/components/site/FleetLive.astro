@@ -63,17 +63,17 @@ const total = tails.length;
       <!-- The whole count row opens the exact registry-matched list. The script removes
            the link and button treatment if there is no current flight to show. -->
       <a
-        class="group flex min-h-11 flex-wrap items-center justify-between gap-1 rounded-md text-xs text-muted-foreground no-underline"
+        class="group flex min-h-11 items-center justify-between gap-2 rounded-md text-xs text-muted-foreground no-underline"
         href={listHref}
         data-fl-count-link
       >
-        <span class="inline-flex items-baseline gap-1.5">
+        <span class="inline-flex shrink-0 flex-col leading-4 sm:flex-row sm:items-baseline sm:gap-1.5">
           <span class="font-mono text-2xl leading-none font-bold text-foreground tabular-nums" data-fl-count></span>
           <span data-fl-count-label></span>
         </span>
-        <span class="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-primary-fill px-3 font-semibold text-primary-foreground group-hover:bg-primary-fill/90 group-[:not([href])]:hidden">
-          <span>View all<span class="max-[24rem]:sr-only"> flights</span><span class="sr-only"> for the {displayName}</span></span>
-          <ArrowRight aria-hidden="true" className="size-4" />
+        <span class="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md bg-primary-fill px-2 text-balance text-center font-semibold leading-4 text-primary-foreground group-hover:bg-primary-fill/90 group-[:not([href])]:hidden sm:gap-1.5 sm:px-3">
+          <span class="wrap-anywhere">See live {displayName} flights</span>
+          <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
         </span>
       </a>
       <ul

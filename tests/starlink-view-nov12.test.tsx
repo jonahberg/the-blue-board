@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { FeedValue } from '../src/app/state/feed';
@@ -40,7 +40,7 @@ const ROSTER = [
 // The tracker's own Express figures, deliberately the live ones: 355 equipped of 513 (69%).
 const STATS = { total: 681, mainline: 326, express: 355, mainlineTotal: 1168, expressTotal: 513, expressPct: 69 };
 
-const state = vi.hoisted(() => ({ fleetSummary: null as unknown }));
+const state = vi.hoisted(() => ({ fleetSummary: null as unknown, flights: [] as unknown[] }));
 
 vi.mock('../src/app/data/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/app/data/api')>()),
@@ -75,7 +75,7 @@ vi.mock('../src/app/state/fleet', async (importOriginal) => ({
 }));
 vi.mock('../src/app/state/feed', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/app/state/feed')>()),
-  useFeed: () => ({ flights: [], lastGoodTs: null }) as unknown as FeedValue,
+  useFeed: () => ({ flights: state.flights, lastGoodTs: null }) as unknown as FeedValue,
 }));
 vi.mock('../src/app/state/prefs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/app/state/prefs')>()),
@@ -109,7 +109,9 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   state.fleetSummary = null;
+  state.flights = [];
 });
 
 const text = (id: string) => document.getElementById(id)?.textContent ?? null;
@@ -125,6 +127,20 @@ const shown = (el: HTMLElement) => {
 };
 
 describe('the Starlink tab on the Nov 12 2026 fleet-summary', () => {
+  it('counts a roster search once, then the map shortcut without sharing the query or aircraft', () => {
+    state.flights = [{ reg: 'N37502', alt: 35000, spd: 450, vr: 0 }];
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    const view = render(<StarlinkView />);
+    const input = view.getByLabelText('Search Starlink aircraft');
+    fireEvent.change(input, { target: { value: 'N3' } });
+    fireEvent.change(input, { target: { value: 'N37502' } });
+    fireEvent.click(document.querySelector('[data-action="view-starlink-on-map"]')!);
+    expect(va.mock.calls).toEqual(['roster_search', 'show_on_map'].map((action) =>
+      ['event', { name: 'feature_used', data: { feature: 'starlink', action, surface: 'starlink' } }],
+    ));
+  });
+
   it('Express bar: 354 / 368 · 96% from the one payload, and the note says what it counts', () => {
     state.fleetSummary = FLEET_SUMMARY;
     render(<StarlinkView />);

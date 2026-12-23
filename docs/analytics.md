@@ -25,6 +25,60 @@ and property limits depend on the Vercel plan.
 | Do people open flight details from departure boards? | `flight_detail` | `open` | `hub_board` |
 | How often do people submit a flight lookup? | `flight_lookup` | `submit` | `flight_page` |
 
+## Measuring guides, search and Schedule
+
+Use complete days after deployment. Split phone and desktop traffic and
+report unique event visitors alongside repeat counts. The compact layout
+uses viewport width, which can differ from the analytics device category.
+The following ratios use events per 100 opportunities. They cannot link
+separate events to one person.
+
+| Question | Numerator | Denominator and guardrail |
+| --- | --- | --- |
+| Do guide readers reach live flights? | `fleet_guide / airborne_loaded` on `fleet` | `fleet_guide / visible` on `fleet_guide`. Also check `airborne_list` taps and registry taps per guide pageview. |
+| Does a fallback lookup find a flight? | `search / lookup_success` | `search / lookup_available` on `search_palette`. Compare live selections per visible palette and the local timing buckets below. |
+| Do people open compact row details? | `flight_detail / open` on `schedule` | `schedule / compact_visible` on `schedule`. Check flight-page taps and `quick_dismiss` per row open separately. |
+| Do people use an available Watch button? | `watch / watch_add` on `flight_sheet` | `watch / add_visible` on the same surface. Read `quick_undo` per add separately. |
+
+The new counts below are **feature_signal** unless marked as actions.
+
+- **Fleet** counts a fresh, nonempty airborne list after a matching
+  same-origin type guide referral. Missing referrers undercount loads.
+  The page checks the referrer locally and sends only fixed labels.
+- **Search** reports one settled flight-number outcome after 500 ms in an
+  open palette. `match_live` and `match_schedule` require exact matches.
+  `no_match` requires current, healthy departure data from all preload hubs.
+  `partial_coverage` and `no_coverage` describe limited or absent boards.
+  None establishes network-wide availability. For settled exact matches,
+  `result_under_1s`, `result_1_to_3s` and `result_3s_plus` group time
+  from last edit to the local answer, excluding the reporting delay.
+  Fast selections can precede that sample.
+  `lookup_available` counts the fallback offer after 500 ms or on a
+  quicker tap, including while departures load. Only a lookup selected
+  from that offer can report `lookup_success`, `lookup_previous` (historical
+  leg), `lookup_empty`, `lookup_paused` or `lookup_error`. Cancelled requests
+  can have no outcome. The `choose_lookup` action includes other lookups.
+- **Schedule** counts a visible compact board with an actionable row.
+  A board switch can count again. `quick_dismiss` means closing a sheet
+  opened from a row in under three seconds. It cannot establish intent.
+- **Flight sheet** counts the visible Watch button only when adding is
+  possible. `quick_undo` means removing an addition in the same open sheet
+  within ten seconds. `flight_detail / expand` and `collapse` are explicit
+  actions. Automatic returns to the map do not count.
+- **Brief** counts `headline_visible` after five seconds on narrow Live
+  screens. Exclude this from full brief counts. Emergency text is excluded.
+- **Route comparisons** use `comparison_loaded`, `comparison_empty`,
+  `comparison_missing` (no archive) or `comparison_error` by surface.
+  Separate `route_manual`, `route_link` (prefilled), `route_history`,
+  `route_static` and `route_retry`. Midnight refreshes and superseded loads
+  do not count. Existing `submit` and `results` remain manual.
+- **Connections** count the first edit, swap or check per mounted checker
+  as a `start` action. Separate `validation_missing` and
+  `validation_invalid` from validated checks and automatic refreshes.
+- **Starlink** separates `show_on_map` from `locate_plane`. Other actions
+  cover roster search starts, sorting, filters, aircraft, board windows,
+  roster expansion and jumps to the ledger or roster.
+
 ## What to measure after the flight actions release
 
 Read **feature / action** below with the same device and surface filters on
@@ -46,8 +100,9 @@ surface and multiply by 100. In the aggregate API the dimensions are
 
 - **Schedule and watches.** A Schedule row opening a sheet is
   `flight_detail / open`. Its number linking to a standalone page is
-  `flight_detail / flight_page`. Compare each and `watch / watch_add` per 100
-  Schedule tab opens. Watch toggles use the resulting state on `schedule`,
+  `flight_detail / flight_page`. For historical comparisons, use Schedule
+  tab opens as a proxy when compact board exposures are unavailable.
+  Watch toggles use the resulting state on `schedule`,
   `flight_sheet`, `aircraft_dialog`, `my_flights` and `watch_panel`. Clearing
   the list counts once. A flight page Watch click is `flight_detail / watch`.
   A new addition via a watch link is separately `watch / watch_added` on
@@ -125,6 +180,12 @@ fragment from the analytics URL and groups numbered flight pages under
 `/flight`. Public guide paths remain visible. This filter applies to the
 analytics URL field. It cannot redact the original hosting request or HTTP
 headers.
+
+For manual QA, add `bb_qa=1` to the initial query of **each document**
+before loading it. That document suppresses analytics pageviews and events,
+even after a dashboard URL rewrite. WebDriver sessions are also suppressed.
+The flag does not persist across page loads. Untagged manual tests can
+still appear in production data.
 
 To check a deployment, open the browser network panel and filter for
 `_vercel/insights`. Compare a route once. Inspect the custom events for the

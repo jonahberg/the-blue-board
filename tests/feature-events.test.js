@@ -79,3 +79,20 @@ it('queues URL redaction before the analytics script and keeps public guide path
   expect(clean({ url: 'invalid' })).toBeNull();
   expect(clean({ url: 'https://other.example/' })).toBeNull();
 });
+
+it('suppresses both pageviews and events for automated and explicitly marked QA loads', () => {
+  const script = readFileSync('public/analytics-privacy.js', 'utf8');
+  const origin = 'https://theblueboard.co';
+  for (const [search, webdriver, skip] of [
+    ['?tab=live&bb_qa=1', false, true], ['', true, true], ['?bb_qa=10', false, false],
+  ]) {
+    const window = { location: { origin, search }, navigator: { webdriver } };
+    runInNewContext(script, { window, URL });
+    const [, clean] = window.vaq[0];
+    window.location.search = '';
+    for (const type of ['event', 'pageview']) {
+      const event = { type, url: origin + '/?flight=UA123' };
+      expect(clean(event)).toEqual(skip ? null : { type, url: origin + '/' });
+    }
+  }
+});

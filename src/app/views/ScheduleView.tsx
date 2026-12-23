@@ -306,7 +306,7 @@ export default function ScheduleView() {
     (row: RowModel) => {
       if (!row.ident || row.ident === '—') return;
       trackFeature('flight_detail', 'open', 'schedule');
-      select({ kind: 'ident', ident: row.ident });
+      select({ kind: 'ident', ident: row.ident, source: 'schedule' });
     },
     [select],
   );
@@ -441,6 +441,7 @@ export default function ScheduleView() {
             emptySubject={emptySubject}
             onClearFilters={onClearFilters}
             compact={!desktop}
+            visibleBoard={ui.tab === 'schedule' ? key : undefined}
             onOpenFlight={onOpenFlight}
             dir={dir}
           />
