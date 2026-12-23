@@ -411,51 +411,67 @@ export default function StarlinkView() {
    */
   const collapse = useCallback(() => setExpanded(null), []);
   const onSearch = useCallback((value: string) => {
+    // Count a fresh search once, never each keystroke or the text itself.
+    if (!search.trim() && value.trim()) trackFeature('starlink', 'roster_search', 'starlink');
     setSearch(value);
     setExpanded(null);
-  }, []);
+  }, [search]);
   const onFleet = useCallback((value: string) => {
+    trackFeature('starlink', 'filter_fleet', 'starlink');
     setFleetFilter(value);
     setExpanded(null);
   }, []);
   const onType = useCallback((value: string) => {
+    trackFeature('starlink', 'filter_type', 'starlink');
     setTypeFilter(value);
     setExpanded(null);
   }, []);
   const onOperator = useCallback((value: string) => {
+    trackFeature('starlink', 'filter_operator', 'starlink');
     setOperatorFilter(value);
     setExpanded(null);
   }, []);
   const onNewOnly = useCallback((value: boolean) => {
+    trackFeature('starlink', 'filter_new', 'starlink');
     setNewOnly(value);
     setExpanded(null);
   }, []);
 
   const onSort = useCallback(
     (col: RosterSortCol) => {
+      trackFeature('starlink', 'roster_sort', 'starlink');
       setSort((current) => (current.col === col ? { col, asc: !current.asc } : { col, asc: true }));
       collapse();
     },
     [collapse],
   );
 
-  const toggleExpand = useCallback(
-    (tail: string) => setExpanded((current) => (current === tail ? null : tail)),
-    [],
-  );
+  const toggleExpand = useCallback((tail: string) => {
+    trackFeature('starlink', 'roster_toggle', 'starlink');
+    setExpanded((current) => (current === tail ? null : tail));
+  }, []);
+  const onOpenAircraft = useCallback((tail: string) => {
+    trackFeature('starlink', 'aircraft', 'starlink');
+    openAircraft(tail);
+  }, [openAircraft]);
 
   const onBoardHub = useCallback((hub: string | null) => {
+    trackFeature('starlink', 'filter_hub', 'starlink');
     setBoardHub(hub);
     // A new hub selection is a new scope, so the per-hub cap comes back with it.
     setBoardShowAll(false);
   }, []);
 
   const onBoardWindow = useCallback((hours: WindowHours) => {
+    trackFeature('starlink', 'board_window', 'starlink');
     setBoardWindow(hours);
     setBoardShowAll(false);
   }, []);
 
-  const onBoardShowAll = useCallback(() => setBoardShowAll(true), []);
+  const onBoardShowAll = useCallback(() => {
+    trackFeature('starlink', 'board_all', 'starlink');
+    setBoardShowAll(true);
+  }, []);
 
   /** Track: select the aircraft, point the map at it, then switch to Live. */
   const trackByIcao = useCallback(
@@ -477,11 +493,13 @@ export default function StarlinkView() {
   );
 
   const onShowOnMap = useCallback(() => {
+    trackFeature('starlink', 'show_on_map', 'starlink');
     setStarlinkFilter(true);
     setTab('live');
   }, [setStarlinkFilter, setTab]);
 
   const jumpToLedger = useCallback(() => {
+    trackFeature('starlink', 'show_ledger', 'starlink');
     ledgerRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   }, []);
 
@@ -490,6 +508,7 @@ export default function StarlinkView() {
   // "N disputed" brings the ledger. A type, operator or search left from before would otherwise
   // land the click on "No aircraft match your filters".
   const showInRoster = useCallback((filters: ReturnType<typeof rosterFiltersShowing>) => {
+    trackFeature('starlink', 'show_roster', 'starlink');
     setSearch(filters.search);
     setFleetFilter(filters.fleet);
     setTypeFilter(filters.type);
@@ -561,7 +580,7 @@ export default function StarlinkView() {
           footer={boardFooter}
           tzAbbrev={tzAbbrev}
           fleetByReg={fleetByReg}
-          onOpenAircraft={openAircraft}
+          onOpenAircraft={onOpenAircraft}
           onTrack={onBoardTrack}
         />
       ) : (
@@ -615,7 +634,7 @@ export default function StarlinkView() {
           tzAbbrev={tzAbbrev}
           fleetByReg={fleetByReg}
           onTrack={trackByIcao}
-          onOpenAircraft={openAircraft}
+          onOpenAircraft={onOpenAircraft}
         />
       </section>
 

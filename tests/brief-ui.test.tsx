@@ -167,6 +167,35 @@ describe('the header row', () => {
     expect(row.getAttribute('aria-haspopup')).toBe('dialog');
   });
 
+  it('counts a visible compact headline after five seconds, with no click or headline text', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: unknown[]) => void) {}
+      observe(target: Element) {
+        if (target.closest('button') && target.classList.contains('truncate')) this.callback([{
+          isIntersecting: true, intersectionRatio: 1, intersectionRect: { width: 100, height: 12 },
+        }]);
+      }
+      disconnect() {}
+    });
+    try {
+      serve(body('calm-afternoon'));
+      mount();
+      await settle();
+      const views = () => va.mock.calls.filter(([, event]) => event.data?.action === 'headline_visible');
+      await act(async () => { await vi.advanceTimersByTimeAsync(4500); });
+      expect(views()).toHaveLength(0);
+      await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+      expect(views()).toEqual([['event', {
+        name: 'feature_signal', data: { feature: 'brief', action: 'headline_visible', surface: 'live_map' },
+      }]]);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
   it('calm is plain: a word, no icon, no status colour', async () => {
     serve(body('calm-afternoon'));
     mount();

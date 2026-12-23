@@ -40,9 +40,29 @@ function payload(o: {
   };
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('ManualConnectionCheck', () => {
+  it('counts one start and distinguishes rejected attempts without submitting or sharing flight numbers', () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    render(<ManualConnectionCheck initial={{ inbound: 'UA1215', outbound: '' }} />);
+    expect(va).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    const outbound = screen.getByLabelText('Outbound flight number');
+    fireEvent.change(outbound, { target: { value: 'x' } });
+    fireEvent.change(outbound, { target: { value: 'xxx' } });
+    fireEvent.keyDown(outbound, { key: 'Enter' });
+    expect(va.mock.calls).toEqual([
+      ['event', { name: 'feature_used', data: { feature: 'connection', action: 'start', surface: 'my_flights' } }],
+      ['event', { name: 'feature_signal', data: { feature: 'connection', action: 'validation_missing', surface: 'my_flights' } }],
+      ['event', { name: 'feature_signal', data: { feature: 'connection', action: 'validation_invalid', surface: 'my_flights' } }],
+    ]);
+  });
+
   it('accepts the selected pair from search and explains incomplete edits', () => {
     render(<ManualConnectionCheck initial={{ inbound: 'UA1215', outbound: 'UA786' }} />);
     expect(screen.getByDisplayValue('UA1215')).toBeTruthy();

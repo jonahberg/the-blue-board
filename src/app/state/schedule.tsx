@@ -153,7 +153,8 @@ export type ScheduleValue = {
   loadRecovery: (hub: string, day: 0 | 1) => Promise<void>;
   /** Refetch the current board, dropping its aggregation cache entry first. */
   refresh: () => void;
-  preload: () => void;
+  /** Search can observe a real sweep, including one already started by the idle warm-up. */
+  preload: (onPending?: (pending: Promise<void>) => void) => void;
   current: ScheduleCurrent;
   /** `how` says why a new hub was set; a hub set without one has no reason. */
   setCurrent: (next: Partial<ScheduleCurrent>, how?: HubHow) => void;
@@ -251,7 +252,7 @@ export function ScheduleProvider({
   boardsRef.current = boards;
   const activeLoad = useRef<Promise<void> | null>(null);
   const pendingLoad = useRef<ScheduleCurrent | null>(null);
-  const preloadRunning = useRef(false);
+  const preloadRunning = useRef<Promise<void> | null>(null);
   // True once the provider has unmounted: the dashboard's outer error boundary tripped (its "Try
   // again" mounts a fresh provider), or a test ended. A load still running then, a retry waiting out
   // its backoff or a slow board, stops where it is: no further request, no state, no swap snapshot,
@@ -597,13 +598,16 @@ export function ScheduleProvider({
    * for no perceived gain, and the TTL lives in `sessionStorage` so a soft navigation or a
    * reload inside ten minutes does not pay for it again.
    */
-  const preload = useCallback(() => {
-    if (preloadRunning.current) return;
+  const preload = useCallback((onPending?: (pending: Promise<void>) => void) => {
+    if (preloadRunning.current) {
+      onPending?.(preloadRunning.current);
+      return;
+    }
     const session = safeSessionStorage();
-    const last = Number(session?.getItem(STORAGE_KEYS.schedPreloadTs) || '0');
+    let last = 0;
+    try { last = Number(session?.getItem(STORAGE_KEYS.schedPreloadTs) || '0'); } catch { /* private mode */ }
     if (Number.isFinite(last) && Date.now() - last < PRELOAD_TTL_MS) return;
-    preloadRunning.current = true;
-    void (async () => {
+    preloadRunning.current = (async () => {
       let loaded = 0;
       for (const hub of PRELOAD_HUBS as string[]) {
         if (unmounted.current) break;
@@ -635,8 +639,8 @@ export function ScheduleProvider({
           /* private mode / quota */
         }
       }
-      preloadRunning.current = false;
-    })();
+    })().finally(() => { preloadRunning.current = null; });
+    onPending?.(preloadRunning.current);
   }, [commitBoard, fetchBoard]);
 
   // The idle warm-up (inventory §30). `requestIdleCallback` where it exists, a 5 s timer

@@ -10,7 +10,7 @@ export function setupRouteSearch(form: HTMLElement) {
   const normalize = (value: string | null) => (value || '').trim().toUpperCase();
   const valid = (value: string) => /^[A-Z]{3}$/.test(value);
   let hasResults = false;
-  const publish = (start = '', end = '', submitted = false) => {
+  const publish = (start = '', end = '', submitted = false, fromHistory = false) => {
     const pair = routeLink(start, end);
     hasResults = !!pair;
     const guide = pair && document.querySelector<HTMLAnchorElement>('[data-route-guide="' + pair.from + pair.to + '"]');
@@ -22,7 +22,7 @@ export function setupRouteSearch(form: HTMLElement) {
       shortcut.removeAttribute('href');
       shortcut.textContent = '';
     }
-    window.dispatchEvent(new CustomEvent('bb:route', { detail: { from: start, to: end, submitted } }));
+    window.dispatchEvent(new CustomEvent('bb:route', { detail: { from: start, to: end, submitted, fromHistory } }));
   };
   // Retire the previous comparison as soon as editing starts, even if native
   // validation blocks submission. Keep the last submitted URL for Back.
@@ -30,7 +30,7 @@ export function setupRouteSearch(form: HTMLElement) {
     error.textContent = '';
     if (hasResults) publish();
   }
-  function submit(replace: boolean) {
+  function submit(replace: boolean, fromHistory = false) {
     const start = normalize(from.value);
     const end = normalize(to.value);
     const pair = routeLink(start, end);
@@ -47,9 +47,9 @@ export function setupRouteSearch(form: HTMLElement) {
     to.value = end;
     if (!replace && location.pathname + location.search !== pair.href) history.pushState(null, '', pair.href);
     if (!replace) trackFeature('route_compare', 'submit', 'route_page');
-    publish(start, end, !replace);
+    publish(start, end, !replace, fromHistory);
   }
-  function restore() {
+  function restore(event?: PopStateEvent) {
     const query = new URLSearchParams(location.search);
     const read = (key: string) => {
       const v = normalize(query.get(key));
@@ -57,7 +57,7 @@ export function setupRouteSearch(form: HTMLElement) {
     };
     from.value = read('from');
     to.value = read('to');
-    submit(true);
+    submit(true, Boolean(event));
   }
   bindComparison(form, () => submit(false));
   from.addEventListener('input', clearComparison);

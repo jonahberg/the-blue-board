@@ -1,5 +1,5 @@
 /** The archived route is fetched once per search. Day, sort and layover changes are local. */
-import { trackFeature } from '../lib/feature-events';
+import { trackFeature, trackSignal } from '../lib/feature-events';
 import { flightLegHref, legDay } from '../lib/flight-leg.js';
 import { HUB_TZ } from '../lib/hubTz.js';
 import { compareDepartures } from '../lib/route-comparison.js';
@@ -7,6 +7,7 @@ import { airportTz, formatTimeWithTz } from '../lib/time-format.js';
 import { replaceChildrenKeepingFocus } from './flight-link';
 
 type Route = { from: string; to: string };
+type RouteSource = 'route_manual' | 'route_link' | 'route_history' | 'route_static' | 'route_retry' | 'rollover';
 type Archive = Route & { rows: unknown[]; today: string; start: string; end: string; asOf: number };
 type RecordStats = {
   observed: number; onTime: number; timed: number; onTimePct: number | null;
@@ -152,7 +153,7 @@ export function initRouteComparison(root: HTMLElement) {
     // Never label yesterday’s sample with today’s dates, even on a control change
     // before the timer runs. Fetch a new range without resetting the controls.
     if (legDay(archive.from, nowMs / 1000) !== archive.today) {
-      void search(archive, true);
+      void search(archive, 'rollover');
       return;
     }
     scheduleClock();
@@ -221,7 +222,13 @@ export function initRouteComparison(root: HTMLElement) {
     try { paint(event === true); } catch { status.classList.remove('sr-only'); fail(unavailable); }
   }
 
-  async function search(request: Partial<Route> & { submitted?: boolean }, rollover = false) {
+  async function search(request: Partial<Route>, source: RouteSource) {
+    const rollover = source === 'rollover';
+    // One outcome per completed load. Repaints, automatic date changes and
+    // superseded requests never count as a new comparison.
+    function outcome(action: 'comparison_loaded' | 'comparison_empty' | 'comparison_missing' | 'comparison_error') {
+      if (source !== 'rollover') trackSignal('route_compare', action, source);
+    }
     const from = typeof request?.from === 'string' ? request.from.trim().toUpperCase() : '';
     const to = typeof request?.to === 'string' ? request.to.trim().toUpperCase() : '';
     if (current && selection?.from === from && selection.to === to) return;
@@ -263,6 +270,7 @@ export function initRouteComparison(root: HTMLElement) {
       current = null;
       controller.abort();
       fail(unavailable);
+      outcome('comparison_error');
     }, queryTimeout);
     controller.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
     try {
@@ -272,6 +280,7 @@ export function initRouteComparison(root: HTMLElement) {
       if (controller !== current) return;
       if (response.status === 404) {
         fail(`No recent record for ${from} to ${to}. Try a different route or check directly with United.`);
+        outcome('comparison_missing');
         return;
       }
       if (!response.ok) throw new Error('Route unavailable');
@@ -281,9 +290,14 @@ export function initRouteComparison(root: HTMLElement) {
       if (data.today !== legDay(from, Date.now() / 1000)) throw new Error('Stale route day');
       archive = data;
       render();
-      if (request.submitted && !results.hidden) trackFeature('route_compare', 'results', 'route_page');
+      if (controller !== current) return;
+      if (source === 'route_manual' && !results.hidden) trackFeature('route_compare', 'results', 'route_page');
+      outcome(results.hidden ? 'comparison_error' : list.childElementCount ? 'comparison_loaded' : 'comparison_empty');
     } catch {
-      if (current === controller) fail(unavailable);
+      if (current === controller) {
+        fail(unavailable);
+        outcome('comparison_error');
+      }
     } finally {
       clearTimeout(timeout);
       if (current === controller) current = null;
@@ -300,12 +314,15 @@ export function initRouteComparison(root: HTMLElement) {
   onward.addEventListener('change', render);
   get('retry').addEventListener('click', () => {
     root.querySelector('h2')?.focus({ preventScroll: true });
-    if (selection) void search(selection);
+    if (selection) void search(selection, 'route_retry');
   });
   document.addEventListener('visibilitychange', refreshClock);
   window.addEventListener('pageshow', refreshClock);
-  const handleRoute = (event: Event) => void search((event as CustomEvent<Route>).detail);
-  if (root.dataset.from && root.dataset.to) void search(root.dataset);
+  const handleRoute = (event: Event) => {
+    const detail = (event as CustomEvent<Route & { submitted?: boolean; fromHistory?: boolean }>).detail;
+    void search(detail, detail?.submitted ? 'route_manual' : detail?.fromHistory ? 'route_history' : 'route_link');
+  };
+  if (root.dataset.from && root.dataset.to) void search(root.dataset, 'route_static');
   else window.addEventListener('bb:route', handleRoute);
   return () => {
     clearTimeout(tick);

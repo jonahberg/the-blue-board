@@ -26,7 +26,7 @@ import { UiProvider, useUi } from '../src/app/state/ui';
 import type { UiValue } from '../src/app/state/ui';
 import FleetView from '../src/app/views/FleetView';
 
-const ctl = vi.hoisted(() => ({ fleet: null as unknown }));
+const ctl = vi.hoisted(() => ({ fleet: null as unknown, flights: [] as unknown[] }));
 
 vi.mock('../src/app/state/fleet', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/app/state/fleet')>()),
@@ -34,7 +34,7 @@ vi.mock('../src/app/state/fleet', async (importOriginal) => ({
 }));
 vi.mock('../src/app/state/feed', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/app/state/feed')>()),
-  useFeed: () => ({ flights: [], lastGoodTs: null }) as unknown as FeedValue,
+  useFeed: () => ({ flights: ctl.flights, lastGoodTs: null, freshness: 'live' }) as unknown as FeedValue,
 }));
 // The tab's names are in-place links (DashLink → useFollowDeepLink), which need the Schedule store
 // and FollowProvider; these tests drive the Fleet link through the UI store, so no link is followed.
@@ -166,8 +166,37 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  ctl.flights = [];
   seen.ui = null;
   window.history.replaceState(null, '', '/');
+});
+
+it.each([
+  ['/fleet/a319?example=private', 'N100UA', 1],
+  ['/fleet/a319', 'N37502', 0],
+  ['/fleet/a320', 'N100UA', 0],
+  ['', 'N100UA', 0],
+] as const)('counts only a populated arrival from the matching guide (%s, %s)', (path, reg, expected) => {
+  const referrer = vi.spyOn(document, 'referrer', 'get').mockReturnValue(path ? location.origin + path : '');
+  const va = vi.fn();
+  vi.stubGlobal('va', va);
+  try {
+    window.history.replaceState(null, '', '/?tab=fleet&type=A319&view=airborne#fleet');
+    const view = mount();
+    const events = () => va.mock.calls.filter(([, event]) => event?.data?.action === 'airborne_loaded');
+    expect(events()).toHaveLength(0);
+    for (const alt of [9500, 10000]) {
+      ctl.flights = [{ reg, alt, spd: 420, vr: 0, origin: 'ORD', dest: 'LAX', flightIATA: 'UA123' }];
+      view.rerender(<UiProvider><FleetView /><Probe /></UiProvider>);
+    }
+    expect(events()).toHaveLength(expected);
+    if (expected) expect(events()[0]).toEqual(['event', {
+      name: 'feature_signal', data: { feature: 'fleet_guide', action: 'airborne_loaded', surface: 'fleet' },
+    }]);
+  } finally {
+    referrer.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('FleetView follows a Fleet link in place', () => {

@@ -105,23 +105,43 @@ describe('departure comparison', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('counts results only for an explicit comparison, never restore or local display changes', async () => {
+  it('separates prefills and history from manual results and ignores local repaints', async () => {
     const va = vi.fn();
     vi.stubGlobal('va', va);
     mount(false);
     choose(route);
     await flush();
-    expect(va).not.toHaveBeenCalled();
+    choose({ ...route, fromHistory: true });
+    await flush();
     choose({ ...route, submitted: true });
     await flush();
     change('sort', 'arrival');
     get('tomorrow').click();
-    expect(va.mock.calls).toEqual([['event', { name: 'feature_used', data: {
-      feature: 'route_compare', action: 'results', surface: 'route_page',
+    const outcome = (surface: string) => ['event', { name: 'feature_signal', data: {
+      feature: 'route_compare', action: 'comparison_loaded', surface,
+    } }];
+    expect(va.mock.calls).toEqual([
+      outcome('route_link'),
+      outcome('route_history'),
+      ['event', { name: 'feature_used', data: { feature: 'route_compare', action: 'results', surface: 'route_page' } }],
+      outcome('route_manual'),
+    ]);
+  });
+
+  it('distinguishes an empty display from a failed request', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    fetchMock.mockResolvedValueOnce(Response.json({ ...payload(), rows: [] }));
+    mount();
+    await flush();
+    expect(va.mock.calls).toEqual([['event', { name: 'feature_signal', data: {
+      feature: 'route_compare', action: 'comparison_empty', surface: 'route_static',
     } }]]);
   });
 
   it('aborts superseded queries and clears the result on browser back, including a late response', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
     const root = mount(false);
     expect(fetchMock).not.toHaveBeenCalled();
     choose({ from: 'ATL', to: 'bad/path' });
@@ -144,9 +164,12 @@ describe('departure comparison', () => {
     expect(fetchMock.mock.calls[2][1].signal.aborted).toBe(true);
     expect(root.hidden).toBe(true);
     expect(flights()).toEqual([]);
+    expect(va).toHaveBeenCalledTimes(1);
   });
 
   it('distinguishes a missing route from an outage and restores results on retry', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
     fetchMock.mockResolvedValueOnce(Response.json({}, { status: 404 }))
       .mockResolvedValueOnce(Response.json({}, { status: 503 }));
     mount();
@@ -160,6 +183,11 @@ describe('departure comparison', () => {
     expect(get('results').hidden).toBe(false);
     expect(flights()).toHaveLength(2);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(va.mock.calls.map(([, event]) => [event.name, event.data.action, event.data.surface])).toEqual([
+      ['feature_signal', 'comparison_missing', 'route_static'],
+      ['feature_signal', 'comparison_error', 'route_retry'],
+      ['feature_signal', 'comparison_loaded', 'route_retry'],
+    ]);
   });
 
   it('bounds a stalled request and offers retry', async () => {

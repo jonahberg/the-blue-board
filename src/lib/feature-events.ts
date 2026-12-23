@@ -8,6 +8,8 @@ const features = [
   'navigation', 'flight_lookup', 'route_guide', 'route_compare', 'layover_compare', 'layover_planner',
 ] as const;
 const actions = [
+  'start', 'show_on_map', 'roster_search', 'filter_fleet', 'filter_operator', 'filter_new',
+  'roster_sort', 'roster_toggle', 'board_window', 'board_all', 'show_ledger', 'show_roster',
   'airborne_list', 'live_map', 'aircraft', 'registry_aircraft', 'registry',
   'watch_add', 'watch_remove', 'clear_all', 'expand', 'collapse', 'my_flights', 'alternatives',
   'inbound', 'chip', 'flight_page', 'open', 'fullscreen', 'hubs', 'metar', 'fleet', 'traffic', 'filter_hub', 'filter_type', 'filter_phase',
@@ -19,6 +21,7 @@ const actions = [
   'connections', 'news', 'submit', 'results', 'save', 'remove', 'share', 'watch', 'adjust',
 ] as const;
 const surfaces = [
+  'route_manual', 'route_link', 'route_history', 'route_static', 'route_retry',
   'watch_link', 'flight_sheet', 'fleet_guide', 'aircraft_dialog', 'watch_panel', 'keyboard', 'brief_sheet',
   'live_map', 'monitor_link', 'ops_monitor', 'live', 'search_palette', 'my_flights', 'fleet', 'schedule', 'weather',
   'starlink', 'site_header', 'hub_board', 'flight_page', 'route_page', 'compare_page', 'connections_page',
@@ -37,6 +40,11 @@ export function trackFeature(
 // These describe exposure, outcomes or time, never a deliberate click. Keep
 // them out of feature_used so existing action trends remain comparable.
 const signals = [
+  'headline_visible', 'add_visible', 'quick_undo', 'compact_visible', 'quick_dismiss', 'airborne_loaded',
+  'validation_missing', 'validation_invalid', 'comparison_loaded', 'comparison_empty', 'comparison_missing', 'comparison_error',
+  'match_live', 'match_schedule', 'no_match', 'partial_coverage', 'no_coverage',
+  'lookup_available', 'lookup_success', 'lookup_previous', 'lookup_empty', 'lookup_paused', 'lookup_error',
+  'result_under_1s', 'result_1_to_3s', 'result_3s_plus',
   'visible', 'alternatives_visible', 'compare_visible', 'watch_added', 'shown_auto', 'shown_manual', 'shown_link',
   'result_safe', 'result_moderate', 'result_high', 'result_missed', 'result_disrupted',
   'result_insufficient', 'result_unmatched', 'result_outage',

@@ -112,6 +112,67 @@ describe('FlightSheet on a phone (F20)', () => {
     expect(dialog().className).toContain('max-h-[40dvh]');
   });
 
+  it.each([['schedule', 2999, 1], ['schedule', 3000, 0], [undefined, 100, 0]] as const)(
+    'limits quick dismiss to a Schedule sheet closed before three seconds (%s, %i ms)',
+    async (source, elapsed, count) => {
+      viewport(390);
+      const va = vi.fn();
+      vi.stubGlobal('va', va);
+      Object.assign(ui, {
+        selection: { kind: 'ident', ident: 'UA2106', source }, select: vi.fn(),
+        focusOn: h.focusOn, openAircraft: () => {}, announce: () => {},
+      });
+      feed.flights = [flight()];
+      const time = vi.spyOn(performance, 'now').mockReturnValue(100);
+      try {
+        await act(async () => { render(<FlightSheet />); });
+        time.mockReturnValue(100 + elapsed);
+        fireEvent.keyDown(dialog(), { key: 'Escape' });
+        expect(ui.select).toHaveBeenCalledWith(null);
+        expect(va.mock.calls.filter(([, event]) => event.data.action === 'quick_dismiss')).toHaveLength(count);
+      } finally {
+        time.mockRestore();
+      }
+    },
+  );
+
+  it('tracks explicit expansion and collapse without changing the phone peek', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    viewport(390);
+    await open(flight());
+    fireEvent.click(screen.getByRole('button', { name: 'More details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show map' }));
+    expect(dialog().className).toContain('max-h-[40dvh]');
+    expect(va.mock.calls).toEqual(['expand', 'collapse'].map(action => ['event', {
+      name: 'feature_used', data: { feature: 'flight_detail', action, surface: 'flight_sheet' },
+    }]));
+  });
+
+  it('records a quick undo only when removing a flight just added in this sheet', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    viewport(390);
+    await open(flight());
+    const button = screen.getByRole('button', { name: 'Watch' });
+    const time = vi.spyOn(performance, 'now').mockReturnValue(100);
+    try {
+      for (const [at, added] of [[100, false], [200, true], [500, false], [700, true], [10700, false]] as const) {
+        time.mockReturnValue(at);
+        watch.toggle.mockReturnValueOnce(added);
+        fireEvent.click(button);
+      }
+      expect(va.mock.calls.map(([, event]) => event.data.action)).toEqual([
+        'watch_remove', 'watch_add', 'watch_remove', 'quick_undo', 'watch_add', 'watch_remove',
+      ]);
+      expect(va.mock.calls[3][1]).toEqual({
+        name: 'feature_signal', data: { feature: 'watch', action: 'quick_undo', surface: 'flight_sheet' },
+      });
+    } finally {
+      time.mockRestore();
+    }
+  });
+
   it('stays a right-hand panel on a desktop', async () => {
     viewport(1280);
     await open(flight());

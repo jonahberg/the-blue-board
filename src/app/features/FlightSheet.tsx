@@ -52,7 +52,7 @@ import { openFocusOptions } from '@/lib/input-modality.js';
 import { parseFlightIdent } from '@/lib/flight-page.js';
 import { flightLegPath, legDay } from '@/lib/flight-leg.js';
 import { flightActions } from '@/lib/flight-actions';
-import { trackFeature, trackWatch } from '@/lib/feature-events';
+import { trackFeature, trackSignal, trackWatch } from '@/lib/feature-events';
 import { useVisibleSignal } from '../hooks/useVisibleSignal';
 import { unmatchedTailLinks } from '@/lib/name-links.js';
 import { STARLINK_TAB_HREF } from '@/lib/starlink-link.js';
@@ -244,7 +244,16 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
         : null;
 
   const selectionKey = selection?.kind === 'flight' ? `f:${selection.flight.fr24id}:${ident}` : ident || '';
-  useEffect(() => setExpanded(false), [selectionKey]);
+  // Ephemeral timestamps only. A change of subject or dismissal resets
+  // both windows. Feed updates that keep this selection never restart them.
+  const addedAt = useRef<number | null>(null);
+  const rowOpenedAt = useRef<number | null>(null);
+  const fromSchedule = selection?.kind === 'ident' && selection.source === 'schedule';
+  useEffect(() => {
+    setExpanded(false);
+    addedAt.current = null;
+    rowOpenedAt.current = fromSchedule ? performance.now() : null;
+  }, [selectionKey, fromSchedule]);
   const visible = useVisibleSignal('flight_detail', 'visible', 'flight_sheet', Boolean(ident));
   const [answer, setTimes] = useState<{
     key: string;
@@ -360,6 +369,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
   const typeCode = aircraft ? fleetTypeCodeFor({ reg, fleetByReg }) : null;
   const livery = liveryForTail(reg);
   const watched = ident ? watch.isWatched(ident) : false;
+  const addVisible = useVisibleSignal('watch', 'add_visible', 'flight_sheet', Boolean(ident) && !watched);
   // F11: label times in the AIRPORT's clock. Most tiers send no zone; the airport table knows it.
   const originTz =
     times.data?.origin?.tz || airportTz(times.data?.origin?.iata || route.originIata) || undefined;
@@ -370,7 +380,13 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
       open={open}
       modal={false}
       onOpenChange={(next) => {
-        if (!next) select(null);
+        if (!next) {
+          if (rowOpenedAt.current !== null && performance.now() - rowOpenedAt.current < 3000) {
+            trackSignal('flight_detail', 'quick_dismiss', 'schedule');
+          }
+          rowOpenedAt.current = null;
+          select(null);
+        }
       }}
     >
       {/*
@@ -403,6 +419,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
               <Button
                 size="sm"
                 className="min-h-11 pointer-fine:md:min-h-9"
+                ref={addVisible}
                 variant={watched ? 'default' : 'outline'}
                 onClick={() => {
                   const nowWatched = watch.toggle(
@@ -411,6 +428,11 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
                     phase?.phase ?? '',
                   );
                   trackWatch(nowWatched, 'flight_sheet');
+                  const now = performance.now();
+                  if (!nowWatched && addedAt.current !== null && now - addedAt.current < 10_000) {
+                    trackSignal('watch', 'quick_undo', 'flight_sheet');
+                  }
+                  addedAt.current = nowWatched ? now : null;
                   announce(nowWatched ? `Watching ${ident}` : `Stopped watching ${ident}`);
                 }}
                 aria-pressed={watched}
@@ -424,7 +446,10 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
                 variant="ghost"
                 className="ml-auto min-h-11 min-w-11 text-xs"
                 aria-expanded={expanded}
-                onClick={() => setExpanded((value) => !value)}
+                onClick={() => {
+                  trackFeature('flight_detail', expanded ? 'collapse' : 'expand', 'flight_sheet');
+                  setExpanded((value) => !value);
+                }}
               >
                 {expanded ? <ChevronDown aria-hidden="true" /> : <ChevronUp aria-hidden="true" />}
                 <span className="max-sm:sr-only">{expanded ? 'Show map' : 'More details'}</span>

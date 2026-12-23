@@ -32,6 +32,7 @@ import { deriveOpsHealth } from '@/lib/ops-health.js';
 import { buildTickerItems } from '@/lib/ticker.js';
 import { cn } from '@/lib/utils';
 import { BRIEF_TONE_WORD, briefAlertLine, briefRowParts, pictographRuns } from '@/lib/brief-view.js';
+import { useVisibleSignal } from '../hooks/useVisibleSignal';
 import { ToneMark } from '../features/BriefTone';
 import { useBrief } from '../state/brief';
 import type { BriefReady } from '../state/brief';
@@ -115,6 +116,12 @@ function BriefRow({ monitor, view, alert }: { monitor: boolean; view: BriefReady
   const desktop = useMediaQuery('(min-width: 1024px)');
   const panelShowing = !monitor && desktop && tab === 'live';
 
+  // The narrow Live shortcut can be read without opening the brief. The
+  // emergency replacement, monitor and desktop report have different meanings.
+  const headline = useVisibleSignal(
+    'brief', 'headline_visible', 'live_map', !desktop && !monitor && tab === 'live' && !alert, 5000,
+  );
+
   // The first thing in the Live rail is the full report. Show this shortcut while
   // filtering, on other views and on small screens. Emergency squawks always win.
   if (panelShowing && !filtersOpen && !alert) return null;
@@ -165,7 +172,7 @@ function BriefRow({ monitor, view, alert }: { monitor: boolean; view: BriefReady
           // The squawk wins the row's text while it lasts; the headline is one tap away.
           <span className="min-w-0 flex-1 truncate font-medium text-destructive">{shown}</span>
         ) : (
-          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{shown}</span>
+          <span ref={headline} className="min-w-0 flex-1 truncate font-medium text-foreground">{shown}</span>
         )}
         {parts.end ? <span className="sr-only">{parts.end}</span> : null}{' '}
         <span className="sr-only">{parts.rest}</span>
