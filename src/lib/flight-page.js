@@ -6,6 +6,7 @@
 //
 // No DOM, no I/O, no clock (every function that needs "now" takes it).
 
+import { isLiveNow } from './schedule-status.js';
 import { ON_TIME_GRACE_MIN } from './hub-health.js';
 
 /** The archive's first service day (flight_history collection started Nov 6, 2026). */
@@ -50,8 +51,7 @@ export function flightCardPath(ident) {
   return `/flight/${ident}/card.png`;
 }
 
-// ── Which leg "now" means (copied from api/flight-times.ts, which this page must not import:
-//    that module reaches the paid FR24 official API) ──
+// Shared by flight pages and /api/flight-times. These phases rank candidates only.
 
 /**
  * Where a board row's leg is at `nowSec`. Boards can be an hour stale, so a leg whose times say it
@@ -66,6 +66,10 @@ export function scheduleLegPhase(row, nowSec) {
   const depSec = t.real?.departure || t.estimated?.departure || t.scheduled?.departure || 0;
   const arrSec = t.real?.arrival || t.estimated?.arrival || t.scheduled?.arrival || 0;
   const cancelled = row?.status?.generic?.type === 'canceled' || row?.status?.generic?.status?.text === 'canceled';
+  if (!cancelled && !t.real?.arrival && !row?.status?.generic?.status?.diverted &&
+      row?.status?.generic?.status?.text !== 'landed' && isLiveNow(row, nowSec)) {
+    return { phase: 'active', depSec, arrSec };
+  }
   if (t.real?.arrival || (arrSec && arrSec <= nowSec)) {
     return { phase: arrSec >= nowSec - 2 * 3600 ? 'recent' : 'landed', depSec, arrSec };
   }
@@ -102,7 +106,8 @@ export function pickScheduleLeg(legs, nowSec, sighting) {
     let r = rank[phase];
     if (phase === 'active') {
       const origin = String(leg.row?.airport?.origin?.code?.iata || '').toUpperCase();
-      if (leg.row?.time?.real?.departure || (airborneOrigin && origin === airborneOrigin)) r = 5;
+      if (isLiveNow(leg.row, nowSec)) r = 6;
+      else if (leg.row?.time?.real?.departure || (airborneOrigin && origin === airborneOrigin)) r = 5;
     }
     const better = r > bestRank
       || (r === bestRank && (phase === 'upcoming' || r === 4 ? depSec < bestDep : depSec > bestDep));

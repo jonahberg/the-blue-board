@@ -156,8 +156,8 @@ describe('AeroDataBox says "Arrived", never "Landed" (v1.11.3)', () => {
       'arrivals',
       NOW + 3 * 3600,
     );
-    expect(presumed.key).toBe('landed');
-    expect(presumed.inferred).toBe(true);
+    expect(presumed).toMatchObject({ key: 'unknown', unconfirmed: true });
+    expect(watchedFlightLanded('Expected', { key: 'landed', inferred: true })).toBe(false);
     expect(watchedFlightLanded('Expected', presumed)).toBe(false);
 
     const status = classifySchedStatus(arrivedRow, 'arrivals', NOW);

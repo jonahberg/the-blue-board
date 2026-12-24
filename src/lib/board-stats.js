@@ -83,17 +83,13 @@ export function statStripCopy(dir) {
     // The "N no update" chip beside the presumed one: past their time, no word from the provider.
     noUpdate: {
       label: 'no update',
-      title: `The scheduled time has passed and the schedule provider has no word on these flights, so the board does not guess whether they ${isArr ? 'landed' : 'left'}. Not counted as canceled.`,
+      title: isArr ? 'Arrival time has passed without a confirmed landing. Excluded from on-time and cancellation counts.' : `The scheduled time has passed and the schedule provider has no word on these flights, so the board does not guess whether they left. Not counted as canceled.`,
     },
-    // The "✈ N presumed …" chip: the asterisked rows (Departed* / Landed*). On a departures board
-    // every one is inferred from the clock. On an arrivals board the bucket also holds landings
-    // the live feed PROVED (seen airborne on the leg, then on the ground here — still asterisked,
-    // since no provider time came with them), so "without a live update" was untrue for those
-    // (Nov 10 2026); the words now cover both.
+    // Only tracked landings without provider times still carry an arrival asterisk.
     presumed: {
       label: isArr ? 'presumed landed' : 'presumed departed',
       title: isArr
-        ? 'Landed*, with no arrival time from the schedule provider: the live flight feed saw the landing, or the scheduled arrival passed with no landing report.'
+        ? 'Landed*, with no arrival time from the schedule provider: the live flight feed saw the landing.'
         : 'Departed*, with no departure time from the schedule provider: the scheduled time passed without a live update.',
     },
   };

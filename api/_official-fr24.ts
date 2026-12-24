@@ -105,7 +105,11 @@ export function pickFr24SummaryLeg(
   const newestFirst = legs.slice().sort((a, b) => legStartMs(b) - legStartMs(a));
 
   if (opts.schedDepMs && Number.isFinite(opts.schedDepMs)) {
-    const match = newestFirst.find((f) => legStartMs(f) >= (opts.schedDepMs as number) - FR24_LEG_EARLY_MS);
+    const dep = opts.schedDepMs;
+    // A pinned lookup must never borrow tomorrow's flight. A relaunch inside
+    // this window still beats the earlier closed track, newest first.
+    const match = newestFirst.find((f) => legStartMs(f) >= dep - FR24_LEG_EARLY_MS &&
+      legStartMs(f) < dep + 24 * 3600e3 - FR24_LEG_EARLY_MS);
     return match ? { leg: match, current: true } : null;
   }
 

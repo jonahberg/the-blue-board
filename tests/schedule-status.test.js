@@ -62,8 +62,7 @@ describe('classifySchedStatus — time-aware reclassification', () => {
     expect(sDep.inferred).toBe(true);
     const arr = flight({ statusText: '', text: 'Delayed', schedArr: NOW - 6 * 3600 });
     const sArr = classifySchedStatus(arr, 'arrivals', NOW);
-    expect(sArr.key).toBe('landed');
-    expect(sArr.inferred).toBe(true);
+    expect(sArr).toMatchObject({ key: 'unknown', unconfirmed: true, pastDue: true });
   });
 
   it('pins the exact grace boundary (off-by-one)', () => {
@@ -75,11 +74,10 @@ describe('classifySchedStatus — time-aware reclassification', () => {
     expect(classifySchedStatus(oneOver, 'departures', NOW).key).toBe('departed');
   });
 
-  it('reclassifies a long-past "scheduled" arrival as landed on the arrivals board', () => {
+  it('marks a long-past "scheduled" arrival unconfirmed on the arrivals board', () => {
     const fl = flight({ statusText: 'scheduled', schedArr: NOW - 6 * 3600 });
     const s = classifySchedStatus(fl, 'arrivals', NOW);
-    expect(s.key).toBe('landed');
-    expect(s.inferred).toBe(true);
+    expect(s).toMatchObject({ key: 'unknown', unconfirmed: true, pastDue: true });
   });
 
   it('leaves a confirmed departed flight as a non-inferred departed', () => {

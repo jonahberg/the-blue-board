@@ -12,11 +12,9 @@
 // them. A pilot filtering "Scheduled" to count remaining departures saw a list dominated by
 // flights that had already departed.
 //
-// The fix: a flight still in a not-yet-operated state (scheduled / estimated / delayed) whose
-// *effective* departure (or arrival) time is comfortably in the past has almost certainly
-// operated. We reclassify it as departed (departures) / landed (arrivals) with inferred:true
-// so it drops out of the "Scheduled"/"Upcoming" buckets and the status filter. This uses only
-// data already on the flight object — zero extra API calls.
+// The clock can retire stale rows from Upcoming, but cannot prove an arrival.
+// Keep inferred departures separate from confirmed departures and mark overdue
+// arrivals as unconfirmed until the provider or destination tracking confirms them.
 
 import { isCanceledUncertainStatus } from './cancellation.js';
 
@@ -53,11 +51,7 @@ const LIVE_SIGHTING_MAX_AGE_S = 1200;
 // before v1.12.1, when any sighting counted), never this departure: the overlay's airborne gate.
 const LIVE_BEFORE_DEP_S = 15 * 60;
 
-// An arrival the provider still calls en route / approaching / departed, with no live fix, whose best
-// arrival time is this far behind the clock has landed (live audit Oct 4 2026: LAX UA38 "Approaching"
-// 371 min after it arrived, ORD UA2472, ten such rows on the arrivals boards). Wider than the 60-min
-// grace for rows that never moved: an aircraft really still in the air beyond the feed's coverage
-// would need an arrival estimate wrong by more than this.
+// Stop repeating stale en-route reports after this grace period.
 export const EN_ROUTE_AGING_SECONDS = 90 * 60;
 
 // Effective time = the most current expectation for when the flight leaves/arrives.
@@ -145,10 +139,10 @@ function trackOf(flight) {
  * Is the row's LIVE stamp proof the aircraft is airborne now? Fresh (≤ 20 min) and not earlier than
  * 15 min before the scheduled departure — the same gate the overlay applies before stamping.
  */
-function isLiveNow(flight, nowSec) {
+export function isLiveNow(flight, nowSec) {
   const seenAtMs = Number(flight?.live?.seenAt);
   if (!Number.isFinite(seenAtMs) || seenAtMs <= 0) return false;
-  if (nowSec - seenAtMs / 1000 > LIVE_SIGHTING_MAX_AGE_S) return false;
+  if (seenAtMs > (nowSec + 60) * 1000 || nowSec - seenAtMs / 1000 > LIVE_SIGHTING_MAX_AGE_S) return false;
   const dep = Number(flight?.time?.scheduled?.departure);
   return !(dep > 0 && seenAtMs / 1000 < dep - LIVE_BEFORE_DEP_S);
 }
@@ -158,12 +152,22 @@ function seenLandedStatus() {
   return { text: 'Landed', cls: 'landed', key: 'landed', inferred: true, presumed: true, seenLanded: true };
 }
 
-/** Landed, inferred from elapsed time. */
-function presumedLandedStatus() {
-  return { text: 'Landed', cls: 'landed', key: 'landed', inferred: true, presumed: true };
+// Reuse the board's "no update" bucket, outside OTP, upcoming and arrival alerts.
+function unconfirmedArrival() {
+  return { ...NO_UPDATE, text: 'Unconfirmed', label: 'Unconfirmed', pastDue: true, unconfirmed: true };
 }
 
-/** Has an arrival that is (or was) moving run out of time to still be in the air? */
+function liveStatus(isArr) {
+  return isArr
+    ? { text: 'En Route', cls: 'enroute', key: 'enroute', live: true }
+    : { text: 'Departed', cls: 'departed', key: 'departed', live: true };
+}
+
+export function returnedToGate(status) {
+  return [status?.text, status?.generic?.status?.text].some(word =>
+    /^return(?:ed|ing)?[ _-]*to[ _-]*(?:the[ _-]*)?(?:gate|ramp)/i.test(String(word || '').trim()));
+}
+
 function enRouteHasAged(flight, nowSec, opts) {
   const time = flight.time || {};
   const eff = effectiveTime(time.scheduled?.arrival, time.estimated?.arrival);
@@ -183,7 +187,7 @@ function enRouteHasAged(flight, nowSec, opts) {
  *        meta.hubDisruptionMinutes, derived from live FAA programs) extends the operated-
  *        inference grace to max(3600, (hubDisruptionMinutes + 60) * 60) seconds so a GDP hub
  *        stops minting false time-inferred Departed rows. 0/undefined = legacy behavior.
- * @returns {{text:string, cls:string, key:string, inferred?:boolean, presumed?:boolean, live?:boolean, label?:string, seen?:boolean, seenLanded?:boolean, pastDue?:boolean}}
+ * @returns {{text:string, cls:string, key:string, inferred?:boolean, presumed?:boolean, live?:boolean, label?:string, seen?:boolean, seenLanded?:boolean, pastDue?:boolean, unconfirmed?:boolean, gateReturn?:boolean}}
  *        inferred:true / presumed:true both mark a status derived from elapsed time rather than
  *        confirmed by the provider — callers exclude these from on-time stats (no trustworthy
  *        actual time) and badge them as presumed in the UI.
@@ -200,6 +204,17 @@ export function classifySchedStatus(flight, dir = 'departures', nowSec = Math.fl
   const base = classifyBase(flight);
   const time = flight.time || {};
   const isArr = dir === 'arrivals';
+
+  const live = isLiveNow(flight, nowSec);
+  // A gate return ends the first departure attempt. Only a fresh fix on this
+  // instance can restart it without another provider update.
+  if (!['canceled', 'landed'].includes(base.key) && returnedToGate(flight.status) && !time.real?.arrival) {
+    if (!live) return { ...NO_UPDATE, text: 'Gate return', label: 'Gate return', gateReturn: true };
+    return liveStatus(isArr);
+  }
+  if (isArr && time.real?.arrival > 0 && time.real.arrival <= nowSec && !['canceled', 'diverted', 'landed'].includes(base.key)) {
+    return { text: 'Landed', cls: 'landed', key: 'landed' };
+  }
 
   // A "No update" row can still carry a real departure/arrival time: the flight operated. Without
   // one it stays "No update", marked pastDue once its time has passed so nothing treats it as a
@@ -226,7 +241,6 @@ export function classifySchedStatus(flight, dir = 'departures', nowSec = Math.fl
   }
 
   const track = trackOf(flight);
-  const live = isLiveNow(flight, nowSec);
 
   // Landed, seen (v1.12.1): the feed had this aircraft airborne on this leg and then on the ground at
   // its destination. Stronger than every "still flying" word the provider may still be sending —
@@ -236,9 +250,10 @@ export function classifySchedStatus(flight, dir = 'departures', nowSec = Math.fl
   }
 
   if (!RECLASSIFIABLE_KEYS.has(base.key)) {
-    // An arrival stuck "En Route" / "Approaching" / "Departed" hours after its arrival time has landed.
+    if (live && isArr && (base.key === 'enroute' || base.key === 'departed')) return liveStatus(true);
+    // An old departure proves only that the aircraft left.
     if (isArr && (base.key === 'enroute' || base.key === 'departed') && !live && enRouteHasAged(flight, nowSec, opts)) {
-      return presumedLandedStatus();
+      return unconfirmedArrival();
     }
     return base;
   }
@@ -249,17 +264,13 @@ export function classifySchedStatus(flight, dir = 'departures', nowSec = Math.fl
   // trustworthy signal — just not a provider timestamp, so still excluded from OTP
   // stats the same way presumed rows are, via the absence of time.real).
   // Never 'landed' from a LIVE fix: a recent airborne fix means airborne.
-  if (live) {
-    return isArr
-      ? { text: 'En Route', cls: 'enroute', key: 'enroute', live: true }
-      : { text: 'Departed', cls: 'departed', key: 'departed', live: true };
-  }
+  if (live) return liveStatus(isArr);
 
   // Tracked (v1.12.1): the feed saw this instance airborne, just not in the last 20 min. It left;
   // an arrival is en route until it is seen down or its arrival time is long past.
   if (track) {
     if (!isArr) return { text: 'Departed', cls: 'departed', key: 'departed' };
-    if (enRouteHasAged(flight, nowSec, opts)) return presumedLandedStatus();
+    if (enRouteHasAged(flight, nowSec, opts)) return unconfirmedArrival();
     return { text: 'En Route', cls: 'enroute', key: 'enroute' };
   }
 
@@ -275,7 +286,7 @@ export function classifySchedStatus(flight, dir = 'departures', nowSec = Math.fl
   const grace = operatedGraceSeconds(opts?.hubDisruptionMinutes);
   if (eff < nowSec - grace) {
     return isArr
-      ? presumedLandedStatus()
+      ? unconfirmedArrival()
       : { text: 'Departed', cls: 'departed', key: 'departed', inferred: true, presumed: true };
   }
   // Past due (v1.12.1): the best time — the provider's estimate when it has one, even an early one
@@ -287,7 +298,7 @@ export function classifySchedStatus(flight, dir = 'departures', nowSec = Math.fl
 /**
  * A seen-airborne row (see classifySchedStatus). Departures: Departed — LIVE while the fix is
  * fresh. Arrivals: En Route (LIVE while fresh) until it is seen on the ground (Landed*, seen) or the
- * arrival is past the operated grace (Landed*, presumed): the sighting proves the departure, never a
+ * arrival is past the operated grace (unconfirmed): the sighting proves the departure, never a
  * landing time.
  */
 function classifySeenAirborne(flight, isArr, nowSec, opts) {
@@ -302,7 +313,7 @@ function classifySeenAirborne(flight, isArr, nowSec, opts) {
   const time = flight.time || {};
   const eff = effectiveTime(time.scheduled?.arrival, time.estimated?.arrival);
   if (eff && eff < nowSec - operatedGraceSeconds(opts?.hubDisruptionMinutes)) {
-    return { text: 'Landed', cls: 'landed', key: 'landed', inferred: true, presumed: true, seen: true };
+    return { ...unconfirmedArrival(), seen: true };
   }
   return { text: 'En Route', cls: 'enroute', key: 'enroute', seen: true };
 }

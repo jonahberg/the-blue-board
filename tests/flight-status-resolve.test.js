@@ -28,11 +28,11 @@ describe('resolveFlightStatus', () => {
     expect(resolveFlightStatus({ status: 'Scheduled' }, { onGround: false })).toBe('en-route');
   });
 
-  it('onGround with an actual departure time means it has flown and landed', () => {
+  it('a ground flag alone after departure cannot confirm a landing', () => {
     const td = { status: 'Scheduled', departure: { takeoff: { actual: '2026-07-10T12:00:00Z' } } };
-    expect(resolveFlightStatus(td, { onGround: true })).toBe('landed');
+    expect(resolveFlightStatus(td, { onGround: true })).toBe('departed');
     const td2 = { status: 'Scheduled', departure: { gate: { actual: '2026-07-10T12:00:00Z' } } };
-    expect(resolveFlightStatus(td2, { onGround: true })).toBe('landed');
+    expect(resolveFlightStatus(td2, { onGround: true })).toBe('departed');
   });
 
   it('onGround with no actual departure stays scheduled (never phantom-lands a parked jet)', () => {

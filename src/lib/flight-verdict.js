@@ -16,7 +16,7 @@
 //   estimate, derived, live → "about"                         (a forecast)
 //   sighting → "by" (an upper bound: the feed saw it airborne first), or no time at all for a
 //              lower bound, which is a floor and not a moment anything happened
-//   presumed → no time at all ("probably", with the scheduled time as the scheduled time)
+//   unconfirmed arrival → scheduled time only, never an assertion of arrival
 // A side with no time says nothing about that side.
 //
 // Thresholds are the board's: a delta of 5 minutes or less is "on time" (the board's noise line,
@@ -146,6 +146,8 @@ export function flightLegState(row, nowSec) {
   if (keys.includes('canceled')) state = 'canceled';
   else if (keys.includes('diverted')) state = 'diverted';
   else if (arr.key === 'landed') state = 'landed';
+  else if (arr.gateReturn) state = 'gate-return';
+  else if (arr.unconfirmed) state = 'arrival-unconfirmed';
   else if (arr.key === 'enroute' || dep.key === 'departed' || dep.key === 'enroute') state = 'in-air';
   else if (/board/i.test(String(row?.status?.text || '')) || /gate ?closed/i.test(String(row?.status?.text || ''))) state = 'boarding';
   else {
@@ -244,22 +246,27 @@ export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays =
         { text: 'Diverted.', tone: 'warn' },
         { text: ` It left ${origin} for ${dest} but is going to another airport; United will say where.` },
       ], [{ text: 'Diverted', tone: 'warn' }], `Was headed for ${dest}`);
+    case 'gate-return':
+      return finish('gate-return', [
+        { text: 'Gate return reported.', tone: 'warn' },
+        { text: ` A new departure from ${origin} has not been confirmed.` },
+      ], [{ text: 'Gate return' }], 'Awaiting a new departure');
+    case 'arrival-unconfirmed':
+      return finish('arrival-unconfirmed', [
+        { text: 'Arrival unconfirmed.', tone: null },
+        { text: schedArr ? ` Scheduled arrival at ${dest} was ${arrAt(schedArr)}.` : ` No landing report for ${dest}.` },
+      ], [{ text: 'Arrival unconfirmed' }], schedArr ? `Was due ${arrAt(schedArr)} at ${dest}` : '');
     case 'landed': {
       const minutes = deltaMinutes(arrEv);
       const p = punctuality(minutes);
-      const presumed = leg.arr.presumed && !leg.arr.seenLanded && !(arrEv.hasRealTime && arrEv.basis !== 'sighting');
-      if (presumed) {
-        return finish('landed-presumed', [
-          { text: 'Probably landed.', tone: null },
-          { text: ` It was due at ${dest} at ${arrAt(schedArr)} and there has been no live update since.` },
-        ], [{ text: 'Probably landed' }], schedArr ? `Was due ${arrAt(schedArr)} at ${dest}` : '');
-      }
       let detail;
       if (arrEv.hasRealTime && arrEv.basis === 'gate') detail = `Arrived at the gate at ${dest} at ${arrAt(arrEv.actualTimeSec)}`;
       else if (arrEv.hasRealTime && arrEv.basis === 'runway') detail = `Touched down at ${dest} at ${arrAt(arrEv.actualTimeSec)}, before taxiing to the gate`;
       else if (arrEv.hasRealTime && arrEv.basis === 'actual') detail = `Landed at ${dest} at ${arrAt(arrEv.actualTimeSec)}`;
       else if (arrEv.basis === 'estimate' && arrEv.actualTimeSec > 0) detail = `The live feed saw it on the ground at ${dest}; the schedule expects it at the gate about ${arrAt(arrEv.actualTimeSec)}`;
-      else detail = `The live feed saw it on the ground at ${dest}, with no arrival time from the schedule yet`;
+      else detail = leg.arr.seenLanded
+        ? `The live feed saw it on the ground at ${dest}, with no arrival time from the schedule yet`
+        : `The schedule reports a landing at ${dest} without a confirmed time`;
       const lead = [{ text: 'Landed' }];
       // A floor ("at least") is only worth saying when it says the flight was late.
       if (arrEv.bound === 'lower') {
@@ -276,6 +283,12 @@ export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays =
       return finish('landed', lead, status, line);
     }
     case 'in-air': {
+      if ((leg.arr.live || leg.dep.live) && schedArr && schedArr <= nowSec && !(arrEv.actualTimeSec > nowSec)) {
+        return finish('in-air', [
+          { text: 'In the air.' },
+          { text: ` The scheduled arrival at ${dest} has passed. No updated arrival time is available.` },
+        ], [{ text: 'In the air' }], `Headed for ${dest}`);
+      }
       if (leg.dep.presumed && !leg.dep.live && !leg.arr.live && !depEv.hasRealTime) {
         return finish('departed-presumed', [
           { text: 'Probably departed.', tone: null },
