@@ -72,6 +72,24 @@ describe.skipIf(!hasDist)('the flight page for one leg', () => {
   });
 
   // A feed row with no route: the plain page has always shown it; a page for one leg does not.
+  it('rechecks an overdue arrival against the map feed and restores live progress', async () => {
+    mountShell('UA929', '/flight/UA929');
+    const { row } = inAirCase();
+    const nowSec = row.time.scheduled.arrival + 4 * 3600;
+    vi.useFakeTimers({ toFake: ['Date'], now: nowSec * 1000 });
+    const feedRow = ['A00000', 50.1, -40.2, 70, 37000, 480, '', 'T-X', 'B763', 'N686UA', nowSec, 'ORD', 'LHR', 'UA929', 0, 0, 'UAL929', 0, 'UAL'];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).startsWith('/api/flight?')) return Response.json(payloadFor(row));
+      if (String(url).startsWith('/api/fr24-feed')) return Response.json({ full_count: 1, version: 4, a: feedRow });
+      return new Response('{}', { status: 404 });
+    }));
+    vi.resetModules();
+    await import('../src/scripts/flight-page.ts');
+    await vi.waitFor(() => expect(root().querySelector('[data-fp-trip] [aria-label*="live position"]')).toBeTruthy());
+    expect(root().textContent).toContain('In the air');
+    expect(root().textContent).not.toContain('Probably landed');
+  });
+
   for (const [label, address, expectLive] of [
     ['a plain page keeps a live aircraft with no route in the feed', '/flight/UA929', true],
     ['a page for one leg does not vouch for an aircraft with no route', '/flight/UA929?from=ORD&to=LHR&date=2026-11-10', false],

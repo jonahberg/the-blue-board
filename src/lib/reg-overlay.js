@@ -7,7 +7,7 @@
 //   1. key match — the map is keyed by normalized mainline flight number (UA123);
 //   2. operation window — the sighting happened during THIS flight instance's operation
 //      (2h before scheduled dep → 3h after scheduled arr; 16h span when arr unknown),
-//      Phase 1 semantics from src/lib/reg-ledger.js;
+//      later fixes require matching endpoints and positive airborne evidence;
 //   3. route match — when both sides carry origin/dest IATA they must agree; missing
 //      codes never veto (some feed rows have blank endpoints).
 //
@@ -22,7 +22,7 @@ import {
 } from './reg-ledger.js';
 import { isCanceledUncertainStatus } from './cancellation.js';
 import { isOnGround } from './flight-phase.js';
-import { liveArrivalEstimate } from './my-flights.js';
+import { liveArrivalEstimate, onGroundAt } from './my-flights.js';
 
 /**
  * An AIRBORNE fix this recent means "airborne right now" → rows get live:{seenAt}. Since v1.12.1 the
@@ -30,6 +30,13 @@ import { liveArrivalEstimate } from './my-flights.js';
  * with its transponder on is "seen", not live (Oct 4 2026 audit: 28–42 wrong LIVE badges).
  */
 export const LIVE_RECENT_MS = 15 * 60e3;
+
+// Never refresh a stale or projected position into a new sighting. Legacy
+// feed rows without a position timestamp use the feed generation clock.
+function usablePosition(flight, nowMs) {
+  const at = Number(flight?.positionAt);
+  return !flight?.positionEstimated && (!at || (at <= nowMs + 60e3 && nowMs - at <= LIVE_RECENT_MS));
+}
 
 /**
  * Shape parsed live-feed flights (src/lib/feed-health.js parseFr24Feed output) into
@@ -51,6 +58,7 @@ export function extractSightings(parsedFlights, nowMs) {
   const seen = new Set();
   const seenAtIso = new Date(nowMs).toISOString();
   for (const f of parsedFlights) {
+    if (!usablePosition(f, nowMs)) continue;
     if (!f || typeof f.reg !== 'string' || !f.reg) continue;
     const key = normalizeFlightNum(f.flightIATA) || normalizeFlightNum(f.callsign);
     if (!key || seen.has(key)) continue;
@@ -63,6 +71,9 @@ export function extractSightings(parsedFlights, nowMs) {
       seen_at: seenAtIso,
     };
     if (!isOnGround(f)) row.airborne_at = seenAtIso;
+    // The ledger has no coordinates. Withhold the destination on a ground
+    // fix away from that airport so Watch cannot infer a landing there.
+    else if (Number.isFinite(f.lat) && Number.isFinite(f.lon) && !onGroundAt(f, row.dest)) row.dest = '';
     rows.push(row);
   }
   return rows;
@@ -78,13 +89,21 @@ export function sightingMatchesFlight(sighting, flight) {
   const dep = depSec * 1000;
   const arrSec = Number(flight.time?.scheduled?.arrival);
   const arr = arrSec > 0 ? arrSec * 1000 : dep + DEFAULT_FLIGHT_SPAN_MS;
-  if (seen < dep - SIGHTING_BEFORE_DEP_MS || seen > arr + SIGHTING_AFTER_ARR_MS) return false;
+  if (seen < dep - SIGHTING_BEFORE_DEP_MS) return false;
   const so = String(sighting.origin || '').toUpperCase();
   const sd = String(sighting.dest || '').toUpperCase();
   const fo = String(flight.airport?.origin?.code?.iata || '').toUpperCase();
   const fd = String(flight.airport?.destination?.code?.iata || '').toUpperCase();
   if (so && fo && so !== fo) return false;
   if (sd && fd && sd !== fd) return false;
+  if (seen > arr + SIGHTING_AFTER_ARR_MS) {
+    // Long delays can outlast the normal tail lookup window. Require a
+    // positive airborne match on both endpoints, never just a flight number.
+    if (!so || so !== fo || !sd || sd !== fd || !isAirborneNow(sighting)) return false;
+    if (seen > airborneDeadlineMs(dep, Number(flight.time.real?.departure) * 1000)) return false;
+    const tail = String(flight.aircraft?.registration || '').toUpperCase();
+    if (tail && tail !== sighting.reg.toUpperCase()) return false;
+  }
   return true;
 }
 
@@ -115,6 +134,13 @@ export function sightingMatchesFlight(sighting, flight) {
 export const SEEN_AIRBORNE_BEFORE_DEP_MS = 15 * 60e3;
 export const SEEN_AIRBORNE_AFTER_DEP_MS = 18 * 3600e3;
 
+// Allow a documented second departure to move the window, but stop before
+// the next daily instance. The scheduled flight number alone cannot extend it.
+export function airborneDeadlineMs(dep, actual) {
+  if (!Number.isFinite(actual)) actual = 0;
+  return Math.min(dep + 23 * 3600e3, Math.max(dep, actual) + SEEN_AIRBORNE_AFTER_DEP_MS);
+}
+
 /** 'departures' | 'arrivals' | null — null means "unknown", and the override then does nothing. */
 function boardDirection(dir) {
   return dir === 'departures' || dir === 'arrivals' ? dir : null;
@@ -138,7 +164,7 @@ export function instanceAirborneAt(sighting, flight, dir) {
   const airborne = Number(sighting.airborneAtMs);
   if (sighting.airborneAtMs == null || !Number.isFinite(airborne) || airborne <= 0) return null;
   const dep = Number(flight.time.scheduled.departure) * 1000; // sightingMatchesFlight guarantees it
-  if (airborne < dep - SEEN_AIRBORNE_BEFORE_DEP_MS || airborne > dep + SEEN_AIRBORNE_AFTER_DEP_MS) return null;
+  if (airborne < dep - SEEN_AIRBORNE_BEFORE_DEP_MS || airborne > airborneDeadlineMs(dep, Number(flight.time.real?.departure) * 1000)) return null;
   const so = String(sighting.origin || '').toUpperCase();
   const fo = String(flight.airport?.origin?.code?.iata || '').toUpperCase();
   if (!so || so !== fo) return null;
@@ -206,7 +232,9 @@ function earliestLandingMs(flight) {
   const dep = Number(flight?.time?.scheduled?.departure) * 1000;
   const arr = Number(flight?.time?.scheduled?.arrival) * 1000;
   const half = arr > dep ? (arr - dep) / 2 : MIN_LANDING_AFTER_DEP_MS;
-  return dep + Math.max(MIN_LANDING_AFTER_DEP_MS, half);
+  const actual = Number(flight.time?.real?.departure) * 1000;
+  const revised = actual || Number(flight.time?.estimated?.departure) * 1000 || dep;
+  return Math.max(dep, revised) + Math.max(MIN_LANDING_AFTER_DEP_MS, half);
 }
 
 /**
@@ -225,7 +253,13 @@ function mergeTrack(prior, sighting, flight, dir) {
   // sightingMatchesFlight() let blank codes through, so require the destination outright.
   const sd = String(sighting?.dest || '').toUpperCase();
   const fd = String(flight?.airport?.destination?.code?.iata || '').toUpperCase();
-  if (ground && ground > airborneAt && sd && sd === fd) groundAt = Math.max(groundAt, ground);
+  // A taxiing aircraft can still broadcast the planned destination after
+  // returning to its origin. When coordinates exist, check the actual field.
+  const positioned = Number.isFinite(sighting.lat) && Number.isFinite(sighting.lon);
+  if (ground && ground > airborneAt && sd && sd === fd &&
+      (!positioned || onGroundAt({ ...sighting, onGround: true }, fd))) {
+    groundAt = Math.max(groundAt, ground);
+  }
   if (groundAt > airborneAt) {
     track.groundAt = groundAt;
     if (groundAt >= earliestLandingMs(flight)) track.landed = true;
@@ -257,6 +291,7 @@ export function sightingsFromLiveFeed(liveFlights, liveFeedTs) {
   const map = new Map();
   if (!Array.isArray(liveFlights) || !Number.isFinite(Number(liveFeedTs))) return map;
   for (const flight of liveFlights) {
+    if (!usablePosition(flight, liveFeedTs)) continue;
     if (!flight?.reg) continue;
     const key = normalizeFlightNum(flight.flightIATA) || normalizeFlightNum(flight.callsign);
     if (!key || map.has(key)) continue;
@@ -329,10 +364,11 @@ export function applySightingsToBoard(payload, sightingsByKey, nowMs, opts = {})
     const key = normalizeFlightNum(fl?.identification?.number?.default);
     if (!key) return fl;
     const s = sightingsByKey.get(key);
-    if (!s || !sightingMatchesFlight(s, fl)) return fl;
+    if (!s || !sightingMatchesFlight(s, fl) || Number(s.airborneAtMs) > nowMs + 60e3) return fl;
     const hasProviderReg = !!fl.aircraft?.registration;
     const prior = fl._source?.track || null;
-    const track = dir ? mergeTrack(prior, s, fl, dir) : prior;
+    // A future ground timestamp may still identify a tail, never a landing.
+    const track = dir && s.seenAtMs <= nowMs + 60e3 ? mergeTrack(prior, s, fl, dir) : prior;
     const fix = dir ? instanceAirborneAt(s, fl, dir) : null;
     const airborneNow = !!fix && isAirborneNow(s) && nowMs - fix <= LIVE_RECENT_MS && !track?.landed;
     let live = fl.live;

@@ -60,9 +60,9 @@ describe('classifySchedStatus — seen airborne', () => {
       .toMatchObject({ key: 'enroute', live: true, seen: true });
   });
 
-  it('arrivals: Landed* (presumed) once the arrival is well past — a sighting never invents a landing time', () => {
+  it('arrivals: unconfirmed once the arrival is well past — a sighting never invents a landing time', () => {
     const s = classifySchedStatus(overlay(row({ schedArr: NOW - 3 * H }), NOW - 4 * H + 1800, 'arrivals'), 'arrivals', NOW);
-    expect(s).toMatchObject({ key: 'landed', presumed: true, inferred: true, seen: true });
+    expect(s).toMatchObject({ key: 'unknown', unconfirmed: true, pastDue: true, seen: true });
   });
 });
 

@@ -683,9 +683,12 @@ function mapStatus(f: any) {
     diverted = true;
     text = 'landed';
     icon = 'red';
-  } else if (hasLanding || ended || s === 'landed' || s === 'l') {
+  } else if (hasLanding || s === 'landed' || s === 'l') {
     text = 'landed';
     icon = 'green';
+  } else if (ended) {
+    // A track can close after a gate return without a landing.
+    text = 'scheduled';
   } else if (hasTakeoff || s === 'active' || s === 'en-route' || s === 'a' || s === 'en route' || s === 'airborne') {
     text = 'departed';
     live = true;

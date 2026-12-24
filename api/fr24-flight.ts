@@ -214,9 +214,9 @@ export function normalizeSummaryResponse(data: any, flightNumber: string, nowMs:
   const picked = pickFr24SummaryLeg(flights, { nowMs, allowPrevious: true });
   if (!picked) return null;
   const f = picked.leg;
-  const landed = !!(f.datetime_landed || f.arrival?.actual || f.flight_ended);
+  const landed = !!(f.datetime_landed || f.arrival?.actual);
   const airborne = !landed && !!(f.datetime_takeoff || f.departure?.actual);
-  const status = f.status || (landed ? 'landed' : airborne ? 'en-route' : 'scheduled');
+  const status = f.status || (landed ? 'landed' : f.flight_ended ? 'unknown' : airborne ? 'en-route' : 'scheduled');
   const origIcao = f.orig_icao || f.origin?.icao || '';
   const destIcao = f.dest_icao_actual || f.dest_icao || f.destination?.icao || '';
   return {

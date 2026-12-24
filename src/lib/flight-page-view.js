@@ -256,10 +256,12 @@ export function timelineSteps(leg, row, nowSec, { inbound = null, live = null } 
     push(arrEv.actualTimeSec, dTz, `${word}${dWhere ? `, ${dWhere}` : ''}`, 'event');
   } else if (state === 'landed') {
     if (leg.arr.seenLanded) steps.push({ at: nowSec - 1, time: 'Landed', day: '', label: 'Seen on the ground by the live feed', kind: 'event' });
-    else push(schedArr, dTz, 'Scheduled arrival; probably landed, no update since', 'plan');
+    else push(schedArr, dTz, 'Scheduled arrival (landing reported, time unavailable)', 'plan');
+  } else if (state === 'arrival-unconfirmed' || state === 'gate-return') {
+    push(schedArr, dTz, 'Scheduled arrival (unconfirmed)', 'plan');
   } else if (state === 'diverted') {
     push(schedArr, dTz, 'Scheduled arrival (diverted elsewhere)', 'plan');
-  } else if (arrEv.actualTimeSec > 0 && ['estimate', 'derived', 'live'].includes(arrEv.basis)) {
+  } else if (arrEv.actualTimeSec > nowSec && ['estimate', 'derived', 'live'].includes(arrEv.basis)) {
     push(arrEv.actualTimeSec, dTz, `Expected arrival${dWhere ? `, ${dWhere}` : ''}`, 'plan');
   } else if (schedArr) {
     push(schedArr, dTz, `Scheduled arrival${dWhere ? `, ${dWhere}` : ''}`, 'plan');
@@ -421,6 +423,7 @@ export function flightPageView(payload, nowSec, { live = null, stableDays = fals
 
   const leg = flightLegState(row, nowSec);
   const verdict = flightVerdict(row, nowSec, { ident, stableDays });
+  const arrivalTime = !leg.arrEv.hasRealTime && leg.arrEv.actualTimeSec <= nowSec ? null : leg.arrEv;
   const oCode = String(row.airport?.origin?.code?.iata || '');
   const dCode = String(row.airport?.destination?.code?.iata || '');
   const oTz = airportTz(oCode);
@@ -451,7 +454,7 @@ export function flightPageView(payload, nowSec, { live = null, stableDays = fals
     note: '',
     trip: {
       origin: { code: oCode, href: airportEnd(oCode).href, city: placeName(row.airport?.origin), time: sideTime(leg.depEv, Number(sched.departure) || 0, oTz, true) },
-      dest: { code: dCode, href: airportEnd(dCode).href, city: placeName(row.airport?.destination), time: sideTime(leg.arrEv, Number(sched.arrival) || 0, dTz, false) },
+      dest: { code: dCode, href: airportEnd(dCode).href, city: placeName(row.airport?.destination), time: sideTime(arrivalTime, Number(sched.arrival) || 0, dTz, false) },
       progress: progressView(leg, row, nowSec, live),
       steps: timelineSteps(leg, row, nowSec, { inbound, live }),
     },

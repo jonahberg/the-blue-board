@@ -33,6 +33,8 @@ import { loadBoardsListingFlight, type BoardsListingFlight } from './_schedule-s
 import { UNITED_HUBS } from './_hubs.js';
 import { getStartOfHubDay, getHubLocalDate } from '../src/lib/hubTz.js';
 import { sanitizeBoardFlights } from '../src/lib/schedule-actuals.js';
+import { returnedToGate } from '../src/lib/schedule-status.js';
+import { pickScheduleLeg as pickLeg, scheduleLegPhase as legPhase } from '../src/lib/flight-page.js';
 import { applySightingsToBoard } from '../src/lib/reg-overlay.js';
 import { awaitRegSightings, type SightingRecord } from './_reg-sightings.js';
 import { applyLegEvidence, mergeLegRows } from '../src/lib/watch-leg.js';
@@ -188,7 +190,9 @@ async function fetchFr24Summary(
     const f = picked.leg;
     const originIata = f.orig_icao ? icaoToIata(f.orig_icao) : '';
     const destIata = (f.dest_icao_actual || f.dest_icao) ? icaoToIata(f.dest_icao_actual || f.dest_icao) : '';
-    const landed = !!(f.datetime_landed || f.flight_ended);
+    // A closed track after taxi-out or a gate return is not a landing.
+    if (f.flight_ended && !f.datetime_landed) return null;
+    const landed = !!f.datetime_landed;
     return {
       success: true,
       flight: fr24Flight,
@@ -280,50 +284,12 @@ export interface ScheduleLeg { row: any; boardUpdatedAt?: number; boardsReadAt?:
 /** Where a board row's leg is at `nowSec`. Boards can be an hour stale, so a leg whose times say
  *  it should be flying counts as active even before a real departure lands in the snapshot. */
 export function scheduleLegPhase(row: any, nowSec: number): { phase: ScheduleLegPhase; depSec: number; arrSec: number } {
-  const t = row?.time || {};
-  const depSec = t.real?.departure || t.estimated?.departure || t.scheduled?.departure || 0;
-  const arrSec = t.real?.arrival || t.estimated?.arrival || t.scheduled?.arrival || 0;
-  const cancelled = row?.status?.generic?.type === 'canceled' || row?.status?.generic?.status?.text === 'canceled';
-  if (t.real?.arrival || (arrSec && arrSec <= nowSec)) {
-    return { phase: arrSec >= nowSec - 2 * 3600 ? 'recent' : 'landed', depSec, arrSec };
-  }
-  if (!cancelled && (t.real?.departure || (depSec && depSec <= nowSec))) return { phase: 'active', depSec, arrSec };
-  return { phase: 'upcoming', depSec, arrSec };
+  return legPhase(row, nowSec);
 }
 
-/** A sighting airborne this recently says which leg of a multi-leg flight number is in the air. */
-const AIRBORNE_LEG_HINT_MS = 30 * 60e3;
-
-/** The leg a flight number means right now: in the air > just landed > the next departure >
- *  an older landed leg. Replaces "first board row that matches", which served tomorrow night's
- *  departure while tonight's red-eye was still airborne.
- *
- *  Two legs can both look "active" on a through flight (UA1872 MCO→IAH→MSP, phone QA Oct 4 2026):
- *  the first is in the air, the second is only overdue because its aircraft has not arrived. A leg
- *  with a real departure, or departing the airport the live feed last saw this flight number leave
- *  (`sighting`), outranks one that is "active" by the clock alone; between two clock-only active
- *  legs the EARLIER one is in the air — the later one cannot leave before it lands. */
+// The flight page and watched flights must pick the same dated instance.
 export function pickScheduleLeg(legs: ScheduleLeg[], nowSec: number, sighting?: SightingRecord | null): ScheduleLeg | null {
-  const rank: Record<ScheduleLegPhase, number> = { active: 4, recent: 3, upcoming: 2, landed: 1 };
-  const airborneAt = Number(sighting?.airborneAtMs);
-  const airborneOrigin = Number.isFinite(airborneAt) && airborneAt > 0 && nowSec * 1000 - airborneAt <= AIRBORNE_LEG_HINT_MS
-    ? String(sighting?.origin || '').toUpperCase()
-    : '';
-  let best: ScheduleLeg | null = null;
-  let bestRank = -1;
-  let bestDep = 0;
-  for (const leg of legs) {
-    const { phase, depSec } = scheduleLegPhase(leg.row, nowSec);
-    let r = rank[phase];
-    if (phase === 'active') {
-      const origin = String(leg.row?.airport?.origin?.code?.iata || '').toUpperCase();
-      if (leg.row?.time?.real?.departure || (airborneOrigin && origin === airborneOrigin)) r = 5;
-    }
-    const better = r > bestRank
-      || (r === bestRank && (phase === 'upcoming' || r === 4 ? depSec < bestDep : depSec > bestDep));
-    if (better) { best = leg; bestRank = r; bestDep = depSec; }
-  }
-  return best;
+  return pickLeg(legs, nowSec, sighting);
 }
 
 type BoardRead = { hub: string; dir: 'departures' | 'arrivals'; off: number };
@@ -498,7 +464,7 @@ function scheduleLegPayload(flightNum: string, { row: match, boardUpdatedAt, gat
     },
     aircraft: match.aircraft?.model?.text || match.aircraft?.model?.code || '',
     registration: match.aircraft?.registration || '',
-    status: generic.text || '',
+    status: returnedToGate(match.status) ? 'returned-to-gate' : generic.text || '',
     cancelled: match.status?.generic?.type === 'canceled' || generic.text === 'canceled',
     diverted: !!generic.diverted,
     source: 'schedule-cache',

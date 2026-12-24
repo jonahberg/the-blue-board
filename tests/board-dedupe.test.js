@@ -100,10 +100,10 @@ describe('one physical flight is one row (finding 4)', () => {
 
 });
 
-describe('stale en-route / approaching arrivals age into Landed* (finding 4)', () => {
-  it('LAX UA38 alone, "Approaching" 371 min past its arrival, reads Landed* (presumed)', () => {
+describe('stale en-route / approaching arrivals age into unconfirmed (finding 4)', () => {
+  it('LAX UA38 alone, "Approaching" 371 min past its arrival, reads unconfirmed', () => {
     const now = 1791052560 + 371 * 60;
-    expect(classifySchedStatus(ua38Ghost(), 'arrivals', now)).toMatchObject({ key: 'landed', text: 'Landed', presumed: true });
+    expect(classifySchedStatus(ua38Ghost(), 'arrivals', now)).toMatchObject({ key: 'unknown', text: 'Unconfirmed', pastDue: true });
   });
 
   it('but not while it is still within 90 min of its arrival time, nor while a fresh airborne fix says it is flying', () => {

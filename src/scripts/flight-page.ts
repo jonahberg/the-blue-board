@@ -28,6 +28,7 @@ import { watchLinkHref } from '../lib/watch-link.js';
 import { parseFlightIdent, flightPagePath } from '../lib/flight-page.js';
 import { flightLegPath, legQuery, liveFlightIsLeg, parseLegPin } from '../lib/flight-leg.js';
 import { flightPageView, STEP_CLASSES, TONE_TEXT } from '../lib/flight-page-view.js';
+import { applySightingsToBoard, sightingsFromLiveFeed } from '../lib/reg-overlay.js';
 import { findLiveFlight } from '../lib/my-flights.js';
 import { parseFr24Feed } from '../lib/feed-health.js';
 import { replaceChildrenKeepingFocus, setFlightLink, splitFlightIdents } from './flight-link';
@@ -156,6 +157,7 @@ if (root) {
   const legParams = legQuery(parseLegPin(new URLSearchParams(window.location.search)));
   let payload: Payload | null = null;
   let live: any = null;
+  let livePayload: Payload | null = null;
   let lastLoad = 0;
   let loading = false;
   let currentView: View | null = null;
@@ -412,7 +414,7 @@ if (root) {
   const render = () => {
     if (!payload) return;
     const nowSec = Math.floor(Date.now() / 1000);
-    const view = flightPageView(payload, nowSec, { live });
+    const view = flightPageView(livePayload ?? payload, nowSec, { live });
     currentView = view;
     if (title) title.textContent = ident;
     // A flight we do not have prints the last route it flew in codes; its hub ends link.
@@ -444,16 +446,16 @@ if (root) {
       : document.title;
   };
 
-  /** The live-feed row for this leg, only while it is in the air (one shared CDN object). */
+  /** Recheck an overdue leg against the same shared feed as the map. */
   const loadLive = async () => {
     const view = currentView;
-    if (!view || view.status !== 'ok' || view.state !== 'in-air' || !view.trip) {
+    if (!view || view.status !== 'ok' || !['in-air', 'arrival-unconfirmed', 'gate-return'].includes(view.state ?? '') || !view.trip) {
       live = null;
       return;
     }
     try {
       const flights = parseFr24Feed(await getJson('/api/fr24-feed?airline=UAL'));
-      const row = findLiveFlight(flights, ident);
+      const row = findLiveFlight(flights, ident) as (typeof flights)[number] | null;
       // One matcher (src/lib/flight-leg.js): a page for one leg is strict (this leg's route, while
       // it could be flying); a plain page keeps its lenient route-only rule.
       const leg = {
@@ -461,7 +463,20 @@ if (root) {
         to: view.trip.dest.code,
         dep: Number((payload as any)?.leg?.row?.time?.scheduled?.departure) || 0,
       };
-      live = row && liveFlightIsLeg(row, leg, Date.now() / 1000, { lenient: !legParams }) ? row : null;
+      const now = Date.now();
+      const base = payload?.leg?.row;
+      if (!row || !base || !payload) return;
+      // Progress can tolerate missing route data. Changing a verdict cannot.
+      if (view.state === 'in-air' && liveFlightIsLeg(row, leg, now / 1000, { lenient: !legParams })) live = row;
+      // The overlay checks route, registration and the delayed departure window.
+      if (!row.positionAt || row.positionEstimated || !row.origin || !row.dest ||
+          now - row.positionAt > 5 * 60000) return;
+      const fixes = sightingsFromLiveFeed([row], row.positionAt);
+      const updated = applySightingsToBoard({ dir: 'arrivals', flights: [base] }, fixes, now).flights[0];
+      if (updated.live && updated !== base) {
+        live = row;
+        livePayload = { ...payload, leg: { ...payload.leg, row: updated } };
+      }
     } catch {
       live = null;
     }
@@ -479,12 +494,17 @@ if (root) {
       if (!payload) {
         payload = { v: 1, ident, status: 'unavailable' };
       }
+    }
+    // Do not reuse a live fix from the prior refresh or a different dated leg.
+    live = null;
+    livePayload = null;
+    try {
+      render();
+      await loadLive();
+      if (live) render();
     } finally {
       loading = false;
     }
-    render();
-    await loadLive();
-    if (live) render();
   };
 
   // ── Actions ──

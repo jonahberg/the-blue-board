@@ -15,7 +15,8 @@
 //
 // No I/O, no Date.now() defaults: callers inject time.
 
-import { SEEN_AIRBORNE_BEFORE_DEP_MS, SEEN_AIRBORNE_AFTER_DEP_MS } from './reg-overlay.js';
+import { returnedToGate } from './schedule-status.js';
+import { SEEN_AIRBORNE_BEFORE_DEP_MS, airborneDeadlineMs, LIVE_RECENT_MS } from './reg-overlay.js';
 import { phaseOfStatusText } from './watch-rules.js';
 import { cancellationKind } from './cancellation.js';
 
@@ -154,7 +155,7 @@ export function sightingLegEvidence(sighting, leg, nowMs) {
   const sd = upper(sighting.dest);
   if (!so || !leg.origin || so !== leg.origin) return null;
   if (sd && leg.dest && sd !== leg.dest) return null;
-  if (airborne < leg.schedDepMs - SEEN_AIRBORNE_BEFORE_DEP_MS || airborne > leg.schedDepMs + SEEN_AIRBORNE_AFTER_DEP_MS) return null;
+  if (airborne < leg.schedDepMs - SEEN_AIRBORNE_BEFORE_DEP_MS || airborne > airborneDeadlineMs(leg.schedDepMs, leg.actualDepMs)) return null;
 
   const seen = Number(sighting.seenAtMs);
   const seenAtMs = Number.isFinite(seen) && seen > 0 ? seen : airborne;
@@ -180,6 +181,7 @@ function statedPhase(payload, leg, nowMs) {
   if (Number.isFinite(leg.actualArrMs) && leg.actualArrMs <= nowMs + 60e3) return 'landed';
   const text = phaseOfStatusText(payload.status);
   if (text === 'landed' || text === 'cancelled' || text === 'diverted') return text;
+  if (returnedToGate({ text: payload.status })) return 'scheduled';
   if (Number.isFinite(leg.actualDepMs) && leg.actualDepMs <= nowMs + 60e3) return 'departed';
   return text;
 }
@@ -200,6 +202,8 @@ export function applyLegEvidence(payload, sighting, nowMs) {
   const leg = legFromPayload(payload);
   const ev = sightingLegEvidence(sighting, leg, nowMs);
   if (!ev) return payload;
+  if (returnedToGate({ text: payload.status }) &&
+      (ev.kind !== 'airborne' || ev.seenAtMs > ev.airborneAtMs || nowMs - ev.airborneAtMs > LIVE_RECENT_MS)) return payload;
   const phase = statedPhase(payload, leg, nowMs);
   const evidence = {
     kind: ev.kind === 'landed' ? 'ground-at-destination' : 'airborne',

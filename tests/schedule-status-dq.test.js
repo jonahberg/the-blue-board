@@ -104,11 +104,11 @@ describe('classifySchedStatus — presumed flag + disruption-aware grace (#3)', 
     expect(s.presumed).toBe(true);
   });
 
-  it('sets presumed:true on time-inferred landings (arrivals board) too', () => {
+  it('leaves overdue arrivals unconfirmed without landing evidence', () => {
     const fl = flight({ status: mapAeroStatus('Expected'), schedArr: NOW - 2 * 3600 });
     const s = classifySchedStatus(fl, 'arrivals', NOW);
-    expect(s.key).toBe('landed');
-    expect(s.presumed).toBe(true);
+    expect(s.key).toBe('unknown');
+    expect(s.unconfirmed).toBe(true);
   });
 
   it('does NOT set presumed on provider-confirmed departures', () => {
