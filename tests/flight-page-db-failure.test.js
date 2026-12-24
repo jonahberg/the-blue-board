@@ -61,6 +61,7 @@ const net = await vi.hoisted(async () => {
     const kind = fno.startsWith('eq.') ? 'number' : dates.some((d) => d.startsWith('lte.')) ? 'covered' : 'recent';
     requests.push({ kind, url: decodeURIComponent(u.pathname + u.search) });
     const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    if (state.failGuardsOnly && kind === 'number') return json([]);
     if (state.mode === 'reject') throw new TypeError('fetch failed');
     if (state.mode === 'http503') return json({ code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.', details: null, hint: null }, 503);
     if (state.mode === 'http520') return new Response('<html>origin error</html>', { status: 520, headers: { 'content-type': 'text/html' } });
@@ -132,6 +133,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW_MS });
   shellState.html = FAKE_SHELL;
   net.state.mode = 'ok';
+  net.state.failGuardsOnly = false;
   net.state.rows = [...HEALTHY_ROWS];
   net.requests.length = 0;
   __resetFlightPageForTests();
@@ -170,6 +172,7 @@ describe('a healthy database, through the real client', () => {
   it('a real flight is the live page, a made-up number is noindex, each read is sent once', async () => {
     const known = await visit('UA929');
     expect({ ...known, ms: undefined }).toEqual({ ...livePage('UA929'), ms: undefined });
+    expect(net.requests.map((r) => r.kind)).toEqual(['number']);
     const madeUp = await visit('UA9999');
     expect(robots(madeUp.body)).toBe('noindex, follow');
     const kinds = net.requests.map((r) => r.kind).sort();
@@ -190,7 +193,11 @@ describe('a failing database, through the real client', () => {
   ];
 
   for (const [name, mode, cause] of failures) {
-    it(`${name}: every flight page is the live page at once (no wait for a retry), each read sent once, the real cause logged`, async () => {
+    it.each([
+      ['number', false, { number: 2 }],
+      ['guards after a clean miss', true, { number: 2, recent: 2, covered: 2 }],
+    ])(`${name} on %s: immediate live pages, no retries, real cause logged`, async (_, failGuardsOnly, expected) => {
+      net.state.failGuardsOnly = failGuardsOnly;
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
       net.state.mode = mode;
       for (const ident of ['UA929', 'UA9999']) {
@@ -201,9 +208,9 @@ describe('a failing database, through the real client', () => {
       }
       const counts = {};
       for (const r of net.requests) counts[r.kind] = (counts[r.kind] || 0) + 1;
-      expect(counts).toEqual({ number: 2, recent: 2, covered: 2 });
+      expect(counts).toEqual(expected);
       const lines = errors.mock.calls.map((args) => args.join(' '));
-      expect(lines.length).toBeGreaterThan(0);
+      expect(lines).toHaveLength(failGuardsOnly ? 2 : 1);
       for (const line of lines) {
         expect(line).toMatch(cause);
         expect(line).not.toMatch(/timed out/);

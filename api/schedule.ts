@@ -74,8 +74,6 @@ const MIN_REMAINING_MS_TO_KEEP_PAGING = 8000;
 // bounded by min(its own budget, deadline − DEADLINE_SAFETY_MARGIN_MS) (api/_bounded.ts). A bound
 // that is hit takes the path a failure already took: serve what is cached, skip the write.
 const FUNCTION_DEADLINE_MS = 57000;
-// The cross-instance quota read in front of every serve (one row; api/_cost-state.ts).
-const QUOTA_HYDRATE_BUDGET_MS = 1500;
 // The persisted-snapshot read: before the fetch, after a partial fetch, and on the error path.
 // 6 s, up from 2.5 s: the read before the fetch decides whether a metered provider is called at all,
 // so a slow database must cost seconds, not provider units. (A read that still runs out of time
@@ -85,8 +83,8 @@ const SNAPSHOT_READ_BUDGET_MS = 6000;
 const SNAPSHOT_WRITE_BUDGET_MS = 4000;
 // A fetch stops this long before the function deadline, leaving room for the snapshot write and,
 // on a partial board, the second snapshot read. The arithmetic, from the request's start T:
-//   before the fetch   quota read ≤ 1.5 s + snapshot read ≤ 6 s           → fetch starts by T+7.5 s
-//   the fetch          stops at T + 57 − 10.5 = T+46.5 s (was T+50 s)     → ≥ 39 s of fetching
+//   before the fetch   snapshot read ≤ 6 s                               → fetch starts by T+6 s
+//   the fetch          stops at T + 57 − 10.5 = T+46.5 s (was T+50 s)     → ≥ 40.5 s of fetching
 //   after the fetch    write ≤ 4 s (T+50.5) + second read ≤ 6 s (T+56.5)  = deadline − 0.5 s margin
 // and a request joining another's in-flight fetch waits until T + 57 − 10.5 − 8 = T+38.5 s.
 const POST_FETCH_RESERVE_MS = SNAPSHOT_WRITE_BUDGET_MS + SNAPSHOT_READ_BUDGET_MS + DEADLINE_SAFETY_MARGIN_MS;
@@ -1506,6 +1504,13 @@ async function tryOfficialFallback(
   logHub: string, dir: string, ts: number, effectiveDeadline: number
 ): Promise<any | null> {
   if (!process.env.FR24_API_TOKEN || !isOfficialFr24Enabled() || !shouldAttemptOfficialFallback()) return null;
+  // Only a paid rescue needs the cross-instance 402 check. Cache hits, warm
+  // boards and successful primary responses never wait on schedule_cost_state.
+  // Leave the last 3s for the minimum call and response margin. A concurrent
+  // rescue may have consumed the last breaker slot while this one waited.
+  if (isOfficialFr24DailyCapReached() || effectiveDeadline - Date.now() < 3000) return null;
+  const quota = await withinBudget(hydrateQuotaBlock(), effectiveDeadline - Date.now() - 3000, null);
+  if (quota === null || !shouldAttemptOfficialFallback()) return null;
   // No 2-second floor any more: with less than that left, the paid call would start past the
   // deadline (and a background refresh past the function's limit).
   const remaining = effectiveDeadline - Date.now() - 1000;
@@ -1888,12 +1893,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    // Pull the latest cross-instance FR24 quota block (rate-limited to ~one read per 10s) so a 402
-    // "credit limit reached" hit by ANY other lambda is honoured here before we decide to call the
-    // paid official API. (Audit P1: per-lambda cost guards do not bound global spend.) Bounded: a
-    // read that runs out of time keeps the in-memory block, as a failed read always has.
-    await hydrateQuotaBlock(budgetWithin(QUOTA_HYDRATE_BUDGET_MS, functionDeadline));
-
     const { hub: hubParam, dir = 'departures', timestamp } = getQuery(req) as Record<string, string>;
     if (!hubParam || !timestamp) {
       return res.status(400).json({ error: 'Missing required params: hub, timestamp' });

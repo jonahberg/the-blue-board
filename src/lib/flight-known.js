@@ -6,7 +6,8 @@
 // board right now." A crawler never sees that answer (robots.txt disallows /api/), so
 // api/flight-page.ts asks the same question itself and sends that page `noindex`.
 //
-// Three one-row reads of our own archive, started together, under one time limit:
+// One deadline for the number and, only after a clean miss, two parallel checks.
+// A known number or failed first read never needs the archive health checks.
 //   1. the number's own: the page's first read narrowed to one row — does flight_history hold a
 //      row for this number from UTC today minus HISTORY_WINDOW_DAYS + 2 days on (api/flight.ts
 //      readHistory)?
@@ -18,7 +19,7 @@
 // make every number look unknown; without (3), a table emptied and refilled, or a writer back after
 // more than 32 days, would make real numbers that are not archived again yet look unknown.
 // The answer is one of
-//   'known'   the number has a row: the page is served exactly as before, without waiting on (2, 3);
+//   'known'   the number has a row: the page is served without starting (2, 3);
 //   'unknown' (1) answered cleanly with no row AND (2) and (3) each answered cleanly with a row:
 //             `noindex`;
 //   'doubt'   anything else (no client, an error, a throw, a timeout, an answer of the wrong shape,
@@ -194,9 +195,9 @@ export function classifyAliveAnswer(answer) {
 /**
  * @typedef {'known' | 'unknown' | 'doubt'} FlightKnown
  * @typedef {'alive' | 'not-alive' | 'doubt'} ArchiveAlive
- * @typedef {(ident: string, nowMs: number) => unknown} ArchiveRead  resolves to `{ data, error }`
+ * @typedef {(ident: string, nowMs: number, deadlineMs: number) => unknown} ArchiveRead  resolves to `{ data, error }`
  *   (or null when there is no client); may throw or reject.
- * @typedef {(nowMs: number) => unknown} ArchiveAliveRead  the same, for the archive-alive reads.
+ * @typedef {(nowMs: number, deadlineMs: number) => unknown} ArchiveAliveRead  the same, for the archive-alive reads.
  */
 
 /**
@@ -293,24 +294,28 @@ export function createFlightKnownCheck({
   }
 
   /**
-   * One read under the time limit, counted from its own start. A late answer loses the race and is
+   * One read using only the time left on the original page deadline. A late answer loses the race and is
    * dropped: a timeout is doubt, never remembered.
    *
    * @template T
    * @param {() => unknown} run
    * @param {(answer: unknown) => T} classify
+   * @param {number} deadline
+   * @param {boolean} [ownsRead] Only a timeout of the underlying read triggers the cooldown.
    * @returns {Promise<T | 'doubt'>}
    */
-  async function bounded(run, classify) {
+  async function bounded(run, classify, deadline, ownsRead = true) {
+    const remaining = deadline - now();
+    if (remaining <= 0) return 'doubt';
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
     const late = new Promise((resolve) => {
-      timer = setTimeout(() => resolve(LATE), timeoutMs);
+      timer = setTimeout(() => resolve(LATE), remaining);
     });
     try {
       const answer = await Promise.race([Promise.resolve().then(run), late]);
       if (answer === LATE || isTimedOut(answer)) {
-        startNotAnswering();
+        if (ownsRead) startNotAnswering();
         return 'doubt';
       }
       return classify(answer);
@@ -330,11 +335,11 @@ export function createFlightKnownCheck({
     }
   }
 
-  /** @param {string} ident @returns {Promise<FlightKnown>} */
-  function askNumber(ident) {
+  /** @param {string} ident @param {number} at @param {number} deadline @returns {Promise<FlightKnown>} */
+  function askNumber(ident, at, deadline) {
     const pending = inFlight.get(ident);
     if (pending) return pending;
-    const asked = bounded(() => read(ident, now()), classifyArchiveAnswer)
+    const asked = bounded(() => read(ident, at, deadline), classifyArchiveAnswer, deadline)
       .then((verdict) => {
         if (verdict !== 'doubt') {
           memo.delete(ident);
@@ -350,14 +355,19 @@ export function createFlightKnownCheck({
     return asked;
   }
 
-  /** @returns {Promise<ArchiveAlive>} */
-  function askAlive() {
+  /** @param {number} at @param {number} deadline @returns {Promise<ArchiveAlive>} */
+  function askAlive(at, deadline) {
     if (alive && now() < alive.until) return Promise.resolve(alive.verdict);
-    if (aliveInFlight) return aliveInFlight;
+    // Another number may have missed sooner even though its request began
+    // later. Bound this caller's wait without shortening the shared read.
+    if (aliveInFlight) {
+      const shared = aliveInFlight;
+      return bounded(() => shared, (answer) => /** @type {ArchiveAlive} */ (answer), deadline, false);
+    }
     if (typeof readAlive !== 'function' || typeof readCovered !== 'function') return Promise.resolve('doubt');
     const asked = Promise.all([
-      bounded(() => readAlive(now()), classifyAliveAnswer),
-      bounded(() => readCovered(now()), classifyAliveAnswer),
+      bounded(() => readAlive(at, deadline), classifyAliveAnswer, deadline),
+      bounded(() => readCovered(at, deadline), classifyAliveAnswer, deadline),
     ])
       .then(([recent, covered]) => {
         const verdict = combineAlive(recent, covered);
@@ -386,13 +396,13 @@ export function createFlightKnownCheck({
       const hit = memo.get(key);
       const remembered = hit && now() < hit.until ? hit.verdict : null;
       if (remembered === 'known') return 'known';
-      // All three reads start now, each bounded from its start, so together they take no longer
-      // than one time limit; a read already under way (another request's) finishes sooner.
-      const archiveAlive = askAlive();
-      const own = remembered || (await untilWoken(askNumber(key)));
-      if (own === LATE) return 'doubt';
-      if (own !== 'unknown') return own; // known, or doubt: never waits on the archive-alive reads
-      return (await untilWoken(archiveAlive)) === 'alive' ? 'unknown' : 'doubt';
+      const at = now();
+      const deadline = at + timeoutMs;
+      const own = remembered || (await untilWoken(askNumber(key, at, deadline)));
+      if (own === LATE || now() < notAnsweringUntil) return 'doubt';
+      if (own !== 'unknown') return own;
+      if (now() >= deadline) return 'doubt';
+      return (await untilWoken(askAlive(at, deadline))) === 'alive' ? 'unknown' : 'doubt';
     },
     size: () => memo.size,
     reset() {

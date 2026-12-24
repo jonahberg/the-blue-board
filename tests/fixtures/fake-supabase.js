@@ -75,6 +75,7 @@ export function fakeSupabase({ tables = {}, failures = {} } = {}) {
       in(col, vals) { q.filters.push(['in', col, vals]); return api; },
       order(col, opts = {}) { q.order = { col, ascending: opts.ascending !== false }; return api; },
       limit(n) { q.limit = n; return api; },
+      retry() { return api; },
       then(resolve, reject) { return Promise.resolve().then(() => execute(q)).then(resolve, reject); },
     };
     return api;
