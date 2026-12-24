@@ -125,8 +125,8 @@ describe('createFlightKnownCheck', () => {
     const readAlive = vi.fn(alive);
     const check = createFlightKnownCheck({ read, readAlive, readCovered: alive, now });
     expect(await check.check('UA9999')).toBe('unknown');
-    expect(read).toHaveBeenCalledWith('UA9999', NOW);
-    expect(readAlive).toHaveBeenCalledWith(NOW);
+    expect(read).toHaveBeenCalledWith('UA9999', NOW, NOW + FLIGHT_KNOWN_TIMEOUT_MS);
+    expect(readAlive).toHaveBeenCalledWith(NOW, NOW + FLIGHT_KNOWN_TIMEOUT_MS);
     const known = createFlightKnownCheck({ read: oneRow, readAlive: alive, readCovered: alive, now });
     expect(await known.check('UA929')).toBe('known');
   });
@@ -276,32 +276,47 @@ describe('createFlightKnownCheck', () => {
       }
     });
 
-    it('a known number never waits on the guard, which is still asked at the same time', async () => {
-      vi.useFakeTimers();
-      const readAlive = vi.fn(() => new Promise(() => {})); // never answers
-      const check = createFlightKnownCheck({ read: oneRow, readAlive, readCovered: alive, now });
-      // No timer advanced: the answer comes from the number's own read alone.
+    it('a known number skips both guards on a cold and warm lookup', async () => {
+      const readAlive = vi.fn(alive);
+      const readCovered = vi.fn(alive);
+      const check = createFlightKnownCheck({ read: oneRow, readAlive, readCovered, now });
       expect(await check.check('UA929')).toBe('known');
-      expect(readAlive).toHaveBeenCalledTimes(1);
-      // A number its memo already knows asks neither.
       expect(await check.check('UA929')).toBe('known');
-      expect(readAlive).toHaveBeenCalledTimes(1);
+      expect(readAlive).not.toHaveBeenCalled();
+      expect(readCovered).not.toHaveBeenCalled();
     });
 
-    it('both reads start together and share one time limit: a slow guard cannot add to a slow number', async () => {
+    it('a slow guard cannot add a second timeout after a slow number', async () => {
       vi.useFakeTimers();
       const readAlive = vi.fn(() => new Promise(() => {})); // never answers
       const read = vi.fn(() => new Promise((resolve) => setTimeout(() => resolve({ data: [], error: null }), 700)));
-      const check = createFlightKnownCheck({ read, readAlive, readCovered: alive, now });
+      const check = createFlightKnownCheck({ read, readAlive, readCovered: alive });
       let verdict = null;
       check.check('UA9999').then((v) => { verdict = v; });
       await vi.advanceTimersByTimeAsync(0);
       expect(read).toHaveBeenCalledTimes(1);
-      expect(readAlive).toHaveBeenCalledTimes(1);
+      expect(readAlive).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
+      expect(readAlive).toHaveBeenCalledTimes(1);
       expect(verdict).toBe(null);
       await vi.advanceTimersByTimeAsync(1);
       expect(verdict).toBe('doubt');
+    });
+
+    it('a slow miss can join a later request without extending its own deadline or cancelling the other verdict', async () => {
+      vi.useFakeTimers();
+      const delayed = (fn, ms) => new Promise((resolve) => setTimeout(() => resolve(fn()), ms));
+      const read = (ident) => ident === 'UA9001' ? delayed(empty, 700) : empty();
+      const readAlive = vi.fn(() => delayed(alive, 500));
+      const check = createFlightKnownCheck({ read, readAlive, readCovered: alive });
+      const first = check.check('UA9001');
+      await vi.advanceTimersByTimeAsync(400);
+      const second = check.check('UA9002');
+      await vi.advanceTimersByTimeAsync(400);
+      expect(await first).toBe('doubt');
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await second).toBe('unknown');
+      expect(readAlive).toHaveBeenCalledTimes(1);
     });
 
     it('"alive" is remembered for ALIVE_MEMO_MS across numbers, then asked again', async () => {
@@ -369,7 +384,7 @@ describe('createFlightKnownCheck', () => {
       const warn = vi.fn();
       const check = createFlightKnownCheck({ read: empty, readAlive: alive, readCovered, now, warn });
       expect(await check.check('UA929')).toBe('doubt');
-      expect(readCovered).toHaveBeenCalledWith(NOW);
+      expect(readCovered).toHaveBeenCalledWith(NOW, NOW + FLIGHT_KNOWN_TIMEOUT_MS);
       expect(warn).toHaveBeenCalledWith(STALE_ARCHIVE_MESSAGE);
       // …and with both, alive.
       expect(await createFlightKnownCheck({ read: empty, readAlive: alive, readCovered: alive, now }).check('UA929')).toBe('unknown');
@@ -388,18 +403,20 @@ describe('createFlightKnownCheck', () => {
       }
     });
 
-    it('all three reads start together and share one time limit; a known number waits on neither guard read', async () => {
+    it('both guards start together after an empty number and share its deadline', async () => {
       vi.useFakeTimers();
       const never = () => new Promise(() => {});
       const readAlive = vi.fn(alive);
       const readCovered = vi.fn(never);
       const read = vi.fn(() => new Promise((resolve) => setTimeout(() => resolve({ data: [], error: null }), 700)));
-      const check = createFlightKnownCheck({ read, readAlive, readCovered, now });
+      const check = createFlightKnownCheck({ read, readAlive, readCovered });
       let verdict = null;
       check.check('UA9999').then((v) => { verdict = v; });
       await vi.advanceTimersByTimeAsync(0);
-      expect([read.mock.calls.length, readAlive.mock.calls.length, readCovered.mock.calls.length]).toEqual([1, 1, 1]);
-      await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
+      expect([read.mock.calls.length, readAlive.mock.calls.length, readCovered.mock.calls.length]).toEqual([1, 0, 0]);
+      await vi.advanceTimersByTimeAsync(700);
+      expect([readAlive.mock.calls.length, readCovered.mock.calls.length]).toEqual([1, 1]);
+      await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 701);
       expect(verdict).toBe(null);
       await vi.advanceTimersByTimeAsync(1);
       expect(verdict).toBe('doubt');
@@ -495,18 +512,18 @@ describe('a database that does not answer (one wait per instance per minute, not
     expect(first).toBe(null);
     await vi.advanceTimersByTimeAsync(1);
     expect(first).toBe('doubt');
-    expect(calls).toEqual({ read: 1, alive: 1, covered: 1 });
+    expect(calls).toEqual({ read: 1, alive: 0, covered: 0 });
     clock += FLIGHT_KNOWN_TIMEOUT_MS;
     // Within the minute: no read at all, an answer without any timer advancing.
     for (const ident of ['UA9999', 'UA929', 'UA9998']) expect(await check.check(ident)).toBe('doubt');
     clock += NOT_ANSWERING_MS - FLIGHT_KNOWN_TIMEOUT_MS - 1;
     expect(await check.check('UA9997')).toBe('doubt');
-    expect(calls).toEqual({ read: 1, alive: 1, covered: 1 });
+    expect(calls).toEqual({ read: 1, alive: 0, covered: 0 });
     // A minute after it started: the next check tries again (and the database has recovered).
     clock += 1;
     hang.on = false;
     expect(await check.check('UA9999')).toBe('unknown');
-    expect(calls).toEqual({ read: 2, alive: 2, covered: 2 });
+    expect(calls).toEqual({ read: 2, alive: 1, covered: 1 });
   });
 
   it('a read cut off by its own time limit (a BB_TIMEOUT answer) starts the minute too; a fast error does not', async () => {
@@ -523,14 +540,15 @@ describe('a database that does not answer (one wait per instance per minute, not
     expect(erroring).toHaveBeenCalledTimes(2);
   });
 
-  it('a guard read that hangs starts the minute even when the number was known (that page did not wait)', async () => {
+  it('known numbers leave no background guard that can trip the cooldown', async () => {
     const readAlive = vi.fn(never);
     const read = vi.fn(row);
     const check = createFlightKnownCheck({ read, readAlive, readCovered: row, now, timedOut });
     expect(await check.check('UA929')).toBe('known'); // at once
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS);
-    expect(await check.check('UA930')).toBe('doubt');
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(await check.check('UA930')).toBe('known');
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(readAlive).not.toHaveBeenCalled();
   });
 
   it('remembered answers do not make a page noindex while the archive is not answering', async () => {
@@ -555,7 +573,7 @@ describe('a database that does not answer (one wait per instance per minute, not
     check.check('UA9002').then((v) => { done.b = v; });
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 400);
     expect(done).toEqual({ a: 'doubt', b: 'doubt' }); // both by 800 ms, not 1,200
-    expect(calls).toEqual({ read: 2, alive: 1, covered: 1 });
+    expect(calls).toEqual({ read: 2, alive: 0, covered: 0 });
   });
 
   it('reset() forgets it', async () => {

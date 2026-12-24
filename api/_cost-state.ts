@@ -25,7 +25,7 @@ const COST_KEY = 'official_quota_block';
 const HYDRATE_TTL_MS = 10_000;
 
 // Time limits for every Supabase call in this file (api/_bounded.ts). The reads sit in front of a
-// board serve (hydrateQuotaBlock) or a provider call (hydrateAdbSpend), so they are short: a read
+// paid fallback (hydrateQuotaBlock) or a provider call (hydrateAdbSpend), so they are short: a read
 // that runs out of time keeps the in-memory value, exactly as a failed read always has. The writes
 // run in waitUntil and only need to finish well inside the calling function's limit.
 export const COST_STATE_READ_TIMEOUT_MS = 1500;
@@ -33,6 +33,7 @@ const COST_STATE_WRITE_TIMEOUT_MS = 3000;
 
 let mirroredBlockedUntil = 0; // global block (epoch ms) as last read from / written to Supabase
 let lastHydratedAt = 0;
+let quotaRead: Promise<number> | null = null;
 
 /** The latest global quota block (epoch ms) known to this instance. Sync; safe in the hot path. */
 export function getMirroredQuotaBlockedUntil(): number {
@@ -44,6 +45,7 @@ export function getMirroredQuotaBlockedUntil(): number {
 export function resetMirroredQuotaBlock(): void {
   mirroredBlockedUntil = 0;
   lastHydratedAt = 0;
+  quotaRead = null;
 }
 
 /**
@@ -52,10 +54,22 @@ export function resetMirroredQuotaBlock(): void {
  * returns the current in-memory value so callers degrade to per-instance behaviour.
  */
 export async function hydrateQuotaBlock(timeoutMs = COST_STATE_READ_TIMEOUT_MS): Promise<number> {
+  // The TTL dates a read, not a result. Concurrent callers must wait for
+  // the same block decision before any of them spends credits.
+  if (quotaRead) return quotaRead;
   const now = Date.now();
   if (now - lastHydratedAt < HYDRATE_TTL_MS) return mirroredBlockedUntil;
   lastHydratedAt = now;
+  const pending = readQuotaBlock(now + timeoutMs);
+  quotaRead = pending;
+  try {
+    return await pending;
+  } finally {
+    if (quotaRead === pending) quotaRead = null;
+  }
+}
 
+async function readQuotaBlock(deadline: number): Promise<number> {
   try {
     const supabase = typeof getSupabaseAdmin === 'function' ? await getSupabaseAdmin() : null;
     if (!supabase) return mirroredBlockedUntil;
@@ -65,8 +79,9 @@ export async function hydrateQuotaBlock(timeoutMs = COST_STATE_READ_TIMEOUT_MS):
         .from('schedule_cost_state')
         .select('blocked_until')
         .eq('key', COST_KEY)
-        .limit(1),
-      timeoutMs,
+        .limit(1)
+        .retry(false),
+      deadline - Date.now(),
     );
     if (error) {
       console.error('cost-state read failed:', error.message);

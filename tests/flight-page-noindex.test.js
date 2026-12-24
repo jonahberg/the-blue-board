@@ -481,16 +481,20 @@ describe('noindex also needs the archive to be alive', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW_MS });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     db.numberDelayMs = 700;
-    db.guard = 'hang';
+    db.guard = db.covered = 'hang';
     let res = null;
     call({ ident: 'UA9999' }).then((r) => { res = r; });
     await vi.advanceTimersByTimeAsync(0);
     expect(archiveReads()).toHaveLength(1);
-    expect(guardReads()).toHaveLength(1); // started together
+    expect(db.calls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
+    expect(guardReads()).toHaveLength(1);
+    expect(coveredReads()).toHaveLength(1);
     expect(res).toBe(null);
     await vi.advanceTimersByTimeAsync(1);
     expect(res).toEqual(livePage('UA9999'));
+    expect(guardReads()[0].signal.aborted).toBe(true);
+    expect(coveredReads()[0].signal.aborted).toBe(true);
   });
 
   it('a known number is the live page at once, whatever the guard says, and never waits on it', async () => {
@@ -499,7 +503,7 @@ describe('noindex also needs the archive to be alive', () => {
     db.guard = 'hang';
     // No timer is advanced: a wait on the guard would never end.
     expect(await call({ ident: 'UA929' })).toEqual(livePage('UA929'));
-    expect(guardReads()).toHaveLength(1);
+    expect(db.calls).toHaveLength(1);
     db.guard = undefined;
     db.witness = [];
     __resetFlightPageForTests();
@@ -591,6 +595,17 @@ describe('noindex also needs the archive to cover the start of the page\'s windo
 });
 
 describe('error lines while the database fails', () => {
+  it('logs each failed guard separately after a clean miss, and retries on recovery', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.guard = db.covered = 'error';
+    for (const ident of ['UA9999', 'UA9998']) expect(await call({ ident })).toEqual(livePage(ident));
+    expect(errors).toHaveBeenCalledTimes(2);
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('archive-alive check failed'));
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('archive-coverage check failed'));
+    db.guard = db.covered = undefined;
+    expect(robots((await call({ ident: 'UA9999' })).body)).toBe('noindex, follow');
+  });
+
   it('the first line per read, then at most one per read per minute with a count of the dropped ones; none names the visitor', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     db.errors.flight_history = { code: 'XX000', message: 'internal error' };
@@ -601,13 +616,11 @@ describe('error lines while the database fails', () => {
     };
     for (let i = 0; i < 5; i++) expect((await visit(`UA${9001 + i}`, NOW_MS + i * 10_000)).statusCode).toBe(200);
     const lines = () => errors.mock.calls.map((args) => args.join(' '));
-    expect(lines()).toHaveLength(3); // one per read: the number's, the recent row's, the window start's
+    expect(lines()).toHaveLength(1);
     expect(lines().filter((l) => /archive check failed for UA9001 /.test(l))).toHaveLength(1);
-    expect(lines().filter((l) => /archive-alive check failed/.test(l))).toHaveLength(1);
-    expect(lines().filter((l) => /archive-coverage check failed/.test(l))).toHaveLength(1);
     await visit('UA9100', NOW_MS + 60_000);
-    expect(lines()).toHaveLength(6);
-    expect(lines().slice(3).every((l) => /\(4 more like it not logged\)$/.test(l))).toBe(true);
+    expect(lines()).toHaveLength(2);
+    expect(lines().slice(1).every((l) => /\(4 more like it not logged\)$/.test(l))).toBe(true);
     for (const line of lines()) {
       expect(line).toMatch(/internal error/);
       expect(line).not.toMatch(/203\.0\.113\.77|visitor-tracking-tag|utm_source/);
@@ -628,7 +641,7 @@ describe('a database that does not answer: one wait per instance per minute, not
     expect(first).toEqual(livePage('UA9999'));
     const started = NOW_MS + FLIGHT_KNOWN_TIMEOUT_MS;
     const readsSoFar = db.calls.length;
-    expect(readsSoFar).toBe(3);
+    expect(readsSoFar).toBe(1);
     // Within the minute, no timer advanced: a made-up number, a known number and a leg address are
     // each the live page at once, and nothing is read.
     db.history = historyRows(['2026-11-11']);
@@ -644,7 +657,7 @@ describe('a database that does not answer: one wait per instance per minute, not
     let retry = null;
     call({ ident: 'UA9996' }).then((r) => { retry = r; });
     await vi.advanceTimersByTimeAsync(0);
-    expect(db.calls.length).toBe(readsSoFar + 3);
+    expect(db.calls.length).toBe(readsSoFar + 1);
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS);
     expect(retry).toEqual(livePage('UA9996'));
     // The database recovers: after the next minute it is read normally again.
@@ -664,7 +677,7 @@ describe('a database that does not answer: one wait per instance per minute, not
     call({ ident: 'UA9002' }).then((r) => { done.b = r; });
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 400);
     expect(done).toEqual({ a: livePage('UA9001'), b: livePage('UA9002') });
-    expect([archiveReads().length, guardReads().length, coveredReads().length]).toEqual([2, 1, 1]);
+    expect([archiveReads().length, guardReads().length, coveredReads().length]).toEqual([2, 0, 0]);
   });
 
   it('a fast failure does not start the minute: the next page reads again', async () => {
@@ -682,7 +695,7 @@ describe('a long or multi-line database error in the log', () => {
     db.errors.flight_history = { code: 'XX000', message: `<html>\n<body>\n${'<p>origin error</p>\n'.repeat(100)}</body>\n</html>` };
     await call({ ident: 'UA9999' });
     const lines = errors.mock.calls.map((args) => args.join(' '));
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(1);
     for (const line of lines) {
       expect(line).not.toMatch(/\n/);
       const message = line.match(/ \((.*)\); served indexable$/)[1];

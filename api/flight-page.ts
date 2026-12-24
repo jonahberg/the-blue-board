@@ -9,8 +9,8 @@
 // It calls no provider: the head is built from the ident alone, and the live content is filled in
 // the browser from /api/flight. So a page always renders, and the CDN can keep it for an hour.
 //
-// Three one-row reads of our own database, together (src/lib/flight-known.js): whether the archive
-// has any row of the number in the page's window, whether the archive is still being written, and
+// One database read for the number in the page’s window (src/lib/flight-known.js). Only a clean
+// miss needs two further checks in parallel: whether the archive is still being written and
 // whether it covers the start of that window. With no row and a live, covering archive, the page
 // can only say "we don't have this flight", so it is sent as the same page with `noindex, follow`
 // and kept briefly. Any doubt (no client, an error, a slow answer, an archive that looks stale or
@@ -41,7 +41,6 @@ import { flightPagePath, parseFlightIdent } from '../src/lib/flight-page.js';
 import { legQuery, parseLegPin } from '../src/lib/flight-leg.js';
 import {
   ARCHIVE_WITNESS_FLIGHTS,
-  FLIGHT_KNOWN_TIMEOUT_MS,
   archiveAliveSince,
   archiveCoveredRange,
   archiveWindowStart,
@@ -84,7 +83,7 @@ const errorLog = {
  * The page's own first read (api/flight.ts readHistory), narrowed to one row of one column: our
  * own table, never a provider. Null without settings.
  */
-async function readArchiveRow(ident: string, nowMs: number) {
+async function readArchiveRow(ident: string, nowMs: number, deadline: number) {
   const supabase = await getSupabaseAdmin();
   if (!supabase) return null;
   const answer = await boundedQuery<any>(
@@ -95,7 +94,7 @@ async function readArchiveRow(ident: string, nowMs: number) {
       .gte('service_date', archiveWindowStart(nowMs))
       .limit(1)
       .retry(false),
-    FLIGHT_KNOWN_TIMEOUT_MS,
+    deadline - Date.now(),
   );
   if (answer?.error) errorLog.number.write(`flight-page: archive check failed for ${ident} (${logMessage(answer.error.message)}); served indexable`);
   return answer;
@@ -106,25 +105,25 @@ async function readArchiveRow(ident: string, nowMs: number) {
  * `from` through `to`. The primary key serves it: one short range per listed number, stopping at
  * the first row. Null without settings.
  */
-async function readListedRow(from: string, to: string | null) {
+async function readListedRow(from: string, to: string | null, deadline: number) {
   const supabase = await getSupabaseAdmin();
   if (!supabase) return null;
   let query = supabase.from('flight_history').select('service_date').in('flight_no', ARCHIVE_WITNESS_FLIGHTS).gte('service_date', from);
   if (to) query = query.lte('service_date', to);
-  return boundedQuery<any>(query.limit(1).retry(false), FLIGHT_KNOWN_TIMEOUT_MS);
+  return boundedQuery<any>(query.limit(1).retry(false), deadline - Date.now());
 }
 
 /** Whether the archive is still being written: a listed row since UTC today minus two days. */
-async function readArchiveAlive(nowMs: number) {
-  const answer = await readListedRow(archiveAliveSince(nowMs), null);
+async function readArchiveAlive(nowMs: number, deadline: number) {
+  const answer = await readListedRow(archiveAliveSince(nowMs), null, deadline);
   if (answer?.error) errorLog.recent.write(`flight-page: archive-alive check failed (${logMessage(answer.error.message)}); served indexable`);
   return answer;
 }
 
 /** Whether the archive covers the page's window: a listed row near its start. */
-async function readArchiveCovered(nowMs: number) {
+async function readArchiveCovered(nowMs: number, deadline: number) {
   const { from, to } = archiveCoveredRange(nowMs);
-  const answer = await readListedRow(from, to);
+  const answer = await readListedRow(from, to, deadline);
   if (answer?.error) errorLog.covered.write(`flight-page: archive-coverage check failed (${logMessage(answer.error.message)}); served indexable`);
   return answer;
 }

@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fakeSupabase } from './fixtures/fake-supabase.js';
+
 const scheduleSnapshotMocks = vi.hoisted(() => ({
+  getSupabaseAdmin: vi.fn(async () => null),
   loadScheduleSnapshot: vi.fn(async () => null),
   saveScheduleSnapshot: vi.fn(async () => {}),
 }));
@@ -82,6 +85,7 @@ describe('schedule API', () => {
     __resetRateLimitersForTests();
     __resetScheduleCachesForTests();
     setFastRetries();
+    scheduleSnapshotMocks.getSupabaseAdmin.mockReset();
     scheduleSnapshotMocks.loadScheduleSnapshot.mockReset();
     scheduleSnapshotMocks.saveScheduleSnapshot.mockReset();
     scheduleSnapshotMocks.loadScheduleSnapshot.mockResolvedValue(null);
@@ -136,6 +140,29 @@ describe('schedule API', () => {
     expect(res.body.partial).toBe(false);
     expect(res.body.total).toBe(0);
     expect(res.body.meta.partialReason).toBe(null);
+  });
+
+  it('concurrent paid rescues both wait for the shared quota block and skip the official host', async () => {
+    process.env.FR24_API_TOKEN = 'test-token-12345678';
+    const db = fakeSupabase({ tables: {
+      schedule_cost_state: [{ key: 'official_quota_block', blocked_until: new Date(Date.now() + 600_000).toISOString() }],
+    } });
+    let release;
+    const pending = new Promise((resolve) => { release = () => resolve(db.client); });
+    scheduleSnapshotMocks.getSupabaseAdmin.mockReturnValue(pending);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true, headers: { get: () => null }, json: async () => ({ result: { response: { airport: { pluginData: {} } } } }),
+    });
+    const serve = (hub) => handler({
+      method: 'GET', headers: { origin: 'http://localhost:3000' },
+      query: { hub, dir: 'arrivals', timestamp: String(getStartOfDayForHub(hub)) },
+    }, createRes());
+    const requests = Promise.all([serve('DEN'), serve('ORD')]);
+    await new Promise((resolve) => setImmediate(resolve));
+    release();
+    await requests;
+    expect(db.calls.filter((call) => call.table === 'schedule_cost_state')).toHaveLength(1);
+    expect(called(fetchSpy, OFFICIAL_HOST)).toBe(false);
   });
 
   it('an empty rescue never becomes a clean, CDN-pinned board', async () => {
@@ -1243,6 +1270,7 @@ describe('schedule API', () => {
   });
 
   it('returns a fresh+complete persisted snapshot honestly flagged, without a pointless refresh', async () => {
+    process.env.FR24_API_TOKEN = 'test-token-12345678';
     // Yesterday: at the pinned clock (past 06:00 in Chicago) the snapped day is never "today", so
     // the empty-board live-feed rescue (a today-only path) cannot add clock-dependent fetches to
     // this test. (Two days back, as this used to ask for, is now never refreshed at all.)
@@ -1312,6 +1340,7 @@ describe('schedule API', () => {
       { timeoutMs: 6000, onTimeout: expect.any(Function) },
     );
     // No background refresh: a fresh+complete board has nothing to refresh.
+    expect(scheduleSnapshotMocks.getSupabaseAdmin).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(vercelFunctionMocks.waitUntil).not.toHaveBeenCalled();
   });

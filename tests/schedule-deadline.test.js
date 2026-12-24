@@ -144,9 +144,11 @@ describe('/api/schedule answers inside its time limit when a dependency hangs', 
     process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE_URL;
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
     const supabaseSignals = [];
+    const urls = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       const href = String(url);
       if (isSupabaseUrl(href)) {
+        urls.push(href);
         supabaseSignals.push(init?.signal);
         return hangUntilAborted(init?.signal);
       }
@@ -166,11 +168,12 @@ describe('/api/schedule answers inside its time limit when a dependency hangs', 
     expect(res.body.total).toBe(1);
 
     // The background work (the sightings load) settles inside the limit too, and every Supabase
-    // request — quota read, snapshot read, snapshot write, sightings read — was cancelled by its
+    // request — snapshot read, snapshot write, sightings read — was cancelled by its
     // own signal rather than left open.
     expect(await drainBackground(startedAt)).toBe(true);
     expect(Date.now() - startedAt).toBeLessThan(FUNCTION_LIMIT_MS);
-    expect(supabaseSignals.length).toBeGreaterThanOrEqual(4);
+    expect(urls.some((url) => url.includes('schedule_cost_state'))).toBe(false);
+    expect(supabaseSignals.length).toBeGreaterThanOrEqual(3);
     expect(supabaseSignals.every((signal) => signal?.aborted)).toBe(true);
   });
 
