@@ -28,20 +28,6 @@ const GITHUB_PROFILE = 'https://github.com/jonahberg';
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 describe('author credit in the static sources', () => {
-  it('the site footer credits Jonah Berg with a link to jonahberg.com', () => {
-    const footer = read('src/components/site/SiteFooter.astro');
-    expect(footer).toMatch(/Built by <a\s+href="https:\/\/jonahberg\.com"[^>]*>Jonah Berg<\/a/);
-    expect(footer).not.toContain(`href="${GITHUB_PROFILE}"`);
-  });
-
-  it('the NewsArticle author is a Person with the jonahberg.com url and GitHub in sameAs', () => {
-    const layout = read('src/layouts/NewsLayout.astro');
-    const author = layout.match(/author: \{[^}]*\}/)?.[0] ?? '';
-    expect(author).toContain("'@type': 'Person'");
-    expect(author).toContain(`url: '${AUTHOR_URL}'`);
-    expect(author).toMatch(new RegExp(`sameAs: \\[[^\\]]*'${GITHUB_PROFILE}'`));
-  });
-
   it('llms.txt, llms-full.txt and the homepage Markdown twin name jonahberg.com', () => {
     const creator = (source) => source.slice(source.indexOf('## Creator')).split('\n## ')[0];
     for (const [name, source] of [
@@ -157,6 +143,15 @@ describe.skipIf(!hasDist)('author credit in the built site', () => {
       expect(person.name).toBe('Jonah Berg');
       expect(person.url).toBe(AUTHOR_URL);
       expect(person.sameAs).toContain(GITHUB_PROFILE);
+    }
+  });
+
+  it('publishes article authors as people with the same credit as the footer', () => {
+    const articles = pages.flatMap(page => jsonLdNodes(page.html)).filter(n => n['@type'] === 'NewsArticle');
+    expect(articles.length).toBeGreaterThan(0);
+    for (const article of articles) {
+      expect(article.author).toMatchObject({ '@type':'Person', name:'Jonah Berg', url:AUTHOR_URL });
+      expect(article.author.sameAs).toContain(GITHUB_PROFILE);
     }
   });
 

@@ -3,6 +3,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { JSDOM } from 'jsdom';
 import axe from 'axe-core';
+import { renderFlightShell, renderMissingFlightShell } from '../src/lib/flight-page-seo.js';
+import { historyRows } from './fixtures/flight-page-fixtures.js';
 
 // Accessibility gate over the BUILT static pages (dist/**/*.html), so every page type — home,
 // 404, hubs, fleet, news, newark, privacy, about, contact — is checked in CI, not only by the manual
@@ -65,6 +67,17 @@ describe.skipIf(!hasDist)('built pages pass axe (structural rules)', () => {
     const violations = await axeViolations('<!doctype html><html lang="en"><head><title>t</title></head><body><main><img src="x.png"></main></body></html>');
     expect(violations.some((v) => v.startsWith('image-alt'))).toBe(true);
   });
+
+  it('checks the dynamic archive and noindex fallback with the same structural rules', async () => {
+    const shell = readFileSync(join(DIST,'flight.html'), 'utf8');
+    const record = renderFlightShell(shell, 'UA929', null,
+      historyRows(['2026-11-08','2026-11-09','2026-11-10']), '2026-11-11');
+    const absent = renderMissingFlightShell(renderFlightShell(shell,'UA9999').html);
+    expect(record.html).toContain('data-fp-archive');
+    expect(absent).toContain('noindex, follow');
+    expect(await axeViolations(record.html)).toEqual([]);
+    expect(await axeViolations(absent)).toEqual([]);
+  }, 30_000);
 
   for (const page of pages) {
     const rel = relative(DIST, page);

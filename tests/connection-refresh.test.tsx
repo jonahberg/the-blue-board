@@ -68,6 +68,37 @@ describe('stored repair through the manual connection form', () => {
     expect(screen.getByRole('link', { name: 'Check United flight status' })).toBeTruthy();
   });
 
+  it('counts a visible missing gate reason once without sending the itinerary', async () => {
+    const va = vi.fn();
+    const observers = new Set<() => void>();
+    vi.stubGlobal('va', va);
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private cb: (entries: unknown[]) => void) {}
+      show = () => this.cb([{ isIntersecting:true, intersectionRatio:1, intersectionRect:{width:280,height:64} }]);
+      observe() { observers.add(this.show); }
+      disconnect() { observers.delete(this.show); }
+    });
+    const visible = vi.spyOn(document, 'visibilityState','get').mockReturnValue('visible');
+    try {
+      api.fetchStoredGates.mockResolvedValue(null);
+      render(<ManualConnectionCheck />);
+      await check();
+      const reasons = () => va.mock.calls.filter(([,event]) => event.data?.action === 'missing_arrival');
+      expect(reasons()).toEqual([]);
+      for (let i=0; i<2; i++) {
+        for (const show of observers) show();
+        await tick(1100);
+      }
+      expect(reasons()).toEqual([['event', {
+        name:'feature_signal', data:{feature:'connection', action:'missing_arrival', surface:'my_flights'},
+      }]]);
+      expect(JSON.stringify(va.mock.calls)).not.toMatch(/UA1|UA2|LGA|ORD|DEN/);
+    } finally {
+      visible.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('ignores the arrival if the onward number changed while waiting', async () => {
     let finish!: (td: unknown) => void;
     api.fetchStoredGates.mockImplementation(() => new Promise(resolve => { finish = resolve; }));

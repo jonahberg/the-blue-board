@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { gzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { directory } from '../src/lib/flight-directory.js';
 import { activeNumbers, flightRecord } from '../src/lib/flight-record.js';
@@ -24,6 +25,13 @@ describe('searchable archive', () => {
     expect(renderFlightShell(shell,'UA310',{from:'DEN',to:'BUF',date:today},rows,today).html)
       .not.toContain('data-fp-archive');
   });
+  it('keeps the directory payload off individual flight pages', () => {
+    // Initial gzip sizes were 14.5 KB for the directory and 7.4 KB for a flight.
+    const {html} = renderFlightShell(shell,'UA310',null,rows,today);
+    expect(gzipSync(shell).length).toBeLessThan(20 * 1024);
+    expect(gzipSync(html).length).toBeLessThan(10 * 1024);
+  });
+
   it('rejects changed routes, stale service, duplicate days and estimates', () => {
     expect(activeNumbers(rows,today)).toEqual(['UA310']);
     for (const set of [[...rows,{...rows[2],dest:'ORD',service_date:today}],
