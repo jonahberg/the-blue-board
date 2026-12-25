@@ -29,6 +29,16 @@ export function staleGateBoards(conn, nowMs) {
   });
 }
 
+// No usable gate reading at all is different from a stale board. Only try
+// the stored schedule when the original response pins this departure.
+export function needsGateRepair(td, end) {
+  const gate = td?.[end]?.gate;
+  return Boolean(td?.success && !td.cancelled && !td.diverted && td.flight &&
+    td.origin?.iata && td.destination?.iata &&
+    Number.isFinite(Date.parse(td.departure?.gate?.scheduled)) &&
+    !Number.isFinite(Date.parse(gate?.actual || gate?.estimated || gate?.scheduled)));
+}
+
 function sameLeg(a, b) {
   const dep = (td) => Date.parse(td.departure?.gate?.scheduled ?? '');
   return Boolean(a?.origin?.iata) && a.origin.iata === b?.origin?.iata && a.flight === b.flight &&
@@ -42,11 +52,15 @@ function sameLeg(a, b) {
  * they go BACK when a new board reports a delay or cancellation the other hub has not heard of.
  */
 function newerReading(a, b) {
-  const [ra, rb] = [a, b].map((td) => td.boardsReadAt ?? [td.boardUpdatedAt]);
+  const [ra, rb] = [a, b].map((td) => td.boardsReadAt ?? (Number.isFinite(td.boardUpdatedAt) ? [td.boardUpdatedAt] : []));
   for (let i = 0; i < Math.min(ra.length, rb.length); i += 1) {
     if (ra[i] !== rb[i]) return ra[i] > rb[i];
   }
-  return false;
+  // A fresh answer can restore a missing gate time from a second board
+  // without advancing the first board's clock. Never replace bad news.
+  return !b.cancelled && !b.diverted && ra.length > rb.length &&
+    ra.every(Number.isFinite) && rb.every(Number.isFinite) &&
+    needsGateRepair(b, 'arrival') && !needsGateRepair(a, 'arrival');
 }
 
 /**

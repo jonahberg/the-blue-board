@@ -234,7 +234,7 @@ function deferred() {
  *   staleLogEveryMs?: number, warn?: (message: string) => void, notAnsweringMs?: number,
  *   timedOut?: (answer: unknown) => boolean }} options  `timedOut` says whether an answer is the
  *   reader's own "ran out of time" (api/_bounded.ts boundedQuery), which counts as no answer.
- * @returns {{ check: (ident: string) => Promise<FlightKnown>, size: () => number, reset: () => void }}
+ * @returns {{ check: (ident: string) => Promise<FlightKnown>, rows: (ident: string) => any[], size: () => number, reset: () => void }}
  */
 export function createFlightKnownCheck({
   read,
@@ -252,7 +252,7 @@ export function createFlightKnownCheck({
   notAnsweringMs = NOT_ANSWERING_MS,
   timedOut = () => false,
 }) {
-  /** @type {Map<string, { verdict: FlightKnown, until: number }>} */
+  /** @type {Map<string, { verdict: FlightKnown, until: number, rows?: any[] }>} */
   const memo = new Map();
   /** @type {Map<string, Promise<FlightKnown>>} */
   const inFlight = new Map();
@@ -339,12 +339,17 @@ export function createFlightKnownCheck({
   function askNumber(ident, at, deadline) {
     const pending = inFlight.get(ident);
     if (pending) return pending;
-    const asked = bounded(() => read(ident, at, deadline), classifyArchiveAnswer, deadline)
+    let rows;
+    const asked = bounded(() => read(ident, at, deadline), answer => {
+      const verdict = classifyArchiveAnswer(answer);
+      if (verdict === 'known') rows = answer.data;
+      return verdict;
+    }, deadline)
       .then((verdict) => {
         if (verdict !== 'doubt') {
           memo.delete(ident);
           if (memo.size >= max) memo.delete(/** @type {string} */ (memo.keys().next().value));
-          memo.set(ident, { verdict, until: now() + (verdict === 'known' ? knownMs : unknownMs) });
+          memo.set(ident, { verdict, rows, until: now() + (verdict === 'known' ? knownMs : unknownMs) });
         }
         return verdict;
       })
@@ -403,6 +408,10 @@ export function createFlightKnownCheck({
       if (own !== 'unknown') return own;
       if (now() >= deadline) return 'doubt';
       return (await untilWoken(askAlive(at, deadline))) === 'alive' ? 'unknown' : 'doubt';
+    },
+    rows(ident) {
+      const entry = memo.get(ident);
+      return entry && entry.until > now() ? entry.rows ?? [] : [];
     },
     size: () => memo.size,
     reset() {

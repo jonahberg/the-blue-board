@@ -1,13 +1,7 @@
 // The flight page, /flight/:ident (vercel.json rewrites it here as /api/flight-page?ident=…).
 //
-// The page itself is the static shell Astro builds (src/pages/flight/index.astro → dist/flight.html)
-// through BaseLayout: the site's normal head, header, footer and bundled script, no inline script.
-// This function serves THOSE bytes with the per-flight <title>, description, canonical and Open
-// Graph / Twitter tags substituted in (src/lib/flight-page-seo.js), so a link texted to someone
-// previews as that flight, with its own card image (/flight/:ident/card.png → api/flight-card.ts).
-//
-// It calls no provider: the head is built from the ident alone, and the live content is filled in
-// the browser from /api/flight. So a page always renders, and the CDN can keep it for an hour.
+// Render the shell and the dated route record from one bounded archive read.
+// Live estimates remain in the browser. No paid providers or extra board reads.
 //
 // One database read for the number in the page’s window (src/lib/flight-known.js). Only a clean
 // miss needs two further checks in parallel: whether the archive is still being written and
@@ -25,7 +19,7 @@
 //   3. failing both, a 307 to /flight?f=UA929 — the static shell, which reads the flight from the
 //      query: the page still works, with the generic preview.
 //
-// CSP: the substitutions change attribute values and two text nodes, never markup, and add no
+// CSP: the substitutions use escaped text and static markup. They add no
 // <script>; the served page carries exactly the shell's inline scripts (none) and is covered by the
 // same header. tests/flight-page-shell.test.js runs this handler on the built shell and checks it
 // against vercel.json with the build's own hash check.
@@ -80,7 +74,7 @@ const errorLog = {
 };
 
 /**
- * The page's own first read (api/flight.ts readHistory), narrowed to one row of one column: our
+ * The page's own first read (api/flight.ts readHistory), bounded to 100 rows for the route summary: our
  * own table, never a provider. Null without settings.
  */
 async function readArchiveRow(ident: string, nowMs: number, deadline: number) {
@@ -89,10 +83,11 @@ async function readArchiveRow(ident: string, nowMs: number, deadline: number) {
   const answer = await boundedQuery<any>(
     supabase
       .from('flight_history')
-      .select('service_date')
+      .select('service_date,origin,dest,outcome,sched_dep,dep_at,dep_basis')
       .eq('flight_no', ident)
       .gte('service_date', archiveWindowStart(nowMs))
-      .limit(1)
+      .order('service_date', { ascending: false })
+      .limit(100)
       .retry(false),
     deadline - Date.now(),
   );
@@ -246,12 +241,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   // A number the page has nothing for: the same page, kept out of search, briefly. Only a clean
   // "no row" answer with a live archive does this; a page for one leg never asks.
-  if (!leg && (await flightKnown.check(parsed.ident)) === 'unknown') {
+  const known = leg ? null : await flightKnown.check(parsed.ident);
+  if (known === 'unknown') {
     const noindex = renderMissingFlightShell(rendered.html);
     if (noindex !== rendered.html) {
       res.setHeader('Cache-Control', UNKNOWN_FLIGHT_CACHE_CONTROL);
       return res.status(200).send(req.method === 'HEAD' ? '' : noindex);
     }
+  }
+  if (known === 'known' && req.method !== 'HEAD') {
+    const archived = renderFlightShell(shell, parsed.ident, leg, flightKnown.rows(parsed.ident));
+    if (archived.ok) rendered.html = archived.html;
   }
   res.setHeader('Cache-Control', PAGE_CACHE_CONTROL);
   return res.status(200).send(req.method === 'HEAD' ? '' : rendered.html);

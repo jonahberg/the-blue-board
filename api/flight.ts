@@ -457,6 +457,7 @@ export async function loadFlightPayload(ident: string, nowMs = Date.now(), pin: 
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('X-Robots-Tag', 'noindex');
   if (req.method !== 'GET') {
     res.setHeader('Cache-Control', 'no-store');
     return res.status(405).json({ error: 'Method not allowed' });

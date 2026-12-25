@@ -1,28 +1,12 @@
-// ═══ FLIGHT PAGE — THE SHELL AND ITS HEAD ═══
-// /flight/UA929 cannot be prerendered (there are thousands of flight numbers and the content is
-// live), but a shared link must still preview as THAT flight. So Astro builds ONE shell page
-// (src/pages/flight/index.astro → dist/flight.html) through BaseLayout — the normal head, header,
-// footer and bundled scripts, no inline script — and api/flight-page.ts serves those exact bytes
-// for /flight/:ident with the per-flight head substituted in here.
-//
-// The static finder guide is omitted. Only attribute values and text are inserted: the tags
-// themselves are the ones Seo.astro wrote, and the shell gains no <script>. The CSP hashes Astro's
-// inline scripts only, and this file adds none, so a served flight page is exactly as allowed as
-// the built shell (tests/flight-page-shell.test.js checks the served bytes against vercel.json).
-//
-// No DOM, no I/O.
-
+// An archive-backed, dated HTML summary alongside the live browser view.
+// No network requests or inline scripts. Only validated routes can name a page.
+import { flightRecord } from './flight-record.js';
 import { DESCRIPTION_MAX, SHARE_TITLE_MAX, TITLE_MAX } from './page-seo.js';
 import { legQuery } from './flight-leg.js';
 import { SITE_URL } from './site.js';
 
 /**
- * Head copy for one flight page. Built from the ident alone, on purpose: the head never depends on
- * the data, so a page always renders, and the live status reaches a link preview through the card
- * image (/flight/:ident/card.png), which is built from the data. (The HTML function asks the
- * archive three things, whether the number has any row at all, whether the archive is still being
- * written and whether it covers the page's window, and only to choose the robots value:
- * src/lib/flight-known.js.)
+ * Defaults for flights with insufficient evidence or pinned legs.
  *
  * @param {string} ident  canonical, e.g. "UA929".
  * @param {{from: string, to: string, date: string} | null} [leg]  the leg the address names: its
@@ -105,8 +89,13 @@ function substitutions(meta, ident) {
  * @param {{from: string, to: string, date: string} | null} [leg]  the leg the address names.
  * @returns {{ok: true, html: string} | {ok: false, missing: string[]}}
  */
-export function renderFlightShell(html, ident, leg = null) {
+export function renderFlightShell(html, ident, leg = null, rows = [], today = new Date().toISOString().slice(0,10)) {
+  const record = !leg && flightRecord(ident, rows, today);
   const meta = flightPageMeta(ident, leg);
+  if (record) {
+    meta.title = meta.ogTitle = meta.twitterTitle = record.title;
+    meta.description = meta.ogDescription = meta.twitterDescription = clamp(record.description, DESCRIPTION_MAX);
+  }
   // The finder guide belongs to /flight alone. Drop this single, non-nested aside from
   // numbered pages so a shared flight never repeats the search examples and hub directory.
   let out = String(html || '').replace(/<aside\b[^>]*\bdata-fp-guide\b[^>]*>[\s\S]*?<\/aside>/, '');
@@ -120,6 +109,20 @@ export function renderFlightShell(html, ident, leg = null) {
     }
     // A function replacer: a `$` in a value must never be read as a group reference.
     out = out.replace(pattern, (_, before, _old, after) => `${before}${escapeHtml(value)}${after}`);
+  }
+  if (record) {
+    const anchor = (href, label) => '<a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="' +
+      escapeHtml(href) + '">' + escapeHtml(label) + '</a>';
+    const links = record.others.map(id => anchor('/flight/' + id, id));
+    if (record.compare) links.push(anchor(record.compare, 'Compare ' + record.origin + ' to ' + record.dest));
+    const summary = '<section data-fp-archive data-route="' + record.origin + '-' + record.dest +
+      '" class="mt-6 border-t border-border pt-4 text-sm">' +
+      '<h2 class="font-semibold">' + escapeHtml(ident + ' · ' + record.route + ' (' + record.origin + ' to ' + record.dest + ')') + '</h2>' +
+      '<div data-fp-history-copy><p class="mt-2 text-xs text-muted-foreground">' + escapeHtml('Departure history · ' + record.period) +
+      '</p><p class="mt-2 leading-relaxed">' + escapeHtml(record.record) + '</p>' +
+      '<ul class="mt-2 text-xs text-muted-foreground">' + record.recent.map(day => '<li>' + escapeHtml(day) + '</li>').join('') +
+      '</ul></div>' + (links.length ? '<nav aria-label="Other flights on this route" class="flex flex-wrap gap-x-5">' + links.join('') + '</nav>' : '') + '</section>';
+    out = out.replace(/<div data-fp-record><\/div>/, () => summary);
   }
   return missing.length ? { ok: false, missing } : { ok: true, html: out };
 }

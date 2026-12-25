@@ -43,13 +43,14 @@ import type { Flight, FlightTimes } from '../../data/types';
 import { HubLink } from '../../features/EntityLinks';
 import { FlightLink } from '../../features/FlightLink';
 import type { WatchValue } from '../../state/watch';
-import { boardsNeeded, refreshConnection } from './refresh-connection';
+import { boardsNeeded, refreshConnection, repairInbound } from './refresh-connection';
 import { primeConnectionLeg } from './useFlightTimes';
 
 export type ConnectionRisk = {
   state: 'scored' | 'insufficient' | 'disrupted';
   hasData: boolean;
   risk: string;
+  missing?: string;
   color: string;
   label: string;
   connectionMin: number | null;
@@ -222,6 +223,9 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
   const leg = selected ? initial?.leg : undefined;
   const date = leg?.dep && legDay(leg.from, leg.dep);
   const risk = state.phase === 'result' ? computeConnectionRisk(state.conn) as ConnectionRisk : null;
+  const reason = risk?.state !== 'insufficient' ? null : risk.risk === 'STALE' ? 'stale_gate' :
+    risk.missing === 'arrival' ? 'missing_arrival' : risk.missing === 'departure' ? 'missing_departure' : 'missing_both';
+  const seenReason = useVisibleSignal('connection', reason ?? 'missing_both', 'my_flights', Boolean(reason));
   const signal = risk ? riskSignal(risk.risk) : state.phase === 'message' ? state.signal : null;
   const visible = useVisibleSignal('connection', 'visible', 'my_flights');
   const seen = useVisibleSignal('connection', signal ?? 'result_unmatched', 'my_flights', Boolean(signal));
@@ -323,7 +327,11 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
       // The schedule boards behind these gate times can be hours old. Ask for new ones and wait.
       // A reported cancellation or diversion is the answer already.
       const disrupted = [inboundTd, r2].some((td) => td?.cancelled || td?.diverted);
-      if (inboundTd && r2 && !disrupted && boardsNeeded({ inbound: inboundTd, outbound: r2 }, flights).length) {
+      if (inboundTd && r2 && !disrupted && inboundTd.destination?.iata === r2.origin?.iata) {
+        inboundTd = await repairInbound(inboundTd, controller.signal);
+        if (controller.signal.aborted) return;
+      }
+      if (inboundTd && r2 && !disrupted && !inboundTd.cancelled && !inboundTd.diverted && boardsNeeded({ inbound: inboundTd, outbound: r2 }, flights).length) {
         setState({ phase: 'checking', refreshing: true });
         const legs = await refreshConnection({ inbound: inboundTd, outbound: r2 }, flights, controller.signal);
         inboundTd = legs.inbound;
@@ -470,6 +478,14 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
         ) : null}
         {state.phase === 'result' && risk && (
           <ConnectionCard key={state.checkedAt} conn={state.conn} risk={risk} verdictRef={seen} />
+        )}
+        {state.phase === 'result' && reason && (
+          <p ref={seenReason} className="text-xs text-muted-foreground">
+            {reason === 'stale_gate' ? 'Try again in a few minutes for a newer board.' :
+              'Check gate times for both flights. A landing time alone can’t tell you when you’ll reach the gate.'}
+            {' '}<a className="inline-flex min-h-11 items-center text-primary underline underline-offset-4"
+              href="https://www.united.com/en/us/flightstatus">Check United flight status</a>
+          </p>
         )}
         {plan?.label ? (
           <Button variant="outline" className="min-h-11 w-full text-xs pointer-fine:md:min-h-9 sm:w-auto" onClick={save}>

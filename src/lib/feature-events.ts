@@ -8,7 +8,7 @@ const features = [
   'navigation', 'flight_lookup', 'route_guide', 'route_compare', 'layover_compare', 'layover_planner',
 ] as const;
 const actions = [
-  'start', 'show_on_map', 'roster_search', 'filter_fleet', 'filter_operator', 'filter_new',
+  'route_example', 'start', 'show_on_map', 'roster_search', 'filter_fleet', 'filter_operator', 'filter_new',
   'roster_sort', 'roster_toggle', 'board_window', 'board_all', 'show_ledger', 'show_roster',
   'airborne_list', 'live_map', 'aircraft', 'registry_aircraft', 'registry',
   'watch_add', 'watch_remove', 'clear_all', 'expand', 'collapse', 'my_flights', 'alternatives',
@@ -47,6 +47,7 @@ const signals = [
   'result_under_1s', 'result_1_to_3s', 'result_3s_plus',
   'visible', 'alternatives_visible', 'compare_visible', 'watch_added', 'shown_auto', 'shown_manual', 'shown_link',
   'result_safe', 'result_moderate', 'result_high', 'result_missed', 'result_disrupted',
+  'stale_gate', 'missing_arrival', 'missing_departure', 'missing_both',
   'result_insufficient', 'result_unmatched', 'result_outage',
   'visible_1m', 'visible_5m', 'visible_15m', 'visible_60m', 'fullscreen_entered',
 ] as const;

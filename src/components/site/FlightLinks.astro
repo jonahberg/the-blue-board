@@ -1,0 +1,47 @@
+---
+import { directory } from '../../lib/flight-directory.js';
+import { cityFor } from '../../lib/airports.js';
+import { HUB_TZ } from '../../lib/hubTz.js';
+
+interface Props {
+  hub?: string;
+  type?: string;
+  from?: string;
+  to?: string;
+  article?: string;
+  all?: boolean;
+}
+const { hub, type, from, to, article, all } = Astro.props;
+const numbers = new Set(article?.replace(/<[^>]*>/g, ' ').match(/\bUA[1-9]\d{0,3}\b/g) || []);
+const related = directory.filter(r => type ? r.type === type : hub ? r.origin === hub || r.dest === hub :
+  from ? r.origin === from && r.dest === to : numbers.has(r.ident)).slice(0, 6);
+const heading = type ? 'Where United has flown the ' + type :
+  hub ? 'Flights through ' + hub : from ? 'Flights from ' + from + ' to ' + to : 'Flights in this story';
+const groups = all ? Object.keys(HUB_TZ).map(code => ({
+  code, rows: directory.filter(r => (Object.hasOwn(HUB_TZ, r.origin) ? r.origin : r.dest) === code)
+    .sort((a,b) => a.origin.localeCompare(b.origin) || a.dest.localeCompare(b.dest) || a.ident.localeCompare(b.ident))
+})).filter(g => g.rows.length) : [];
+const links = 'grid grid-cols-2 gap-x-3 text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-4 [&_a]:flex [&_a]:min-h-11 [&_a]:items-center [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4';
+---
+{all ? (
+  <section class="mt-6 border-t border-border pt-4" id="flight-directory">
+    <h2 class="text-base font-semibold">Browse United flights by hub</h2>
+    <p class="mt-1 mb-3 text-sm text-muted-foreground">These routes ran at least seven days from Dec 11–24, 2026. Flights between hubs appear under the departure airport. Select a number for current service and recent delays.</p>
+    {groups.map(({code, rows}) => (
+      <details class="border-t border-border">
+        <summary class="cursor-pointer py-3 text-sm font-medium">{cityFor(code)} ({code}) · {rows.length} flights</summary>
+        <div class={links}>{rows.map(r => <a href={'/flight/' + r.ident}>{r.ident} · {r.origin} → {r.dest}</a>)}</div>
+      </details>
+    ))}
+  </section>
+) : related.length > 0 && (
+  <section class="mt-6 border-t border-border pt-4" data-route-examples>
+    <h2 class="text-base font-semibold">{heading}</h2>
+    <p class="mt-1 text-sm text-muted-foreground">
+      {type ? 'United used this aircraft type on these routes between Dec 11 and 24, 2026. Aircraft assignments can change. Select a flight to check its latest details.' :
+      'Check current service and recent delays. Flight numbers can change routes.'}
+    </p>
+    <div class={links}>{related.map(r => <a href={'/flight/' + r.ident}>{r.ident} · {r.origin} → {r.dest}</a>)}</div>
+    <a href="/flight#flight-directory" class="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4">Browse flights by hub</a>
+  </section>
+)}

@@ -1,4 +1,5 @@
 ---
+import FlightLinks from '../components/site/FlightLinks.astro';
 /**
  * The news articles (`/news/{slug}`), driven by
  * `src/data/news/index.js`. Tags resolve to hub and fleet cross-links.
@@ -106,6 +107,7 @@ const newsArticleSchema = {
       <div class="bb-content mt-6 max-w-2xl">
         <Fragment set:html={article.body} />
       </div>
+    <FlightLinks article={article.body} />
 
       {
         article.sources && article.sources.length > 0 && (

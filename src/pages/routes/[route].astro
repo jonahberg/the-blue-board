@@ -1,4 +1,5 @@
 ---
+import FlightLinks from '../../components/site/FlightLinks.astro';
 import BaseLayout from '../../components/site/BaseLayout.astro';
 import Breadcrumbs from '../../components/site/Breadcrumbs.astro';
 import RouteComparison from '../../components/site/RouteComparison.astro';
@@ -94,6 +95,7 @@ const destinations = ROUTE_EVIDENCE.filter(r=>r.from===from && r.to!==to);
       </details>
     </section>
     <RouteComparison from={from} to={to} />
+    <FlightLinks from={from} to={to} />
     <nav class="mt-6 flex flex-wrap gap-x-5 gap-y-1 border-t pt-2 text-sm" aria-label="Plan the rest of the trip">
       <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes">Compare flights</a>
       <a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes/compare">Compare layovers</a>

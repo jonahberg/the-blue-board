@@ -1,4 +1,5 @@
 ---
+import FlightLinks from '../../components/site/FlightLinks.astro';
 /**
  * The flight page shell: /flight (a lookup) and, served by api/flight-page.ts with the head
  * substituted per flight, /flight/UA929.
@@ -212,6 +213,7 @@ const description =
           or the airport display.
         </p>
       </section>
+    <FlightLinks all />
     </aside>
 
     <FlightTrip />
@@ -228,6 +230,8 @@ const description =
     <!-- The ask every placement makes (src/lib/donations.js flightPageSupportCopy, Dec 12 2026):
          the one sentence and "Donate $17" to the fixed $17 link, the same in every state, so nothing
          here changes after load; the script only shows the line once the flight has loaded. -->
+    <div data-fp-record></div>
+
     <p class="mt-10 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground" data-fp-support hidden>
       <span>{supportLine.text}</span>
       <a
