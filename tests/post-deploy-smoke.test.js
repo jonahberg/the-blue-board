@@ -122,3 +122,43 @@ describe('post-deploy smoke waits for THIS commit to go live', () => {
     expect(smoke).toContain('/api/schedule?hub=ORD');
   });
 });
+
+it.each(['ok','retry','broken'])('executes the smoke step with %s content', mode => {
+  const dir = mkdtempSync(join(tmpdir(),'smoke-retry-'));
+  try {
+    const log = join(dir,'calls');
+    for (const [name, script] of Object.entries({
+      curl: 'echo 200',
+      python3: 'echo "$*" >> "$LOG"\n[ "$MODE" = ok ] || { [ "$MODE" = retry ] && [ "$(wc -l < "$LOG")" -gt 1 ]; }',
+    })) {
+      writeFileSync(join(dir,name),'#!/bin/bash\n'+script+'\n',{mode:0o755});
+    }
+    const result = spawnSync('bash',['-e','-c',stepScript('Smoke-check production')],{
+      env:{PATH:dir+':'+bin+':'+process.env.PATH,LOG:log,MODE:mode},
+    });
+    expect(result.status).toBe(mode==='broken' ? 1 : 0);
+    expect(readFileSync(log,'utf8').trim().split('\n')).toEqual(
+      Array({ok:1,retry:2,broken:3}[mode]).fill('scripts/check-flight-deploy.py'));
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});
+
+it('rejects silent 200 fallbacks for XML, HTML and JSON', () => {
+  const probe = spawnSync('python3',['-c',String.raw`
+import runpy
+check = runpy.run_path("scripts/check-flight-deploy.py")["check"]
+url = 'https://theblueboard.co/flight/UA1'
+data = {
+  '/sitemap-flights.xml': '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>'+url+'</loc></url></urlset>',
+  '/flight/UA1': '<link rel="canonical" href="'+url+'"><section data-fp-archive></section>',
+  '/api/flight?ident=UA1': '{"ident":"UA1","status":"ok"}',
+}
+check(lambda path,kind: data[path])
+for target in data:
+    try:
+        check(lambda path,kind: '<html/>' if path == target else data[path])
+    except ValueError:
+        continue
+    raise AssertionError(target)
+`],{encoding:'utf8'});
+  expect(probe.status,probe.stderr).toBe(0);
+});

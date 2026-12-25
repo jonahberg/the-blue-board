@@ -105,6 +105,24 @@ describe('LiveMap draws the selected flight under an active filter', () => {
   const markerNames = (root: HTMLElement) =>
     [...root.querySelectorAll('.leaflet-marker-icon[role="img"]')].map((el) => el.getAttribute('aria-label') ?? '');
 
+  it('moves one ring with selection and preserves its tap target through refresh', () => {
+    const draw = (selectedId: string | null, flights = FLIGHTS) =>
+      <LiveMap {...props({ flights, filtered: flights, selectedId })} />;
+    const {container, rerender} = render(draw('x1'));
+    const rings = () => container.querySelectorAll<HTMLElement>('.bb-plane-marker.bb-plane-selected');
+    expect(rings()).toHaveLength(1);
+    const first = rings()[0];
+    expect(first.getAttribute('aria-label')).toMatch(/^UA857 /);
+    rerender(draw('x1', [{ ...UA857, lat: 46 }, UA300]));
+    expect(rings()[0]).toBe(first);
+    rerender(draw('x2'));
+    expect(rings()).toHaveLength(1);
+    expect(rings()[0].getAttribute('aria-label')).toMatch(/^UA300 /);
+    expect(Number(rings()[0].style.zIndex)).toBeGreaterThan(Number(first.style.zIndex));
+    rerender(draw(null));
+    expect(rings()).toHaveLength(0);
+  });
+
   it('draws only the filtered flights while nothing is selected', () => {
     const { container } = render(<LiveMap {...props({})} />);
     const names = markerNames(container);

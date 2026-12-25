@@ -33,8 +33,11 @@ function landed() {
       <BmacToast />
     </UiProvider>,
   );
+  act(() => ui!.setWaitlistOpen(true));
+  act(() => ui!.setWaitlistOpen(false));
   act(() => ui!.showBmacToast('UA1'));
   act(() => vi.advanceTimersByTime(3000));
+  expect(ui!.waitlistOpen).toBe(false);
 }
 
 const toastLink = () => document.querySelector<HTMLAnchorElement>('a[data-support="landed-toast"]');

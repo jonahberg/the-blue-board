@@ -1,3 +1,4 @@
+import { clientIpCases } from './helpers/http-contracts.js';
 import { describe, it, expect } from 'vitest';
 import {
   normalizeFlightNumber,
@@ -63,23 +64,4 @@ describe('epochToISO', () => {
 });
 
 
-describe('getClientIp', () => {
-  it('prefers x-real-ip over x-forwarded-for', () => {
-    const req = {
-      headers: {
-        'x-real-ip': '100.0.0.1',
-        'x-forwarded-for': '200.0.0.1, 201.0.0.1',
-      },
-    };
-    expect(getClientIp(req)).toBe('100.0.0.1');
-  });
-
-  it('falls back to first x-forwarded-for value when x-real-ip is missing', () => {
-    const req = { headers: { 'x-forwarded-for': '200.0.0.1, 201.0.0.1' } };
-    expect(getClientIp(req)).toBe('200.0.0.1');
-  });
-
-  it('returns unknown when both headers are missing', () => {
-    expect(getClientIp({ headers: {} })).toBe('unknown');
-  });
-});
+clientIpCases(getClientIp);

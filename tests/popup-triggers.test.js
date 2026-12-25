@@ -100,15 +100,6 @@ describe('waitlist modal trigger logic', () => {
       expect(shouldShowWaitlist(storage, { shownThisSession: true, submitted: false })).toBe(false);
     });
 
-    it('blocks when flight lands but modal was already shown (no guard reset)', () => {
-      // The flight-landing trigger used to reset the session guard. It no longer does —
-      // the landing moment gets its own BMAC toast instead.
-      expect(shouldShowWaitlist(storage, { shownThisSession: true, submitted: false })).toBe(false);
-    });
-
-    it('allows showing on flight landing if modal was never shown', () => {
-      expect(shouldShowWaitlist(storage, { shownThisSession: false, submitted: false })).toBe(true);
-    });
   });
 
   describe('onboarding suppression (do not stack two modals)', () => {

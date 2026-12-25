@@ -27,6 +27,14 @@ describe('ui-audit coverage', () => {
     }
   });
 
+  it('keeps one report key and screenshot per route at each viewport', () => {
+    const names = [...src.matchAll(/name:\s*'([^']+)',\s*path:/g)].map(m => m[1]);
+    expect(names.length).toBe(paths.length);
+    expect(new Set(names).size).toBe(names.length);
+    expect(new Set(paths).size).toBe(paths.length);
+    expect(paths.some(p => /^\/flight\/UA\d+$/.test(p))).toBe(true);
+  });
+
   it('covers phone and tablet widths', () => {
     expect(src).toMatch(/width:\s*390/);
     expect(src).toMatch(/width:\s*768/);

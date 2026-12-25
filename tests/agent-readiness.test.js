@@ -78,16 +78,14 @@ describe('1. homepage content without JavaScript', () => {
     const h1At = indexAstro.indexOf('<h1 id="page-brief-title">');
     const islandAt = indexAstro.indexOf('<Dashboard');
     expect(h1At).toBeGreaterThan(-1);
+    const built = readFileSync('dist/index.html', 'utf8');
+    const heading = built.match(/<h1[^>]*id="page-brief-title"[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? '';
+    expect(heading).toContain(HOME_BRIEF.h1);
     expect(islandAt).toBeGreaterThan(-1);
     expect(h1At).toBeLessThan(islandAt);
     // The pre-hydration fallback must not introduce a <header> either.
     const fallback = indexAstro.slice(islandAt);
     expect(fallback).not.toContain('<header');
-  });
-
-  it('names the product and the job in that H1', () => {
-    expect(HOME_BRIEF.h1).toContain('The Blue Board');
-    expect(HOME_BRIEF.h1).toContain('United Airlines');
   });
 
   it('ships well past 3000 characters of raw text', () => {

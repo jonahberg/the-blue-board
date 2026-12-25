@@ -1,3 +1,4 @@
+import { cronDenialCases } from './helpers/http-contracts.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import handler from '../api/cron/refresh-metar.js';
 import { collectMetarStations } from '../src/lib/weather-cards.js';
@@ -33,17 +34,7 @@ describe('refresh-metar cron', () => {
     vi.unstubAllEnvs();
   });
 
-  it('rejects unauthorized requests', async () => {
-    const res = createRes();
-    await handler(makeReq({ headers: { authorization: 'Bearer wrong' } }), res);
-    expect(res.statusCode).toBe(401);
-  });
-
-  it('rejects requests with no auth header', async () => {
-    const res = createRes();
-    await handler(makeReq({ headers: {} }), res);
-    expect(res.statusCode).toBe(401);
-  });
+  cronDenialCases(handler, makeReq, createRes);
 
   it('calls /api/metar and returns the station count on success', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({

@@ -5,15 +5,27 @@ on:
   pull_request:
     branches: [main]
 
-# Least privilege: the job only checks out and runs the suite.
 permissions:
   contents: read
 
+# Supersede stale pull request runs. Every production commit stays covered.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  test:
+  verify:
+    name: ${{ matrix.lane }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [core-1, core-2, midnight, journey, calendar, browser]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -21,8 +33,42 @@ jobs:
         with:
           bun-version: '1.3.14'
       - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      # Build BEFORE test: tests/dist-a11y.test.js runs axe over the built dist/ pages and
-      # hard-fails in CI when dist/ is missing.
-      - run: bun run build
-      - run: bun run test
+      - if: matrix.lane == 'browser'
+        run: bun run typecheck
+      # Build before any test that consumes the generated site.
+      - if: startsWith(matrix.lane, 'core-') || matrix.lane == 'browser'
+        run: bun run build
+      - if: matrix.lane == 'browser'
+        run: |
+          bunx playwright install --with-deps chromium --only-shell
+          node scripts/browser-smoke.mjs
+      - if: matrix.lane != 'browser'
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          # The same lists select the long simulations and exclude them
+          # from the regular shards. No change-based skipping.
+          midnight=(tests/schedule-day-change.test.tsx)
+          journey=(tests/my-flights-day.test.tsx)
+          calendar=(tests/schedule-day-range.test.js tests/schedule-arrival-reset.test.tsx tests/warm-rollover.test.js)
+          case "$LANE" in
+            midnight) bun run test "${midnight[@]}" ;;
+            journey) bun run test "${journey[@]}" ;;
+            calendar) bun run test "${calendar[@]}" ;;
+            core-*)
+              args=()
+              for file in "${midnight[@]}" "${journey[@]}" "${calendar[@]}"; do
+                test -f "$file"
+                args+=(--exclude "$file")
+              done
+              bun run test "${args[@]}" --shard="${LANE#core-}/2"
+              ;;
+            *) exit 1 ;;
+          esac
+  # Preserve the original check name for branch protection.
+  test:
+    needs: verify
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.verify.result }}" = success
