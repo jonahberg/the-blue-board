@@ -146,6 +146,8 @@ if (root) {
     if (body) body.style.minHeight = result.airborne ? '' : '0';
     root.dataset.state = 'live';
     shown = true;
+    const directions = q<HTMLElement>('[data-fl-directions]');
+    if (directions) directions.hidden = !result.flights.length;
     setListAvailable(result.airborne > 0 && !staleMs);
   };
 

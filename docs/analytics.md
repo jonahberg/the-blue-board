@@ -195,3 +195,7 @@ deployment’s analytics settings may prevent requests.
 
 - [Vercel custom events and dashboard](https://vercel.com/docs/analytics/custom-events)
 - [Vercel URL redaction](https://vercel.com/docs/analytics/redacting-sensitive-data)
+
+### Flight discovery and connection checks
+
+On aircraft guides, `fleet_guide / route_example` records a click from a dated route example to a numbered flight page. The existing live list actions stay separate. On manual connection checks, visible insufficient results can also record a reason (`stale_gate`, `missing_arrival`, `missing_departure` or `missing_both`). These are diagnostic events for the same result. Count the verdict once, without adding the reason to totals. Neither event includes a flight number, airport, date or itinerary.

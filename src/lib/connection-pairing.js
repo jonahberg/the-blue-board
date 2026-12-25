@@ -125,10 +125,10 @@ export function computeConnectionRisk(conn, nowMs = Date.now()) {
   // `new Date('')`/`new Date(undefined)` → NaN, which classifyConnection reads as
   // "insufficient" rather than falling through to a green verdict (F003/F055).
   const arrMs = new Date(
-    inTd.arrival?.gate?.estimated || inTd.arrival?.gate?.scheduled || '',
+    inTd.arrival?.gate?.actual || inTd.arrival?.gate?.estimated || inTd.arrival?.gate?.scheduled || '',
   ).getTime();
   const depMs = new Date(
-    outTd.departure?.gate?.estimated || outTd.departure?.gate?.scheduled || '',
+    outTd.departure?.gate?.actual || outTd.departure?.gate?.estimated || outTd.departure?.gate?.scheduled || '',
   ).getTime();
 
   const stale = staleConnectionGate(conn, nowMs);
@@ -146,6 +146,13 @@ export function computeConnectionRisk(conn, nowMs = Date.now()) {
   });
   if (stale && result.state === 'insufficient') {
     return { ...result, inTerminal, outTerminal, risk: 'STALE', label: 'The ' + stale + ' update is out of date' };
+  }
+  if (result.state === 'insufficient') {
+    const missing = !Number.isFinite(arrMs) && !Number.isFinite(depMs) ? 'both' :
+      !Number.isFinite(arrMs) ? 'arrival' : 'departure';
+    const label = missing === 'both' ? 'Both gate times are missing' :
+      missing === 'arrival' ? 'Missing the inbound gate arrival time' : 'Missing the onward gate departure time';
+    return { ...result, inTerminal, outTerminal, label, missing };
   }
   return { ...result, inTerminal, outTerminal };
 }

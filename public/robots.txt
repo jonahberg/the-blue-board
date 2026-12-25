@@ -1,9 +1,11 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Allow: /api/flight?ident=UA
 Disallow: /data/
 Disallow: /_agent/
 Sitemap: https://theblueboard.co/sitemap.xml
+Sitemap: https://theblueboard.co/sitemap-flights.xml
 Sitemap: https://theblueboard.co/news-sitemap.xml
 
 # AI/LLM context

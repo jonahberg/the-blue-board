@@ -490,3 +490,14 @@
 }
 
 @import "./content.css";
+
+/* A non-interactive ring keeps the selected plane identifiable in dense traffic. */
+.bb-plane-marker.bb-plane-selected::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2px solid var(--foreground);
+  box-shadow: 0 0 0 1px var(--background);
+  pointer-events: none;
+}

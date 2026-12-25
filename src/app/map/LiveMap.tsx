@@ -477,7 +477,8 @@ export function LiveMap({
         | null;
       const express = Boolean(operator?.express);
       const icon = planeIcon(flight, { longhaul, phase, watched, starlink, express });
-      const zIndexOffset = watched ? 1000 : flight.fr24id === selectedId ? 900 : 0;
+      const selected = flight.fr24id === selectedId;
+      const zIndexOffset = selected ? 1200 : watched ? 1000 : 0;
 
       const existing = markers.get(flight.fr24id);
       const marker =
@@ -491,7 +492,9 @@ export function LiveMap({
           .addTo(group);
       if (existing) {
         existing.setLatLng([flight.lat, lon]);
-        existing.setIcon(icon);
+        // A refresh can move hundreds of markers. Keep their DOM (and a tap
+        // in progress) intact when the cached visual has not changed.
+        if (existing.options.icon !== icon) existing.setIcon(icon);
         existing.setZIndexOffset(zIndexOffset);
       } else {
         markers.set(flight.fr24id, marker);
@@ -500,6 +503,7 @@ export function LiveMap({
       // be written onto each marker's own element rather than baked into the icon HTML.
       const element = marker.getElement();
       if (element) {
+        element.classList.toggle('bb-plane-selected', selected);
         element.setAttribute('role', 'img');
         element.setAttribute('aria-label', markerLabel(flight, phase, operator));
       }

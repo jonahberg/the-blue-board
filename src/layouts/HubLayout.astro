@@ -1,4 +1,5 @@
 ---
+import FlightLinks from '../components/site/FlightLinks.astro';
 /**
  * The nine hub pages (`/hubs/{iata}`), driven entirely by `src/data/hubs/*.js`.
  *
@@ -137,6 +138,7 @@ const hubNavItems = hubOrder.map((h) => ({
       )
     }
 
+    <FlightLinks hub={iata} />
     <SupportNote variant="card" placement="hub-end" checkedAgainst="Hub routes are cross-checked against The Blue Board's own departure boards and United's announcements." />
 
     <section class="mt-8 border-t border-border pt-6">

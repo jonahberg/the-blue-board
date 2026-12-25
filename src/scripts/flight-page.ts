@@ -436,12 +436,19 @@ if (root) {
     paintTrip(view);
     paintLegs(view);
     paintHistory(view);
+    const archive = q<HTMLElement>(root, '[data-fp-archive]');
+    if (archive && view.trip) {
+      const copy = q<HTMLElement>(archive, '[data-fp-history-copy]');
+      if (copy) copy.hidden = Boolean(view.history);
+      archive.hidden = archive.dataset.route !== view.trip.origin.code + '-' + view.trip.dest.code ||
+        (Boolean(view.history) && !archive.querySelector('nav'));
+    }
     paintAircraft(view);
     paintRead(view);
     if (cards) cards.hidden = !(view.history || view.aircraft || view.read);
     if (support) support.hidden = false;
     root.dataset.state = view.status === 'ok' ? 'live' : view.status;
-    document.title = view.status === 'ok' && view.trip
+    if (!archive || archive.dataset.route !== view.trip?.origin.code + '-' + view.trip?.dest.code) document.title = view.status === 'ok' && view.trip
       ? `${ident} ${view.trip.origin.code} to ${view.trip.dest.code}: ${view.verdict.status.map((p) => p.text).join('')} | The Blue Board`
       : document.title;
   };

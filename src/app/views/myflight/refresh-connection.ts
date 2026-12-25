@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { manualConnectionOutcome } from '@/lib/connection-pairing.js';
 import { bookedConnectionLeg } from '@/lib/connection-watch.js';
-import { staleGateBoards, withNewestBoard } from '@/lib/connection-refresh.js';
+import { needsGateRepair, staleGateBoards, withNewestBoard } from '@/lib/connection-refresh.js';
 import { liveFlightForLeg, reconcileLiveArrival } from '@/lib/my-flights.js';
 import { fetchStoredGates, requestBoardRefresh } from '../../data/api';
 import type { Flight, FlightTimes, WatchedFlight } from '../../data/types';
@@ -72,6 +72,16 @@ function wait(ms: number, signal: AbortSignal) {
   });
 }
 
+// A single cache-bypassing, stored-only read can fill a partial response.
+// readLeg rechecks the scheduled departure, route and flight before merging.
+export async function repairInbound(td: FlightTimes, signal: AbortSignal): Promise<FlightTimes> {
+  if (!needsGateRepair(td, 'arrival')) return td;
+  signal.throwIfAborted();
+  const result = await readLeg(td);
+  signal.throwIfAborted();
+  return result;
+}
+
 /** The boards the pair still needs, scoring an airborne inbound on its live position. */
 export function boardsNeeded(legs: Legs, flights: Flight[], now = Date.now()): StaleBoard[] {
   const { inbound, outbound } = legs;
@@ -97,7 +107,8 @@ export async function refreshConnection(start: Legs, flights: Flight[], signal: 
     ]);
     signal.throwIfAborted();
     legs = { inbound, outbound };
-    if (!boardsNeeded(legs, flights).length) break;
+    if (inbound.cancelled || inbound.diverted || outbound.cancelled || outbound.diverted ||
+        !boardsNeeded(legs, flights).length) break;
   }
   return legs;
 }

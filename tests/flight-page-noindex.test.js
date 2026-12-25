@@ -17,7 +17,7 @@
 //     for one of them near the start of the page's 32-day window;
 //   - none of the reads is retried, and while the database fails each read logs at most a line a
 //     minute, naming no visitor;
-//   - the only things read are three one-row reads of our own flight_history table; nothing is
+//   - the only things read are one bounded history read and two single-row reads of our own flight_history table; nothing is
 //     fetched.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -259,15 +259,15 @@ describe('a made-up flight number', () => {
     expect(PAGE_CACHE_CONTROL).toBe('public, max-age=0, s-maxage=3600, stale-while-revalidate=86400');
   });
 
-  it('reads one row of the archive for that number, from the page\'s own first day, plus the two archive-alive rows, and nothing else; none of the reads is retried', async () => {
+  it('reads bounded history from the archive for that number, from the page\'s own first day, plus the two archive-alive rows, and nothing else; none of the reads is retried', async () => {
     await call({ ident: 'UA9999' });
     expect(db.calls).toHaveLength(3);
     const [read] = archiveReads();
     expect(read.table).toBe('flight_history');
-    expect(read.cols).toBe('service_date');
+    expect(read.cols).toBe('service_date,origin,dest,outcome,sched_dep,dep_at,dep_basis');
     expect(read.filters).toEqual({ flight_no: 'UA9999', '>=service_date': '2026-10-10' });
-    expect(read.limit).toBe(1);
-    expect(read.methods).toEqual(['select', 'eq', 'gte', 'limit', 'retry', 'abortSignal']);
+    expect(read.limit).toBe(100);
+    expect(read.methods).toEqual(['select', 'eq', 'gte', 'order', 'limit', 'retry', 'abortSignal']);
     const [guard] = guardReads();
     expect(guard.table).toBe('flight_history');
     expect(guard.cols).toBe('service_date');

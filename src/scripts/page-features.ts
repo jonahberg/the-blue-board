@@ -7,6 +7,7 @@ const installed = new WeakSet<Document>();
 
 /** Classify only known fleet guide destinations. Never emit a tail, hub or flight number. */
 function fleetGuideAction(link: Element) {
+  if (link.matches('[data-route-examples] a[href^="/flight/"]')) return 'route_example';
   if (link.hasAttribute('data-fl-count-link')) return 'airborne_list';
   if (link.closest('[data-fl-list]')) {
     if (link.matches('[data-f="ident"]')) return 'flight';
