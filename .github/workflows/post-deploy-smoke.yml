@@ -55,6 +55,9 @@ jobs:
           done
           echo "::error::production deploy for $SHA never went live (no success status after ~15 min)"
           exit 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Smoke-check production
         run: |
           check () {
@@ -68,6 +71,7 @@ jobs:
             check "https://theblueboard.co/api/starlink-data" || ok=false
             # Any intra-day timestamp snaps server-side to the hub-local day start (v1.5.16+).
             check "https://theblueboard.co/api/schedule?hub=ORD&dir=departures&timestamp=$(date +%s)" || ok=false
+            python3 scripts/check-flight-deploy.py || ok=false
             if $ok; then echo "smoke OK"; exit 0; fi
             echo "attempt $attempt failed; retrying in 60s"
             sleep 60

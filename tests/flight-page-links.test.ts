@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { renderFlightShell } from '../src/lib/flight-page-seo.js';
 import { D, historyRows, inAirCase, payloadFor, scheduledCase, ua929Aircraft } from './fixtures/flight-page-fixtures.js';
 
 const SHELL = join(resolve(__dirname, '..'), 'dist', 'flight.html');
@@ -55,6 +56,22 @@ describe.skipIf(!hasDist)('flight page: flight numbers are links', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     document.body.innerHTML = '';
+  });
+
+  it('hides a superseded route record when the live assignment changes', async () => {
+    vi.resetModules();
+    const rows = historyRows(['2026-11-08','2026-11-09','2026-11-10'])
+      .map((r: Record<string, unknown>) => ({ ...r, origin: 'DEN', dest: 'BUF' }));
+    const built = renderFlightShell(readFileSync(SHELL,'utf8'),'UA929',null,rows,'2026-11-11');
+    if (!built.ok) throw Error('Flight shell could not render');
+    const html = built.html;
+    document.body.outerHTML = html.slice(html.indexOf('<body'), html.lastIndexOf('</body>') + 7);
+    const archive = document.querySelector<HTMLElement>('[data-fp-archive]')!;
+    expect(archive.dataset.route).toBe('DEN-BUF');
+    expect(archive.hidden).toBe(false);
+    await import('../src/scripts/flight-page.ts');
+    await vi.waitFor(() => expect(archive.hidden).toBe(true));
+    expect(document.title).toContain('ORD to LHR');
   });
 
   it('links the aircraft\'s other flights and the inbound step, never this page', async () => {

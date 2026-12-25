@@ -1,0 +1,123 @@
+// Run after the Astro build. Playwright fulfills the whole site in memory.
+// No local server, credentials, production data or paid lookups are needed.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
+import { renderFlightShell } from '../src/lib/flight-page-seo.js';
+import { inAirCase, payloadFor, historyRows } from '../tests/fixtures/flight-page-fixtures.js';
+
+const root = resolve('dist');
+const origin = 'https://board.test';
+const {row, nowSec} = inAirCase();
+const now = nowSec * 1000;
+const when = min => new Date(now + min * 60000).toISOString();
+const history = historyRows(['2026-11-08','2026-11-09','2026-11-10']);
+const page929 = renderFlightShell(readFileSync('dist/flight.html','utf8'),'UA929',null,history,'2026-11-11');
+assert.ok(page929.ok && page929.html.includes('data-fp-archive'));
+const feed = { full_count:1, version:4,
+  '3a1b2c':['A1B2C3',39.4,-98,270,35000,450,'2341','F-KORD1','B39M','N37502',nowSec,'ORD','SFO','UA123',0,0,'UAL123',0,'UAL'] };
+function times(flight, fresh) {
+  const first = flight === 'UA1';
+  return { flight, success:true, status:'scheduled', boardUpdatedAt:now - (fresh ? 0 : 60000),
+    source:'schedule-cache', origin:{iata:first?'LGA':'ORD',terminal:'1'},
+    destination:{iata:first?'ORD':'DEN',terminal:'1'},
+    departure:{gate:{scheduled:when(first?60:300)},takeoff:{}},
+    arrival:{gate:first && !fresh ? {} : {scheduled:when(first?180:450)},landing:{}} };
+}
+
+async function journeys(browser, viewport) {
+  const phone = viewport.width < 600;
+  const context = await browser.newContext({viewport, hasTouch:phone, isMobile:phone,
+    reducedMotion:'reduce', timezoneId:'America/Chicago', serviceWorkers:'block'});
+  const repairs = [];
+  await context.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    const path = url.pathname;
+    if (path === '/flight/UA929') return route.fulfill({contentType:'text/html; charset=utf-8',body:page929.html});
+    if (path === '/api/flight' && url.searchParams.get('ident') === 'UA929')
+      return route.fulfill({json:payloadFor(row,{boardAt:nowSec})});
+    if (path === '/api/fr24-feed') return route.fulfill({json:feed});
+    if (path === '/api/flight-times') {
+      const flight = url.searchParams.get('flight');
+      const fresh = url.searchParams.get('fresh') === '1';
+      if (fresh) repairs.push(Object.fromEntries(url.searchParams));
+      if (['UA1','UA2'].includes(flight)) return route.fulfill({json:times(flight,fresh)});
+    }
+    if (path.startsWith('/api/')) return route.fulfill({status:503,json:{error:'unavailable'}});
+    const file = resolve(root,'.'+(path === '/' ? '/index.html' : path === '/flight' ? '/flight.html' : path));
+    if (file.startsWith(root+sep) && existsSync(file) && !file.endsWith(sep) && /\.\w+$/.test(file))
+      return route.fulfill({path:file});
+    return route.fulfill({status:404,body:''});
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.clock.setFixedTime(now);
+  await page.addInitScript(() => {
+    localStorage.setItem('bb-onboarded','true');
+    localStorage.setItem('bb-visited','true');
+  });
+  const go = path => page.goto(origin+path,{waitUntil:'domcontentloaded'});
+  try {
+    await go('/flight');
+    await page.locator('[data-flight-page][data-state="lookup"]').waitFor();
+    const finder = page.locator('#fp-lookup-input');
+    await finder.fill('UA929');
+    await finder.press('Enter');
+    await page.waitForURL(origin+'/flight/UA929');
+    await page.locator('[data-flight-page][data-state="live"]').waitFor();
+    assert.match(await page.locator('[data-fp-title]').innerText(),/UA929/);
+    assert.match(await page.locator('[data-fp-route]').innerText(),/ORD|Chicago/);
+    console.log(viewport.width,'flight lookup passed');
+
+    await go('/?tab=myflight&section=connection');
+    await page.getByLabel('Inbound flight number',{exact:true}).fill('UA1');
+    await page.getByLabel('Outbound flight number',{exact:true}).fill('UA2');
+    await page.getByRole('button',{name:'Check',exact:true}).click();
+    await page.getByText(/120min connection/).first().waitFor();
+    assert.equal(repairs.length,1);
+    assert.deepEqual(repairs[0],{flight:'UA1',from:'LGA',dep:String(nowSec+3600),officialFallback:'0',fresh:'1'});
+    console.log(viewport.width,'stored connection recovery passed');
+
+    await go('/?tab=live');
+    const plane = page.locator('.bb-plane-marker[aria-label^="UA123 "]');
+    await plane.waitFor();
+    const map = page.locator('.leaflet-container').first();
+    const before = await map.boundingBox();
+    if (phone) await plane.tap(); else await plane.click();
+    const selected = page.locator('.bb-plane-marker.bb-plane-selected');
+    await selected.waitFor();
+    assert.equal(await selected.count(),1);
+    assert.equal(await selected.evaluate(el=>getComputedStyle(el,'::after').borderTopStyle),'solid');
+    // A real hit test accounts for both the map bounds and the overlaid sheet.
+    await selected.click({trial:true});
+    const after = await map.boundingBox();
+    assert.ok(after.height >= before.height-1 && after.width >= before.width-1);
+    console.log(viewport.width,'map selection passed');
+
+    await go('/?waitlist=1');
+    const modal = page.getByRole('dialog',{name:/Stay in the loop/});
+    const email = modal.locator('input[type="email"]');
+    await email.click();
+    assert.ok(await email.evaluate(el => document.activeElement === el));
+    const overlay = page.locator('[data-slot="dialog-overlay"]').last();
+    const z = locator => locator.evaluate(el=>Number(getComputedStyle(el).zIndex));
+    assert.ok(await z(overlay)>50 && await z(modal)>=await z(overlay));
+    assert.ok((await modal.boundingBox()).width <= viewport.width);
+    await page.keyboard.press('Escape');
+    await modal.waitFor({state:'hidden'});
+    assert.deepEqual(errors,[]);
+    console.log(viewport.width,'dialog layering and keyboard dismissal passed');
+  } catch (error) {
+    console.error(page.url(),errors,(await page.locator('body').innerText()).slice(0,1200));
+    throw error;
+  } finally { await context.close(); }
+}
+
+const browser = await chromium.launch();
+try {
+  for (const viewport of [{width:390,height:844},{width:1440,height:900}]) await journeys(browser,viewport);
+} finally { await browser.close(); }

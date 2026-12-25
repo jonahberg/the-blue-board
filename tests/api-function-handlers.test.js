@@ -1,7 +1,8 @@
 // Vercel deploys every file under api/ whose name does not start with "_" as a function.
 // api/types.ts (type declarations only) shipped as /api/types with no handler for months;
 // helpers and type modules must be underscored so they are bundled, never deployed.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -16,10 +17,12 @@ function* walk(dir) {
 }
 
 describe('api/ function files', () => {
-  it('every deployable file exports a default handler', () => {
-    const missing = [...walk(API)]
-      .filter((path) => !/^export default\b|^export \{[^}]*\bdefault\b/m.test(readFileSync(path, 'utf8')))
-      .map((path) => relative(API, path));
-    expect(missing).toEqual([]);
-  });
+  it('every deployable file exports a callable default handler', async () => {
+    const paths = [...walk(API)];
+    expect(paths.length).toBeGreaterThan(0);
+    for (const path of paths) {
+      const mod = await import(pathToFileURL(path).href);
+      expect(typeof mod.default, relative(API, path)).toBe('function');
+    }
+  }, 30000);
 });

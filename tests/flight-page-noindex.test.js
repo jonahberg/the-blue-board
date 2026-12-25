@@ -1,7 +1,7 @@
 // /flight/:ident for a flight number the page has nothing for. The page's script fills the page from
 // /api/flight, and for a number with no archive row in the page's window it says only "We don't
-// have UA9999 on any United hub board right now." A crawler never sees that answer (robots.txt
-// disallows /api/), so api/flight-page.ts asks the archive itself and sends that page `noindex`.
+// have UA9999 on any United hub board right now." The initial HTML must carry the policy even
+// before the allowed JSON lookup runs. The handler checks the archive and sends `noindex`.
 // What this file proves:
 //   - a made-up number: 200, `noindex, follow`, a short cache, everything else the live page;
 //   - a known number: byte-identical to the live handler (status, headers, body);
@@ -770,7 +770,23 @@ describe.skipIf(!hasDist)('on the built shell', () => {
     expect(inlineScripts(res.body).map(sha256)).toEqual(inlineScripts(live.body).map(sha256));
   });
 
-  it('a known number is byte-identical to the live page', async () => {
+  it('renders measured history through the real GET handler before JavaScript', async () => {
+    shellState.fake = false;
+    vi.setSystemTime(new Date('2026-11-12T12:00:00Z'));
+    db.history = historyRows(['2026-11-09', '2026-11-10', '2026-11-11']);
+    const {body, statusCode} = await call({ ident:'UA929' });
+    expect(statusCode).toBe(200);
+    expect(robots(body)).toBe('index, follow');
+    expect(body).toContain('<link rel="canonical" href="https://theblueboard.co/flight/UA929"');
+    expect(body).toMatch(/<title>United UA929 Flight Status .+Chicago.+London/);
+    expect(body).toContain('data-fp-archive data-route="ORD-LHR"');
+    expect(body).toContain('On time 3 of 3 days');
+    expect(body).toContain('2026-11-11 · 4 min after schedule');
+    expect(body).not.toContain('id="flight-directory"');
+    expect(archiveReads()).toHaveLength(1);
+  });
+
+  it('a known number with too little history keeps the generic flight page', async () => {
     shellState.fake = false;
     db.history = historyRows(['2026-11-11']);
     expect(await call({ ident: 'UA929' })).toEqual(livePage('UA929'));

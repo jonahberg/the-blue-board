@@ -129,6 +129,7 @@ describe('GET /api/flight — request validation', () => {
   it('rejects anything but GET, foreign origins and malformed idents, never cacheably, before any read', async () => {
     const post = await call(makeReq({ ident: 'UA929' }, { method: 'POST' }));
     expect(post.statusCode).toBe(405);
+    expect(post.headers['X-Robots-Tag']).toBe('noindex');
     expect(post.headers['Cache-Control']).toBe('no-store');
     const foreign = await call(makeReq({ ident: 'UA929' }, { headers: { origin: 'https://evil.example' } }));
     expect(foreign.statusCode).toBe(403);
@@ -145,6 +146,7 @@ describe('GET /api/flight — request validation', () => {
       const res = await call(makeReq({ ident }));
       expect(res.statusCode).toBe(200);
       expect(res.body.ident).toBe('UA929');
+      expect(res.headers['X-Robots-Tag']).toBe('noindex');
     }
     // One archive read for all four: they are one flight, memoized.
     expect(reads('flight_history')).toHaveLength(1);

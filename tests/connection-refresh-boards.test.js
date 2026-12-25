@@ -1,13 +1,14 @@
 // The real /api/flight-times answer for a hub-to-hub leg, before and after one hub's board is
 // refreshed with news the other hub's old board has not heard of. The browser must take the news.
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { describe, afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({ loadBoardsListingFlight: vi.fn() }));
 vi.mock(process.cwd() + '/api/_schedule-snapshots.ts', () => ({
   loadScheduleSnapshot: async () => null, saveScheduleSnapshot: async () => {}, getSupabaseAdmin: async () => null, ...db,
 }));
 import handler, { __resetFlightTimesCache } from '../api/flight-times.js';
-import { withNewestBoard } from '../src/lib/connection-refresh.js';
+import { computeConnectionRisk } from '../src/lib/connection-pairing.js';
+import { needsGateRepair, withNewestBoard } from '../src/lib/connection-refresh.js';
 import { getStartOfHubDay } from '../src/lib/hubTz.js';
 
 const NOW = Date.parse('2026-12-22T20:00:00Z');
@@ -57,4 +58,23 @@ it('reports the cancellation the refreshed arrivals board carries', async () => 
   const fresh = await answer(board(180), board(0, { est: null, canceled: true }));
   expect(fresh.gateUpdatedAt.arrival).toBeLessThan(old.gateUpdatedAt.arrival); // the trap
   expect(withNewestBoard(old, fresh).cancelled).toBe(true);
+});
+
+describe('partial connection readings', () => {
+  const today = '2026-12-25';
+  const now = Date.parse(today+'T14:00Z');
+  const inbound = {success:true,flight:'UA1',origin:{iata:'ORD'},destination:{iata:'DEN'},
+    departure:{gate:{scheduled:today+'T12:00Z'}},boardsReadAt:[now]};
+  const complete = {...inbound,boardsReadAt:[now,now-1000],arrival:{gate:{actual:today+'T14:00Z'}}};
+  const score = td => computeConnectionRisk({hub:'DEN',inbound:{td},outbound:{td:{
+    departure:{gate:{scheduled:today+'T15:00Z'}}}}},now);
+  it('fills a missing gate from the same departure and keeps stale or disrupted results separate',()=>{
+    expect(score(inbound).missing).toBe('arrival');
+    expect(score(withNewestBoard(inbound,complete)).connectionMin).toBe(60);
+    expect(score({...complete,boardUpdatedAt:now-7200000}).risk).toBe('STALE');
+    expect(needsGateRepair({...inbound,cancelled:true},'arrival')).toBe(false);
+    expect(needsGateRepair({...inbound,departure:{}},'arrival')).toBe(false);
+    expect(withNewestBoard(inbound,{...complete,flight:'UA2'})).toBe(inbound);
+    expect(withNewestBoard(inbound,{...complete,boardsReadAt:[now-1]})).toBe(inbound);
+  });
 });

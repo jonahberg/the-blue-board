@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { installPageFeatures } from '../src/scripts/page-features';
 
 afterEach(() => {
@@ -76,4 +77,17 @@ it('exposes only a fresh, populated airborne list once, even across refreshes', 
   visible();
   await vi.advanceTimersByTimeAsync(1000);
   expect(va).toHaveBeenCalledTimes(1);
+});
+
+it('attributes a real route example once without logging the flight or route', () => {
+  const va = vi.fn();
+  vi.stubGlobal('va',va);
+  const doc = new DOMParser().parseFromString(readFileSync('dist/fleet/787-9-dreamliner.html','utf8'),'text/html');
+  installPageFeatures(doc);
+  const example = doc.querySelector('[data-route-examples] a[href^="/flight/UA"]');
+  expect(example).toBeTruthy();
+  example.dispatchEvent(new MouseEvent('click', { bubbles:true }));
+  expect(va.mock.calls).toEqual([['event', {
+    name:'feature_used', data:{feature:'fleet_guide',action:'route_example',surface:'fleet_guide'},
+  }]]);
 });

@@ -179,3 +179,40 @@ describe('redirects', () => {
     }
   });
 });
+
+describe('flight discovery at the public URL', () => {
+  it('routes the advertised XML to the flight sitemap function', () => {
+    const path = '/sitemap-flights.xml';
+    expect(redirectFor(path)).toBeNull();
+    const rewrite = routes.find(r => r.dest && new RegExp(r.src).test(path));
+    expect(rewrite?.dest).toBe('/api/flight-sitemap');
+    expect(readFileSync('dist/robots.txt','utf8').split(/\r?\n/))
+      .toContain('Sitemap: https://theblueboard.co' + path);
+  });
+
+  it('lets Google fetch the flight payload without opening other APIs', () => {
+    // The current file uses prefix rules. Select the most specific applicable
+    // group first, then the longest path, including the literal query string.
+    const groups = [];
+    let group;
+    for (const raw of readFileSync('dist/robots.txt','utf8').split('\n')) {
+      const line = raw.split('#')[0].trim();
+      const entry = /^(user-agent|allow|disallow):\s*(.+)$/i.exec(line);
+      if (!entry) continue;
+      const [,field,value] = entry;
+      if (field.toLowerCase() === 'user-agent') {
+        if (!group || group.rules.length) groups.push(group = {agents:[], rules:[]});
+        group.agents.push(value.toLowerCase());
+      } else group.rules.push({prefix:value, allow:field.toLowerCase() === 'allow'});
+    }
+    const specific = groups.filter(g=>g.agents.includes('googlebot'));
+    const rules = (specific.length ? specific : groups.filter(g=>g.agents.includes('*')))
+      .flatMap(g=>g.rules).sort((a,b)=>b.prefix.length-a.prefix.length || Number(b.allow)-Number(a.allow));
+    const allowed = path => rules.find(r=>path.startsWith(r.prefix))?.allow ?? true;
+    expect(allowed('/api/flight?ident=UA310')).toBe(true);
+    expect(allowed('/api/flight?ident=UA1&from=SFO&to=SIN')).toBe(true);
+    for (const path of ['/api/flight-times?flight=UA310','/api/schedule','/api/flight?ident=other']) {
+      expect(allowed(path), path).toBe(false);
+    }
+  });
+});
