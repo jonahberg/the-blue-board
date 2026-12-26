@@ -146,12 +146,13 @@ describe.skipIf(!hasDist)('author credit in the built site', () => {
     }
   });
 
-  it('publishes article authors as people with the same credit as the footer', () => {
+  it('publishes each article author with the homepage founder identity', () => {
+    const founder = jsonLdNodes(home.html).find(n => n['@type'] === 'Organization').founder;
     const articles = pages.flatMap(page => jsonLdNodes(page.html)).filter(n => n['@type'] === 'NewsArticle');
     expect(articles.length).toBeGreaterThan(0);
     for (const article of articles) {
-      expect(article.author).toMatchObject({ '@type':'Person', name:'Jonah Berg', url:AUTHOR_URL });
-      expect(article.author.sameAs).toContain(GITHUB_PROFILE);
+      expect(article.author).toEqual(founder);
+      expect(article.author['@id']).toBe(`${AUTHOR_URL}/#person`);
     }
   });
 

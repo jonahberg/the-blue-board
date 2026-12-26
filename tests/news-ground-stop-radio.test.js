@@ -17,6 +17,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { articles } from '../src/data/news/index.js';
+import { newsSitemap } from '../src/lib/news-sitemap.js';
 import { SHARE_TITLE_MAX } from '../src/lib/page-seo.js';
 
 const SLUG = 'ground-stop-radio-live-air-traffic-control';
@@ -93,6 +94,13 @@ if (!hasDist) console.warn('[news-ground-stop-radio] dist/ not built — skippin
 const read = (rel) => readFileSync(join(DIST, rel), 'utf8');
 const OLD = [/Hear the Ground Stop/, /Read and hear/, /still there to read/, /holds the tape/];
 
+it('the news sitemap carries the current headline during the publication window', () => {
+  const { xml } = newsSitemap(articles, Date.parse('2026-11-13T12:00:00Z'));
+  for (const re of OLD) expect(xml).not.toMatch(re);
+  expect(xml).toContain(`/news/${SLUG}<`);
+  expect(xml).toContain(`<news:title>${story.title}</news:title>`);
+});
+
 describe.skipIf(!hasDist)('the ground stop radio story in the built site', () => {
   it('the article page, the news index and the feed carry the new headline and none of the old promises', () => {
     for (const rel of [`news/${SLUG}.html`, 'news.html', 'feed.xml']) {
@@ -105,12 +113,6 @@ describe.skipIf(!hasDist)('the ground stop radio story in the built site', () =>
   it('news-latest.json (the dashboard banner) prints the new headline', () => {
     const latest = JSON.parse(read('data/news-latest.json'));
     expect(latest[0]).toEqual({ slug: SLUG, title: story.title, date: '2026-11-13', category: 'Operations' });
-  });
-
-  it('the news sitemap never carries the old headline', () => {
-    const xml = read('news-sitemap.xml');
-    for (const re of OLD) expect(xml).not.toMatch(re);
-    if (xml.includes(`/news/${SLUG}<`)) expect(xml).toContain(`<news:title>${story.title}</news:title>`);
   });
 
   it('the article page shows the update day beside the publication day', () => {

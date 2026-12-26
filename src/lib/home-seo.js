@@ -27,6 +27,24 @@ import { fleetOrder, fleetTypes } from '../data/fleet/index.js';
 import { STARLINK_EQUIPPED_LABEL, STARLINK_EQUIPPED_SCOPE, STARLINK_AS_OF } from '../data/starlink-facts.js';
 import { SITE_URL } from './site.js';
 
+// Match the Person published by jonahberg.com across the homepage and NewsArticle markup.
+export const AUTHOR_PERSON = {
+  '@type': 'Person',
+  '@id': 'https://jonahberg.com/#person',
+  name: 'Jonah Berg',
+  url: 'https://jonahberg.com',
+  sameAs: [
+    'https://www.linkedin.com/in/jonahberg/',
+    'https://x.com/jonahberg',
+    'https://github.com/jonahberg',
+  ],
+};
+
+const PROJECT_PROFILES = [
+  'https://x.com/theblueboard',
+  'https://github.com/jonahberg/the-blue-board',
+];
+
 /** "1,139" — the same rendering the Markdown twins and the agent-readiness pins use. */
 const FLEET_COUNT_TEXT = FLEET_DB_COUNT.toLocaleString('en-US');
 
@@ -251,18 +269,13 @@ export function homeJsonLd({ lastmod }) {
         width: 512,
         height: 512,
       },
-      founder: {
-        '@type': 'Person',
-        name: 'Jonah Berg',
-        url: 'https://jonahberg.com',
-        sameAs: ['https://github.com/jonahberg'],
-      },
+      founder: AUTHOR_PERSON,
       email: 'hello@theblueboard.co',
       contactPoint: {
         '@type': 'ContactPoint',
         contactType: 'customer support',
         email: 'hello@theblueboard.co',
-        url: `${SITE_URL}/privacy`,
+        url: `${SITE_URL}/contact`,
         availableLanguage: ['English'],
         areaServed: 'US',
       },
@@ -272,11 +285,7 @@ export function homeJsonLd({ lastmod }) {
         addressRegion: 'CA',
         addressCountry: 'US',
       },
-      sameAs: [
-        'https://x.com/theblueboard',
-        'https://github.com/jonahberg/the-blue-board',
-        'https://github.com/jonahberg',
-      ],
+      sameAs: PROJECT_PROFILES,
     },
     {
       '@context': 'https://schema.org',
@@ -317,12 +326,7 @@ export function homeJsonLd({ lastmod }) {
       applicationSubCategory: 'Flight Tracking Dashboard',
       operatingSystem: 'Web',
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-      creator: {
-        '@type': 'Person',
-        name: 'Jonah Berg',
-        url: 'https://jonahberg.com',
-        sameAs: ['https://x.com/theblueboard', 'https://github.com/jonahberg'],
-      },
+      creator: AUTHOR_PERSON,
       publisher: { '@id': `${SITE_URL}/#organization` },
       isPartOf: { '@id': `${SITE_URL}/#website` },
       featureList: [
@@ -344,7 +348,7 @@ export function homeJsonLd({ lastmod }) {
       ],
       isAccessibleForFree: true,
       browserRequirements: 'Requires JavaScript',
-      sameAs: ['https://x.com/theblueboard', 'https://github.com/jonahberg/the-blue-board'],
+      sameAs: PROJECT_PROFILES,
     },
     {
       '@context': 'https://schema.org',
@@ -356,13 +360,7 @@ export function homeJsonLd({ lastmod }) {
         + `${FLEET_COUNT_TEXT}+ aircraft with Starlink WiFi status, seat configurations, and `
         + 'equipment details. Flight positions refresh every 30 seconds.',
       url: SITE_URL,
-      license: SITE_URL,
-      creator: {
-        '@type': 'Person',
-        name: 'Jonah Berg',
-        url: 'https://jonahberg.com',
-        sameAs: ['https://github.com/jonahberg'],
-      },
+      creator: AUTHOR_PERSON,
       dateModified: lastmod,
       keywords: [
         'United Airlines',
@@ -399,11 +397,6 @@ export function homeJsonLd({ lastmod }) {
           description: 'Aircraft type, seat configuration, IFE, and equipment details',
         },
       ],
-      distribution: {
-        '@type': 'DataDownload',
-        encodingFormat: 'text/html',
-        contentUrl: SITE_URL,
-      },
     },
     {
       '@context': 'https://schema.org',

@@ -188,6 +188,7 @@ describe('JSON-LD', () => {
       '@type': 'ContactPoint',
       contactType: 'customer support',
       email: 'hello@theblueboard.co',
+      url: 'https://theblueboard.co/contact',
     });
     expect(org.address).toMatchObject({
       '@type': 'PostalAddress',
@@ -228,7 +229,14 @@ describe('JSON-LD', () => {
     ]);
   });
 
-  it('every Person node (founder, creators) links jonahberg.com, with GitHub in sameAs', () => {
+  it('does not advertise the dashboard as a data license or a downloadable dataset', () => {
+    const data = block('Dataset');
+    expect(data.url).toBe('https://theblueboard.co');
+    expect(data).not.toHaveProperty('license');
+    expect(data).not.toHaveProperty('distribution');
+  });
+
+  it('uses the public jonahberg.com identity for the founder and both creators', () => {
     const people = [
       ['Organization.founder', block('Organization').founder],
       ['WebApplication.creator', block('WebApplication').creator],
@@ -237,25 +245,28 @@ describe('JSON-LD', () => {
     for (const [where, person] of people) {
       expect(person, where).toMatchObject({
         '@type': 'Person',
+        '@id': 'https://jonahberg.com/#person',
         name: 'Jonah Berg',
         url: 'https://jonahberg.com',
       });
-      expect(person.sameAs, where).toContain('https://github.com/jonahberg');
+      expect(person.sameAs, where).toEqual([
+        'https://www.linkedin.com/in/jonahberg/',
+        'https://x.com/jonahberg',
+        'https://github.com/jonahberg',
+      ]);
     }
     // No Person anywhere on the page points its url at the GitHub profile.
     expect(JSON.stringify(jsonLd)).not.toContain('"url":"https://github.com/jonahberg"');
   });
 
-  it('leaves the Organization and WebApplication sameAs lists as they were', () => {
-    expect(block('Organization').sameAs).toEqual([
-      'https://x.com/theblueboard',
-      'https://github.com/jonahberg/the-blue-board',
-      'https://github.com/jonahberg',
-    ]);
-    expect(block('WebApplication').sameAs).toEqual([
-      'https://x.com/theblueboard',
-      'https://github.com/jonahberg/the-blue-board',
-    ]);
+  it('uses only project profiles for the organization and app', () => {
+    expect(block('WebApplication')['@id']).toBe('https://theblueboard.co/#webapplication');
+    for (const type of ['Organization', 'WebApplication']) {
+      expect(block(type).sameAs, type).toEqual([
+        'https://x.com/theblueboard',
+        'https://github.com/jonahberg/the-blue-board',
+      ]);
+    }
   });
 
   it('credits Jonah Berg only — never the legal surname (public-copy rule)', () => {

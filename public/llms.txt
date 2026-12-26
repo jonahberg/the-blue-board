@@ -208,4 +208,4 @@ Jonah Berg — https://jonahberg.com — https://x.com/jonahberg — https://git
 
 ## License
 
-Free to use. Not affiliated with United Airlines, Inc. All trademarks belong to their respective owners.
+The dashboard is free to use. The software is available under [FSL-1.1-MIT](https://github.com/jonahberg/the-blue-board/blob/main/LICENSE). The Blue Board is independent of United Airlines, Inc. All trademarks belong to their respective owners.
