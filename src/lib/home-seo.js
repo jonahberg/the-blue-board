@@ -360,6 +360,8 @@ export function homeJsonLd({ lastmod }) {
         + `${FLEET_COUNT_TEXT}+ aircraft with Starlink WiFi status, seat configurations, and `
         + 'equipment details. Flight positions refresh every 30 seconds.',
       url: SITE_URL,
+      // The fleet database and the code have separate licenses. Neither covers the live feeds.
+      license: `${SITE_URL}/about#data-licensing`,
       creator: AUTHOR_PERSON,
       dateModified: lastmod,
       keywords: [

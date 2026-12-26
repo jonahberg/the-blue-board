@@ -25,13 +25,14 @@ import { AIRPORTS, AIRPORT_COORDS, IATA_CITIES } from '@/lib/airports.js';
 import { resolveFlightRoute } from '../data/route';
 import { centreForOcclusion, flightPanelOcclusion } from '@/lib/flight-panel-occlusion.js';
 import { operatorFromCallsign } from '@/lib/express-operators.js';
+import { drawMarkerBatches } from '@/lib/marker-batches';
 import { mapMarkerFlights } from '@/lib/live-filters.js';
 import { mapMarkerPhase } from '@/lib/live-stats.js';
 import { greatCirclePoints, isLonghaul, normalizeLonContinuity, wrapLonNear } from '@/lib/geo.js';
 import { northAnchoredView } from '@/lib/map-fit.js';
 import { getRegion, regionBounds } from '@/lib/map-regions.js';
 import { prefersReducedMotion } from '@/lib/motion.js';
-import { HUB_RING, planeIconSpec } from '@/lib/plane-icon.js';
+import { HUB_RING, PLANE_PATH, planeIconSpec } from '@/lib/plane-icon.js';
 import { radarLabelPlacement } from '@/lib/weather-cards.js';
 import type { Flight } from '../data/types';
 import { useWeatherOptional } from '../state/weather';
@@ -187,23 +188,26 @@ export type LiveMapProps = {
   className?: string;
 };
 
-/** Leaflet's icon cache, keyed the same way `planeIconSpec` keys its spec. */
+/** Cache by appearance. Different flight phases can use the same silhouette. */
 const iconCache = new Map<string, L.DivIcon>();
 
 function planeIcon(
   flight: Flight,
   opts: { longhaul: boolean; phase: string; watched: boolean; starlink: boolean; express: boolean },
 ): L.DivIcon {
-  const { size, svg, key, hdgRounded } = planeIconSpec(flight.hdg, opts) as {
+  const { size, fill, hdgRounded } = planeIconSpec(flight.hdg, opts) as {
     size: number;
-    svg: string;
-    key: string;
+    fill: string;
     hdgRounded: number;
   };
+  const key = `${hdgRounded}|${size}|${fill}`;
   const cached = iconCache.get(key);
   if (cached) return cached;
+  // Share the decoded silhouette across all headings of each color. Keep the
+  // shadow outside the image so it extends past the small marker bounds.
+  const art = encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path fill="${fill}" d="${PLANE_PATH}"/></svg>`);
   const icon = L.divIcon({
-    html: `<div style="transform:rotate(${hdgRounded}deg);width:${size}px;height:${size}px">${svg}</div>`,
+    html: `<div style="transform:rotate(${hdgRounded}deg);width:100%;height:100%;filter:drop-shadow(0 0 2px ${fill});background:url('data:image/svg+xml,${art}') center/contain no-repeat"></div>`,
     className: 'bb-plane-marker',
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
@@ -443,20 +447,19 @@ export function LiveMap({
     };
   }, [layers.hubs, layers.wx, reports]);
 
-  // ── Plane markers, diffed by fr24id ───────────────────────────────────────
+  // Loading a roster changes no icons until the highlight is enabled.
+  const highlightedTails = layers.starlink ? starlinkTails : null;
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const group = planeLayerRef.current;
     const markers = markersRef.current;
-    const seen = new Set<string>();
-    const centerLng = map.getCenter().lng;
+    const center = () => map.getCenter().lng;
     // The selected flight is drawn even when a hub or phase filter hides it: search, "Track" and
     // the aircraft dialog pan here and draw its route, which would otherwise end at no aircraft.
     const drawn = mapMarkerFlights(filtered, flights, selectedId) as Flight[];
 
-    for (const flight of drawn) {
-      seen.add(flight.fr24id);
+    function draw(flight: Flight, centerLng: number) {
       // Snap each aircraft to the world copy nearest the current centre, so an IDL-crossing
       // flight (SFO→SYD) is never drawn a world away from the rest of the fleet.
       const lon = wrapLonNear(flight.lon, centerLng);
@@ -467,7 +470,7 @@ export function LiveMap({
       const ident = flight.flightIATA || flight.callsign || '';
       const watched = Boolean(ident) && watchedIdents.has(ident);
       // Violet only while the Starlink highlight is on; by default the map is mainline vs Express.
-      const starlink = Boolean(layers.starlink) && Boolean(flight.reg) && starlinkTails.has(flight.reg);
+      const starlink = Boolean(flight.reg && highlightedTails?.has(flight.reg));
       const longhaul =
         layers.longhaul &&
         Boolean(isLonghaul(flight.origin, flight.dest, flight.callsign, AIRPORT_COORDS));
@@ -491,11 +494,12 @@ export function LiveMap({
           })
           .addTo(group);
       if (existing) {
-        existing.setLatLng([flight.lat, lon]);
+        const pos = existing.getLatLng();
+        if (pos.lat !== flight.lat || pos.lng !== lon) existing.setLatLng([flight.lat, lon]);
         // A refresh can move hundreds of markers. Keep their DOM (and a tap
         // in progress) intact when the cached visual has not changed.
         if (existing.options.icon !== icon) existing.setIcon(icon);
-        existing.setZIndexOffset(zIndexOffset);
+        if (existing.options.zIndexOffset !== zIndexOffset) existing.setZIndexOffset(zIndexOffset);
       } else {
         markers.set(flight.fr24id, marker);
       }
@@ -504,18 +508,35 @@ export function LiveMap({
       const element = marker.getElement();
       if (element) {
         element.classList.toggle('bb-plane-selected', selected);
-        element.setAttribute('role', 'img');
-        element.setAttribute('aria-label', markerLabel(flight, phase, operator));
+        if (element.getAttribute('role') !== 'img') element.setAttribute('role', 'img');
+        const label = markerLabel(flight, phase, operator);
+        if (element.getAttribute('aria-label') !== label) element.setAttribute('aria-label', label);
       }
     }
 
+    // Keep visible markers up to date and interactions immediate. Only
+    // expensive new icons can wait. A filter change cancels the old queue.
+    const seen = new Set<string>();
+    const pending: Flight[] = [];
+    const centerLng = center();
+    for (const flight of drawn) {
+      const id = flight.fr24id;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (markers.has(id) || id === selectedId || watchedIdents.has(flight.flightIATA || flight.callsign || '')) {
+        draw(flight, centerLng);
+      } else {
+        pending.push(flight);
+      }
+    }
     for (const [id, marker] of markers) {
       if (!seen.has(id)) {
         group.removeLayer(marker);
         markers.delete(id);
       }
     }
-  }, [filtered, flights, selectedId, watchedIdents, starlinkTails, layers.longhaul, layers.starlink]);
+    return drawMarkerBatches(pending, draw, center);
+  }, [filtered, flights, selectedId, watchedIdents, highlightedTails, layers.longhaul]);
 
   // ── NEXRAD overlay ────────────────────────────────────────────────────────
   const radarStatus = useRef(onRadarStatus);

@@ -9,7 +9,7 @@
  * the one selected aircraft (`mapMarkerFlights`).
  */
 
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LiveMap } from '../src/app/map/LiveMap';
@@ -104,6 +104,34 @@ describe('LiveMap draws the selected flight under an active filter', () => {
 
   const markerNames = (root: HTMLElement) =>
     [...root.querySelectorAll('.leaflet-marker-icon[role="img"]')].map((el) => el.getAttribute('aria-label') ?? '');
+
+  it('draws selected and watched markers first and cancels stale additions after a filter change', () => {
+    vi.useFakeTimers();
+    try {
+      const rows = Array.from({ length: 400 }, (_, i) => ({
+        ...UA300, fr24id: String(i), flightIATA: 'UA' + (i + 100),
+      }));
+      const initial = props({
+        flights: rows, filtered: rows, selectedId: '399', watchedIdents: new Set(['UA498']),
+      });
+      const { container, rerender, unmount } = render(<LiveMap {...initial} />);
+      const first = markerNames(container);
+      expect(first).toContainEqual(expect.stringMatching(/^UA499 /));
+      expect(first).toContainEqual(expect.stringMatching(/^UA498 /));
+      expect(first.length).toBeLessThan(rows.length);
+      const selected = container.querySelector('.bb-plane-selected');
+      rerender(<LiveMap {...initial} filtered={[rows[0]]} />);
+      act(() => { vi.runOnlyPendingTimers(); });
+      expect(markerNames(container).sort()).toEqual(['UA100 DEN to ORD, cruise', 'UA499 DEN to ORD, cruise']);
+      expect(container.querySelector('.bb-plane-selected')).toBe(selected);
+      rerender(<LiveMap {...initial} />);
+      unmount();
+      act(() => { vi.runOnlyPendingTimers(); });
+      expect(markerNames(container)).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('moves one ring with selection and preserves its tap target through refresh', () => {
     const draw = (selectedId: string | null, flights = FLIGHTS) =>

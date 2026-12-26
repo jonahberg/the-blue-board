@@ -28,8 +28,13 @@ function partsToObj(parts) {
   return o;
 }
 
+// Hub codes come from the fixed HUB_TZ list. Cache only the formatters:
+// every call still uses its own instant, including across DST changes.
+const clocks = new Map();
+const labels = new Map();
 function getFmt(tz) {
-  return new Intl.DateTimeFormat('en-US', {
+  if (clocks.has(tz)) return clocks.get(tz);
+  const fmt = new Intl.DateTimeFormat('en-US', {
     timeZone: tz,
     year: 'numeric',
     month: '2-digit',
@@ -39,6 +44,8 @@ function getFmt(tz) {
     second: '2-digit',
     hour12: false,
   });
+  clocks.set(tz, fmt);
+  return fmt;
 }
 
 // Given a candidate "start-of-day" timestamp and a hub TZ formatter, return
@@ -98,12 +105,13 @@ export function getHubDayLabel(hub, dayOffset = 0, now = new Date()) {
   const tz = HUB_TZ[hub] || 'America/New_York';
   const startSec = getStartOfHubDay(hub, dayOffset, now);
   const noonMs = (startSec + 12 * 3600) * 1000;
-  return new Intl.DateTimeFormat('en-US', {
+  if (!labels.has(tz)) labels.set(tz, new Intl.DateTimeFormat('en-US', {
     timeZone: tz,
     weekday: 'short',
     month: 'short',
     day: 'numeric',
-  }).format(new Date(noonMs));
+  }));
+  return labels.get(tz).format(new Date(noonMs));
 }
 
 /**
@@ -131,12 +139,7 @@ export function defaultSchedDayOffset(hub, now = new Date()) {
 
 export function getHubLocalDate(hub, timestampMs = Date.now()) {
   const tz = HUB_TZ[hub] || 'America/New_York';
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date(timestampMs));
+  const parts = getFmt(tz).formatToParts(new Date(timestampMs));
   const p = partsToObj(parts);
   return { year: p.year, month: p.month, day: p.day };
 }

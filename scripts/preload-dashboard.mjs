@@ -11,7 +11,13 @@ const urls = ['component-url', 'renderer-url'].map((attr) =>
 );
 
 if (urls.every(Boolean) && html.includes('</head>')) {
-  const hints = urls
+  // The browser otherwise discovers the runtime and React's shared controls
+  // only after downloading the renderer. Use its exact static imports, never
+  // the lazy map, panels or dialogs from the Dashboard component.
+  const renderer = await readFile('dist' + urls[1], 'utf8');
+  const shared = [...renderer.matchAll(/\b(?:from|import)\s*["']\.\/([\w.-]+\.js)["']/g)]
+    .map(([, file]) => '/_astro/' + file);
+  const hints = [...new Set([...urls, ...shared])]
     .filter((url) => !html.includes('rel="modulepreload" href="' + url + '"'))
     .map((url) => `<link rel="modulepreload" href="${url}">`).join('');
   if (hints) await writeFile(path, html.replace('</head>', hints + '</head>'));
