@@ -222,7 +222,7 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
     // Bound the wait for the retry state, including an interrupted response body.
     const timeout = setTimeout(() => controller.abort(), 15_000);
     const mine = (cycle.current += 1);
-    setState((prev) => ({ ...prev, loading: true }));
+    setState((prev) => prev.loading ? prev : { ...prev, loading: true });
 
     const rows: Record<string, unknown>[] = [];
     for (const board of Object.values(boardsRef.current)) rows.push(...board.rows);

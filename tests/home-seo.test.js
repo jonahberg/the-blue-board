@@ -229,10 +229,10 @@ describe('JSON-LD', () => {
     ]);
   });
 
-  it('does not advertise the dashboard as a data license or a downloadable dataset', () => {
+  it('points to the source-specific terms without advertising a dashboard download', () => {
     const data = block('Dataset');
     expect(data.url).toBe('https://theblueboard.co');
-    expect(data).not.toHaveProperty('license');
+    expect(data.license).toBe('https://theblueboard.co/about#data-licensing');
     expect(data).not.toHaveProperty('distribution');
   });
 

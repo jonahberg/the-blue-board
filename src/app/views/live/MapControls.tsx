@@ -181,10 +181,12 @@ function useOverflowCue() {
     const el = ref.current;
     if (!el) return undefined;
     const update = () => setMore(hasMoreRight(el));
-    update();
     el.addEventListener('scroll', update, { passive: true });
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
-    observer?.observe(el);
+    // ResizeObserver delivers an initial measurement after layout. Reading
+    // scrollWidth here would force layout of every newly mounted marker.
+    if (observer) observer.observe(el);
+    else update();
     return () => {
       el.removeEventListener('scroll', update);
       observer?.disconnect();

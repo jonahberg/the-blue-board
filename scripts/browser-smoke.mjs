@@ -31,10 +31,12 @@ async function journeys(browser, viewport) {
   const context = await browser.newContext({viewport, hasTouch:phone, isMobile:phone,
     reducedMotion:'reduce', timezoneId:'America/Chicago', serviceWorkers:'block'});
   const repairs = [];
+  const mapScripts = [];
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     const path = url.pathname;
+    if (/^\/_astro\/(LiveView|basemap)\..+\.js$/.test(path)) mapScripts.push(path);
     if (path === '/flight/UA929') return route.fulfill({contentType:'text/html; charset=utf-8',body:page929.html});
     if (path === '/api/flight' && url.searchParams.get('ident') === 'UA929')
       return route.fulfill({json:payloadFor(row,{boardAt:nowSec})});
@@ -73,6 +75,7 @@ async function journeys(browser, viewport) {
     assert.match(await page.locator('[data-fp-route]').innerText(),/ORD|Chicago/);
     console.log(viewport.width,'flight lookup passed');
 
+    mapScripts.length = 0;
     await go('/?tab=myflight&section=connection');
     await page.getByLabel('Inbound flight number',{exact:true}).fill('UA1');
     await page.getByLabel('Outbound flight number',{exact:true}).fill('UA2');
@@ -80,6 +83,8 @@ async function journeys(browser, viewport) {
     await page.getByText(/120min connection/).first().waitFor();
     assert.equal(repairs.length,1);
     assert.deepEqual(repairs[0],{flight:'UA1',from:'LGA',dep:String(nowSec+3600),officialFallback:'0',fresh:'1'});
+    assert.deepEqual(mapScripts, [], 'A direct connection check must not fetch the Live map');
+    assert.equal(await page.locator('[data-tab-panel="live"]').count(), 0);
     console.log(viewport.width,'stored connection recovery passed');
 
     await go('/?tab=live');

@@ -28,6 +28,27 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
+// Before useDeepLinks runs, the first tab is already in the visited set.
+// A spurious Live render would keep the map mounted for the entire session.
+describe('the first dashboard panel', () => {
+  it.each([
+    ['/?tab=myflight&section=connection#connect-UA929', 'myflight'],
+    ['/?tab=schedule&hub=DEN#live', 'schedule'],
+    ['/?tab=irops', 'weather'],
+    ['/?tab=analytics', 'stats'],
+    ['/?tab=fleet&view=starlink', 'starlink'],
+    ['/?watch=UA929&tab=fleet&view=starlink#live', 'myflight'],
+    ['/?watch=bad&tab=weather', 'weather'],
+    ['/#live?tab=sources', 'sources'],
+    ['/?tab=unknown#fleet', 'fleet'],
+    ['/?hub=ORD', 'live'],
+  ])('opens %s on %s immediately', (url, tab) => {
+    window.history.replaceState(null, '', url);
+    render(<UiProvider><Probe /></UiProvider>);
+    expect(ui!.tab).toBe(tab);
+  });
+});
+
 describe('focusOn', () => {
   it('switches to the Live tab and records the focus point', () => {
     render(

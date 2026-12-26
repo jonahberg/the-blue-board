@@ -39,7 +39,7 @@ export function useJson<T>(
   useEffect(() => {
     if (!enabled) return undefined;
     let cancelled = false;
-    setState((s) => ({ ...s, loading: true }));
+    setState((s) => s.loading ? s : { ...s, loading: true });
     fetcherRef.current().then(
       (data) => {
         if (!cancelled) setState({ data, error: null, loading: false, updatedAt: Date.now() });

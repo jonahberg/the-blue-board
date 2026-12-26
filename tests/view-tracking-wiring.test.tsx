@@ -203,7 +203,7 @@ describe('tab_open: the tab the page lands on', () => {
     expect(sent.tabs).toEqual(['starlink']);
   });
 
-  it('counts the tab ?tab= opens, never the Live it started on', async () => {
+  it('counts only the tab that ?tab= opens', async () => {
     mountAt('/?tab=schedule');
     await settle();
     expect(sent.tabs).toEqual(['schedule']);
@@ -272,10 +272,19 @@ describe('hub_view: the hub the Schedule board shows, and why', () => {
     expect(sent.hubs).toEqual([['IAH', 'saved']]);
   });
 
-  it('a hub in the address is link, at once on the Schedule tab', async () => {
-    mountAt('/?tab=schedule&hub=SFO', { home: 'IAH' });
+  it('loads and counts only the linked Schedule hub on arrival', async () => {
+    mountAt('/?tab=schedule&hub=sfo', { home: 'IAH' });
     await settle();
     expect(sent.hubs).toEqual([['SFO', 'link']]);
+    expect(Object.values(seen.schedule!.boards).map((board) => board.hub)).toEqual(['SFO']);
+  });
+
+  it('an unknown linked hub opens All Hubs without loading a saved board', async () => {
+    mountAt('/?tab=schedule&hub=XYZ', { home: 'IAH' });
+    await settle();
+    expect(seen.schedule!.current.hub).toBe('');
+    expect(sent.hubs).toEqual([]);
+    expect(seen.schedule!.boards).toEqual({});
   });
 
   it('a hub in the address with another tab showing waits for the Schedule tab', async () => {

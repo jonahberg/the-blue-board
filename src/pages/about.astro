@@ -6,7 +6,8 @@
  * (public/llms.txt), what not to use it for (llms.txt, the About dialog), where the data comes
  * from (the About dialog, the Sources tab, the homepage Markdown twin), independence (the
  * About dialog) and how it is paid for (src/lib/donations.js). A new claim belongs in one of
- * those first. The builder is named as the footer names him, linked to his site.
+ * those first. Licensing links point to the feed providers' terms, the fleet dataset's
+ * own license and the repository's LICENSE. The builder is named as the footer names him.
  */
 import Breadcrumbs from '../components/site/Breadcrumbs.astro';
 import BaseLayout from '../components/site/BaseLayout.astro';
@@ -70,6 +71,24 @@ const sections = [
         available records. The dashboard's <a href="/#sources" class={linkClass}>Sources tab</a> lists
         each one.
       </p>
+
+      <section id="data-licensing" aria-labelledby="licensing-heading" class="space-y-4">
+        <h2 id="licensing-heading" class="pt-4 text-base font-bold text-foreground">Data licensing</h2>
+        <p>
+          The dashboard is free to view. No single license covers all its data. For reuse, see
+          <a href="https://www.flightradar24.com/terms-of-service" class={linkClass}>Flightradar24’s terms</a>
+          for aircraft positions and
+          <a href="https://aerodatabox.com/terms" class={linkClass}>AeroDataBox’s terms</a>
+          for schedules and flight status.
+        </p>
+        <p>
+          The <a href="/fleet" class={linkClass}>fleet database</a> lists
+          <a href="https://creativecommons.org/licenses/by-nc/4.0/" class={linkClass}>CC BY-NC 4.0</a>
+          for that collection. The dashboard’s
+          <a href="https://github.com/jonahberg/the-blue-board/blob/main/LICENSE" class={linkClass}>software license</a>
+          covers the code.
+        </p>
+      </section>
 
       <h2 class="pt-4 text-base font-bold text-foreground">Independent</h2>
       <p>

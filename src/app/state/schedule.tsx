@@ -208,18 +208,26 @@ export function ScheduleProvider({
   const [errors, setErrors] = useState<Record<BoardKey, string>>({});
   const [pendingGoto, setPendingGoto] = useState<ScheduleGoto>(null);
   const [autoScroll, setAutoScroll] = useState<AutoScrollSignal>(null);
+  const { announce, select, tab, arrivalSearch } = useUi();
+  // A linked board can now mount on the very first render. Seed the same hub as
+  // useDeepLinks so Schedule never fetches or counts the saved hub on the way.
+  const [linkedHub] = useState(() => {
+    if (tab !== 'schedule') return null;
+    const hub = new URLSearchParams(arrivalSearch).get('hub')?.toUpperCase();
+    if (!hub) return null;
+    return HUBS.has(hub) ? hub : ''; // Unknown codes open All Hubs, as in setCurrent.
+  });
   // A hub's "today" board is empty until its first departures roll, so before the local
   // rollover hour the completed day is the useful one. Derived in the initialiser rather
   // than in a view effect: doing it later costs one wasted AeroDataBox board (day 0, then
   // day −1 a tick after).
   const [current, setCurrentState] = useState<ScheduleCurrent>(() => ({
-    hub: defaultHub,
+    hub: linkedHub ?? defaultHub,
     dir: 'departures',
-    day: defaultSchedDayOffset(defaultHub) as number,
+    day: defaultSchedDayOffset(linkedHub || defaultHub) as number,
   }));
-  const [hubHow, setHubHow] = useState<HubHow | null>(defaultHubSaved ? 'saved' : 'default');
+  const [hubHow, setHubHow] = useState<HubHow | null>(linkedHub !== null ? 'link' : defaultHubSaved ? 'saved' : 'default');
 
-  const { announce, select } = useUi();
   const watch = useWatch();
   // The watch list is read at diff time, never as an effect dependency — a board landing
   // must not be able to re-run because someone starred a flight.
@@ -230,7 +238,7 @@ export function ScheduleProvider({
   // A `useState` initializer runs once, so a home hub that resolves later (or a viewer who
   // changes it from the canopy) would never reach the board. Follow `defaultHub` until the
   // viewer has chosen a board themselves, then stop — their choice outranks the preference.
-  const hubChosenByViewer = useRef(false);
+  const hubChosenByViewer = useRef(linkedHub !== null);
   useEffect(() => {
     if (hubChosenByViewer.current) return;
     setCurrentState((prev) =>

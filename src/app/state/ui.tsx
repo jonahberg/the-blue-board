@@ -16,11 +16,12 @@ import type { ReactNode } from 'react';
 
 import { checkerSeed, type ConnectionLeg, type ConnectionSeed } from '@/lib/connection-seed';
 import { bmacEligible } from '@/lib/engagement.js';
-import { DEFAULT_TAB, TAB_HASHES } from '../tabs';
+import { DEFAULT_TAB, TAB_HASHES, resolveTabParam } from '../tabs';
 import { safeLocalStorage } from './storage';
 import { canonicalizeHashParams, cleanTabHash } from '@/lib/tab-hash.js';
 import { FLIGHT_LINK_PARAMS, addressAfterFollow } from '@/lib/followed-link.js';
 import { trackTabOpen } from '@/lib/view-tracking.js';
+import { parseWatchLink } from '@/lib/watch-link.js';
 import type { TabId } from '../tabs';
 import type { Flight } from '../data/types';
 import { fleetDeepLinksFrom } from '@/lib/fleet-address.js';
@@ -179,13 +180,20 @@ export function useUi(): UiValue {
   return ctx;
 }
 
-/** The tab named by the URL hash on first paint, else Live. */
+/** Pick the destination before Dashboard records the first tab as permanently visited. */
 function initialTab(): TabId {
   if (typeof window === 'undefined') return DEFAULT_TAB;
   // Tolerate params after the '#' ('#fleet&utm_source=email…', the Oct 6 2026 email's links):
   // move them into the query so the URL is canonical, and match the tab on what precedes them.
   const canonical = canonicalizeHashParams(window.location);
   if (canonical) window.history.replaceState(null, '', canonical);
+  // Mirror useDeepLinks in reverse priority. Its effect still handles watch additions,
+  // scrolling, hub selection and the address. Visiting Live first would load a hidden map.
+  const params = new URLSearchParams(window.location.search);
+  if (parseWatchLink(params, Math.floor(Date.now() / 1000))) return 'myflight';
+  if (params.get('view')?.toLowerCase() === 'starlink') return 'starlink';
+  const requested = resolveTabParam(params.get('tab'));
+  if (requested) return requested;
   const hash = cleanTabHash(window.location.hash);
   const match = (Object.keys(TAB_HASHES) as TabId[]).find((id) => TAB_HASHES[id] === hash);
   return match ?? DEFAULT_TAB;
@@ -285,7 +293,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
 
   // The tab the page lands on counts once the dashboard has mounted. This provider wraps the whole
   // dashboard, so its mount effect runs after every one inside it, the deep-link handler's included:
-  // `/?tab=schedule` counts Schedule, not the Live the first render showed.
+  // count the final landing once, even when several parameters requested tabs.
   useEffect(() => {
     countingTabs.current = true;
     landed.current = true;

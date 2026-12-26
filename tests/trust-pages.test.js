@@ -155,6 +155,19 @@ describe.skipIf(!hasDist)('the built /about and /contact', () => {
     expect(doc.querySelector('main form')).toBeNull();
   });
 
+  it('the homepage Dataset license resolves to the visible source terms in about.html', () => {
+    const url = new URL(homeNodes.find((node) => node['@type'] === 'Dataset').license);
+    const { doc } = mainText('about.html');
+    expect(url.origin + url.pathname).toBe(doc.querySelector('link[rel="canonical"]').href);
+    const section = doc.querySelector(`main ${url.hash}`);
+    expect(section.querySelector('h2').textContent).toBe('Data licensing');
+    const links = [...section.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(links).toContain('https://www.flightradar24.com/terms-of-service');
+    expect(links).toContain('https://aerodatabox.com/terms');
+    expect(links).toContain('/fleet');
+    expect(links).toContain('https://github.com/jonahberg/the-blue-board/blob/main/LICENSE');
+  });
+
   it('about.html: names the builder as the footer does, and links the main sections', () => {
     const { doc, text } = mainText('about.html');
     expect(text).toContain('built for the United community by one person, Jonah Berg.');

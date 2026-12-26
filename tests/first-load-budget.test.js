@@ -53,6 +53,12 @@ describe('content pages preload the body font (F54)', () => {
 
 it.skipIf(!existsSync(resolve(ROOT, 'dist/index.html')))('preloads the two actual dashboard entries once and keeps them off content pages', () => {
   const html = read('dist/index.html');
+  const head = html.split('</head>')[0];
+  const hints = [...head.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map(([, url]) => url);
+  expect(hints.some(url => url.includes('/controls.'))).toBe(true);
+  expect(hints.some(url => /LiveView|basemap|SearchPalette|Sheet|Dialog/.test(url))).toBe(false);
+  expect(new Set(hints).size).toBe(hints.length);
+  for (const url of hints) expect(existsSync(resolve(ROOT, 'dist' + url))).toBe(true);
   const island = html.match(/<astro-island\b[^>]*component-url="[^"]*Dashboard\.[^>]+>/)?.[0];
   for (const attribute of ['component-url', 'renderer-url']) {
     const url = island?.match(new RegExp(attribute + '="([^"]+)"'))?.[1];
