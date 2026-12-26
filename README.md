@@ -231,11 +231,11 @@ asset prefix.
 │   │   ├── site.js               #   canonical origin
 │   │   └── buildMetadata.js      #   SEO metadata (lastmod, sitemap)
 │   ├── data/                     # hubs, fleet types, news, facts
-│   ├── pages/                    # Astro routes + sitemap.xml.ts, feed.xml.ts, news-sitemap.xml.ts
+│   ├── pages/                    # Astro routes + sitemap.xml.ts, feed.xml.ts
 │   ├── scripts/                  # page-level scripts bundled by Astro (sw-register, hub-live, newark-live)
 │   └── styles/                   # global.css (tokens, Leaflet overrides) + content.css
 ├── public/                       # data JSON, icons, og images, sw.js, manifest, llms*.txt
-├── api/                          # Vercel serverless functions (+ api/cron/*)
+├── api/                          # Vercel serverless functions, including the flight and news sitemaps
 ├── sql/                          # Supabase migration files
 ├── scripts/                      # build + audit scripts (verify-csp-hashes, generate-og, ui-audit)
 ├── tests/                        # Vitest suite

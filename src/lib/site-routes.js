@@ -52,6 +52,7 @@ export const ASSET_PATHS = [
   '/news-sitemap.xml',
   '/og-image.png',
   '/robots.txt',
+  '/sitemap-flights.xml',
   '/sitemap.xml',
   '/sw.js',
 ];

@@ -73,6 +73,7 @@
         "api/flight-card.ts": { "maxDuration": 15, "includeFiles": "{api/_flight-card/*.ttf,node_modules/@resvg/resvg-wasm/index_bg.wasm,node_modules/harfbuzzjs/hb.wasm,public/data/{fleet,starlink}.json}" }
     },
     "rewrites": [
+        { "source": "/news-sitemap.xml", "destination": "/api/news-sitemap" },
         { "source": "/sitemap-flights.xml", "destination": "/api/flight-sitemap" },
         { "source": "/flight/:ident/card.png", "destination": "/api/flight-card?ident=:ident" },
         { "source": "/flight/:ident", "destination": "/api/flight-page?ident=:ident" }

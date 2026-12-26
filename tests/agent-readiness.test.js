@@ -330,8 +330,8 @@ describe('3. Markdown content negotiation (acceptmarkdown.com)', () => {
   // Dec 2026: the matcher sends the feed, the sitemaps and the llms files through the resolver, which
   // answered a client asking for the file's own type (a feed reader's application/rss+xml, a sitemap
   // fetcher's application/xml, text/plain for llms.txt) with 406 "available in text/html,
-  // text/markdown". A file is not a page: the static host serves it, whatever the Accept header says.
-  it('hands every non-page file to the static host, whatever the Accept header', () => {
+  // text/markdown". Files pass through to the static host or their Vercel rewrite, whatever the Accept header.
+  it('passes through every non-page file, whatever the Accept header', () => {
     const accepts = [
       'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8',
       'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8',
@@ -347,7 +347,7 @@ describe('3. Markdown content negotiation (acceptmarkdown.com)', () => {
       null,
     ];
     const files = [...ASSET_PATHS, '/data/fleet.json', '/_astro/index.BcD3f.css', '/icons/icon-192.png'];
-    for (const path of ['/feed.xml', '/sitemap.xml', '/news-sitemap.xml', '/llms.txt', '/llms-full.txt']) {
+    for (const path of ['/feed.xml', '/sitemap.xml', '/sitemap-flights.xml', '/news-sitemap.xml', '/llms.txt', '/llms-full.txt']) {
       expect(files, path).toContain(path);
     }
     for (const path of files) {
@@ -420,7 +420,7 @@ describe('3. Markdown content negotiation (acceptmarkdown.com)', () => {
 
 describe('4. agent instruction / when-to-use', () => {
   // Dec 2026: the news twin sent agents to news-sitemap.xml for "the current list" of stories, and
-  // that file holds only the last two days' (src/pages/news-sitemap.xml.ts). The feed and the main
+  // that file holds only the last two days' (api/news-sitemap.ts). The feed and the main
   // sitemap list every story.
   it('the news twin points agents at files that list every story', async () => {
     const news = agentMarkdown['/news'];

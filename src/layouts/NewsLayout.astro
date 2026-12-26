@@ -7,7 +7,8 @@ import FlightLinks from '../components/site/FlightLinks.astro';
 import BaseLayout from '../components/site/BaseLayout.astro';
 import Breadcrumbs from '../components/site/Breadcrumbs.astro';
 import HighlightBox from '../components/site/HighlightBox.astro';
-import { resolveTag } from '../data/news/index.js';
+import { resolveTag } from '../data/news/tags.js';
+import { AUTHOR_PERSON } from '../lib/home-seo.js';
 import { newsSeo } from '../lib/page-seo.js';
 import { supportUrl } from '../lib/support-link.js';
 import { ASK_LINE, DONATE_LABEL } from '../lib/donations.js';
@@ -41,12 +42,7 @@ const newsArticleSchema = {
   headline: article.title,
   datePublished: article.date,
   dateModified: updated ?? article.date,
-  author: {
-    '@type': 'Person',
-    name: 'Jonah Berg',
-    url: 'https://jonahberg.com',
-    sameAs: ['https://github.com/jonahberg'],
-  },
+  author: AUTHOR_PERSON,
   publisher: {
     '@type': 'Organization',
     // Same node as the homepage Organization (which carries contactPoint + address) so

@@ -180,12 +180,14 @@ describe('redirects', () => {
   });
 });
 
-describe('flight discovery at the public URL', () => {
-  it('routes the advertised XML to the flight sitemap function', () => {
-    const path = '/sitemap-flights.xml';
+describe('discovery at the public URL', () => {
+  it.each([
+    ['/sitemap-flights.xml', '/api/flight-sitemap'],
+    ['/news-sitemap.xml', '/api/news-sitemap'],
+  ])('routes the advertised %s to %s', (path, destination) => {
     expect(redirectFor(path)).toBeNull();
     const rewrite = routes.find(r => r.dest && new RegExp(r.src).test(path));
-    expect(rewrite?.dest).toBe('/api/flight-sitemap');
+    expect(rewrite?.dest).toBe(destination);
     expect(readFileSync('dist/robots.txt','utf8').split(/\r?\n/))
       .toContain('Sitemap: https://theblueboard.co' + path);
   });

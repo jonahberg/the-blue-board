@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { articles, newsOrder, newsMap, resolveTag } from '../src/data/news/index.js';
+import { articles, newsOrder, newsMap } from '../src/data/news/index.js';
+import { resolveTag } from '../src/data/news/tags.js';
 import { fleetNavLabels, fleetOrder } from '../src/data/fleet/index.js';
 
 describe('news data validation', () => {
