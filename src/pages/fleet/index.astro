@@ -1,4 +1,5 @@
 ---
+import { fleetSources } from '../../data/fleet-report.js';
 import { fleetOrder, fleetTypes } from '../../data/fleet/index.js';
 import {
   STARLINK_EQUIPPED,
@@ -79,7 +80,7 @@ const starlinkCombinedNote = `(${[STARLINK_EQUIPPED_SCOPE, STARLINK_EQUIPPED_AS_
 // The FAQ answer's shared opening: the visible FAQ links the tracker, the JSON-LD names it.
 // "The majority of them United Express" only while the counts say so (355 of 681 at the Nov 11 build).
 const starlinkExpressMajority = STARLINK_EQUIPPED - STARLINK_MAINLINE_EQUIPPED > STARLINK_MAINLINE_EQUIPPED;
-const starlinkFaqLead = `${STARLINK_EQUIPPED_LABEL} United Airlines aircraft ${starlinkCombinedNote} are equipped with free SpaceX Starlink satellite internet — ${starlinkExpressMajority ? 'the majority of them United Express regional jets, which led the rollout,' : 'United Express regional jets led the rollout,'} followed by mainline Boeing 737s and Airbus A321neos and, since June 2026, the first widebody Boeing 777s. United expects Starlink on 61% of its flights by the end of 2026 and fleet-wide by the end of 2027. Starlink is free for all MileagePlus members and provides gate-to-gate high-speed connectivity.`;
+const starlinkFaqLead = `${STARLINK_EQUIPPED_LABEL} United Airlines aircraft ${starlinkCombinedNote} are equipped with free SpaceX Starlink satellite internet — ${starlinkExpressMajority ? 'the majority of them United Express regional jets, which led the rollout,' : 'United Express regional jets led the rollout,'} followed by mainline Boeing 737s and Airbus A321neos and, since June 2026, the first widebody Boeing 777s. On November 12, United said more than half of daily flights had Starlink. It projected nearly 64% by year-end 2026 and completion by the end of 2027. Starlink is free for all MileagePlus members and provides gate-to-gate high-speed connectivity.`;
 
 // Seat config table order: widebody (Polaris) first, then narrowbody
 const seatConfigOrder = [
@@ -136,7 +137,7 @@ const HUB_LINKS = [
 // SEO strings: counts come from the per-type data, never hand-typed (see src/lib/page-seo.js).
 const totalAircraftText = totalAircraft.toLocaleString('en-US');
 const title = withBrand(`United Airlines Fleet: ${totalAircraftText} Aircraft, ${fleetOrder.length} Types`);
-const description = `All ${totalAircraftText} United Airlines mainline aircraft across ${fleetOrder.length} types: seat maps, WiFi, Starlink status and registries for every Boeing and Airbus type.`;
+const description = `United Airlines fleet guide with ${totalAircraftText} mainline aircraft across ${fleetOrder.length} types as of ${formatFleetAsOf()}. Compare seat maps, WiFi and Starlink status.`;
 const shareTitle = `United Airlines Fleet — ${totalAircraftText} Aircraft Database | The Blue Board`;
 
 // JSON-LD. The Starlink figures come from the build-time facts, so these are
@@ -146,7 +147,7 @@ const datasetSchema = {
   '@type': 'Dataset',
   name: 'United Airlines Fleet Database',
   description:
-    `Complete database of United Airlines mainline fleet with ${totalAircraftText} aircraft across ${fleetOrder.length} types. Includes aircraft type, registration, seat configuration, WiFi type, IFE system, delivery date, operational status, and Starlink satellite internet equipment status.`,
+    `Dated registry of the United Airlines mainline fleet with ${totalAircraftText} aircraft across ${fleetOrder.length} types. Includes aircraft type, registration, seat configuration, WiFi type, IFE system, delivery date, operational status, and Starlink satellite internet equipment status.`,
   url: 'https://theblueboard.co/fleet',
   license: 'https://creativecommons.org/licenses/by-nc/4.0/',
   creator: { '@type': 'Organization', name: 'The Blue Board', url: 'https://theblueboard.co' },
@@ -253,9 +254,9 @@ const hubLinkClass =
   canonical="/fleet"
   ogImage="https://theblueboard.co/og/og-fleet.jpg"
   ogTitle={shareTitle}
-  ogDescription="Complete United Airlines fleet database. Every mainline aircraft — 737, 757, 767, 777, 787, A319, A320, A321neo — with seat configs, WiFi, and detailed type guides."
+  ogDescription="United Airlines fleet database. Mainline types — 737, 757, 767, 777, 787, A319, A320, A321neo — with seat configs, WiFi, and detailed type guides."
   ogImageAlt="The Blue Board — United Airlines Fleet Database"
-  twitterDescription={`Complete United Airlines fleet. ${totalAircraftText} aircraft, ${fleetOrder.length} types. Seat maps, WiFi, Starlink status. Fleet data as of ${formatFleetAsOf()}.`}
+  twitterDescription={`United Airlines fleet registry. ${totalAircraftText} aircraft, ${fleetOrder.length} types. Seat maps, WiFi, Starlink status. Fleet data as of ${formatFleetAsOf()}.`}
   jsonLd={[datasetSchema, itemListSchema, faqSchema]}
 >
   <div class="mx-auto max-w-4xl px-4 py-8">
@@ -291,10 +292,14 @@ const hubLinkClass =
 
     <ContentSection heading="Fleet Overview">
       <p>
-        United Airlines operates one of the world's largest and most diverse fleets, with {totalAircraftText}
-        mainline aircraft spanning narrowbody and widebody types from Boeing and Airbus — and it is
-        in the middle of its biggest fleet renewal in decades, taking 250+ new jets by 2028 while
-        rolling out free Starlink WiFi and the new Polaris Studio suite.
+        United reported <strong>1,143 mainline aircraft</strong> and 432 regional aircraft on September 30.
+        Its <a href={fleetSources.plan}>October 20 fleet plan</a> projected 1,166 mainline and 441 regional
+        aircraft by the end of 2026. The table counts the {totalAircraftText} mainline registrations in our
+        {' '}<time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time> database.
+      </p>
+      <p>
+        For a particular flight, compare the <a href={fleetSources.seatMaps}>United seat maps</a> with
+        the seat selector in your reservation. The same aircraft type can have several cabin layouts.
       </p>
       <ScrollRegion label="Fleet by family">
         <table>
@@ -329,6 +334,17 @@ const hubLinkClass =
     <ContentSection heading="What's New in United's Fleet — 2026">
       <ul>
         <li>
+          <strong>Coastliner tickets went on sale December 17.</strong> United scheduled the full
+          <a href="/fleet/a321neo#coastliner">161-seat Airbus A321 Coastliner</a> service for January 7, 2027
+          between Newark and both Los Angeles and San Francisco. Check the seat map for 20 lie-flat
+          Polaris seats and 12 Premium Plus seats. <a href={fleetSources.coastliner}>United’s schedule</a>
+        </li>
+        <li>
+          <strong>United Express gets a smaller regional cabin.</strong> United announced a December 18
+          debut for the 41-seat CRJ450 from Chicago O’Hare to South Bend, with Fort Wayne also on the
+          initial route list. The <a href={fleetSources.crj}>regional jet</a> is outside the mainline counts.
+        </li>
+        <li>
           <strong>Polaris Studio debuts on the Boeing 787-9.</strong> United's newest "Elevated" <a
             href="/fleet/787-9-dreamliner">787-9 Dreamliners</a
           > carry eight ultra-premium Polaris Studio suites — sliding privacy doors, 27-inch 4K screens,
@@ -341,7 +357,7 @@ const hubLinkClass =
           jet arrived in June 2026 with 20 lie-flat Polaris suites and Premium Plus and debuted in
           domestic service in September. It is starting to replace the <a
             href="/fleet/757-200">Boeing 757-200</a
-          > on long, thin transatlantic routes; its first transatlantic flights, <a href={hubHref('IAD')}>Washington Dulles</a> to Dublin and Amsterdam, began on December 1, 2026.
+          > on long, thin transatlantic routes; its first transatlantic flights, <a href={hubHref('IAD')}>Washington Dulles</a> to Dublin and Amsterdam, began on December 1, 2026. <a href={fleetSources.xlr}>Flight report</a>
         </li>
         <li>
           <strong>Free Starlink WiFi passes {STARLINK_EQUIPPED_LABEL} aircraft</strong> {starlinkCombinedNote}. <a
@@ -349,8 +365,10 @@ const hubLinkClass =
           > led the rollout, mainline <a href="/fleet/737-800">737-800s</a>
           followed in October 2025, and the first widebody <a href="/fleet/777-200er"
             >Boeing 777</a
-          > went live in June 2026. United expects Starlink on 61% of its flights by the end of 2026 and
-          fleet-wide by the end of 2027.
+          > went live in June 2026. On November 12, <a href={fleetSources.starlink}>United reported</a>
+          coverage on more than half of daily flights and projected nearly 64% by year-end 2026.
+          It expects to finish installations by the end of 2027. This measures flights, so it will
+          differ from the aircraft count above.
         </li>
         <li>
           <strong>The Signature Interior reaches most narrowbodies.</strong> 68% of United's

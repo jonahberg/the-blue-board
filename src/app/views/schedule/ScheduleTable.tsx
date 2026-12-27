@@ -34,7 +34,7 @@
  * and swaps only the markup each row paints. Desktop and tablet keep the table untouched.
  */
 
-import { ArrowDown, ArrowUp, CalendarDays, Clock, Eye, SearchX, Star, TriangleAlert, Zap } from 'lucide-react';
+import { ArrowDown, ArrowUp, PanelRightOpen, CalendarDays, Clock, Eye, SearchX, Star, TriangleAlert, Zap } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -70,7 +70,7 @@ export type ScheduleTableHandle = {
   /** Scroll the container so the NOW divider (or the first future row) sits near the top. */
   scrollToNow: (smooth?: boolean) => void;
   /** Scroll one flight into view and flash it — the search palette's landing. */
-  revealFlight: (ident: string) => boolean;
+  revealFlight: (ident: string, dep?: number) => boolean;
 };
 
 const COLUMNS: { key: SortColumn | null; label: string; className?: string; srLabel?: string }[] = [
@@ -161,7 +161,7 @@ export const ScheduleTable = forwardRef<
     compact?: boolean;
     /** Local key of the active board. Never sent to analytics. */
     visibleBoard?: string;
-    /** A phone row was tapped: open its flight sheet. */
+    /** Open the sheet without losing the board, its filters or scroll position. */
     onOpenFlight?: (row: RowModel) => void;
     /** The board's direction: a runway-time delay is wheels-up on one, touchdown on the other. */
     dir?: 'departures' | 'arrivals';
@@ -215,7 +215,7 @@ export const ScheduleTable = forwardRef<
 
   // A scroll/reveal that targets a row outside the window grows the window first and finishes
   // after that render commits.
-  const pending = useRef<{ kind: 'now'; smooth: boolean } | { kind: 'flight'; ident: string } | null>(null);
+  const pending = useRef<{ kind: 'now'; smooth: boolean } | { kind: 'flight'; rowKey: string } | null>(null);
   // Growing the window upward pushes the rows the viewer is looking at down; keep them put.
   const prependAnchor = useRef<number | null>(null);
 
@@ -258,7 +258,7 @@ export const ScheduleTable = forwardRef<
       const target = rowElement(anchor);
       if (target) scrollToElement(target, job.smooth);
     } else {
-      const row = bodyRef.current?.querySelector<HTMLElement>(`[data-flight-row="${CSS.escape(job.ident)}"]`);
+      const row = rowElement(rows.findIndex(item => item.key === job.rowKey));
       if (row) highlight(row);
     }
   });
@@ -281,18 +281,19 @@ export const ScheduleTable = forwardRef<
         pending.current = { kind: 'now', smooth };
         setWin(windowIncluding({ start, end }, rows.length, anchor));
       },
-      revealFlight(ident: string) {
+      revealFlight(ident: string, dep?: number) {
         if (!ident) return false;
-        const index = rows.findIndex((row) => row.ident === ident);
+        // Repeated numbers and overnight stragglers can share one board.
+        // Check the raw schedule even for rows whose airport zone is unknown.
+        const index = rows.findIndex(row => row.ident === ident && (!dep ||
+          dep === (row.leg?.dep || (row.raw.time as { scheduled?: { departure?: number } })?.scheduled?.departure)));
         if (index < 0) return false;
-        const painted = bodyRef.current?.querySelector<HTMLElement>(
-          `[data-flight-row="${CSS.escape(ident)}"]`,
-        );
+        const painted = rowElement(index);
         if (painted) {
           highlight(painted);
           return true;
         }
-        pending.current = { kind: 'flight', ident };
+        pending.current = { kind: 'flight', rowKey: rows[index].key };
         setWin(windowIncluding({ start, end }, rows.length, index));
         return true;
       },
@@ -525,9 +526,19 @@ export const ScheduleTable = forwardRef<
                       attributes, the watch toggle and the palette keep the raw `ident`. The
                       number is a link to its flight page (Nov 2026: it was blue and did nothing). */}
                   <TableCell className="font-mono font-semibold">
-                    <FlightLink source="schedule" ident={row.ident} leg={row.leg} hit="inline">
-                      {row.identDisplay}
-                    </FlightLink>
+                    <div className="flex items-center gap-1">
+                      <FlightLink source="schedule" ident={row.ident} leg={row.leg} hit="inline">
+                        {row.identDisplay}
+                      </FlightLink>
+                      {onOpenFlight && row.ident && row.ident !== '—' && (
+                        <button type="button" title="Preview flight here"
+                          aria-label={`Preview ${row.identDisplay} flight details`}
+                          onClick={() => openFlight(row)}
+                          className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-fine:size-6">
+                          <PanelRightOpen className="size-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   </TableCell>
 
                   {/* The board's own hub is plain; the other end links to its board when it is a hub. */}

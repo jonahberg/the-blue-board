@@ -31,19 +31,19 @@ import {
 } from '@/components/ui/command';
 import { connectionLeg } from '@/lib/connection-seed';
 import { trackFeature, trackSignal } from '@/lib/feature-events';
-import { flightSearchOutcome } from '@/lib/search-outcome';
+import { flightSearchOutcome, rankedScheduleMatches } from '@/lib/search-outcome';
+import { endSearchAttempt } from '@/lib/search-resolution';
+import { flightPagePath, parseFlightIdent } from '@/lib/flight-page.js';
 import {
   classifyEmptyState,
   comparisonQuery,
   connectionQuery,
   flightActions,
-  matchScheduleFlights,
   normalizeQuery,
   rankLiveFlights,
   travelTools,
 } from '@/lib/global-search.js';
 import { hubLink } from '@/lib/hub-link.js';
-import { boardIsForDay } from '@/lib/schedule-load.js';
 import { FR24_LOOKUP_AVAILABLE } from '@/lib/fr24-lookup.js';
 import { useVisibleSignal } from '../hooks/useVisibleSignal';
 import { useFeed } from '../state/feed';
@@ -61,15 +61,6 @@ const TOOL_ACTIONS: Record<string, Parameters<typeof trackFeature>[1]> = {
   layovers: 'compare_layovers', plan: 'connections', fleet: 'fleet', weather: 'weather', starlink: 'starlink',
 };
 const SEARCH_LABEL = 'Search by flight number, route, tail number or two connecting flights';
-
-/** One schedule row a query matched, as `matchScheduleFlights()` shapes it. */
-type ScheduleMatch = {
-  label: string;
-  flight: {
-    identification?: { number?: { default?: string } };
-    airport?: { origin?: { code?: { iata?: string } } };
-  };
-};
 
 export function SearchPalette() {
   const ui = useUi();
@@ -103,62 +94,42 @@ export function SearchPalette() {
 
   const { qNorm } = normalizeQuery(debounced) as { q: string; qNorm: string };
 
+  const previousQuery = useRef('');
+  useEffect(() => {
+    if (!searchOpen) endSearchAttempt('close');
+    else if (previousQuery.current && previousQuery.current !== qNorm) endSearchAttempt('edit');
+    previousQuery.current = searchOpen ? qNorm : '';
+  }, [searchOpen, qNorm]);
+
   const pair = connectionQuery(debounced);
   const hub = hubLink(qNorm, 'site');
   const route = comparisonQuery(qNorm);
   const groups = pair || hub || route ? [] : travelTools(debounced);
   const direct = Boolean(pair || groups.length);
 
+  const searchable = !direct && (qNorm.length >= 2 || Boolean(parseFlightIdent(qNorm)));
   const matches = useMemo(() => {
-    if (direct || qNorm.length < 2) return [];
+    if (!searchable) return [];
     return (rankLiveFlights(flights, qNorm) as typeof flights).slice(0, MAX_RESULTS);
-  }, [direct, flights, qNorm]);
+  }, [searchable, flights, qNorm]);
 
-  /**
-   * Scheduled-but-not-airborne matches (inventory §4). A flight that has not taken off yet
-   * is the single most common reason a search comes back empty, so the boards already loaded
-   * are searched too and each hit navigates to its row rather than just to the tab.
-   */
-  const scheduleMatches = useMemo(() => {
-    if (direct || qNorm.length < 2)
-      return [] as { key: string; label: string; hub: string; day: number; flight: string }[];
-    const seen = new Set<string>();
-    const found: { key: string; label: string; hub: string; day: number; flight: string }[] = [];
-    const nowMs = Date.now();
-    for (const board of Object.values(boards)) {
-      if (board.dir !== 'departures') continue;
-      // The day this board was fetched for, as the dashboard names it now (boardIsForDay): past the
-      // hub's midnight a board still kept under Today is Yesterday's. A board for none of the three
-      // days the dashboard offers is not offered.
-      const day = [-1, 0, 1].find((offset) => boardIsForDay(board, board.hub, offset, nowMs));
-      if (day === undefined) continue;
-      for (const match of matchScheduleFlights(board.rows, qNorm) as ScheduleMatch[]) {
-        const ident = match.flight.identification?.number?.default || '';
-        if (!ident || seen.has(ident)) continue;
-        seen.add(ident);
-        found.push({
-          key: `${board.hub}-${ident}`,
-          label: match.label,
-          hub: match.flight.airport?.origin?.code?.iata || board.hub,
-          // The board the match was found ON, not the viewer's current day: before a hub's
-          // local rollover their day is -1, where this row does not exist.
-          day,
-          flight: ident,
-        });
-        if (found.length >= MAX_RESULTS) return found;
-      }
-    }
-    return found;
-  }, [direct, boards, qNorm]);
+  const scheduleMatches = useMemo(() => searchable
+    ? rankedScheduleMatches(boards, qNorm, MAX_RESULTS)
+    : [], [searchable, boards, qNorm]);
 
-  /**
-   * F043: the boards only populate once someone opens the Schedule tab or the idle warm-up
-   * runs. A query that finds nothing anywhere kicks the preload so the same search a moment
-   * later can answer — `preload()` is itself TTL-guarded, so this cannot stampede.
-   */
+  const actions = !searchable ? null : flightActions(qNorm, matches);
+  const alternatives = actions?.alternatives;
+  const lookupIdent = FR24_LOOKUP_AVAILABLE ? actions?.ident : null;
+  const outcome = useMemo(() => actions?.ident
+    ? flightSearchOutcome(actions.ident, matches, scheduleMatches, boards)
+    : null, [actions?.ident, matches, scheduleMatches, boards]);
+  const fallback = Boolean(lookupIdent && outcome !== 'match_live' && outcome !== 'match_schedule');
+
+  // A similar flight doesn't answer this query. Share the idle warm-up and
+  // its cooldown even if a prefix was already visible in the live feed.
   const [checking, setChecking] = useState(false);
-  const needsBoards = searchOpen && !direct && !hub && !route && qNorm.length >= 2 &&
-    !matches.length && !scheduleMatches.length;
+  const needsBoards = searchOpen && searchable && !hub && !route &&
+    (outcome ? outcome !== 'match_live' && outcome !== 'match_schedule' : !matches.length && !scheduleMatches.length);
   useEffect(() => {
     let active = true;
     setChecking(false);
@@ -170,13 +141,6 @@ export function SearchPalette() {
     return () => { active = false; };
   }, [qNorm, needsBoards, preload]);
 
-  const actions = direct || qNorm.length < 2 ? null : flightActions(qNorm, matches);
-  const alternatives = actions?.alternatives;
-  const lookupIdent = FR24_LOOKUP_AVAILABLE ? actions?.ident : null;
-  const outcome = useMemo(() => actions?.ident
-    ? flightSearchOutcome(actions.ident, matches, scheduleMatches, boards)
-    : null, [actions?.ident, matches, scheduleMatches, boards]);
-  const fallback = Boolean(lookupIdent && outcome !== 'match_live' && outcome !== 'match_schedule');
   // Delay passive results until typing and board loading settle. Ignore feed refreshes
   // for an unchanged query. A quick fallback tap still counts the offered lookup.
   const reported = useRef({ result: false, lookup: false });
@@ -218,10 +182,11 @@ export function SearchPalette() {
     (pair ? 'pair' : groups[0]?.items[0]?.id) ??
     (route ? 'route' : null) ??
     (fallback ? `lookup-${lookupIdent}` : null) ??
+    (outcome === 'match_schedule' ? scheduleMatches[0]?.key : null) ??
     matches[0]?.fr24id ??
     scheduleMatches[0]?.key ??
     (hub ? 'hub-board' : null) ??
-    (qNorm.length >= 2
+    (searchable
       ? tailReg
         ? `aircraft-${tailReg}`
         : lookupIdent
@@ -240,13 +205,13 @@ export function SearchPalette() {
    * would silently swallow this sentence for every no-match query.
    */
   const emptyMessage =
-    qNorm.length < 2
+    !searchable
       ? 'Type a flight number, tail number, or route.'
       : empty.kind === 'flight'
         ? checking
           ? 'Checking departures…'
           : outcome === 'no_coverage'
-            ? 'Departure boards unavailable. Check the Schedule tab for a specific hub.'
+            ? 'Departure boards unavailable. Try the flight lookup or check its schedule below.'
             : outcome === 'partial_coverage'
               ? 'Only some departures are available. No exact match on those boards.'
               : 'No exact match in the live feed or loaded departures.'
@@ -310,6 +275,29 @@ export function SearchPalette() {
     }}>
       <Search aria-hidden="true" /> Times and gates for {lookupIdent}
     </CommandItem>
+  );
+  const scheduledRows = (rows: typeof scheduleMatches, heading = 'On a loaded board') => rows.length > 0 && (
+    <CommandGroup heading={heading}>
+      {rows.map(match => (
+        <CommandItem
+          key={match.key}
+          value={match.key}
+          className="min-h-11"
+          onSelect={() => {
+            trackFeature('search', 'choose_schedule', 'search_palette');
+            goto({ hub: match.hub, dir: match.dir, day: match.day, flight: match.flight, dep: match.dep });
+            openTab('schedule');
+          }}
+        >
+          <span className="font-mono">{match.label}</span>
+          <span className="ml-auto text-right text-xs text-muted-foreground">
+            {match.dir === 'arrivals' && 'Arrival · '}
+            {match.day === 0 ? 'Today' : match.day > 0 ? 'Tomorrow' : 'Yesterday'}
+            {match.stale && ' · Older board'}
+          </span>
+        </CommandItem>
+      ))}
+    </CommandGroup>
   );
   const flightShortcuts = actions && (
     <CommandGroup heading={actions.ident}>
@@ -460,37 +448,29 @@ export function SearchPalette() {
             </CommandGroup>
           ) : null}
 
-          {fallback && (
+          {fallback && lookupIdent && (
             <>
               <p role="presentation" className="px-3 pt-3 pb-1 text-xs text-muted-foreground">{emptyMessage}</p>
-              <CommandGroup>{lookup}</CommandGroup>
+              <CommandGroup>
+                {lookup}
+                <CommandItem value="flight-history" className="min-h-11" onSelect={() => {
+                  trackFeature('search', 'flight_page', 'search_palette');
+                  window.location.assign(flightPagePath(lookupIdent));
+                }}>
+                  <History aria-hidden="true" /> Schedule and history for {lookupIdent}
+                </CommandItem>
+              </CommandGroup>
             </>
           )}
-          {renderLive(actions ? matches.slice(0, 1) : matches, fallback ? 'Similar live flights' : 'Airborne now')}
+          {outcome === 'match_schedule' && scheduledRows(scheduleMatches.filter(match => match.exact))}
+          {renderLive(actions ? matches.slice(0, 1) : matches, actions && outcome !== 'match_live' ? 'Similar live flights' : 'Airborne now')}
           {matches.length > 0 && flightShortcuts}
           {actions && renderLive(matches.slice(1), 'More live flights')}
-
-          {scheduleMatches.length > 0 ? (
-            <CommandGroup heading="On a loaded board">
-              {scheduleMatches.map((match) => (
-                <CommandItem
-                  key={match.key}
-                  value={match.key}
-                  onSelect={() => {
-                    trackFeature('search', 'choose_schedule', 'search_palette');
-                    goto({ hub: match.hub, dir: 'departures', day: match.day, flight: match.flight });
-                    openTab('schedule');
-                  }}
-                >
-                  <span className="font-mono text-muted-foreground">{match.label}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ) : null}
-
+          {outcome === 'match_live' && scheduledRows(scheduleMatches.filter(match => match.exact))}
+          {actions ? scheduledRows(scheduleMatches.filter(match => !match.exact), 'Similar scheduled flights') : scheduledRows(scheduleMatches)}
           {matches.length === 0 && scheduleMatches.length > 0 && flightShortcuts}
 
-          {!direct && !hub && !route && qNorm.length >= 2 && matches.length === 0 && scheduleMatches.length === 0 ? (
+          {searchable && !hub && !route && matches.length === 0 && scheduleMatches.length === 0 ? (
             <>
               {/* role=presentation for the same reason cmdk gives its own CommandEmpty one:
                   this sits inside the list's role="listbox" and is not an option. */}

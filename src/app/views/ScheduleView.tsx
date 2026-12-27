@@ -243,14 +243,17 @@ export default function ScheduleView() {
   // never while the viewer is on another tab. `shouldAutoScroll` also checks that the signal
   // was raised BY the board on screen — a slow load for a board the viewer has since
   // navigated away from still completes, and must not drag this one to a NOW line.
+  const { pendingGoto, clearGoto } = schedule;
+  const jumpingToRow = pendingGoto?.board === key;
   const lastAnchored = useRef(0);
   useEffect(() => {
     if (ui.tab !== 'schedule') return;
-    if (model.firstFutureIndex < 0) return;
+    if (model.firstFutureIndex < 0 && !jumpingToRow) return;
     if (!shouldAutoScroll(schedule.autoScroll, key, lastAnchored.current)) return;
     lastAnchored.current = schedule.autoScroll!.n;
-    tableRef.current?.scrollToNow(false);
-  }, [schedule.autoScroll, key, ui.tab, model.firstFutureIndex]);
+    // Consume the default scroll without queuing a frame that undoes a search jump.
+    if (!jumpingToRow) tableRef.current?.scrollToNow(false);
+  }, [schedule.autoScroll, key, ui.tab, model.firstFutureIndex, jumpingToRow]);
 
   // An arrival at a board already loaded this session (set by the `scheduleLink` effect above):
   // scroll to NOW once, on the commit where the arrival's reset is on screen, then never again for
@@ -262,15 +265,21 @@ export default function ScheduleView() {
     tableRef.current?.scrollToNow(false);
   }, [arrivalScroll, key, ui.tab, model.firstFutureIndex]);
 
-  // The search palette asked for a row. The board may still be loading, so this retries on
-  // each render until the row exists (or the viewer navigates away and clears it).
-  const { pendingGoto, clearGoto } = schedule;
+  // Wait for the requested board, then reveal the row if it still exists.
   useEffect(() => {
     if (!pendingGoto) return;
+    if (pendingGoto.board !== key) { clearGoto(); return; }
     if (isLoading) return;
-    const found = tableRef.current?.revealFlight(pendingGoto.flight);
-    if (found || !board) clearGoto();
-  }, [pendingGoto, isLoading, board, model.rows, clearGoto]);
+    const found = tableRef.current?.revealFlight(pendingGoto.flight, pendingGoto.dep);
+    if (!found && board && Object.values(debouncedFilters).some(Boolean)) {
+      // A filter from the last board may hide the selected row. Clear it
+      // only on a failed jump, then reveal the precise departure once.
+      setFilters(EMPTY_FILTERS);
+      setDebouncedFilters(EMPTY_FILTERS);
+      return;
+    }
+    clearGoto();
+  }, [pendingGoto, key, isLoading, board, model.rows, debouncedFilters, clearGoto]);
 
   const impactsFor = useCallback(
     (swap: EquipmentSwap) =>
@@ -299,14 +308,13 @@ export default function ScheduleView() {
     [watch],
   );
 
-  // A phone row is one big tap target: it opens the flight sheet by flight number, the same
-  // way the search palette and `?flight=` do.
+  // Both layouts keep the selected board row’s leg, even if its flight number repeats.
   const { select } = ui;
   const onOpenFlight = useCallback(
     (row: RowModel) => {
       if (!row.ident || row.ident === '—') return;
       trackFeature('flight_detail', 'open', 'schedule');
-      select({ kind: 'ident', ident: row.ident, source: 'schedule' });
+      select({ kind: 'ident', ident: row.ident, source: 'schedule', leg: row.leg });
     },
     [select],
   );

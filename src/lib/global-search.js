@@ -136,10 +136,13 @@ export function rankLiveFlight(f, qNorm) {
   const flt = clean(f.flightIATA);
   const reg = clean(f.reg);
   // Every spelling of the query that names the same flight: UA2, UAL2 and a bare 2.
-  const num = /^\d+$/.test(qNorm) ? qNorm : (qNorm.match(/^UAL?(\d+)$/) || [])[1];
+  const canonical = parseFlightIdent(qNorm)?.ident;
+  if (canonical && parseFlightIdent(flt || cs)?.ident === canonical) return 0;
+  const num = canonical?.slice(2);
   const variants = num ? [qNorm, `UA${num}`, `UAL${num}`] : [qNorm];
   const idents = [flt, cs, reg].filter(Boolean);
-  if (idents.some((v) => variants.includes(v))) return 0;
+  // When IATA and callsign disagree, rank by the number the row will display.
+  if (!canonical && idents.some((v) => variants.includes(v))) return 0;
   if (idents.some((v) => variants.some((q) => v.startsWith(q)))) return 1;
   const routeStr = ((f.origin || '') + (f.dest || '')).toUpperCase();
   const routeRev = ((f.dest || '') + (f.origin || '')).toUpperCase();
@@ -182,12 +185,14 @@ export function rankLiveFlights(flights, qNorm) {
  */
 export function matchScheduleFlights(rows, qNorm) {
   const matches = [];
+  const canonical = parseFlightIdent(qNorm)?.ident;
   (rows || []).forEach(fl => {
     const ident = (fl.identification?.number?.default || '').toUpperCase().replace(/[\s\-]+/g, '');
     const reg = (fl.aircraft?.registration || '').toUpperCase().replace(/[\s\-]+/g, '');
     const dest = (fl.airport?.destination?.code?.iata || '').toUpperCase();
     const orig = (fl.airport?.origin?.code?.iata || '').toUpperCase();
-    if (ident.includes(qNorm) || reg.includes(qNorm) || dest.includes(qNorm) || orig.includes(qNorm)) {
+    if ((canonical && parseFlightIdent(ident)?.ident === canonical) ||
+        ident.includes(qNorm) || reg.includes(qNorm) || dest.includes(qNorm) || orig.includes(qNorm)) {
       matches.push({ type: 'sched', label: `📅 ${fl.identification?.number?.default||'?'} ${(fl.airport?.origin?.code?.iata||'?')}→${(fl.airport?.destination?.code?.iata||'?')} ${fl.aircraft?.registration||''}`, flight: fl });
     }
   });

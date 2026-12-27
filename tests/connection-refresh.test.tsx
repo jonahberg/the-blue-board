@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({ fetchFlightTimes: vi.fn(), fetchStoredGates: vi.
 vi.mock('../src/app/data/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/app/data/api')>()), ...api,
 }));
+import { ApiError } from '../src/app/data/api';
 import { ManualConnectionCheck } from '../src/app/views/myflight/ConnectionPanel';
 import { __resetConnectionRefreshForTests, useConnectionRefresh } from '../src/app/views/myflight/refresh-connection';
 import { clearFlightTimesCache, useFlightTimes } from '../src/app/views/myflight/useFlightTimes';
@@ -300,5 +301,110 @@ describe('the rules', () => {
     const read = (b: any) => connectionOutlook({ conn: conn(old.UA1, b), feedFreshness: 'live', nowMs: NOW, refreshing: true } as any);
     expect(read(old.UA2)).toMatchObject({ level: 'unknown', title: 'Getting the latest gate times' });
     expect(read({ ...old.UA2, cancelled: true }).level).toBe('disrupted');
+  });
+});
+
+describe('manual lookup recovery', () => {
+  const current = { ...old.UA2, boardUpdatedAt: NOW };
+  const absent = async (status = 404) => { throw new ApiError(status, 'Fixture'); };
+
+  it('distinguishes an outbound HTTP 404 and tries the connecting airport on stored boards only', async () => {
+    api.fetchFlightTimes.mockImplementation(async (flight: string, _signal: AbortSignal, from?: string) =>
+      flight === 'UA1' ? old.UA1 : from === 'ORD' ? current : absent());
+    render(<ManualConnectionCheck />);
+    await check();
+    expect(api.fetchFlightTimes).toHaveBeenCalledTimes(3);
+    expect(api.fetchFlightTimes).toHaveBeenLastCalledWith('UA2', expect.anything(), 'ORD', undefined, true);
+    expect(screen.getByText(/120min connection/)).toBeTruthy();
+  });
+
+  it.each([undefined, { ...current, flight: 'UA22' }, leg('UA2', 'ORD', 'DEN', 1740, 1890, 0)])(
+      'never scores a missing or unrelated onward answer %#', async answer => {
+    api.fetchFlightTimes.mockImplementation(async (flight: string, _signal: AbortSignal, from?: string) =>
+      flight === 'UA1' ? old.UA1 : from && answer ? answer : absent());
+    render(<ManualConnectionCheck />);
+    await check();
+    expect(screen.getByText(/No current flight times for UA2\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Check United flight status' })).toBeTruthy();
+    expect(screen.queryByText('SAFE')).toBeNull();
+    expect(api.fetchStoredGates).not.toHaveBeenCalled();
+  });
+
+  it('uses the selected departure pin to recover a negative cache entry without a second paid request', async () => {
+    const dep = Date.parse(iso(60)) / 1000;
+    api.fetchFlightTimes.mockImplementation(async (flight: string) => flight === 'UA1' ? absent() : current);
+    api.fetchStoredGates.mockResolvedValue(old.UA1);
+    render(<ManualConnectionCheck initial={{ inbound: 'UA1', outbound: '', leg: { from:'LGA', to:'ORD', dep } }} />);
+    fireEvent.change(screen.getByLabelText('Outbound flight number'), { target: { value: 'UA-002' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await tick(0);
+    expect(api.fetchStoredGates).toHaveBeenCalledWith('UA1','LGA',dep,expect.anything());
+    expect(screen.getByText(/120min connection/)).toBeTruthy();
+    api.fetchStoredGates.mockResolvedValue(leg('UA1', 'LGA', 'ORD', 1500, 1620, 0));
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await tick(0);
+    expect(screen.getByText(/verify the selected leg/)).toBeTruthy();
+    expect(screen.queryByText('SAFE')).toBeNull();
+  });
+
+  it('preserves a single known gate time and never scores a landing as a gate arrival', async () => {
+    api.fetchFlightTimes.mockImplementation(async (flight: string) =>
+      flight === 'UA1' ? { ...old.UA1, arrival: { gate:{}, landing:{ actual:iso(-2) } } } : current);
+    api.fetchStoredGates.mockResolvedValue(null);
+    render(<ManualConnectionCheck />);
+    await check();
+    expect(screen.getByText(/UA2 · scheduled gate departure at ORD · Tue, Dec 22, 7:00.*CST/)).toBeTruthy();
+    expect(screen.getByText('NO DATA')).toBeTruthy();
+    expect(screen.queryByText('SAFE')).toBeNull();
+  });
+
+  it.each([429, 503])('leaves HTTP %i as unavailable and does not retry', async status => {
+    api.fetchFlightTimes.mockImplementation(async (flight: string) => flight === 'UA1' ? old.UA1 : absent(status));
+    render(<ManualConnectionCheck />);
+    await check();
+    expect(api.fetchFlightTimes).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/temporarily unavailable/)).toBeTruthy();
+    expect(screen.queryByText(/Check the flight numbers/)).toBeNull();
+  });
+});
+
+describe('manual service-day ambiguity', () => {
+  it('withholds SAFE for an unpinned overnight mismatch and names both airport dates', async () => {
+    api.fetchFlightTimes.mockImplementation(async (flight: string) => flight === 'UA1'
+      ? old.UA1 : leg('UA2', 'ORD', 'DEN', 1740, 1890, 0));
+    render(<ManualConnectionCheck />);
+    await check();
+    expect(screen.getByText(/Check the dates on your ticket.*Tue, Dec 22.*Wed, Dec 23/)).toBeTruthy();
+    expect(screen.queryByText('SAFE')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Check United flight status' })).toBeTruthy();
+  });
+
+  it('preserves an explicitly dated departure on a long layover', async () => {
+    const dep = Date.parse(iso(60)) / 1000;
+    api.fetchFlightTimes.mockImplementation(async (flight: string) => flight === 'UA1'
+      ? old.UA1 : leg('UA2', 'ORD', 'DEN', 720, 870, 0));
+    render(<ManualConnectionCheck initial={{ inbound: 'UA1', outbound: '', leg: { from:'LGA', to:'ORD', dep } }} />);
+    fireEvent.change(screen.getByLabelText('Outbound flight number'), { target: { value: 'UA2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await tick(0);
+    expect(screen.getByText(/540min connection/)).toBeTruthy();
+  });
+
+  it.each([{cancelled: true}, {diverted: true}])('always puts a disruption first %#', async disruption => {
+    api.fetchFlightTimes.mockImplementation(async (flight: string) => flight === 'UA1'
+      ? old.UA1 : leg('UA2', 'ORD', 'DEN', 1740, 1890, 0, disruption));
+    render(<ManualConnectionCheck />);
+    await check();
+    expect(screen.getByText('AT RISK')).toBeTruthy();
+    expect(screen.queryByText(/Check the dates on your ticket/)).toBeNull();
+  });
+
+  it('keeps a normal scheduled connection when a real delay lengthens the layover', async () => {
+    const delayed = leg('UA2', 'ORD', 'DEN', 300, 450, 0);
+    delayed.departure.gate.estimated = iso(780);
+    api.fetchFlightTimes.mockImplementation(async (flight: string) => flight === 'UA1' ? old.UA1 : delayed);
+    render(<ManualConnectionCheck />);
+    await check();
+    expect(screen.getByText(/600min connection/)).toBeTruthy();
   });
 });

@@ -13,6 +13,7 @@ import { Database, List, Zap } from 'lucide-react';
 import BaseLayout from '../components/site/BaseLayout.astro';
 import Breadcrumbs from '../components/site/Breadcrumbs.astro';
 import ContentSection from '../components/site/ContentSection.astro';
+import { fleetFamilies, fleetSources } from '../data/fleet-report.js';
 import FleetLive from '../components/site/FleetLive.astro';
 import JumpNav from '../components/site/JumpNav.astro';
 import PillNav from '../components/site/PillNav.astro';
@@ -33,6 +34,7 @@ import { STARLINK_TAB_HREF } from '../lib/starlink-link.js';
 const { data } = Astro.props;
 const slug: string = data.slug;
 const typeCode: string = data.typeCode;
+const family = fleetFamilies.find(row => row.types.includes(slug));
 const seo = fleetSeo(data);
 const databaseHref = fleetTypeLink(typeCode, 'dashboard')?.href;
 const shortcut = 'inline-flex min-h-11 items-center justify-center gap-1.5 px-1 text-xs font-medium text-foreground underline decoration-muted-foreground/40 underline-offset-4 hover:bg-accent hover:decoration-current focus-visible:decoration-current';
@@ -153,6 +155,7 @@ function statusClass(status: string | undefined): string {
         <Fragment set:html={data.headerTitle.replace(/ — /g, "&nbsp;— ")} />
       </h1>
       <p class="mt-1.5 text-xs text-muted-foreground">{data.subtitle}</p>
+      <p class="mt-1 text-xs text-muted-foreground">Registry dated <time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time> · <a class="underline underline-offset-2" href={fleetSources.seatMaps}>United seat maps</a></p>
       <SupportNote variant="inline" placement="fleet-top" />
     </header>
 
@@ -160,7 +163,7 @@ function statusClass(status: string | undefined): string {
         one of them, so that tile links there. The other three count nothing a page lists. */}
     <div class="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
       <StatTile label="Aircraft" value={data.count} href={databaseHref} />
-      <StatTile label="Total Seats" value={data.seatConfig.total} />
+      <StatTile label={slug === 'a321neo' ? 'Standard seats' : 'Total Seats'} value={data.seatConfig.total} />
       <StatTile label="Deliveries" value={data.deliveryRange} />
       <StatTile label="Body Type" value={data.bodyType === 'widebody' ? 'Wide' : 'Narrow'} />
     </div>
@@ -217,13 +220,21 @@ function statusClass(status: string | undefined): string {
 
     <ContentSection
       id="registry"
-      heading={`Aircraft Registry — All ${typeAircraft.length} ${data.displayName}`}
+      heading={`Aircraft Registry — ${typeAircraft.length} ${data.displayName}`}
     >
       <p>
-        Complete list of every United Airlines {data.displayName} with registration, delivery year,
-        seat configuration, WiFi, IFE, and current status, from public aviation records — as of
-        <time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time>.{registryNote ? ` ${registryNote}` : ''}
+        These {typeAircraft.length} aircraft were in our <time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time>
+        {' '}registry. Equipment and status can change.{registryNote ? ` ${registryNote}` : ''}
       </p>
+      {family && (
+        <p class="text-sm">
+          For the combined {family.name} group, United reported {family.reported} aircraft on September 30, 2026.
+          Its <a href={fleetSources.plan}>October 20 fleet plan</a> projected {family.projected} by year-end.
+        </p>
+      )}
+      <a data-registry-live hidden class="mb-3 inline-flex min-h-11 items-center gap-2 font-medium [&[hidden]]:hidden">
+        See airborne {typeCode} flights <span aria-hidden="true">→</span>
+      </a>
       <ScrollRegion label="Aircraft registry">
         <table class="tabular-nums">
           <thead>

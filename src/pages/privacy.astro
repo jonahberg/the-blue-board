@@ -14,7 +14,7 @@ const description =
     <header class="mt-6 border-b border-border pb-5">
       <h1 class="text-2xl font-bold tracking-tight text-foreground">Privacy Policy</h1>
       <p class="mt-1.5 font-mono text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-        Effective November 10, 2026 · Last updated December 22, 2026
+        Effective November 10, 2026 · Last updated December 26, 2026
       </p>
     </header>
 
@@ -95,7 +95,10 @@ const description =
           cookieless page views and interaction counts through Vercel Web Analytics. We count
           actions such as adding a flight to a watch list and which tools were visible. We also
           count broad connection risk categories, whether backup options appeared and how often
-          Ops Monitor stayed in a visible tab for 1, 5, 15 or 60 minutes. These events use
+          Ops Monitor stayed in a visible tab for 1, 5, 15 or 60 minutes. We count changes
+          between screens, time milestones while a page is visible with or without recent
+          input, and outcomes after an unsuccessful search. We also count ranges for
+          distinct flights and aircraft opened and days the dashboard was used. These events use
           fixed labels for the tool, action or outcome and part of the site. They exclude form entries,
           flight numbers and saved trips. We remove query strings and fragments from analytics
           URLs and group numbered flight pages under /flight. Public guide paths remain visible.
@@ -140,6 +143,13 @@ const description =
         of your flight-alert record until the site confirms it has deleted the record or you watch a
         flight again; otherwise your browser drops it on your first visit after 30 days. Clearing
         this site's data in your browser removes all of it. That does not reach a flight-alert record we keep (see below).
+      </p>
+
+      <p>
+        To measure repeat use, your browser keeps a rolling record of which of the last
+        30 days you opened the dashboard. It updates on your next visit. Only a range
+        of active days goes to analytics. Your browser counts distinct flight numbers and aircraft registrations
+        in memory for the current dashboard page. Neither measure uses a visitor ID.
       </p>
 
       <p>Up to five routes you choose to save stay in this browser until you remove them or clear site data.</p>

@@ -41,6 +41,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { trackSignal } from '@/lib/feature-events';
+import { flightLink } from '@/lib/flight-link.js';
 import { normalizeWifi } from '@/lib/fleet-utils.js';
 import { tailLink } from '@/lib/tail-link.js';
 import { cn } from '@/lib/utils';
@@ -138,7 +139,7 @@ export default function Fr24LookupDialog() {
   const { fr24Query, fr24FromSearchMiss, openFr24, announce, selection } = useUi();
   const { fleetDb, fleetByReg } = useFleet();
   const [state, setState] = useState<LookupState>({ phase: 'loading' });
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ message: string; ident?: string } | null>(null);
   const [shareLabel, setShareLabel] = useState('Share');
   const generation = useRef(0);
 
@@ -160,7 +161,7 @@ export default function Fr24LookupDialog() {
     const fail = (message: string, reason: 'lookup_error' | 'lookup_paused' | 'lookup_empty') => {
       if (cancelled || generation.current !== run) return;
       if (fr24FromSearchMiss) trackSignal('search', reason, 'search_palette');
-      setFailure(message);
+      setFailure({ message, ident: flightLink(normalised)?.ident });
       announce(message);
       openFr24(null);
     };
@@ -318,8 +319,12 @@ export default function Fr24LookupDialog() {
                     Last operated{previousLegDate ? ` ${previousLegDate}` : ''}
                   </span>
                   <br />
-                  No {flight?.flightNumber || query} is flying right now. This is its most recent
-                  completed leg — not today&rsquo;s flight, which has not departed yet.
+                  This is the last completed leg we found, not today&rsquo;s flight status.
+                  {flightLink(query) && (
+                    <span className="block text-xs">
+                      <FlightLink ident={query} hit="inline">Check the schedule for {query}</FlightLink>
+                    </span>
+                  )}
                 </p>
               ) : null}
 
@@ -413,7 +418,14 @@ export default function Fr24LookupDialog() {
       {failure ? (
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex justify-center px-4">
           <div className="pointer-events-auto flex max-w-md items-start gap-2 rounded-md border border-bb-warn/40 bg-card px-3 py-2 text-[11px] leading-relaxed shadow-lg">
-            <span className="flex-1">{failure}</span>
+            <div className="min-w-0 flex-1">
+              <p>{failure.message}</p>
+              {failure.ident && (
+                <FlightLink ident={failure.ident} hit="inline" className="text-xs">
+                  Schedule and history for {failure.ident}
+                </FlightLink>
+              )}
+            </div>
             <Button
               size="sm"
               variant="ghost"

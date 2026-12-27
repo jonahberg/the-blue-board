@@ -104,7 +104,7 @@ rate-limited, and marked `noindex` — please read the pages rather than scrapin
 - **Hub Delay Alerts**: Real-time delay counts, cancellations, and on-time performance for all 8 United hubs plus the Tokyo-Narita gateway
 - **Ground Stop & FAA Monitoring**: NAS status alerts affecting United operations
 - **Starlink WiFi Checker**: 425+ United aircraft (as of mid-2026) with Starlink satellite WiFi — search by tail number or flight
-- **Fleet Database**: 1,154 aircraft with type, seat configuration, IFE details, and delivery dates
+- **Fleet Database**: November 3, 2026 registry of 1,154 aircraft with type, seat configuration, IFE details, and delivery dates
 - **Departure & Arrival Schedules**: Real-time schedules with on-time stats and equipment swap alerts
 - **NEXRAD Weather Radar**: Overlay on the live map showing precipitation affecting flights
 - **METAR Conditions**: Current weather observations at all hub airports
@@ -133,6 +133,8 @@ rate-limited, and marked `noindex` — please read the pages rather than scrapin
 
 ## United Hubs Tracked
 
+These are fall 2026 departure estimates. For day-of-travel details, see the timestamped boards and linked airport guidance at https://theblueboard.co/hubs. Transfer and check-in guidance reviewed December 26, 2026.
+
 | Hub | IATA | Airport | Daily Departures |
 |-----|------|---------|-----------------|
 | Chicago O'Hare | ORD | O'Hare International Airport | ~640 (late-September 2026 schedule) |
@@ -157,14 +159,14 @@ rate-limited, and marked `noindex` — please read the pages rather than scrapin
 - https://theblueboard.co/flight — United flight status and 30-day departure history
 - https://theblueboard.co/connections — United layover calculator and airport reference
 - https://theblueboard.co — Live dashboard (flight map, schedules, fleet, weather, analytics)
-- https://theblueboard.co/fleet — Complete fleet database (1,154 aircraft, 19 types, searchable)
+- https://theblueboard.co/fleet — Fleet registry as of November 3, 2026 (1,154 aircraft, 19 types, searchable)
 - https://theblueboard.co/fleet/737-800 — Boeing 737-800 fleet guide (141 aircraft)
 - https://theblueboard.co/fleet/737-900er — Boeing 737-900ER fleet guide (136 aircraft)
 - https://theblueboard.co/fleet/737-max-9 — Boeing 737 MAX 9 fleet guide (188 aircraft)
 - https://theblueboard.co/fleet/737-max-8 — Boeing 737 MAX 8 fleet guide (123 aircraft)
 - https://theblueboard.co/fleet/a319 — Airbus A319 fleet guide (66 aircraft)
 - https://theblueboard.co/fleet/a320 — Airbus A320 fleet guide (63 aircraft)
-- https://theblueboard.co/fleet/a321neo — Airbus A321neo fleet guide (78 aircraft; covers the new A321XLR)
+- https://theblueboard.co/fleet/a321neo — Airbus A321neo fleet guide (78 aircraft; includes Coastliner and XLR cabin guides)
 - https://theblueboard.co/fleet/777-200er — Boeing 777-200ER fleet guide (55 aircraft, Polaris)
 - https://theblueboard.co/fleet/787-9-dreamliner — Boeing 787-9 Dreamliner fleet guide (64 aircraft, Polaris, new Polaris Studio suites)
 - https://theblueboard.co/fleet/737-700 — Boeing 737-700 fleet guide (40 aircraft)
@@ -183,7 +185,7 @@ rate-limited, and marked `noindex` — please read the pages rather than scrapin
 - https://theblueboard.co/hubs/den — Denver hub status
 - https://theblueboard.co/hubs/iah — Houston hub status
 - https://theblueboard.co/hubs/ewr — Newark hub status
-- https://theblueboard.co/newark — Newark Operations Center: FAA flight caps (72 ops/hour through Oct 2027), ATC crisis timeline, live status
+- https://theblueboard.co/newark — Newark Operations Center: FAA scheduling limits (36 arrivals and 36 departures an hour through October 30, 2027), timeline, live status
 - https://theblueboard.co/hubs/sfo — San Francisco hub status
 - https://theblueboard.co/hubs/iad — Washington Dulles hub status
 - https://theblueboard.co/hubs/lax — Los Angeles hub status

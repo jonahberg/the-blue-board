@@ -13,6 +13,7 @@
 // into dist/ at build time by scripts/stamp-seo-build-date.mjs and any copy living
 // outside that stamping pass ships stale.
 
+import { hubTravel, TRAVEL_REVIEW } from '../data/hub-travel.js';
 import { FLIGHT_EXAMPLES, FLIGHT_GUIDE } from './flight-guide.js';
 import { CHECK_CONNECTION_HREF } from './tab-links.js';
 
@@ -86,7 +87,7 @@ are not a public API, so please read the pages rather than scraping \`/api/\`.
   Intercontinental (IAH), Newark Liberty (EWR), San Francisco (SFO), Washington Dulles
   (IAD), Los Angeles (LAX), Guam (GUM) — plus the Tokyo Narita (NRT) gateway.
   9 tracked boards in total.
-- **Fleet:** 1,154 United mainline airframes across 19 types.
+- **Fleet:** 1,154 United mainline airframes across 19 types as of November 3, 2026.
 
 ## Data freshness
 
@@ -163,7 +164,10 @@ const FLEET = `# United Airlines Fleet Database — The Blue Board
 
 Searchable detail for 1,154 United mainline airframes across 19 aircraft types: tail
 number, seat configuration by cabin, WiFi type (including Starlink equipment status),
-in-flight entertainment, and delivery date.
+in-flight entertainment, and delivery date. Registry snapshot dated November 3, 2026.
+United reported 1,143 mainline aircraft at September 30 and projected 1,166 for year-end.
+Source: https://ir.united.com/static-files/75da4193-0a15-4071-9f12-b96bd60a5fea#page=21
+The A321 guide distinguishes the 200-seat standard cabin, 161-seat Coastliner and 150-seat XLR.
 
 - Fleet index, searchable: https://theblueboard.co/fleet
 - Per-type guides: https://theblueboard.co/fleet/{slug} — for example
@@ -180,9 +184,9 @@ ${DISCLAIMER}
 
 const HUBS = `# United Airlines Hub Status — The Blue Board
 
-Live operational status for all 8 United hubs plus the Tokyo-Narita gateway: on-time
-percentage, delay and cancellation counts, active FAA ground stops and ground delay
-programs, current weather, and the day's departure and arrival boards.
+The nine airport guides cover United’s eight hubs and its Tokyo Narita gateway.
+Each departures board shows the time of its latest snapshot. Check United for
+gate changes and use the airport links below for current transfer instructions.
 
 - All hubs: https://theblueboard.co/hubs
 - One hub: https://theblueboard.co/hubs/{code} where code is one of
@@ -190,6 +194,14 @@ programs, current weather, and the day's departure and arrival boards.
   \`ewr\` (Newark Liberty), \`sfo\` (San Francisco), \`iad\` (Washington Dulles),
   \`lax\` (Los Angeles), \`nrt\` (Tokyo Narita), \`gum\` (Guam)
 - Newark's FAA flight caps and ATC timeline: https://theblueboard.co/newark
+
+## Airport connections and check-in
+
+Checked ${TRAVEL_REVIEW}.
+
+${Object.entries(hubTravel).map(([key, note]) =>
+  `- [${key.toUpperCase()}](https://theblueboard.co/hubs/${key}) — ${note.text} [${note.label}](${note.url})`
+).join('\n')}
 
 ${DISCLAIMER}
 `;

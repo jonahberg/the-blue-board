@@ -88,6 +88,7 @@ it.each([[404, 'lookup_empty'], [500, 'lookup_error']] as const)('classifies HTT
   lookup.response = Object.assign(new Error('No data for UA2278'), { status });
   render(<Fr24LookupDialog />);
   await screen.findByRole('button', { name: 'Dismiss', hidden: true });
+  expect(screen.getByText('Schedule and history for UA2278').getAttribute('href')).toBe('/flight/UA2278');
   expect(va.mock.calls).toEqual([['event', { name: 'feature_signal', data: {
     feature: 'search', action, surface: 'search_palette',
   } }]]);
@@ -111,6 +112,7 @@ describe('Fr24LookupDialog previous-leg label (F0)', () => {
     render(<Fr24LookupDialog />);
     expect(await screen.findByText(/Last operated/)).toBeTruthy();
     expect(screen.getByText(/not today.s flight/)).toBeTruthy();
+    expect(screen.getByText('Check the schedule for UA2278').getAttribute('href')).toBe('/flight/UA2278');
     // The landing is shown as what it is — an actual — not as an arrival estimate.
     expect(screen.getByText('Arr Actual')).toBeTruthy();
     expect(screen.queryByText('Arr Est')).toBeNull();

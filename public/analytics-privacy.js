@@ -10,6 +10,8 @@
   // a manual QA run must not turn tracking back on for this document.
   const testing = window.navigator?.webdriver === true ||
     /[?&]bb_qa=1(?:&|$)/.test(window.location.search || '');
+  // Dashboard navigation can remove the QA query before the island mounts.
+  window.bbSkipAnalytics = testing;
   window.va('beforeSend', (event) => {
     if (testing) return null;
     try {

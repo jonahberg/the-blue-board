@@ -1,6 +1,7 @@
 ---
+import { TRAVEL_REVIEW } from '../../data/hub-travel.js';
 import { hubOrder, hubs } from '../../data/hubs/index.js';
-import { HUB_LINE_LONG, HUB_LINE_SHORT, TRACKED_BOARDS } from '../../data/facts.js';
+import { HUB_LINE_LONG, HUB_LINE_SHORT } from '../../data/facts.js';
 import BaseLayout from '../../components/site/BaseLayout.astro';
 import { NAS_STATUS_HREF } from '../../lib/hub-link.js';
 import { STARLINK_TAB_HREF } from '../../lib/starlink-link.js';
@@ -30,22 +31,22 @@ const faqs = [
   {
     question: "What are United Airlines' hub airports?",
     answer:
-      "United Airlines operates 8 official hub airports — Chicago O'Hare (ORD), Denver (DEN), Houston Intercontinental (IAH), Newark Liberty (EWR), San Francisco (SFO), Washington Dulles (IAD), Los Angeles (LAX), and Guam (GUM) — plus the Tokyo-Narita (NRT) gateway that The Blue Board also tracks. ORD is the largest with about 640 daily departures on its late-September 2026 schedule.",
+      "United’s eight hubs are Chicago O’Hare (ORD), Denver (DEN), Houston Intercontinental (IAH), Newark Liberty (EWR), San Francisco (SFO), Washington Dulles (IAD), Los Angeles (LAX) and Guam (GUM). The Blue Board also tracks Tokyo Narita (NRT), a connecting gateway.",
   },
   {
     question: 'Which United Airlines hub has the most flights?',
     answer:
-      "Chicago O'Hare (ORD) is United Airlines' largest hub with about 640 daily departures on its late-September 2026 schedule (more at the summer peak). Denver (DEN) is the second-largest hub with about 570 daily departures. Houston Intercontinental (IAH) has about 500 daily departures, per United's October 2026 figure. Newark Liberty (EWR) handles roughly 350-400, operating under FAA flight caps (72 operations per hour) extended through October 2027.",
+      'Chicago O’Hare led the late-September 2026 schedule with about 640 United departures a day, followed by Denver with about 570. United reported about 500 a day in Houston in October 2026. Actual departures vary by day and season.',
   },
   {
-    question: 'How can I check delays at United Airlines hubs?',
+    question: 'How can I check for delays at a United hub?',
     answer:
-      'The Blue Board monitors delays, cancellations, and ground stops at all 8 United hubs plus the Tokyo-Narita gateway in real time. Visit theblueboard.co to see the hub health bar with on-time performance, or visit individual hub pages for detailed delay patterns, seasonal trends, and live flight counts.',
+      'Open the airport guide and check the time on the departures board. The snapshot includes upcoming flights, delays, cancellations and on-time performance. Confirm any change to your flight with United.',
   },
   {
     question: 'Which United hubs have international flights?',
     answer:
-      "United's 8 hubs and the Tokyo-Narita gateway all have some level of international service. The primary international gateways are: Newark (EWR) for transatlantic flights, San Francisco (SFO) for transpacific routes, and Houston (IAH) for Latin America. Tokyo Narita (NRT) is United's Asia-Pacific gateway, and United splits its mainland-US Tokyo service between Narita and Tokyo Haneda (HND). Chicago O'Hare (ORD) and Washington Dulles (IAD) also serve major international routes.",
+      'All eight United hubs serve international routes. Newark and Washington Dulles connect to Europe, San Francisco and Los Angeles connect across the Pacific, and Houston is a major gateway to Latin America.',
   },
 ];
 
@@ -168,39 +169,30 @@ const itemListSchema = {
 
     <ContentSection heading="United Airlines Hub Network">
       <p>
-        United Airlines operates a network of <strong>8 hub airports</strong> spanning the United
-        States and the Pacific, plus the <strong>Tokyo-Narita gateway</strong> — all {
-          TRACKED_BOARDS
-        } of which The Blue Board tracks. Together, these airports handle thousands of daily
-        departures connecting over 350 destinations worldwide. The Blue Board tracks every United
-        flight at every one of these airports, on a live map that updates every 30 seconds.
+        Choose an airport above to see upcoming United departures, the time of the latest
+        schedule snapshot and advice for changing gates. We reviewed the transfer and check-in
+        guidance on {TRAVEL_REVIEW}. Check the airport’s own updates before you travel.
       </p>
-      <p>
-        Select a hub above to see live delay counts, on-time performance, Starlink WiFi fleet
-        information, seasonal delay patterns, terminal details, and more.
-      </p>
-      <p>United's hub-and-spoke network is built around three tiers of hubs:</p>
       <ul>
         <li>
-          <strong>Major domestic hubs:</strong> <a href="/hubs/ord">Chicago O'Hare (ORD)</a> and <a
-            href="/hubs/den">Denver (DEN)</a
-          > are the two largest, handling over 1,200 daily departures combined. ORD is United's global
-          headquarters and largest operation.
+          <strong>Domestic connections.</strong> Check gate letters at
+          <a href="/hubs/ord">Chicago O’Hare (ORD)</a> and <a href="/hubs/den">Denver (DEN)</a>.
+          United uses more than one concourse at each airport.
         </li>
         <li>
-          <strong>Gateway hubs:</strong> <a href="/hubs/ewr">Newark (EWR)</a> serves as the East Coast
-          transatlantic gateway, operating under FAA flight caps (72 operations per hour) extended through
-          October 2027; <a href="/hubs/sfo">San Francisco (SFO)</a> and <a href="/hubs/lax"
-            >Los Angeles (LAX)</a
-          > are Pacific gateways, and <a href="/hubs/iah">Houston (IAH)</a> is the primary Latin America
-          gateway.
+          <strong>East Coast transfers.</strong> The United shuttle connects A and C at
+          <a href="/hubs/ewr">Newark (EWR)</a>. <a href="/hubs/iad">Washington Dulles (IAD)</a>
+          has direct AeroTrain access to Concourse E.
         </li>
         <li>
-          <strong>International hubs:</strong> <a href="/hubs/nrt">Tokyo Narita (NRT)</a> is United's
-          Asia-Pacific connecting hub (United splits its mainland-US Tokyo service between Narita and Tokyo Haneda), and
-          <a href="/hubs/gum">Guam (GUM)</a> connects Pacific island routes. <a href="/hubs/iad"
-            >Washington Dulles (IAD)</a
-          > serves both domestic and transatlantic routes.
+          <strong>Check-in.</strong> Terminal B has reopened at <a href="/hubs/iah">Houston (IAH)</a>.
+          Look up your gate before choosing a terminal at <a href="/hubs/sfo">San Francisco (SFO)</a>.
+          United check-in at <a href="/hubs/lax">Los Angeles (LAX)</a> is in Terminal 7.
+        </li>
+        <li>
+          <strong>Pacific connections.</strong> Verify the Tokyo airport code when flying through
+          <a href="/hubs/nrt">Narita (NRT)</a>. Check the Island Hopper cutoff if departing from
+          <a href="/hubs/gum">Guam (GUM)</a>.
         </li>
       </ul>
     </ContentSection>
@@ -241,41 +233,14 @@ const itemListSchema = {
     </ContentSection>
 
     <ContentSection id="faq" heading="Frequently Asked Questions">
-      <h3>What are United Airlines' hub airports?</h3>
-      <p>
-        United Airlines operates 8 official hub airports: Chicago O'Hare (ORD), Denver (DEN),
-        Houston Intercontinental (IAH), Newark Liberty (EWR), San Francisco (SFO), Washington Dulles
-        (IAD), Los Angeles (LAX), and Guam (GUM) — plus the Tokyo-Narita (NRT) gateway that The Blue
-        Board also tracks. ORD is the largest with about 640 daily departures on its late-September 2026 schedule.
-      </p>
-
-      <h3>Which United Airlines hub has the most flights?</h3>
-      <p>
-        Chicago O'Hare (ORD) is United's largest hub with about 640 daily departures on its
-        late-September 2026 schedule (more at the summer peak). Denver (DEN) is the second-largest with about 570. Houston (IAH) handles
-        about 500 (United's October 2026 figure), while Newark (EWR) handles roughly 350-400 under FAA flight caps (extended
-        through October 2027).
-      </p>
-
-      <h3>How can I check delays at United Airlines hubs?</h3>
-      <p>
-        The Blue Board monitors delays, cancellations, and ground stops at all 8 United hubs plus
-        the Tokyo-Narita gateway in real time. Visit <a href="/">theblueboard.co</a> to see the hub health
-        bar with on-time performance, or visit individual hub pages for detailed delay patterns, seasonal
-        trends, and live flight counts.
-      </p>
-
-      <h3>Which United hubs have international flights?</h3>
-      <p>
-        United's 8 hubs and the Tokyo-Narita gateway all have some level of international service.
-        The primary international gateways are: <a href="/hubs/ewr">Newark (EWR)</a> for transatlantic
-        flights, <a href="/hubs/sfo">San Francisco (SFO)</a> for transpacific routes, and <a
-          href="/hubs/iah">Houston (IAH)</a
-        > for Latin America. <a href="/hubs/nrt">Tokyo Narita (NRT)</a> is United's Asia-Pacific gateway,
-        and United splits its mainland-US Tokyo service between Narita and Tokyo Haneda (HND).
-      </p>
+      {faqs.map(({ question, answer }) => (
+        <>
+          <h3>{question}</h3>
+          <p>{answer}</p>
+        </>
+      ))}
     </ContentSection>
 
-    <SupportNote variant="card" placement="hubs-index-end" checkedAgainst="Hub routes are cross-checked against The Blue Board's own departure boards and United's announcements." />
+    <SupportNote variant="card" placement="hubs-index-end" checkedAgainst="Check-in and transfer notes link to the airport or airline. The departures board shows the time of the latest snapshot." />
   </div>
 </BaseLayout>

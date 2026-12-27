@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { trackFeature, trackSignal } from '@/lib/feature-events';
+import { ambiguousConnectionGap, knownConnectionGate } from '@/lib/connection-gate-detail';
 import { routeLink } from '@/lib/route-link.js';
 import { useVisibleSignal } from '../../hooks/useVisibleSignal';
 import type { ConnectionLeg, ConnectionSeed } from '@/lib/connection-seed';
@@ -38,7 +39,7 @@ import {
   outboundNeedsOriginHint,
 } from '@/lib/connection-pairing.js';
 import { liveFlightForLeg, reconcileLiveArrival } from '@/lib/my-flights.js';
-import { ApiError, fetchFlightTimes } from '../../data/api';
+import { lookupConnectionFlight } from './manual-lookup';
 import type { Flight, FlightTimes } from '../../data/types';
 import { HubLink } from '../../features/EntityLinks';
 import { FlightLink } from '../../features/FlightLink';
@@ -225,6 +226,11 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
   const risk = state.phase === 'result' ? computeConnectionRisk(state.conn) as ConnectionRisk : null;
   const reason = risk?.state !== 'insufficient' ? null : risk.risk === 'STALE' ? 'stale_gate' :
     risk.missing === 'arrival' ? 'missing_arrival' : risk.missing === 'departure' ? 'missing_departure' : 'missing_both';
+  const knownGate = state.phase !== 'result' ? null : reason === 'missing_arrival'
+    ? knownConnectionGate(state.conn.hub, state.conn.outbound.w.flight, 'departure', state.conn.outbound.td.departure?.gate)
+    : reason === 'missing_departure'
+      ? knownConnectionGate(state.conn.hub, state.conn.inbound.w.flight, 'arrival', state.conn.inbound.td.arrival?.gate)
+      : null;
   const seenReason = useVisibleSignal('connection', reason ?? 'missing_both', 'my_flights', Boolean(reason));
   const signal = risk ? riskSignal(risk.risk) : state.phase === 'message' ? state.signal : null;
   const visible = useVisibleSignal('connection', 'visible', 'my_flights');
@@ -264,15 +270,8 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
     let checkedAt = Date.now();
     setState({ phase: 'checking' });
 
-    /** null means the REQUEST failed — a feed outage, not a bad flight number. */
-    const lookup = async (flight: string, from?: string, boardsOnly = false, dep?: number): Promise<FlightTimes | null> => {
-      try {
-        return await fetchFlightTimes(flight, controller.signal, from, dep, boardsOnly);
-      } catch (error) {
-        if (error instanceof ApiError || error instanceof Error) return null;
-        return null;
-      }
-    };
+    const lookup = (flight: string, from?: string, boardsOnly = false, dep?: number) =>
+      lookupConnectionFlight(flight, controller.signal, from, boardsOnly, dep);
 
     try {
       const inLeg = selected === 'first' ? leg : undefined;
@@ -281,7 +280,6 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
         lookup(inFlight, inLeg?.from, false, inLeg?.dep),
         lookup(outFlight, outLeg?.from, false, outLeg?.dep),
       ]);
-      let inboundTd = incoming;
       if (controller.signal.aborted) return;
       const chosen = inLeg ? incoming : first;
       if (leg && chosen && !matchesLeg(leg, chosen, inLeg ? inFlight : outFlight)) {
@@ -291,16 +289,38 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
       }
       // A diverted leg names another airport. Keep the booked one, so the pair reads "diverted".
       const booked = leg && chosen ? bookedConnectionLeg(chosen, leg.from + '→' + leg.to) as FlightTimes : null;
-      if (booked && inLeg) inboundTd = booked;
+      const arrival = booked && inLeg ? booked : incoming;
+      let onwardFlight = booked && outLeg ? booked : first;
+      // A missing unpinned outbound can be recovered from stored departures
+      // at the inbound's destination. Never substitute a different selected
+      // leg or infer a connection just because two airport codes agree.
+      const hub = arrival?.destination?.iata;
+      if (onwardFlight === undefined && !outLeg && arrival && hub && !arrival.cancelled && !arrival.diverted) {
+        const candidate = await lookup(outFlight, hub, true);
+        if (controller.signal.aborted) return;
+        if (candidate === null) onwardFlight = null;
+        else if (candidate?.origin?.iata === hub && candidate.flight &&
+            findWatchedConnections([{ flight: inFlight }, { flight: outFlight }], [arrival, candidate], [hub])
+              .some(pair => pair.inbound.td === arrival)) onwardFlight = candidate;
+      }
+      if (!arrival || !onwardFlight) {
+        const missing = { success: false };
+        const failure = manualConnectionOutcome(arrival === undefined ? missing : arrival,
+          onwardFlight === undefined ? missing : onwardFlight, inFlight, outFlight);
+        setState({ phase: 'message', tone: 'muted', text: failure.message ?? '',
+          signal: failure.kind === 'outage' ? 'result_outage' : 'result_unmatched' });
+        return;
+      }
+      let inboundTd = arrival;
       // D2: a multi-leg flight number answers with whichever leg is flying. Before saying the
       // flights don't connect, ask for the leg departing where the inbound lands.
-      let r2 = booked && outLeg ? booked : first;
+      let r2 = onwardFlight;
       const hint = outboundNeedsOriginHint(inboundTd, r2) as string;
       if (hint) {
         // The inbound may also be on its preceding leg (e.g. ORD–EGE–DEN).
         // Look for a continuation from its current destination using only the
         // schedule cache. Require a real, chronological pair before offering it.
-        const hub = first?.origin?.iata;
+        const hub = onwardFlight.origin?.iata;
         const pinned = outLeg ? null : await lookup(outFlight, hint);
         if (controller.signal.aborted) return;
         if (pinned && pinned.success !== false && pinned.origin?.iata === hint) {
@@ -312,8 +332,8 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
           if (continuation?.origin?.iata === hint && junction && junction !== hint) {
             // Both numbers can still be flying their previous legs. Only try one
             // further, cache-only lookup when those legs point to the same hub.
-            const onward = junction === hub ? first :
-              !outLeg && first?.destination?.iata === junction ? await lookup(outFlight, junction, true) : null;
+            const onward = junction === hub ? onwardFlight :
+              !outLeg && onwardFlight.destination?.iata === junction ? await lookup(outFlight, junction, true) : null;
             if (controller.signal.aborted) return;
             if (onward?.origin?.iata === junction &&
                 findWatchedConnections([{ flight: inFlight }, { flight: outFlight }], [continuation, onward], [junction])
@@ -327,13 +347,14 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
       // The schedule boards behind these gate times can be hours old. Ask for new ones and wait.
       // A reported cancellation or diversion is the answer already.
       const disrupted = [inboundTd, r2].some((td) => td?.cancelled || td?.diverted);
-      if (inboundTd && r2 && !disrupted && inboundTd.destination?.iata === r2.origin?.iata) {
+      if (!disrupted && inboundTd.destination?.iata && inboundTd.destination.iata === r2.origin?.iata) {
         inboundTd = await repairInbound(inboundTd, controller.signal);
         if (controller.signal.aborted) return;
       }
-      if (inboundTd && r2 && !disrupted && !inboundTd.cancelled && !inboundTd.diverted && boardsNeeded({ inbound: inboundTd, outbound: r2 }, flights).length) {
+      if (!disrupted && !inboundTd.cancelled && !inboundTd.diverted && boardsNeeded({ inbound: inboundTd, outbound: r2 }, flights).length) {
         setState({ phase: 'checking', refreshing: true });
         const legs = await refreshConnection({ inbound: inboundTd, outbound: r2 }, flights, controller.signal);
+        if (controller.signal.aborted) return;
         inboundTd = legs.inbound;
         r2 = legs.outbound;
         checkedAt = Date.now();
@@ -354,6 +375,21 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
         return;
       }
       const conn = outcome.conn;
+      // Number-only requests can resolve two different service days. A
+      // traveler who chose a dated leg already has that date on the card.
+      const arrivingGate = conn.inbound.td.arrival?.gate;
+      const departingGate = conn.outbound.td.departure?.gate;
+      if (!leg?.dep && ambiguousConnectionGap(arrivingGate, departingGate) &&
+          (computeConnectionRisk(conn) as ConnectionRisk).state === 'scored') {
+        const times = [
+          knownConnectionGate(conn.hub, inFlight, 'arrival', arrivingGate),
+          knownConnectionGate(conn.hub, outFlight, 'departure', departingGate),
+        ].filter(Boolean).join('. ');
+        setState({ phase: 'message', tone: 'muted', signal: 'result_unmatched',
+          text: 'These flights are at least eight hours apart. Check the dates on your ticket before relying on this pairing.' +
+            (times ? ' ' + times + '.' : '') });
+        return;
+      }
       setState({
         phase: 'result',
         conn,
@@ -481,11 +517,15 @@ export function ManualConnectionCheck({ flights = [], watch, onSaved, initial, s
         )}
         {state.phase === 'result' && reason && (
           <p ref={seenReason} className="text-xs text-muted-foreground">
+            {knownGate && <span className="mb-1 block text-foreground tabular-nums">{knownGate}</span>}
             {reason === 'stale_gate' ? 'Try again in a few minutes for a newer board.' :
-              'Check gate times for both flights. A landing time alone can’t tell you when you’ll reach the gate.'}
-            {' '}<a className="inline-flex min-h-11 items-center text-primary underline underline-offset-4"
-              href="https://www.united.com/en/us/flightstatus">Check United flight status</a>
+              reason === 'missing_departure' ? 'Confirm the onward departure and boarding deadline with United.' :
+              'A landing time alone can’t tell you when you’ll reach the gate.'}
           </p>
+        )}
+        {(reason || (state.phase === 'message' && state.signal)) && (
+          <a className="inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-4"
+            href="https://www.united.com/en/us/flightstatus">Check United flight status</a>
         )}
         {plan?.label ? (
           <Button variant="outline" className="min-h-11 w-full text-xs pointer-fine:md:min-h-9 sm:w-auto" onClick={save}>

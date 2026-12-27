@@ -100,7 +100,7 @@ function linkedRow(patch: Partial<RowModel> = {}): RowModel {
   } as RowModel;
 }
 
-function renderTable(rows: RowModel[], compact = false) {
+function renderTable(rows: RowModel[], compact = false, preview = vi.fn()) {
   const ref = createRef<ScheduleTableHandle>();
   return mount(
     <ScheduleTable
@@ -120,7 +120,7 @@ function renderTable(rows: RowModel[], compact = false) {
       emptySubject="today's ORD departures"
       onClearFilters={vi.fn()}
       compact={compact}
-      onOpenFlight={vi.fn()}
+      onOpenFlight={preview}
     />,
   );
 }
@@ -147,6 +147,18 @@ afterEach(() => {
 });
 
 describe('the desktop Schedule row links what it names', () => {
+  it('offers a separate preview without changing the full page or the board location', () => {
+    const open = vi.fn();
+    const row = linkedRow();
+    renderTable([row], false, open);
+    const before = window.location.href;
+    const preview = document.querySelector<HTMLButtonElement>('button[aria-label="Preview UA576 flight details"]')!;
+    preview.click();
+    expect(open).toHaveBeenCalledWith(row);
+    expect(window.location.href).toBe(before);
+    expect(document.querySelector('a[href="/flight/UA576"]')).not.toBeNull();
+  });
+
   it('links the flight, the other hub, the tail, the type, the FAA codes and Starlink, once each', () => {
     renderTable([linkedRow()]);
     const row = document.querySelector<HTMLElement>('[data-flight-row="UA576"]')!;

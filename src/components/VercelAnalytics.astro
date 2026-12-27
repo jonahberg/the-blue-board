@@ -15,8 +15,10 @@
 <script is:inline defer src="/_vercel/insights/script.js"></script>
 <script>
   import { installSupportClickTracking } from '../lib/support-tracking.js';
+  import { observeContentPage } from '../lib/screen-time';
   import { installPageFeatures } from '../scripts/page-features';
 
   installSupportClickTracking(document);
   installPageFeatures(document);
+  observeContentPage(document);
 </script>

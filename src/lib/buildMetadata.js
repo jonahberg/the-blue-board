@@ -33,11 +33,13 @@ export const flightIndexLastmodPaths = [
 export const fleetIndexLastmodPaths = [
   'src/pages/fleet/index.astro',
   'src/data/fleet/index.js',
+  'src/data/fleet-report.js',
   'public/data/fleet.json',
 ];
 
 export const hubIndexLastmodPaths = [
   'src/pages/hubs/index.astro',
+  'src/data/hub-travel.js',
   'src/data/hubs/index.js',
 ];
 
@@ -79,6 +81,7 @@ export function getFleetRouteLastmodPaths(slug) {
     'src/pages/fleet/[type].astro',
     'src/layouts/FleetTypeLayout.astro',
     'src/data/fleet/index.js',
+    'src/data/fleet-report.js',
     `src/data/fleet/${slug}.js`,
     'public/data/fleet.json',
   ];
@@ -88,6 +91,7 @@ export function getHubRouteLastmodPaths(slug) {
   return [
     'src/pages/hubs/[hub].astro',
     'src/layouts/HubLayout.astro',
+    'src/data/hub-travel.js',
     'src/data/hubs/index.js',
     `src/data/hubs/${slug}.js`,
   ];
@@ -103,6 +107,7 @@ export function getNewsRouteLastmodPaths(slug) {
 
 export const newarkLastmodPaths = [
   'src/pages/newark.astro',
+  'src/data/hub-travel.js',
   'src/scripts/newark-live.ts',
   'src/data/hubs/ewr.js',
 ];

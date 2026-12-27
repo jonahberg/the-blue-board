@@ -8,6 +8,7 @@
 // itself is ./connection-risk.js and is never re-implemented here — that module exists
 // because a cancelled leg and a missing gate time both used to score SAFE.
 
+import { parseFlightIdent } from './flight-page.js';
 import { INTL_AIRPORTS } from './airport-metadata.js';
 import {
   MIN_CONNECTION_TIMES,
@@ -218,10 +219,7 @@ export function connectionContextStr(entry) {
  * passenger to "check the flight numbers" for a flight number that was fine.
  */
 export function normalizeConnectionFlight(raw) {
-  const value = String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
-  if (!value) return '';
-  if (/^UAL\d/.test(value)) return `UA${value.slice(3)}`;
-  return value.startsWith('UA') ? value : `UA${value}`;
+  return parseFlightIdent(raw)?.ident ?? '';
 }
 
 /**
@@ -268,17 +266,21 @@ export function manualConnectionOutcome(r1, r2, inFlight, outFlight) {
     };
   }
   if (r1.success === false || r2.success === false) {
+    const missing = [r1.success === false && inFlight, r2.success === false && outFlight].filter(Boolean).join(' or ');
     return {
       kind: 'not-found',
-      message: 'Could not find one or both flights. Check the flight numbers.',
+      message: `No current flight times for ${missing}. Check the flight numbers and travel dates with United.`,
     };
   }
   const arrHub = r1.destination?.iata;
   const depHub = r2.origin?.iata;
-  if (!arrHub || !depHub || arrHub !== depHub) {
+  if (!arrHub || !depHub) {
+    return { kind: 'not-connecting', message: 'We couldn’t verify where these flights meet. Check both airports with United.' };
+  }
+  if (arrHub !== depHub) {
     return {
       kind: 'not-connecting',
-      message: `These flights don't connect — ${inFlight} arrives at ${arrHub || '?'}, ${outFlight} departs from ${depHub || '?'}.`,
+      message: `These flights don't connect — ${inFlight} arrives at ${arrHub}, ${outFlight} departs from ${depHub}.`,
     };
   }
   return {

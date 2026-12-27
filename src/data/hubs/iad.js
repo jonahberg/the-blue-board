@@ -1,4 +1,7 @@
+import { CARTAGENA_LAUNCH, hubTravel, TRAVEL_REVIEW, UNITED_2027 } from '../hub-travel.js';
 import { STARLINK_EQUIPPED_LABEL, STARLINK_AS_OF, STARLINK_FLEET_SHARE_PCT } from '../starlink-facts.js';
+
+const note = hubTravel.iad;
 
 export const iad = {
   "iata": "IAD",
@@ -23,7 +26,7 @@ export const iad = {
     "url": "https://www.flydulles.com"
   },
   "headerTitle": "United Airlines at <span class=\"iata\">IAD</span> — Washington Dulles",
-  "subtitle": "United's Washington D.C. hub · ~265 daily departures · Concourses C, D & E",
+  "subtitle": "Washington Dulles · Concourses C, D and E · AeroTrain to Concourse E",
   "jumpNav": [
     {
       "href": "#overview",
@@ -50,5 +53,82 @@ export const iad = {
       "label": "All Hubs"
     }
   ],
-  "contentHtml": `\n  <!-- Dive Deep -->\n  <div class=\"section\">\n    <h2>Dive Deep at The Blue Board</h2>\n    <p><strong>The Blue Board</strong> is the only real-time operations dashboard built specifically for United Airlines passengers. Live flight tracking, delay risk scores with AI-written explanations, inbound aircraft tracking, Starlink WiFi status, and IROPS monitoring, updated in real-time.</p>\n    <p>This page gives you the overview — but the real action is on the dashboard. Track every United flight at IAD in real time, set up flight watch alerts, check equipment swaps, and monitor weather radar overlaid on the live map.</p>\n    <div style=\"display:flex;flex-wrap:wrap;gap:10px;margin-top:12px\">\n      <a class=\"cta\" href=\"/?hub=iad\" style=\"margin:0\">🗺️ Live IAD Map</a>\n      <a class=\"cta\" href=\"/?tab=schedule&hub=iad\" style=\"margin:0\">📋 IAD Schedules</a>\n      <a class=\"cta\" href=\"/?tab=fleet&filter=starlink\" style=\"margin:0\">📡 Starlink Fleet</a>\n      <a class=\"cta\" href=\"/?tab=irops&hub=iad\" style=\"margin:0\">⚠️ IROPS Monitor</a>\n    </div>\n  </div>\n\n  <!-- Hub Overview -->\n  <div class=\"section\">\n    <h2 id=\"overview\">Hub Overview</h2>\n    <p>Washington Dulles International Airport is <strong>United Airlines' Washington D.C. hub</strong> and a significant transatlantic gateway serving the nation's capital. With about 265 daily departures on its late-September 2026 schedule, IAD connects to about 110 nonstop destinations and serves the government, military, and diplomatic communities.</p>\n    <p>United operates primarily from <strong>Concourse C</strong> (domestic) and <strong>Concourse D</strong> (international), plus the new <strong>Concourse E</strong> (14 gates for domestic and international flights, open since November 10, 2026), all connected by the AeroTrain automated people mover. United Club lounges are in all three concourses, and a <strong>United Polaris lounge</strong> on Concourse D near gate D30 serves premium international travelers. Designed by Eero Saarinen and opened in 1962, Dulles was famous for its mobile lounges — vehicle-based passenger transport — which have largely been replaced by the AeroTrain. United Express regional partners operate from Concourse C.</p>\n\n    <div class=\"highlight-box\">\n      <strong>IAD by the numbers:</strong> ~265 daily departures · ~110 destinations · Concourses C, D & E · Opened 1962 (Saarinen design) · Silver Line Metro connection · Government/diplomatic hub\n    </div>\n\n\n    <div class=\"highlight-box\">\n      <span id=\"construction\"></span><strong>Concourse E Opened November 10, 2026:</strong> United and MWAA unveiled Dulles' new <strong>Concourse E</strong> — a 14-gate, ~435,000 sq ft facility with United as anchor tenant — on November 9, and United said it would open to travelers November 10; that day, Edward Russell's Airport Architecture newsletter reported it open, with a Tuesday-morning departure to Chicago. It got there late: MWAA pushed it from late September to October, and October passed without an opening. It replaces temporary hardstand gates and expands capacity. It includes a new, nearly 40,000 sq ft <strong>United Club</strong> above the AeroTrain station, boosting United's club and lounge space at IAD by about 70%. Separately, the <strong>Silver Line Metro</strong> (Phase 2, opened Nov 2022) connects Dulles directly to downtown DC — a major improvement for ground access.\n    </div>\n\n    <h3>Key Routes from IAD</h3>\n    <ul>\n      <li><strong>Domestic:</strong> ORD, DEN, SFO, LAX, IAH, EWR — all major United hub connections plus extensive East Coast network</li>\n      <li><strong>Transatlantic &amp; Middle East:</strong> LHR, FRA, CDG, MUC, ZRH, AMS, BRU, LIS, plus TLV (resumed October 25, 2026, three times weekly) — strong European network serving diplomatic and business travel; summer 2027 adds Toulouse (TLS) and Milan (MXP)</li>\n      <li><strong>Africa:</strong> ACC, LOS, CPT — United-operated nonstops, several days a week</li>\n      <li><strong>Latin America &amp; Caribbean:</strong> CUN, SJU, MEX, GRU, PUJ</li>\n    </ul>\n  </div>\n\n  <!-- Delay Patterns -->\n  <div class=\"section\">\n    <h2 id=\"delay-patterns\">Delay Patterns at IAD</h2>\n    <p>Washington Dulles experiences a mix of weather and airspace-related delays common to the mid-Atlantic region. Understanding these patterns helps set expectations:</p>\n\n    <h3>Summer (Jun–Aug)</h3>\n    <p>Thunderstorms along the Eastern Seaboard are the primary delay driver. Afternoon convective weather can trigger ground delay programs and ground stops. The D.C. metro area frequently experiences severe weather that impacts IAD, DCA, and BWI simultaneously.</p>\n\n    <h3>Winter (Dec–Feb)</h3>\n    <p>Snow, ice, and nor'easters impact IAD operations. While the D.C. area receives moderate snowfall compared to northern cities, even modest accumulations can cause significant disruption due to limited de-icing capacity and regional ground transportation impacts.</p>\n\n    <h3>Airspace Congestion</h3>\n    <p>IAD shares the Washington TRACON airspace with Reagan National (DCA) and is affected by flow control measures for the Northeast corridor. Ground delay programs at New York-area airports frequently impact northbound departures from IAD.</p>\n\n    <div class=\"highlight-box\">\n      <strong>Tip:</strong> Morning departures (before 10 AM) consistently have the best on-time performance at IAD. Afternoon thunderstorms in summer and cascading delays from the Northeast corridor affect later flights.\n    </div>\n  </div>\n\n  <!-- Starlink -->\n  <div class=\"section\">\n    <h2 id=\"starlink\">Starlink WiFi at IAD</h2>\n    <p>United Airlines is rapidly equipping its fleet with <strong>Starlink satellite internet</strong> — high-speed WiFi that is <strong>free for all MileagePlus members, gate to gate</strong>. As of ${STARLINK_AS_OF}, <strong>${STARLINK_EQUIPPED_LABEL} United aircraft are equipped (~${STARLINK_FLEET_SHARE_PCT}% of the combined fleet)</strong>. The rollout started with United Express regional jets — Embraer 175s first, beginning May 2025 — and over half the regional fleet is now equipped, which is good news for IAD given its heavy regional-jet operation on Concourse C. The first mainline Starlink aircraft, a Boeing 737-800, entered service in October 2025, and the first Starlink widebody — a Boeing 777 — began transatlantic flying in June 2026. United expects its entire widebody fleet equipped by summer 2027, with Starlink on about 61% of its flights by the end of 2026 and fleet-wide by the end of 2027.</p>\n    <p>Use <a href=\"/?tab=fleet&filter=starlink\">The Blue Board's Fleet tab</a> to check if your specific aircraft has Starlink. You can search by tail number, flight number, or aircraft type.</p>\n\n    <div class=\"highlight-box\">\n      <strong>How to check:</strong> Look up your flight on The Blue Board → check the aircraft details panel → look for \"Starlink\" in the WiFi field. Equipped aircraft show <span class=\"starlink-on\">● Starlink</span>.\n    </div>\n  </div>\n\n  <!-- FAQ (visible, matches schema) -->\n  <div class=\"section\">\n    <h2 id=\"faq\">Frequently Asked Questions</h2>\n\n    <h3>Is United Airlines delayed at IAD today?</h3>\n    <p>Check the departures board near the top of this page for the next United departures with their delays, plus today's on-time share and cancellations; it says what time its data is from. For flight-level detail, <a href=\"/?hub=iad\">open IAD on The Blue Board</a> to see every flight in real time.</p>\n\n    <h3>What concourse is United at Dulles?</h3>\n    <p>United domestic flights operate primarily from Concourse C and international flights from Concourse D; the new Concourse E, open since November 10, 2026, adds 14 United gates that can each handle domestic and international flights. United Club lounges are in all three concourses, and a <strong>United Polaris lounge</strong> on Concourse D near gate D30 serves premium international travelers. The AeroTrain connects all concourses to the main terminal.</p>\n\n    <h3>How many United flights depart from IAD daily?</h3>\n    <p>About 265 daily departures on the late-September 2026 schedule, making IAD United's Washington D.C. hub and a key transatlantic gateway.</p>\n\n    <h3>Which United planes at IAD have Starlink WiFi?</h3>\n    <p>Starlink is free for all MileagePlus members, gate to gate. As of ${STARLINK_AS_OF}, ${STARLINK_EQUIPPED_LABEL} United aircraft are equipped — the rollout began with United Express regional jets in May 2025 (over half the regional fleet is now done), the first mainline 737-800 flew in October 2025, and the first widebody in June 2026. Check <a href=\"/?tab=fleet&filter=starlink\">the Fleet tab</a> for the latest count and your specific tail number.</p>\n  </div>`
+  "contentHtml": `
+  <!-- Transfers and check-in -->
+  <div class="section">
+    <h2>${note.heading}</h2>
+    <p>${note.text}</p>
+    <p><a href="${note.url}">${note.label}</a> · Checked ${TRAVEL_REVIEW}</p>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px">
+      <a class="cta" href="/?hub=iad" style="margin:0">🗺️ Live IAD Map</a>
+      <a class="cta" href="/?tab=schedule&hub=iad" style="margin:0">📋 IAD Schedules</a>
+      <a class="cta" href="/?tab=fleet&filter=starlink" style="margin:0">📡 Starlink Fleet</a>
+      <a class="cta" href="/?tab=irops&hub=iad" style="margin:0">⚠️ IROPS Monitor</a>
+    </div>
+  </div>
+
+  <!-- Hub Overview -->
+  <div class="section">
+    <h2 id="overview">Hub Overview</h2>
+    <p>Washington Dulles connects the capital region with cities across the Atlantic. United’s late-September 2026 schedule included about 265 departures a day to roughly 110 destinations.</p>
+    <p>United uses C, D and E gates at Dulles. <a href="https://www.mwaa.com/overview-dulles">Mobile lounges</a> carry passengers between the main terminal and D gates. The airport lists <a href="https://www.flydulles.com/travel-information/services-amenities/airport-lounges">United Polaris near C18</a> and United Clubs near C7, C17, D8 and the E AeroTrain station.</p>
+
+    <div class="highlight-box">
+      <span id="construction"></span><strong>Concourse E opened November 10, 2026.</strong> The <a href="https://www.mwaa.com/news/dulles-international-unveils-concourse-e">new concourse</a> has direct AeroTrain access and a United Club of nearly 40,000 square feet.
+    </div>
+
+    <h3>Key Routes from IAD</h3>
+    <ul>
+      <li><strong>Domestic</strong> · ORD, DEN, SFO, LAX, IAH, EWR</li>
+      <li><strong>Europe and the Middle East</strong> · LHR, FRA, CDG, MUC, ZRH, AMS, BRU, LIS, DUB, TLV</li>
+      <li><strong>Africa</strong> · ACC, LOS, CPT (frequencies vary)</li>
+      <li><strong>Latin America and the Caribbean</strong> · CUN, SJU, MEX, GRU, PUJ, CTG</li>
+    </ul>
+    <p>United <a href="${CARTAGENA_LAUNCH}">began flying to Cartagena (CTG) on December 17, 2026</a>. See the <a href="https://www.flydulles.com/nonstop-cartagena">Dulles route guide</a>. United <a href="${UNITED_2027}">plans to add Toulouse on April 26 and Milan on May 28, 2027</a>.</p>
+  </div>
+
+  <!-- Delay Patterns -->
+  <div class="section">
+    <h2 id="delay-patterns">Delay Patterns at IAD</h2>
+
+    <h3>Summer (Jun–Aug)</h3>
+    <p>Thunderstorms along the Eastern Seaboard are the primary delay driver. Afternoon convective weather can trigger ground delay programs and ground stops. The D.C. metro area frequently experiences severe weather that impacts IAD, DCA, and BWI simultaneously.</p>
+
+    <h3>Winter (Dec–Feb)</h3>
+    <p>Snow, ice, and nor'easters impact IAD operations. While the D.C. area receives moderate snowfall compared to northern cities, even modest accumulations can cause significant disruption due to limited de-icing capacity and regional ground transportation impacts.</p>
+
+    <h3>Airspace Congestion</h3>
+    <p>Delays elsewhere along the Northeast corridor can hold a flight at Dulles even when the runways here are clear.</p>
+
+    <div class="highlight-box">
+      <strong>Travel tip</strong> · Look up your connecting gate before leaving the concourse. A move from C to D may be easier on foot than via the main terminal.
+    </div>
+  </div>
+
+  <!-- Starlink -->
+  <div class="section">
+    <h2 id="starlink">Starlink WiFi at IAD</h2>
+    <p>The fleet tracker lists ${STARLINK_EQUIPPED_LABEL} United aircraft with Starlink as of ${STARLINK_AS_OF}, about ${STARLINK_FLEET_SHARE_PCT}% of the combined fleet. This is a systemwide figure. The aircraft assigned to your flight determines what is available on board.</p>
+
+    <div class="highlight-box">
+      <a href="/#starlink">Check the Starlink roster</a> by aircraft registration.
+    </div>
+  </div>
+
+  <!-- FAQ (visible, matches schema) -->
+  <div class="section">
+    <h2 id="faq">Frequently Asked Questions</h2>
+
+    <h3>Is United Airlines delayed at IAD today?</h3>
+    <p>Check the departures board above for delays, cancellations and the timestamp of the latest data. Confirm any gate or departure change with United. <a href="/?hub=iad">Open the IAD map</a> for aircraft positions.</p>
+
+    <h3>What concourse is United at Dulles?</h3>
+    <p>Check the gate letter for your United flight. C, D and E all serve United. Concourse E handles both domestic and international flights. The Polaris lounge is near C18.</p>
+
+    <h3>How many United flights depart from IAD daily?</h3>
+    <p>United scheduled about 265 departures a day in late September 2026. The total varies by season and day of the week.</p>
+
+    <h3>Which United planes at IAD have Starlink WiFi?</h3>
+    <p>Look up the registration of your assigned aircraft in the <a href="/#starlink">Starlink roster</a>. Check again if United swaps the aircraft before departure.</p>
+  </div>`
 };

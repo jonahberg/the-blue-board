@@ -124,7 +124,7 @@ describe('"On a loaded board" results jump to the day the board was fetched for'
     const results = await search('UA1202');
     expect(results).toHaveLength(1);
     fireEvent.click(results[0]);
-    expect(ctl.goto).toHaveBeenCalledWith({ hub: 'ORD', dir: 'departures', day: 0, flight: 'UA1202' });
+    expect(ctl.goto).toHaveBeenCalledWith({ hub: 'ORD', dir: 'departures', day: 0, flight: 'UA1202', dep: SATURDAY + 12 * 3600 });
   });
 
   it("after it, Saturday's board still kept under Today is Yesterday's, and opening and typing ask for nothing", async () => {
@@ -133,7 +133,7 @@ describe('"On a loaded board" results jump to the day the board was fetched for'
     const results = await search('UA1202');
     expect(results).toHaveLength(1);
     fireEvent.click(results[0]);
-    expect(ctl.goto).toHaveBeenCalledWith({ hub: 'ORD', dir: 'departures', day: -1, flight: 'UA1202' });
+    expect(ctl.goto).toHaveBeenCalledWith({ hub: 'ORD', dir: 'departures', day: -1, flight: 'UA1202', dep: SATURDAY + 12 * 3600 });
     expect(ctl.preload).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -143,7 +143,7 @@ describe('"On a loaded board" results jump to the day the board was fetched for'
     ctl.boards = { 'ORD-departures-1': board(1, SUNDAY, 'N33333') };
     const results = await search('UA1202');
     fireEvent.click(results[0]);
-    expect(ctl.goto).toHaveBeenCalledWith({ hub: 'ORD', dir: 'departures', day: 0, flight: 'UA1202' });
+    expect(ctl.goto).toHaveBeenCalledWith({ hub: 'ORD', dir: 'departures', day: 0, flight: 'UA1202', dep: SUNDAY + 12 * 3600 });
   });
 
   it("after it, Friday's board kept under Yesterday is for no day the dashboard offers: not offered, Saturday's is", async () => {
@@ -155,8 +155,33 @@ describe('"On a loaded board" results jump to the day the board was fetched for'
     const results = await search('UA1202');
     expect(results.map((option) => option.textContent)).toEqual([expect.stringContaining('N11111')]);
     fireEvent.click(results[0]);
-    expect(ctl.goto).toHaveBeenCalledWith({ hub: 'ORD', dir: 'departures', day: -1, flight: 'UA1202' });
+    expect(ctl.goto).toHaveBeenCalledWith({ hub: 'ORD', dir: 'departures', day: -1, flight: 'UA1202', dep: SATURDAY + 12 * 3600 });
     expect(ctl.preload).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+it('opens a loaded arrival at its destination even when the origin has no hub board', async () => {
+  vi.setSystemTime(SATURDAY_3PM);
+  const arrival = board(0, SATURDAY, 'N11111');
+  arrival.dir = 'arrivals';
+  arrival.rows[0].airport = { origin: { code: { iata: 'ALB' } }, destination: { code: { iata: 'ORD' } } };
+  ctl.boards = { 'ORD-arrivals-0': arrival };
+  const [result] = await search('UA1202');
+  expect(result.textContent).toContain('Arrival · Today');
+  fireEvent.click(result);
+  expect(ctl.goto).toHaveBeenCalledWith({ hub: 'ORD', dir: 'arrivals', day: 0, flight: 'UA1202', dep: SATURDAY + 12 * 3600 });
+  expect(ctl.preload).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('lists a shared hub-to-hub leg once and prefers its current departure board', async () => {
+  vi.setSystemTime(SATURDAY_3PM);
+  const departure = board(0, SATURDAY, 'N11111');
+  const arrival = { ...departure, hub:'LAX', dir:'arrivals', dayStartSec: getStartOfHubDay('LAX', 0) };
+  ctl.boards = { 'LAX-arrivals-0': arrival, 'ORD-departures-0': departure };
+  const results = await search('UA1202');
+  expect(results).toHaveLength(1);
+  fireEvent.click(results[0]);
+  expect(ctl.goto).toHaveBeenCalledWith({ hub: 'ORD', dir: 'departures', day: 0, flight: 'UA1202', dep: SATURDAY + 12 * 3600 });
 });

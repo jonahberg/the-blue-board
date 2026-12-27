@@ -158,6 +158,11 @@ const LIVE_EARLY_SEC = 3600;
 /** …to this long after it (the longest United legs, plus delays). */
 const LIVE_LATE_SEC = 20 * 3600;
 
+/** Check the departure even if the schedule has incomplete airport information. */
+export function inLiveLegWindow(dep, nowSec) {
+  return nowSec >= dep - LIVE_EARLY_SEC && nowSec <= dep + LIVE_LATE_SEC;
+}
+
 /**
  * Whether a live-feed aircraft flying this number IS this leg: the same route, while the leg could
  * be in the air. The feed knows a number, not a leg: another leg of the number in the air is not
@@ -179,7 +184,7 @@ export function liveFlightIsLeg(live, leg, nowSec, { lenient = false } = {}) {
   if (lenient) return !(lo && from && lo !== from) && !(ld && to && ld !== to);
   if (lo !== from || ld !== to) return false;
   const dep = Number(leg.dep) || 0;
-  return !dep || (nowSec >= dep - LIVE_EARLY_SEC && nowSec <= dep + LIVE_LATE_SEC);
+  return !dep || inLiveLegWindow(dep, nowSec);
 }
 
 /** 'YYYY-MM-DD' → "Thu, Dec 10" (a leg's day is a calendar date, read in UTC). */

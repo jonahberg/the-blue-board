@@ -26,6 +26,7 @@
  *   ogImage     — Optional custom OG image URL (falls back to site default)
  */
 
+import { fleetSources } from '../fleet-report.js';
 import { isIsoDay } from '../../lib/iso-day.js';
 
 // ── Validation ──────────────────────────────────────────────────────
@@ -75,6 +76,31 @@ export function validateArticles(articles) {
 // ── Articles (newest first) ─────────────────────────────────────────
 
 export const articles = [
+  {
+    slug: 'united-coastliner-january-crj450-sfo-connections',
+    title: 'How to Spot United’s Coastliner When Booking a January Flight',
+    seoTitle: 'United Coastliner Routes and Seats for January 2027',
+    date: '2026-12-26',
+    category: 'Fleet',
+    sources: [
+      { name: 'United Airlines · Coastliner schedule, December 17', url: fleetSources.coastliner },
+      { name: 'United Airlines · CRJ450 routes, December 16', url: fleetSources.crj },
+      { name: 'United Airlines · Sydney connections, December 3', url: fleetSources.tsa },
+    ],
+    summary: 'United set January 7 for the full Coastliner schedule. Here’s how to recognize the cabin, plus changes for Chicago regional flights and Sydney connections at SFO.',
+    seoDescription: 'Find the United A321 Coastliner on Newark flights to Los Angeles and San Francisco. Check the 161-seat layout and January 7, 2027 schedule.',
+    body: `<p>Booking Newark to Los Angeles or San Francisco for January? Open the seat map. The giveaway on United’s new Coastliner is a cabin of 161 seats, with 20 lie-flat Polaris seats up front, 12 Premium Plus seats behind them and 129 seats in economy. A standard domestic United A321neo seats 200.</p>
+
+<p>United opened sales on December 17 and plans a full schedule from January 7, 2027, with a few possible flights sooner. The airline expects to start the year with seven Coastliners. The route alone won’t tell you which cabin you’ll get. <a href="/fleet/a321neo#coastliner">Compare all three A321 layouts</a> and check your assignment again close to departure.</p>
+
+<h2>A smaller cabin out of Chicago</h2>
+<p>On United Express, the new CRJ450 seats just 41, including seven in First and 34 in economy. United picked <a href="/hubs/ord">Chicago O’Hare</a> to South Bend for the scheduled December 18 debut and named Fort Wayne as the second destination. A regional aircraft can appear on the live board even though it’s outside the mainline fleet totals.</p>
+
+<h2>A shorter transfer from Sydney</h2>
+<p>United says eligible travelers connecting at <a href="/hubs/sfo">San Francisco</a> from Sydney on UA870 can skip a second TSA screening. Eligible checked bags can transfer without a recheck under a separate program. Follow the arrival staff’s instructions for immigration, customs and the connection. Allow for normal procedures on other international arrivals.</p>`,
+    tags: ['a321neo', 'ewr', 'lax', 'sfo', 'ord'],
+    ogImage: null,
+  },
   {
     slug: 'ground-stop-radio-live-air-traffic-control',
     title: 'Following the FAA Ground Stop on Air Traffic Control Radio',
@@ -154,8 +180,10 @@ export const articles = [
     title: 'The Coastliner Is Here, but Its Debut Slips to Early 2027',
     seoTitle: 'United Coastliner Debut Slips to Early 2027',
     date: '2026-11-05',
+    updated: '2026-12-26',
     category: 'Fleet',
     sources: [
+      { name: 'United Airlines, December 17 schedule', url: fleetSources.coastliner },
       { name: 'The Points Guy', url: 'https://thepointsguy.com/news/united-airlines-delivery-first-airbus-a321-coastliner/' },
       { name: 'The Points Party', url: 'https://thepointsparty.com/articles/united-a321neo-coastliner-early-2027' },
       { name: 'United Airlines Newsroom (Q3 results)', url: 'https://united.mediaroom.com/2026-10-20-United-Delivers-Record-17-Revenue-Growth-in-Q3,-and-Expects-Record-Q4-Revenue-Growth,-Underpinned-by-Accelerating-Customer-Investments' },
@@ -163,7 +191,9 @@ export const articles = [
     ],
     summary: 'United has taken delivery of its first A321neo Coastliner, the premium transcon jet with 20 Polaris suites and 12 Premium Plus seats, but now says its inaugural flight is slated for early 2027; The Points Guy reports that delays at Airbus pushed the debut back. When it flies, it will be on Newark–Los Angeles and Newark–San Francisco.',
     seoDescription: 'United took delivery of its first A321neo Coastliner, with 20 Polaris suites, but its inaugural flight is now slated for early 2027.',
-    body: `<p>United's premium transcon jet has arrived, just later than planned. On November 6 The Points Guy reported that United had taken delivery of its first Airbus A321neo "Coastliner" and shared a sneak peek of the jet on social media. The same report carried the catch: United said the Coastliner is now slated to make its inaugural flight in early 2027. United had hoped to launch service this past summer, and TPG says delays at Airbus pushed the debut back a few months.</p>
+    body: `<p><strong>Update, December 26, 2026:</strong> United put tickets on sale December 17 and scheduled full service for January 7, 2027. A few flights may operate earlier. See <a href="/fleet/a321neo#coastliner">how to spot the 161-seat Coastliner</a> when booking.</p>
+
+<p>United's premium transcon jet has arrived, just later than planned. On November 6 The Points Guy reported that United had taken delivery of its first Airbus A321neo "Coastliner" and shared a sneak peek of the jet on social media. The same report carried the catch: United said the Coastliner is now slated to make its inaugural flight in early 2027. United had hoped to launch service this past summer, and TPG says delays at Airbus pushed the debut back a few months.</p>
 
 <p>When it does fly, you'll find it on Newark–Los Angeles and Newark–San Francisco. The cabin is what transcon regulars have been waiting for: 20 Polaris suites with sliding privacy doors across 10 rows, 12 Premium Plus recliners in three rows of two-by-two, and a walk-up snack bar in economy. It also has Starlink Wi-Fi. And passengers in those suites get access to United's Polaris lounges.</p>
 

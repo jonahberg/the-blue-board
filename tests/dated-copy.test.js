@@ -10,8 +10,7 @@
  *  - O'Hare Concourse E: broke ground November 17, 2026.
  *  - Houston departures of the Polaris Studio 787-9: the first-flight date is not confirmed, so
  *    the fleet guide and the 787-9 page say they were scheduled to begin on October 24, 2026.
- *  - Houston–Cartagena: United's start date is December 17, 2026, after this change, so the
- *    sentence names the date United scheduled rather than claiming it happened.
+ *  - Houston and Dulles to Cartagena: Caracol Radio reported both launches on December 17, 2026.
  */
 
 import { readFileSync } from 'node:fs';
@@ -67,19 +66,22 @@ describe('hub pages', () => {
     const html = hubs.iad.contentHtml;
     expect(html).not.toMatch(/Concourse E Opens November 10/);
     expect(html).not.toMatch(/said it opens to travelers/);
-    expect(html).toContain('<strong>Concourse E Opened November 10, 2026:</strong>');
-    expect(html).toContain('United said it would open to travelers November 10');
+    expect(html).toContain('Concourse E opened November 10, 2026.');
+    expect(html).toContain('https://www.mwaa.com/news/dulles-international-unveils-concourse-e');
   });
 
   it('ORD: Concourse E broke ground on November 17, 2026; its first 14 gates are expected in 2030', () => {
     const html = hubs.ord.contentHtml;
     expect(html).not.toMatch(/break ground in fall 2026/);
-    expect(html).toContain('a new Concourse E broke ground on November 17, 2026, and its first 14 gates are expected to open in 2030;');
+    expect(html).toContain('broke ground on November 17, 2026.');
+    expect(html).toContain('expects the first 14 gates to open in 2030');
+    expect(html).toContain('https://www.ord21.com/projects/Pages/TheNewConcourseE.aspx');
   });
 
-  it('IAH: Cartagena is named with the start date United scheduled, December 17, 2026', () => {
-    const html = hubs.iah.contentHtml;
+  it.each(['iah', 'iad'])('%s: Cartagena launched on December 17, 2026', (key) => {
+    const html = hubs[key].contentHtml;
     expect(html).not.toMatch(/Cartagena \(CTG\) starting in December 2026/);
-    expect(html).toContain('Cartagena (CTG), which United scheduled to start on December 17, 2026');
+    expect(html).toContain('began flying to Cartagena (CTG) on December 17, 2026');
+    expect(html).toContain('https://caracol.com.co/2026/12/17/');
   });
 });
