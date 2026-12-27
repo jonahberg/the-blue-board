@@ -1,4 +1,5 @@
 import { track } from './track.js';
+import { searchChoice, searchSignal } from './search-resolution';
 
 // All three dimensions are fixed labels. No caller-supplied properties, IDs,
 // text, flight numbers, airport codes, dates or URLs cross this boundary.
@@ -10,7 +11,7 @@ const features = [
 const actions = [
   'route_example', 'start', 'show_on_map', 'roster_search', 'filter_fleet', 'filter_operator', 'filter_new',
   'roster_sort', 'roster_toggle', 'board_window', 'board_all', 'show_ledger', 'show_roster',
-  'airborne_list', 'live_map', 'aircraft', 'registry_aircraft', 'registry',
+  'airborne_list', 'live_map', 'aircraft', 'registry_aircraft', 'registry_live', 'registry',
   'watch_add', 'watch_remove', 'clear_all', 'expand', 'collapse', 'my_flights', 'alternatives',
   'inbound', 'chip', 'flight_page', 'open', 'fullscreen', 'hubs', 'metar', 'fleet', 'traffic', 'filter_hub', 'filter_type', 'filter_phase',
   'radar', 'longhaul', 'starlink', 'filters', 'exit', 'search', 'compare_flights', 'compare_layovers',
@@ -35,12 +36,13 @@ export function trackFeature(
   // Keep runtime checks for JavaScript, generated markup and stale clients.
   if (!features.includes(feature) || !actions.includes(action) || !surfaces.includes(surface)) return;
   track('feature_used', { feature, action, surface });
+  if (feature === 'search' && surface === 'search_palette') searchChoice(action);
 }
 
 // These describe exposure, outcomes or time, never a deliberate click. Keep
 // them out of feature_used so existing action trends remain comparable.
 const signals = [
-  'headline_visible', 'add_visible', 'quick_undo', 'compact_visible', 'quick_dismiss', 'airborne_loaded',
+  'headline_visible', 'add_visible', 'quick_undo', 'compact_visible', 'registry_visible', 'quick_dismiss', 'airborne_loaded',
   'validation_missing', 'validation_invalid', 'comparison_loaded', 'comparison_empty', 'comparison_missing', 'comparison_error',
   'match_live', 'match_schedule', 'no_match', 'partial_coverage', 'no_coverage',
   'lookup_available', 'lookup_success', 'lookup_previous', 'lookup_empty', 'lookup_paused', 'lookup_error',
@@ -59,6 +61,7 @@ export function trackSignal(
 ) {
   if (!features.includes(feature) || !signals.includes(action) || !surfaces.includes(surface)) return;
   track('feature_signal', { feature, action, surface });
+  if (feature === 'search' && surface === 'search_palette') searchSignal(action);
 }
 
 // Use the boolean returned by WatchProvider, which reconciles cross-tab

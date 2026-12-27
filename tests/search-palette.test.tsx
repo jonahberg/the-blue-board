@@ -16,10 +16,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { FeedValue } from '../src/app/state/feed';
 import type { ScheduleValue } from '../src/app/state/schedule';
 import type { UiValue } from '../src/app/state/ui';
+import { getStartOfHubDay } from '../src/lib/hubTz.js';
 import { SearchPalette } from '../src/app/features/SearchPalette';
 
 const ctl = vi.hoisted(() => ({
   flights: [] as unknown[],
+  boards: {} as Record<string, unknown>, goto: vi.fn(),
   select: vi.fn(),
   seed: vi.fn(), setTab: vi.fn(), preload: vi.fn(),
   setSearchOpen: vi.fn(),
@@ -50,7 +52,7 @@ vi.mock('../src/app/state/feed', async (importOriginal) => ({
 
 vi.mock('../src/app/state/schedule', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/app/state/schedule')>()),
-  useSchedule: () => ({ boards: {}, goto: () => {}, preload: ctl.preload }) as unknown as ScheduleValue,
+  useSchedule: () => ({ boards: ctl.boards, goto: ctl.goto, preload: ctl.preload }) as unknown as ScheduleValue,
 }));
 
 const flight = (n: number | string, over: Record<string, unknown> = {}) => ({
@@ -94,6 +96,8 @@ beforeEach(() => {
   ctl.openAircraft.mockReset();
   ctl.openFr24.mockReset();
   ctl.flights = [];
+  ctl.boards = {};
+  ctl.goto.mockReset();
 });
 
 afterEach(() => {
@@ -111,6 +115,54 @@ async function type(value: string) {
 }
 
 describe('SearchPalette', () => {
+  it.each(['2', 'UA-02', 'UAL 002'])('resolves %s as a complete flight number', async query => {
+    ctl.flights = [flight(20), flight(2)];
+    render(<SearchPalette />);
+    await type(query);
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    expect(ctl.select).toHaveBeenCalledWith({ kind: 'flight', flight: ctl.flights[1] });
+    expect(ctl.preload).not.toHaveBeenCalled();
+  });
+
+  it('promotes an exact scheduled answer over live prefixes and past the schedule cap', async () => {
+    ctl.flights = [flight(1234)];
+    const row = (n: number) => ({ identification: { number: { default: 'UA' + n } } });
+    const board = (offset: number, rows: unknown[]) => ({
+      dir: 'departures', hub: 'ORD', dayStartSec: getStartOfHubDay('ORD', offset), rows,
+    });
+    ctl.boards = {
+      yesterday: board(-1, [row(12)]),
+      today: board(0, [...Array.from({ length: 26 }, (_, n) => row(1200 + n)), row(12)]),
+    };
+    render(<SearchPalette />);
+    await type('UA12');
+    const options = screen.getAllByRole('option');
+    expect(options[0].textContent).toContain('UA12 ');
+    expect(options[0].textContent).toContain('Today');
+    expect(options[1].textContent).toContain('Yesterday');
+    expect(options.filter(option => option.textContent?.includes('📅'))).toHaveLength(20);
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    expect(ctl.goto).toHaveBeenCalledWith({ hub:'ORD', dir:'departures', day:0, flight:'UA12' });
+    expect(ctl.select.mock.calls).toEqual([[null]]); // Close the old sheet, never select the live prefix.
+    expect(ctl.preload).not.toHaveBeenCalled();
+  });
+
+  it('recovers a padded ICAO query on a warmed board without choosing a similar live flight', async () => {
+    const va = vi.fn();
+    vi.stubGlobal('va', va);
+    ctl.flights = [flight(1234)];
+    const view = render(<SearchPalette />);
+    await type('UAL 0123');
+    expect(ctl.preload).toHaveBeenCalledTimes(1);
+    ctl.boards = { DEN: { dir: 'departures', hub: 'DEN', dayStartSec: getStartOfHubDay('DEN', 0),
+      rows: [{ identification: { number: { default: 'UA123' } } }] } };
+    view.rerender(<SearchPalette />);
+    await act(async () => { vi.advanceTimersByTime(600); });
+    expect(va.mock.calls.map(([, event]) => event.data.action)).toEqual(['match_schedule', 'result_under_1s']);
+    expect(screen.getAllByRole('option')[0].textContent).toContain('UA123 ');
+    expect(screen.getByText('Similar live flights')).toBeTruthy();
+  });
+
   it('offers the lookup while departures load and never reports a pending board as a miss', async () => {
     const va = vi.fn();
     vi.stubGlobal('va', va);
@@ -142,6 +194,8 @@ describe('SearchPalette', () => {
     await type('UA123');
     expect(screen.getAllByRole('option')[0].getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    expect(ctl.preload).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Schedule and history for UA123')).toBeTruthy();
     expect(ctl.openFr24).toHaveBeenCalledWith('UA123', 'search_miss');
     expect(ctl.select).not.toHaveBeenCalled();
     expect(va.mock.calls.map(([, event]) => event.data.action)).toEqual(['lookup_available', 'choose_lookup']);

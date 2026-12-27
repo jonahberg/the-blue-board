@@ -108,7 +108,7 @@ describe('privacy page', () => {
 
   it('says when it was last updated, beside when it took effect', () => {
     expect(text).toContain('Effective November 10, 2026');
-    expect(text).toContain('Last updated December 22, 2026');
+    expect(text).toContain('Last updated December 26, 2026');
   });
 
   it('says a donor display name reaches the owner by email', () => {
@@ -242,6 +242,10 @@ describe('privacy page: the code it describes', () => {
     const { SAVED_ROUTES_KEY } = await import('../src/lib/saved-routes.js');
     expect(SAVED_ROUTES_KEY).toBe('bb-saved-routes');
     expect(text).toContain('routes you choose to save stay in this browser');
+    const { VISIT_DAYS_KEY } = await import('../src/lib/visit-depth');
+    expect(VISIT_DAYS_KEY).toBe('bb_activity_days');
+    expect(text).toContain('30 days you opened the dashboard');
+    expect(text).toContain('distinct flight numbers and aircraft registrations in memory');
     const { FLIGHT_COUNT_STORAGE_KEY } = await import('../src/lib/usage-count.js');
     expect(FLIGHT_COUNT_STORAGE_KEY).toBe('bb_flights_opened');
     const { swapStorageKey } = await import('../src/lib/schedule-load.js');
@@ -260,7 +264,7 @@ describe('privacy page: the code it describes', () => {
       'src/app/state/storage.ts', 'src/app/state/watch.tsx', 'src/app/views/live/TripTools.tsx',
       'src/lib/chunk-reload.js', 'src/lib/engagement.js',
       'src/lib/equipment-swaps.js',
-      'src/lib/home-airport.js', 'src/lib/saved-routes.js', 'src/lib/usage-count.js', 'src/lib/watch-utils.js',
+      'src/lib/home-airport.js', 'src/lib/saved-routes.js', 'src/lib/usage-count.js', 'src/lib/visit-depth.ts', 'src/lib/watch-utils.js',
     ]);
   });
 });

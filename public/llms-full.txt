@@ -94,7 +94,7 @@ The primary interface with 8 tabs, each with its own URL hash (#myflight, #live,
 
 3. **Schedule**: Departure and arrival schedules at any United hub. Shows flight number, destination/origin, scheduled time, actual time, delay status, aircraft type, and equipment swap alerts. Filterable by hub.
 
-4. **Fleet**: Searchable database of all 1,154 United mainline aircraft in its database. Includes aircraft type, registration (tail number), seat configuration (first/business/economy plus/economy), WiFi type, IFE system, delivery date, and operational status.
+4. **Fleet**: Searchable registry of 1,154 United mainline aircraft as of November 3, 2026. Includes aircraft type, registration (tail number), seat configuration (first/business/economy plus/economy), WiFi type, IFE system, delivery date, and operational status.
 
 5. **Starlink**: The Starlink WiFi roster — 425+ equipped aircraft (as of mid-2026) — sortable and filterable by fleet, type and operator, with a retrofit-pace chart and a report of aircraft the upstream tracker and the fleet database disagree about.
 
@@ -105,7 +105,7 @@ The primary interface with 8 tabs, each with its own URL hash (#myflight, #live,
 8. **Sources**: Data source attribution and credits.
 
 ### Fleet Database (https://theblueboard.co/fleet)
-Dedicated page for the complete United Airlines fleet database. 1,154 mainline aircraft across 19 types. Overview of all aircraft types with links to individual type guides. Searchable interactive database with aircraft type, tail number, seat configuration, WiFi type, and Starlink status. Includes Dataset and ItemList schema markup.
+United Airlines registry with 1,154 mainline aircraft across 19 types as of November 3, 2026. Overview of all aircraft types with links to individual type guides. Searchable interactive database with aircraft type, tail number, seat configuration, WiFi type, and Starlink status. Includes Dataset and ItemList schema markup.
 
 ### Individual Aircraft Type Pages (https://theblueboard.co/fleet/{type})
 Dedicated guides for each of United Airlines' 19 aircraft types:
@@ -116,7 +116,7 @@ Dedicated guides for each of United Airlines' 19 aircraft types:
 - **https://theblueboard.co/fleet/737-max-8** — Boeing 737 MAX 8: 123 aircraft. 166 seats. Next-gen narrowbody.
 - **https://theblueboard.co/fleet/a319** — Airbus A319: 66 aircraft. 126 seats. Being gradually retired.
 - **https://theblueboard.co/fleet/a320** — Airbus A320: 63 aircraft. 150 seats. Domestic workhorse.
-- **https://theblueboard.co/fleet/a321neo** — Airbus A321neo: 78 aircraft (incl. the first 3 A321XLRs). 200 seats. Newest narrowbody, deliveries continuing into 2027; the related A321XLR (lie-flat Polaris suites, replacing the 757) entered revenue service September 2026.
+- **https://theblueboard.co/fleet/a321neo** — Airbus A321neo: 78 aircraft (incl. the first 3 A321XLRs). Standard cabin 200 seats, Coastliner 161, A321XLR 150. United plans full Coastliner service between Newark and both Los Angeles and San Francisco from January 7, 2027. The related A321XLR (lie-flat Polaris suites, replacing the 757) entered revenue service September 2026.
 - **https://theblueboard.co/fleet/777-200er** — Boeing 777-200ER: 55 aircraft. 276 seats. Polaris lie-flat. Workhorse widebody.
 - **https://theblueboard.co/fleet/787-9-dreamliner** — Boeing 787-9 Dreamliner: 64 aircraft. 257 seats (222 in the new "Elevated" layout). Polaris, Premium Plus, and the new Polaris Studio suite. Core long-haul flagship.
 - **https://theblueboard.co/fleet/737-700** — Boeing 737-700: 40 aircraft. 126 seats. Smallest mainline 737.
@@ -141,17 +141,19 @@ Index page listing the 9 airports The Blue Board tracks: United's 8 hubs plus th
 ### Individual Hub Pages (https://theblueboard.co/hubs/{iata})
 Dedicated pages for each of the 9 airports The Blue Board tracks (United's 8 hubs plus the Tokyo-Narita gateway):
 
-- **https://theblueboard.co/hubs/ord** — Chicago O'Hare: United's largest hub, about 640 daily departures (late-September 2026 schedule), Terminal 1 (B & C), Terminal 2 (Express). United's global headquarters.
-- **https://theblueboard.co/hubs/den** — Denver: Second-largest hub, ~570 daily departures, Concourse B. Major domestic connecting hub.
-- **https://theblueboard.co/hubs/iah** — Houston Intercontinental: ~500 daily departures, Terminals B, C & E. Primary Latin America gateway.
-- **https://theblueboard.co/hubs/ewr** — Newark Liberty: ~350-400 daily departures under FAA caps, Terminal C + new Terminal A. East Coast transatlantic gateway. Operates under FAA flight caps (72 operations per hour) extended through October 2027.
-- **https://theblueboard.co/hubs/sfo** — San Francisco: ~310 daily departures, Terminal 3 & International G. Asia-Pacific gateway.
-- **https://theblueboard.co/hubs/iad** — Washington Dulles: ~265 daily departures, Concourses C, D & E. D.C. hub with transatlantic service.
-- **https://theblueboard.co/hubs/lax** — Los Angeles: ~145 daily departures, Terminals 7 & 8. Pacific gateway hub.
-- **https://theblueboard.co/hubs/nrt** — Tokyo Narita: Asia-Pacific connecting point; United splits its mainland-US Tokyo service between Narita and Haneda (HND). Daily widebody service to SFO, DEN, IAH, LAX, EWR and ORD (ORD–NRT launched October 24, 2026), plus a 737 MAX 8 operation to Guam and other Pacific/Asia points.
-- **https://theblueboard.co/hubs/gum** — Guam: Pacific island hub connecting Micronesia and Pacific routes.
+Check-in and transfer guidance reviewed December 26, 2026. Departure totals below describe the fall 2026 schedule and vary by day.
 
-Each hub page includes: live flight count, hub overview, delay patterns and seasonal trends, Starlink WiFi information, terminal/lounge details, construction updates (where applicable), and FAQs.
+- **https://theblueboard.co/hubs/ord** — Chicago O’Hare, about 640 daily departures. Terminal 1, B and C gates. Terminal 2, E and F gates. The Terminal 1 transfer bus stop moved to C18B during construction.
+- **https://theblueboard.co/hubs/den** — Denver, about 570 daily departures. Level 6 West check-in. Concourses A and B.
+- **https://theblueboard.co/hubs/iah** — Houston Intercontinental, about 500 daily departures. Terminals B, C and E. Terminal B ticketing reopened December 16. Use Skyway after security and Subway before security.
+- **https://theblueboard.co/hubs/ewr** — Newark Liberty, about 350–400 daily departures. Terminals A and C. United shuttle between A28 and C71 after a domestic arrival. FAA scheduling limit of 36 arrivals and 36 departures an hour through October 30, 2027.
+- **https://theblueboard.co/hubs/sfo** — San Francisco, about 310 daily departures. Terminals 2 and 3. During construction, check in at Terminal 2 for D and E gates, Terminal 3 for F gates. International service uses G gates.
+- **https://theblueboard.co/hubs/iad** — Washington Dulles, about 265 daily departures. Concourses C, D and E. Concourse E opened November 10. Mobile lounges serve D gates. Polaris is near C18.
+- **https://theblueboard.co/hubs/lax** — Los Angeles, about 145 daily departures. United check-in at Terminal 7, gates in 7 and 8. Metro Connector buses serve rail passengers. SkyLink has no confirmed opening date.
+- **https://theblueboard.co/hubs/nrt** — Tokyo Narita, a gateway distinct from Haneda. Terminal 1 South Wing, fourth-floor check-in.
+- **https://theblueboard.co/hubs/gum** — Guam. United closes Island Hopper check-in 90 minutes before scheduled departure.
+
+Each guide includes a timestamped departure board when data is available, practical connection advice, links to airport or airline sources, and answers to common questions.
 
 ### About, Contact and Privacy
 - **https://theblueboard.co/about**: what The Blue Board is, who it is for, where its data comes from, that it is independent of United Airlines, Inc., and how it is paid for.
@@ -182,7 +184,7 @@ Each hub page includes: live flight count, hub overview, delay patterns and seas
 - Shows Starlink status when looking up a specific flight
 
 ### Fleet Database
-- 1,154 mainline aircraft across 19 types
+- 1,154 mainline aircraft across 19 types as of November 3, 2026
 - Aircraft families: Boeing 737 (MAX 8, MAX 9, -700, -800, -900), Boeing 757 (-200, -300), Boeing 767 (-300ER, -400ER), Boeing 777 (-200, -200ER, -300ER), Boeing 787 (-8, -9, -10), Airbus A319, A320, A321neo
 - Data per aircraft: registration, type, seat config (F/J/W/Y+/Y), WiFi type, IFE system, delivery date, status
 - Polaris business class on all widebody aircraft (777 and 787 families)

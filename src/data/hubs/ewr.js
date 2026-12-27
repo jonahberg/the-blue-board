@@ -1,10 +1,13 @@
+import { hubTravel, TRAVEL_REVIEW, UNITED_2027 } from '../hub-travel.js';
 import { STARLINK_EQUIPPED_LABEL, STARLINK_AS_OF, STARLINK_FLEET_SHARE_PCT } from '../starlink-facts.js';
+
+const note = hubTravel.ewr;
 
 export const ewr = {
   "iata": "EWR",
   "variant": "full",
   "title": "United Newark Hub Delays & On-Time",
-  "description": "Live United delays, cancellations and on-time performance at Newark Liberty (EWR), United's most delay-prone hub, with delay-risk scores.",
+  "description": "Live United delays, cancellations and on-time performance at Newark Liberty (EWR), United’s New York gateway, with delay-risk scores.",
   "keywords": "United Airlines EWR delays, United Newark hub status, United Airlines EWR on-time, United EWR cancellations today, United Airlines Newark delays, EWR flight status, United hub Newark, United Airlines Newark departures",
   "ogTitle": "United Newark (EWR) Hub — Live Delays & On-Time",
   "ogDescription": "Real-time United Airlines operations at Newark Liberty. Delay-risk scores, cancellations, on-time %, Starlink WiFi fleet, and schedules.",
@@ -23,7 +26,7 @@ export const ewr = {
     "url": "https://www.newarkairport.com"
   },
   "headerTitle": "United Airlines at <span class=\"iata\">EWR</span> — Newark Liberty",
-  "subtitle": "United's East Coast gateway · ~350–400 daily departures (FAA-capped) · Terminal C · New Terminal A",
+  "subtitle": "Newark · Terminals A and C · United shuttle at A28 and C71",
   "jumpNav": [
     {
       "href": "#overview",
@@ -46,5 +49,94 @@ export const ewr = {
       "label": "All Hubs"
     }
   ],
-  "contentHtml": `\n  <!-- Dive Deep -->\n  <div class=\"section\">\n    <h2>Dive Deep at The Blue Board</h2>\n    <p><strong>The Blue Board</strong> is the only real-time operations dashboard built specifically for United Airlines passengers. Live flight tracking, delay risk scores with AI-written explanations, inbound aircraft tracking, Starlink WiFi status, and IROPS monitoring, updated in real-time.</p>\n    <p>This page gives you the overview — but the real action is on the dashboard. Track every United flight at EWR in real time, set up flight watch alerts, check equipment swaps, and monitor weather radar overlaid on the live map.</p>\n    <div style=\"display:flex;flex-wrap:wrap;gap:10px;margin-top:12px\">\n      <a class=\"cta\" href=\"/?hub=ewr\" style=\"margin:0\">🗺️ Live EWR Map</a>\n      <a class=\"cta\" href=\"/?tab=schedule&hub=ewr\" style=\"margin:0\">📋 EWR Schedules</a>\n      <a class=\"cta\" href=\"/?tab=fleet&filter=starlink\" style=\"margin:0\">📡 Starlink Fleet</a>\n      <a class=\"cta\" href=\"/?tab=irops&hub=ewr\" style=\"margin:0\">⚠️ IROPS Monitor</a>\n    </div>\n  </div>\n\n  <!-- Hub Overview -->\n  <div class=\"section\">\n    <h2 id=\"overview\">Hub Overview</h2>\n    <p>Newark Liberty International Airport is <strong>United Airlines' primary East Coast hub</strong> and its most important transatlantic gateway. With roughly 350–400 daily departures under the current FAA caps, EWR connects to about 145 nonstop destinations in late September 2026 (more in summer, when the seasonal European routes fly) and is the only United hub in the New York metropolitan area.</p>\n    <p>United operates primarily from <strong>Terminal C</strong>, a dedicated United terminal with over 70 gates and multiple United Club lounges (C74 area, C120 area) and a <strong>United Polaris lounge</strong> in Terminal C, between gates C102 and C120 — the second-largest Polaris lounge in United's network — for premium international travelers. A United Club is also located in the new Terminal A. The new <strong>Terminal A</strong>, which opened in 2023, also hosts United flights with modern facilities. United Express regional partners operate from both terminals.</p>\n\n    <div class=\"highlight-box\">\n      <strong>EWR by the numbers:</strong> ~350–400 daily departures (FAA-capped) · ~145 destinations (late Sept 2026) · Terminal C (70+ gates) · New Terminal A (2023) · United's #1 transatlantic hub · Most premium-heavy routes in the network\n    </div>\n\n\n    <div class=\"highlight-box highlight-alert\">\n      <strong>🚨 Newark ATC Crisis &amp; FAA Flight Caps:</strong> This is the single most important thing an EWR traveler should know. In spring 2025, the Philadelphia TRACON facility that controls Newark arrivals suffered repeated radar and radio outages — including a roughly <strong>90-second total loss of radar and radio on April 28, 2025</strong> — which, combined with chronic controller staffing shortages, threw EWR operations into crisis. United proactively cut about <strong>35 daily roundtrips from May 2025</strong>, and the FAA capped Newark at <strong>72 total operations per hour (36 arrivals + 36 departures)</strong>. Those caps have been <strong>extended through October 30, 2027</strong>. Concurrent rehabilitation of Runway 4L/22R compounded the 2025 delays. Bottom line: EWR's schedule is deliberately thinned, and ATC capacity — not just weather — now governs your odds of an on-time departure.\n      <div style=\"margin-top:10px\"><a href=\"/newark\" style=\"font-weight:600\">→ Newark Operations Center: the FAA cap, explained</a></div>\n    </div>\n\n    <div class=\"highlight-box highlight-warn\">\n      <strong>⚠️ Terminal Update:</strong> The new <strong>Terminal A</strong> opened January 2023, replacing the former Terminal A with 33 modern gates. United operates select flights from Terminal A in addition to its main Terminal C operations. Rolling renovations in Terminal C are ongoing with gate area improvements and new lounge spaces.\n    </div>\n\n    <h3>Key Routes from EWR</h3>\n    <ul>\n      <li><strong>Domestic:</strong> ORD, SFO, LAX, DEN, IAH, IAD — all major United hub connections plus Florida, California shuttle routes</li>\n      <li><strong>Transatlantic:</strong> LHR, FRA, CDG, MUC, FCO, ZRH, LIS, BCN, DUB, EDI, TLV (resumed Sept 8, 2026, twice daily) — the most extensive transatlantic schedule in United's network, with eight new cities for summer 2027: Catania, Ibiza, Ljubljana, Luxembourg, Marseille, Olbia, Terceira, and Valencia</li>\n      <li><strong>Latin America:</strong> BOG, GRU, LIM (ending March 26, 2027), MEX, CUN, SJU</li>\n      <li><strong>Long-haul:</strong> NRT, HND, ICN, DEL, JNB, CPT (widebody service)</li>\n    </ul>\n  </div>\n\n  <!-- Delay Patterns -->\n  <div class=\"section\">\n    <h2 id=\"delay-patterns\">Delay Patterns at EWR</h2>\n    <p>Newark Liberty is consistently ranked as <strong>the most delay-prone major airport in the United States</strong>. Its constrained airspace, aging infrastructure, ATC staffing shortages, and weather exposure create persistent operational challenges:</p>\n\n    <h3>ATC Staffing &amp; FAA Caps (Structural, Year-Round)</h3>\n    <p>Since the spring 2025 Philadelphia TRACON radar and radio outages exposed how thin controller staffing had become, the FAA has held EWR to <strong>72 operations per hour (36 arrivals + 36 departures)</strong> — a cap extended through <strong>October 30, 2027</strong>. This is now the dominant structural reason EWR runs behind: even in perfect weather, throughput is deliberately limited, and any staffing gap or equipment hiccup at the TRACON immediately translates into ground delay programs. See the alert above for the full story.</p>\n\n    <h3>Airspace Congestion (Year-Round)</h3>\n    <p>EWR shares the New York TRACON airspace with JFK and LaGuardia, creating a three-airport bottleneck. Even in clear weather, arrival rates are constrained. Ground delay programs (GDPs) are issued more frequently at EWR than any other U.S. airport.</p>\n\n    <h3>Summer (Jun–Aug)</h3>\n    <p>Thunderstorms along the Eastern Seaboard trigger cascading ground stops across all three NYC-area airports simultaneously. Convective weather over the Appalachians can reroute inbound traffic, adding delays even when EWR itself is clear.</p>\n\n    <h3>Winter (Dec–Feb)</h3>\n    <p>Nor'easters, ice storms, and heavy snow can shut down EWR for extended periods. Wind shifts between runway configurations reduce capacity. De-icing queues at Terminal C can add 30–60 minutes to departure times.</p>\n\n    <div class=\"highlight-box\">\n      <strong>Tip:</strong> Early morning departures (before 9 AM) have the best on-time rates at EWR. Delays compound throughout the day, and evening flights are frequently 1–2 hours late. If connecting through EWR, build in extra time.\n    </div>\n  </div>\n\n  <!-- Starlink -->\n  <div class=\"section\">\n    <h2 id=\"starlink\">Starlink WiFi at EWR</h2>\n    <p>United Airlines is rapidly equipping its fleet with <strong>Starlink satellite internet</strong> — high-speed WiFi that is <strong>free for all MileagePlus members, gate to gate</strong>. As of ${STARLINK_AS_OF}, <strong>${STARLINK_EQUIPPED_LABEL} United aircraft are equipped (~${STARLINK_FLEET_SHARE_PCT}% of the combined fleet)</strong>. The rollout started with United Express regional jets — Embraer 175s first, beginning May 2025 — and over half the regional fleet is now equipped. Newark has a special place in the story: the <strong>first mainline Starlink aircraft, a Boeing 737-800, flew its first passenger service out of EWR on October 15, 2025</strong> (flight UA2940 to Houston), and the <strong>first Starlink widebody — a Boeing 777 — entered transatlantic service on June 22, 2026, departing EWR for London Heathrow</strong>. United expects its entire widebody fleet equipped by summer 2027, and it expects Starlink on about 61% of its flights by the end of 2026 and fleet-wide by the end of 2027.</p>\n    <p>Use <a href=\"/?tab=fleet&filter=starlink\">The Blue Board's Fleet tab</a> to check if your specific aircraft has Starlink. You can search by tail number, flight number, or aircraft type.</p>\n\n    <div class=\"highlight-box\">\n      <strong>How to check:</strong> Look up your flight on The Blue Board → check the aircraft details panel → look for \"Starlink\" in the WiFi field. Equipped aircraft show <span class=\"starlink-on\">● Starlink</span>.\n    </div>\n  </div>\n\n  <!-- FAQ (visible, matches schema) -->\n  <div class=\"section\">\n    <h2 id=\"faq\">Frequently Asked Questions</h2>\n\n    <h3>Is United Airlines delayed at EWR today?</h3>\n    <p>Check the departures board near the top of this page for the next United departures with their delays, plus today's on-time share and cancellations; it says what time its data is from. For flight-level detail, <a href=\"/?hub=ewr\">open EWR on The Blue Board</a> to see every flight in real time.</p>\n\n    <h3>What terminal is United at Newark?</h3>\n    <p>United mainline flights operate primarily from Terminal C, with additional service from the new Terminal A (opened 2023). United Club lounges are located in Terminal C, along with a United Polaris lounge between gates C102 and C120 — the second-largest Polaris in the network. AirTrain connects all terminals.</p>\n\n    <h3>Why is Newark (EWR) so capped and delay-prone right now?</h3>\n    <p>After spring 2025 radar and radio outages at the Philadelphia TRACON — including a ~90-second total outage on April 28, 2025 — plus chronic controller staffing shortages, the FAA capped EWR at 72 operations per hour (36 arrivals + 36 departures), a cap extended through October 30, 2027. United proactively cut ~35 daily roundtrips from May 2025, and Runway 4L/22R rehabilitation compounded the delays. ATC capacity, not just weather, is now the structural reason EWR runs behind.</p>\n\n    <h3>How many United flights depart from EWR daily?</h3>\n    <p>Roughly 350–400 daily departures under the current FAA caps, making EWR United's primary East Coast hub and its most important transatlantic gateway. The schedule is reduced from prior years because of the FAA cap of 72 operations per hour.</p>\n\n    <h3>Which United planes at EWR have Starlink WiFi?</h3>\n    <p>Starlink is free for all MileagePlus members, gate to gate. As of ${STARLINK_AS_OF}, ${STARLINK_EQUIPPED_LABEL} United aircraft are equipped — the rollout began with United Express regional jets in May 2025, the first mainline 737-800 flew from EWR on October 15, 2025, and the first widebody entered Newark–London service on June 22, 2026. Check <a href=\"/?tab=fleet&filter=starlink\">the Fleet tab</a> for the latest count and your specific tail number.</p>\n  </div>`
+  "contentHtml": `
+  <!-- Transfers and check-in -->
+  <div class="section">
+    <h2>${note.heading}</h2>
+    <p>${note.text}</p>
+    <p><a href="${note.url}">${note.label}</a> · Checked ${TRAVEL_REVIEW}</p>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px">
+      <a class="cta" href="/?hub=ewr" style="margin:0">🗺️ Live EWR Map</a>
+      <a class="cta" href="/?tab=schedule&hub=ewr" style="margin:0">📋 EWR Schedules</a>
+      <a class="cta" href="/?tab=fleet&filter=starlink" style="margin:0">📡 Starlink Fleet</a>
+      <a class="cta" href="/?tab=irops&hub=ewr" style="margin:0">⚠️ IROPS Monitor</a>
+    </div>
+  </div>
+
+  <!-- Hub Overview -->
+  <div class="section">
+    <h2 id="overview">Hub Overview</h2>
+    <p>Newark Liberty International Airport is United’s New York area hub. On the late-September 2026 schedule, United served about 145 destinations, with roughly 350 to 400 departures a day.</p>
+    <p>United uses Terminals A and C. For a connecting flight, check the gate letter before following signs to baggage claim.</p>
+
+    <div class="highlight-box">
+      <strong>FAA scheduling limits</strong> · The <a href="https://www.govinfo.gov/content/pkg/FR-2026-06-23/html/2026-12589.htm">FAA order through October 30, 2027</a> limits scheduled flights to 36 arrivals and 36 departures per hour across airlines. A temporary ground stop is a separate restriction.
+      <div style="margin-top:10px"><a href="/newark" style="font-weight:600">→ Newark Operations Center: the FAA cap, explained</a></div>
+    </div>
+
+    <div class="highlight-box">
+      <strong>Starting your trip at Terminal A?</strong> Allow time for the shuttle or the roughly 15-minute walk from the AirTrain station to the terminal.
+    </div>
+
+    <h3>Key Routes from EWR</h3>
+    <ul>
+      <li><strong>Domestic</strong> · ORD, SFO, LAX, DEN, IAH, IAD</li>
+      <li><strong>Transatlantic</strong> · LHR, FRA, CDG, MUC, FCO, ZRH, LIS, BCN, DUB, EDI, TLV</li>
+      <li><strong>Latin America and the Caribbean</strong> · BOG, GRU, LIM, MEX, CUN, SJU</li>
+      <li><strong>Long-haul</strong> · NRT, HND, ICN, DEL, JNB, CPT (widebody service)</li>
+    </ul>
+    <p><a href="${UNITED_2027}">United’s 2027 plan</a> includes eight new destinations from Newark between April and June. United plans to add Luxembourg, Ljubljana, Olbia, Catania, Ibiza, Valencia, Marseille and Terceira.</p>
+  </div>
+
+  <!-- Delay Patterns -->
+  <div class="section">
+    <h2 id="delay-patterns">Delay Patterns at EWR</h2>
+    <p>Storms, low clouds and wind shifts can reduce the number of flights the airport can handle. Even on a clear day in Newark, weather along a flight’s route can slow departures.</p>
+
+    <h3>How the FAA limit works</h3>
+    <p>The hourly limit applies to the published schedule. Actual arrival and departure rates can be lower when a runway is unavailable or controllers need more space between aircraft.</p>
+
+    <h3>Airspace Congestion (Year-Round)</h3>
+    <p>Traffic to and from JFK and LaGuardia shares the region’s airspace. Storms over a common route can slow several airports at once.</p>
+
+    <h3>Summer (Jun–Aug)</h3>
+    <p>Thunderstorms can close a departure route even when the skies over the terminal are clear. FAA ground delay programs may hold Newark-bound aircraft at their origin.</p>
+
+    <h3>Winter (Dec–Feb)</h3>
+    <p>Snow and ice add time for deicing. Strong winds can force a change in runway direction, slowing traffic while aircraft line up again.</p>
+
+    <div class="highlight-box">
+      <strong>Travel tip</strong> · Check the gate letter after you land. A connection that changes from C to A can mean a shuttle ride.
+    </div>
+  </div>
+
+  <!-- Starlink -->
+  <div class="section">
+    <h2 id="starlink">Starlink WiFi at EWR</h2>
+    <p>The fleet tracker lists ${STARLINK_EQUIPPED_LABEL} United aircraft with Starlink as of ${STARLINK_AS_OF}, about ${STARLINK_FLEET_SHARE_PCT}% of the combined fleet. This is a systemwide figure. The aircraft assigned to your flight determines what is available on board.</p>
+
+    <div class="highlight-box">
+      <a href="/#starlink">Check the Starlink roster</a> by aircraft registration.
+    </div>
+  </div>
+
+  <!-- FAQ (visible, matches schema) -->
+  <div class="section">
+    <h2 id="faq">Frequently Asked Questions</h2>
+
+    <h3>Is United Airlines delayed at EWR today?</h3>
+    <p>Check the departures board above for delays, cancellations and the timestamp of the latest data. Confirm any gate or departure change with United. <a href="/?hub=ewr">Open the EWR map</a> for aircraft positions.</p>
+
+    <h3>What terminal is United at Newark?</h3>
+    <p>United uses Terminals A and C. After a domestic United arrival, the airline’s shuttle between A28 and C71 lets you change terminals without another security check.</p>
+
+    <h3>What is the FAA limit at Newark?</h3>
+    <p>The FAA limits the schedule to 36 arrivals and 36 departures per hour across all airlines through October 30, 2027. Weather and runway conditions can reduce actual capacity.</p>
+
+    <h3>How many United flights depart from EWR daily?</h3>
+    <p>United scheduled roughly 350 to 400 departures a day in late September 2026. The number varies by day and season.</p>
+
+    <h3>Which United planes at EWR have Starlink WiFi?</h3>
+    <p>Look up the registration of your assigned aircraft in the <a href="/#starlink">Starlink roster</a>. Check again if United swaps the aircraft before departure.</p>
+  </div>`
 };

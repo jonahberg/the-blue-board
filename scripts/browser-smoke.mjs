@@ -61,6 +61,8 @@ async function journeys(browser, viewport) {
   await page.addInitScript(() => {
     localStorage.setItem('bb-onboarded','true');
     localStorage.setItem('bb-visited','true');
+    // A delayed tip must not change layout between the two map measurements.
+    localStorage.setItem('bb_tips_dismissed',String(Date.now()));
   });
   const go = path => page.goto(origin+path,{waitUntil:'domcontentloaded'});
   try {
@@ -92,11 +94,38 @@ async function journeys(browser, viewport) {
     await plane.waitFor();
     const map = page.locator('.leaflet-container').first();
     const before = await map.boundingBox();
+    if (phone) {
+      // The header and the two status rows take 44 + 28 + 28 px. Inside
+      // Live only the compact trip strip (44 + 12 + 1 px) sits below the map.
+      const live = await page.locator('[data-tab-panel="live"]').boundingBox();
+      assert.ok(before.y <= 101 && before.width >= viewport.width - 1,
+        'Live map lost space above or on the sides');
+      assert.ok(live.height - before.height <= 58, 'Live map lost space to an extra row');
+    }
     if (phone) await plane.tap(); else await plane.click();
     const selected = page.locator('.bb-plane-marker.bb-plane-selected');
     await selected.waitFor();
     assert.equal(await selected.count(),1);
     assert.equal(await selected.evaluate(el=>getComputedStyle(el,'::after').borderTopStyle),'solid');
+    if (phone) {
+      const peek = page.locator('[data-slot="sheet-content"][data-peek="true"]');
+      const watch = peek.getByRole('button', { name:'Watch', exact:true });
+      await watch.tap({trial:true});
+      const box = await peek.boundingBox();
+      assert.ok(box.height <= viewport.height * 0.40 + 1 && box.y >= viewport.height * 0.60 - 1,
+        'Flight preview covered more than the bottom 40% of the screen');
+      assert.ok((await watch.boundingBox()).height >= 44, 'Watch must keep its phone touch target');
+      const watched = () => page.evaluate(() =>
+        JSON.parse(localStorage.getItem('bb_watched_flights') || '[]').map(item => item.flight));
+      await watch.tap();
+      const undo = peek.getByRole('button', { name:'Watching', exact:true, pressed:true });
+      await undo.waitFor();
+      assert.deepEqual(await watched(), ['UA123']);
+      await undo.tap();
+      await watch.waitFor();
+      assert.deepEqual(await watched(), []);
+      console.log('Mobile map and flight preview', { before, peek:box });
+    }
     // A real hit test accounts for both the map bounds and the overlaid sheet.
     await selected.click({trial:true});
     const after = await map.boundingBox();

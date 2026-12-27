@@ -50,7 +50,8 @@ import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { getFlightPopupMetrics } from '@/lib/flight-popup.js';
 import { openFocusOptions } from '@/lib/input-modality.js';
 import { parseFlightIdent } from '@/lib/flight-page.js';
-import { flightLegPath, legDay } from '@/lib/flight-leg.js';
+import { gatePreview, inconsistentFlightTimes, sameFlightNumber } from '@/lib/flight-preview';
+import { flightLegPath, legDay, legDayWords, liveFlightIsLeg } from '@/lib/flight-leg.js';
 import { flightActions } from '@/lib/flight-actions';
 import { trackFeature, trackSignal, trackWatch } from '@/lib/feature-events';
 import { useVisibleSignal } from '../hooks/useVisibleSignal';
@@ -223,6 +224,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
   // viewer asks to see the map.
   const wide = useMediaQuery('(min-width: 1024px)');
   const [expanded, setExpanded] = useState(false);
+  const pin = selection?.kind === 'ident' ? selection.leg : null;
   /** The freshest row for the selected aircraft, so the panel tracks the poll. */
   const flight: Flight | null = useMemo(() => {
     if (!selection) return null;
@@ -231,10 +233,11 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
     }
     return (
       flights.find(
-        (f) => f.flightIATA === selection.ident || f.callsign === selection.ident,
+        (f) => sameFlightNumber(f.flightIATA || f.callsign, selection.ident) &&
+          (!pin || (pin.dep > 0 && liveFlightIsLeg(f, pin, Date.now() / 1000))),
       ) ?? null
     );
-  }, [selection, flights]);
+  }, [selection, flights, pin]);
 
   const ident =
     selection?.kind === 'ident'
@@ -243,7 +246,8 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
         ? flight.flightIATA || flight.callsign
         : null;
 
-  const selectionKey = selection?.kind === 'flight' ? `f:${selection.flight.fr24id}:${ident}` : ident || '';
+  const selectionKey = selection?.kind === 'flight' ? `f:${selection.flight.fr24id}:${ident}`
+    : pin ? `board:${ident}:${pin.from}:${pin.to}:${pin.date}:${pin.dep}` : ident || '';
   // Ephemeral timestamps only. A change of subject or dismissal resets
   // both windows. Feed updates that keep this selection never restart them.
   const addedAt = useRef<number | null>(null);
@@ -282,7 +286,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
     }
     const controller = new AbortController();
     setTimes({ key: selectionKey, data: null, error: null, loading: true });
-    fetchFlightTimes(ident, controller.signal).then(
+    fetchFlightTimes(ident, controller.signal, pin?.from, pin?.dep).then(
       (data) => {
         if (controller.signal.aborted) return;
         setTimes({
@@ -303,14 +307,19 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
       },
     );
     return () => controller.abort();
-  }, [open, ident, selectionKey]);
+  }, [open, ident, selectionKey, pin?.from, pin?.dep]);
 
   // Resolved once in src/app/data/route.ts so the map draws exactly the route this panel
   // names — including an estimated one.
   const liveRoute = useMemo(() => resolveFlightRoute(flight), [flight]);
-  const { leg, compare, alternatives, inbound, delayed, mismatch } = flightActions(
-    ident ?? '', flight, response.data, flights, Date.now() / 1000,
+  const nowSec = Date.now() / 1000;
+  const wrongLeg = inconsistentFlightTimes(ident ?? '', pin, Boolean(flight), response.data, nowSec);
+  const actions = flightActions(
+    ident ?? '', flight, wrongLeg ? null : response.data, flights, nowSec,
   );
+  const { compare, alternatives, inbound, delayed } = actions;
+  const mismatch = wrongLeg || actions.mismatch;
+  const leg = pin ?? actions.leg;
   const routeVisible = useVisibleSignal(
     'flight_detail', alternatives ? 'alternatives_visible' : 'compare_visible', 'flight_sheet', !response.loading,
   );
@@ -319,7 +328,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
     : response;
   const route = !flight && leg ? { ...liveRoute, originIata: leg.from, destIata: leg.to } : liveRoute;
   const united = parseFlightIdent(ident)?.ident;
-  const pageLeg = leg?.dep ? { ...leg, date: legDay(leg.from, leg.dep) } : null;
+  const pageLeg = pin ?? (leg?.dep ? { ...leg, date: legDay(leg.from, leg.dep) } : null);
 
   const aircraft = useMemo(
     () => (flight ? (matchAircraft(flight, fleetByReg) as Record<string, unknown> | null) : null),
@@ -338,9 +347,9 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
     url.hash = '';
     url.searchParams.set('flight', ident);
     trackFeature('flight_detail', 'share', 'flight_sheet');
-    const result = await shareUrl(url.toString());
+    const result = await shareUrl(pin && united ? new URL(flightLegPath(united, pin), url).href : url.toString());
     announce(result === 'copied' ? `Link to ${ident} copied` : `Link to ${ident} ready to copy`);
-  }, [ident, announce]);
+  }, [ident, announce, pin, united]);
 
   const phase = flight
     ? (getPhase(flight.alt, flight.vr, flight.spd) as { phase: string; icon: string })
@@ -375,6 +384,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
     times.data?.origin?.tz || airportTz(times.data?.origin?.iata || route.originIata) || undefined;
   const destTz =
     times.data?.destination?.tz || airportTz(times.data?.destination?.iata || route.destIata) || undefined;
+  const arrival = route.estimated || (flight && !leg?.dep) ? null : gatePreview(times.data, destTz);
   return (
     <Sheet
       open={open}
@@ -473,6 +483,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
               {route.originIata || route.destIata
                 ? `${cityFor(route.originIata) || route.originIata || '?'} → ${cityFor(route.destIata) || route.destIata || '?'}`
                 : 'Flight details'}
+              {pin && <span> · {legDayWords(pin.date)} departure</span>}
             </SheetDescription>
           </div>
           {/* Who actually flies it, from the callsign (the feed's airline field is always UAL).
@@ -504,9 +515,14 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
               <div className="font-mono text-3xl font-semibold">
                 {route.originIata ? <HubLink code={route.originIata} fromOverlay /> : '—'}
               </div>
-              <span aria-hidden="true" className="text-muted-foreground">
-                →
-              </span>
+              {arrival ? (
+                <span className="flex min-w-0 flex-col items-center px-1 text-center text-[11px] leading-4">
+                  <span className="text-muted-foreground">{arrival.kind}</span>
+                  <span className="font-mono font-medium tabular-nums">{arrival.time}</span>
+                </span>
+              ) : (
+                <span aria-hidden="true" className="text-muted-foreground">→</span>
+              )}
               <div className="font-mono text-3xl font-semibold">
                 {route.destIata ? <HubLink code={route.destIata} fromOverlay /> : '—'}
               </div>
@@ -739,6 +755,9 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
             <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Times
             </h3>
+            {pin && pin.dep > 0 && !times.data && !times.loading && (
+              <TimeRow label="Board departure" triple={{ scheduled: new Date(pin.dep * 1000).toISOString() }} tz={originTz} />
+            )}
             {times.loading ? (
               <div className="space-y-2">
                 <Skeleton className="h-5" />

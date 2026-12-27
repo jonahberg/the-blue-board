@@ -53,6 +53,9 @@ if (root) {
   const fallback = q<HTMLElement>('[data-fl-fallback]');
   const live = q<HTMLElement>('[data-fl-live]');
   const countLink = q<HTMLAnchorElement>('[data-fl-count-link]');
+  const registry = document.querySelector<HTMLAnchorElement>('[data-registry-live]');
+  let registrySeen = false;
+  let stopRegistry: (() => void) | undefined;
   const listHref = countLink?.getAttribute('href');
   const count = q<HTMLElement>('[data-fl-count]');
   const countLabel = q<HTMLElement>('[data-fl-count-label]');
@@ -69,6 +72,22 @@ if (root) {
   // refresh can change eligibility, but cannot generate another impression.
   function setListAvailable(available: boolean) {
     if (!countLink || !listHref) return;
+    if (registry) {
+      registry.hidden = !available;
+      if (!available) {
+        registry.removeAttribute('href');
+        stopRegistry?.();
+        stopRegistry = undefined;
+      } else {
+        registry.href = listHref;
+        if (!registrySeen && !stopRegistry) {
+          stopRegistry = observeVisible(registry, () => {
+            registrySeen = true;
+            trackSignal('fleet_guide', 'registry_visible', 'fleet_guide');
+          });
+        }
+      }
+    }
     if (!available) {
       countLink.removeAttribute('href');
       stopObserving?.();

@@ -512,6 +512,27 @@ describe("a Schedule tab open across the hub's day change", () => {
     expect(row('UA1300')).toContain('Dec 12');
   });
 
+  it('a search jump on a newly loaded board takes priority over scrolling to NOW', async () => {
+    deviceIn('America/Chicago');
+    const at = ORD_CHANGE - 10 * 60 * MIN;
+    await mountAt(() => scheduleTab('ORD'), at);
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    const scroll = vi.spyOn(Element.prototype, 'scrollTo');
+    scroll.mockClear();
+    try {
+      const start = getStartOfHubDay('DEN', 0, new Date(at)) as number;
+      const flight = rowsOf('DEN', start)[2];
+      act(() => seen.schedule!.goto({ hub: 'DEN', dir: 'departures', day: 0, flight, dep: start + 20 * 3600 }));
+      await flush();
+      await flush();
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      expect(document.querySelector('[data-highlight="on"]')?.getAttribute('data-flight-row')).toBe(flight);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      scroll.mockRestore();
+    }
+  });
+
   it('search jumps after the change land on the board they name, from memory', async () => {
     deviceIn('America/Chicago');
     const oldStart = getStartOfHubDay('ORD', 0, new Date(ORD_CHANGE - 1)) as number;

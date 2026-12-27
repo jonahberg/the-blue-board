@@ -33,6 +33,7 @@ import { ErrorBoundary } from './shell/ErrorBoundary';
 import { Header } from './shell/Header';
 import { MonitorHeader } from './shell/MonitorHeader';
 import { MonitorContext } from './state/monitor';
+import { useDashboardUsage } from './hooks/useDashboardUsage';
 import { useOpsMonitor } from './views/live/useOpsMonitor';
 import { HubHealthStrip } from './shell/HubHealthStrip';
 import { IropsAnnouncer } from './shell/IropsAnnouncer';
@@ -125,6 +126,11 @@ function DashboardShell() {
   const { alert: watchAlert, clearAlert: clearWatchAlert } = useWatchAlerts();
   const { add: addWatch, watched } = useWatch();
   const [watchOpen, setWatchOpen] = useState(false);
+  const screen = searchOpen ? 'search' : fr24Query ? 'lookup' : delayExplain ? 'delay'
+    : aircraftReg ? 'aircraft' : sheetOpen ? 'brief' : watchOpen ? 'watch'
+    : onboardingOpen || waitlistOpen || disclaimerOpen || supportFrom ? 'dialog'
+    : selection ? 'flight_sheet' : monitor.active ? 'ops_monitor' : tab;
+  useDashboardUsage(screen, selection, !!fr24Query, aircraftReg);
   // Views stay mounted once visited. Radix unmounts inactive TabsContent by default, which
   // would tear the Leaflet map down and rebuild it on every tab switch — losing the pan,
   // the zoom and a screenful of tiles. Lazily mounting on FIRST visit keeps the chunk

@@ -35,7 +35,7 @@ separate events to one person.
 
 | Question | Numerator | Denominator and guardrail |
 | --- | --- | --- |
-| Do guide readers reach live flights? | `fleet_guide / airborne_loaded` on `fleet` | `fleet_guide / visible` on `fleet_guide`. Also check `airborne_list` taps and registry taps per guide pageview. |
+| Do guide readers reach live flights? | `fleet_guide / airborne_loaded` on `fleet` | `fleet_guide / visible` on `fleet_guide`. Compare `airborne_list` with `visible` and `registry_live` with `registry_visible` separately. Both links open the same list and a reader can see both. |
 | Does a fallback lookup find a flight? | `search / lookup_success` | `search / lookup_available` on `search_palette`. Compare live selections per visible palette and the local timing buckets below. |
 | Do people open compact row details? | `flight_detail / open` on `schedule` | `schedule / compact_visible` on `schedule`. Check flight-page taps and `quick_dismiss` per row open separately. |
 | Do people use an available Watch button? | `watch / watch_add` on `flight_sheet` | `watch / add_visible` on the same surface. Read `quick_undo` per add separately. |
@@ -199,3 +199,70 @@ deployment’s analytics settings may prevent requests.
 ### Flight discovery and connection checks
 
 On aircraft guides, `fleet_guide / route_example` records a click from a dated route example to a numbered flight page. The existing live list actions stay separate. On manual connection checks, visible insufficient results can also record a reason (`stale_gate`, `missing_arrival`, `missing_departure` or `missing_both`). These are diagnostic events for the same result. Count the verdict once, without adding the reason to totals. Neither event includes a flight number, airport, date or itinerary.
+
+## Time, navigation and repeat use
+
+These events begin with this release. They use fixed labels and contain no visitor
+identifier, search text, flight number, route or exact time. Use the same date range
+and device filter for both sides of a comparison. A dashboard visit here means one
+document load. Switching views or returning from the browser cache keeps that visit.
+
+| Event | Properties | How to read it |
+| --- | --- | --- |
+| `screen_time` | `screen`, `kind`, `threshold` | For each screen and clock, one event when accumulated time reaches `15s`, `30s`, `1m`, `5m`, `15m` and `1h`. Divide each threshold's count by `tab_open` for that dashboard tab to measure how many tab visits reached it. |
+| `screen_transition` | `from`, `to` | Counts a screen change, including repeat visits. Filter by `from` to see what comes next, or by `to` to see where a screen draws visitors from. |
+| `flight_depth` | `band` | Reports the first time a dashboard visit reaches 1, 2, 6, 11 or 26 distinct United flight numbers. The corresponding labels are `1`, `2_5`, `6_10`, `11_25`, `26_plus`. |
+| `aircraft_depth` | `band` | Same thresholds for distinct US registrations in live flight selections or aircraft dialogs. A missing registration never counts. No registration leaves the browser in this event. |
+| `visit_frequency` | `days` | Once per browser per UTC day when the dashboard first becomes visible. The number of days used in the last 30 days, including today, is grouped as `1`, `2_3`, `4_7`, `8_14` or `15_30`. |
+| `search_resolution` | `initial`, `result`, `queryState` | One `started` event for the first miss per palette opening, followed by at most one outcome, even if the person edits the search or opens the lookup dialog. |
+
+**Which screen gets the time?** The current dashboard tab, monitor, or a panel such
+as search, the flight sheet or the brief gets the time exclusively. A panel pauses
+the underlying tab, even if the map remains partially visible. Static pages use
+categories such as `fleet_guide`, `flight_page` and `hub_page`. The first transition
+uses a same-origin referring page category if available, otherwise `entry`.
+The referrer for the main dashboard identifies only `dashboard`. A transition can
+come from an automatic redirect, deep link or closing a sheet. It does not prove a
+deliberate click. Existing `tab_open` remains once per tab per document.
+
+**Reading the clocks.** `visible` is foreground display time. `active` is the part
+within 30 seconds of a trusted key press, pointer press, touch start or wheel event.
+`passive` is the remaining visible time, including before first input. Hidden time
+and time away in the browser cache count toward none of them. The clocks resume
+when the screen returns. A screen can reach both the active and passive thresholds.
+Use each series separately. Reading, leaving a monitor on and stepping away can look
+identical. Milestones give lower bounds on time, not precise averages.
+
+**Distinct flights.** Use event counts. To estimate visits with 2–5 flights, subtract
+`6_10` from `2_5`. Repeat for each adjacent pair. Use `26_plus` directly. This
+avoids depending on an unload request. Visits split across a report boundary can
+skew adjacent differences. A flight sheet selection counts once per canonical UA
+number, including linked selections. Multiple legs of the same number count once.
+The dashboard keeps the set only in memory and stops at 26. Standalone pages,
+unnumbered aircraft and unsuccessful lookups do not increment it.
+
+**Repeat use.** Only a rolling day mask and its reference UTC day are kept in
+`bb_activity_days` in local storage. The dashboard rolls the window forward on
+the next visit. Only a range goes to analytics. Disabled storage skips the event.
+Shared browsers, simultaneous tabs, clearing site data and new devices can affect
+the counts. One day can mean a new browser or a long gap. Allow 30 days after
+deployment for a complete window. Multi-day counts describe browser-days,
+not a cohort of identified people.
+
+**Search follow-through.** Filter `initial` to `no_match`, `partial_coverage` or
+`no_coverage`. Separate `early_lookup` for a fallback chosen before a settled
+answer. Compare result counts with `started` events for the same initial group.
+Use `queryState` only on outcomes. `edited` means the normalized query changed
+inside that palette, so a subsequent selection could concern another flight.
+The search tracker keeps only status flags in memory.
+
+- `live_selected` or `schedule_selected` means a row was chosen. A prefix can
+  lead to another flight. `history_link` records a click, not arrival.
+- `lookup_success` means a current answer. Keep `lookup_previous` separate from
+  success, and separate both from `lookup_empty`, `lookup_paused` and `lookup_error`.
+- `closed`, `other_choice`, `lookup_cancelled` and `page_exit` do not show a
+  successful flight answer. An interrupted page can lose the final event.
+
+On a fleet guide, `feature_used` with `fleet_guide / registry_live` and
+`surface=fleet_guide` counts clicks from the registry to the live list. Use
+`airborne_loaded` separately to check whether a populated list appeared.

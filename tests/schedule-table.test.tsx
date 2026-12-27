@@ -144,6 +144,16 @@ describe('ScheduleTable row window (F56)', () => {
     expect(ref.current!.revealFlight('UA9999')).toBe(false);
   });
 
+  it('highlights only the requested departure when a number repeats on the same board', () => {
+    const pin = { from:'ORD', to:'SFO', dep:1796920200, date:'2026-12-10' };
+    const rows = [rowModel(1, { ident:'UA1', leg:pin }),
+      rowModel(2, { ident:'UA1', leg:{ ...pin, dep:pin.dep + 86400 } })];
+    const ref = renderTable({ rows, dividerIndex:-1 });
+    expect(ref.current!.revealFlight('UA1', pin.dep + 86400)).toBe(true);
+    expect(document.querySelector('[data-highlight="on"]')?.getAttribute('data-row-index')).toBe('1');
+    expect(ref.current!.revealFlight('UA1', pin.dep - 86400)).toBe(false);
+  });
+
   it('paints a small board in full with no window controls', () => {
     renderTable({ rows: Array.from({ length: 40 }, (_, i) => rowModel(i)), dividerIndex: 10 });
     expect(paintedFlights()).toBe(40);

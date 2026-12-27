@@ -19,6 +19,7 @@ it('classifies fleet guide exits after rows refresh without exposing destination
     <a href="/#starlink">Starlink</a>
     <a href="#registry">Registry</a>
     <a href="/?aircraft=N123UA">N123UA</a>
+    <a data-registry-live href="/?tab=fleet&type=787-9&view=airborne">See flights</a>
     <a data-fl-count-link href="/?tab=fleet&type=787-9&view=airborne"><span>View all</span></a>
     <div data-fl-list></div>
   </main><a href="/#starlink">Outside guide</a>`;
@@ -30,7 +31,7 @@ it('classifies fleet guide exits after rows refresh without exposing destination
   for (const a of doc.querySelectorAll('a')) {
     (a.firstElementChild || a).dispatchEvent(new MouseEvent('click', { bubbles: true }));
   }
-  const actions = ['fleet', 'starlink', 'registry', 'registry_aircraft', 'airborne_list', 'flight', 'hubs', 'aircraft', 'live_map'];
+  const actions = ['fleet', 'starlink', 'registry', 'registry_aircraft', 'registry_live', 'airborne_list', 'flight', 'hubs', 'aircraft', 'live_map'];
   expect(va.mock.calls).toEqual(actions.map(action => ['event', {
     name: 'feature_used', data: { feature: 'fleet_guide', action, surface: 'fleet_guide' },
   }]));
@@ -40,7 +41,8 @@ it('exposes only a fresh, populated airborne list once, even across refreshes', 
   vi.useFakeTimers();
   document.body.innerHTML = `<section data-fleet-live data-tails="N123UA">
     <div data-fl-live hidden><a href="/?tab=fleet&view=airborne" data-fl-count-link></a></div>
-  </section>`;
+  </section><a hidden data-registry-live>See flights</a>`;
+  const registry = document.querySelector('[data-registry-live]');
   const link = document.querySelector('[data-fl-count-link]');
   const va = vi.fn();
   vi.stubGlobal('va', va);
@@ -65,8 +67,12 @@ it('exposes only a fresh, populated airborne list once, even across refreshes', 
   await vi.advanceTimersByTimeAsync(120000);
   expect(link.hasAttribute('href')).toBe(false);
   expect(visible).toBeUndefined();
+  expect(registry.hidden).toBe(true);
+  expect(registry.hasAttribute('href')).toBe(false);
   await vi.advanceTimersByTimeAsync(120000);
   expect(link.getAttribute('href')).toBe('/?tab=fleet&view=airborne');
+  expect(registry.hidden).toBe(false);
+  expect(registry.getAttribute('href')).toBe(link.getAttribute('href'));
   expect(va).not.toHaveBeenCalled();
   visible();
   await vi.advanceTimersByTimeAsync(1000);

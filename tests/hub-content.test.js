@@ -200,7 +200,7 @@ describe('hub copy promises no refresh rate the page does not have', () => {
 
 // v1.28.0: the Dulles Concourse E box reported an opening in the warning treatment (⚠️ and the
 // amber rail). Amber is status only and chrome icons are lucide (DESIGN.md), so it takes the plain
-// callout the hub pages use for information ("IAD by the numbers", "Tip"); its words are unchanged.
+// callout the hub pages use for information ("IAD by the numbers", "Tip"); the opening date and airport authority source stay visible.
 describe('/hubs/iad Concourse E callout', () => {
   const html = hubs.iad.contentHtml;
   const box = html.match(/<div class="([^"]*)">\s*<span id="construction"><\/span>([\s\S]*?)<\/div>/);
@@ -208,7 +208,8 @@ describe('/hubs/iad Concourse E callout', () => {
   it('is the informational callout, with no emoji, and keeps its #construction anchor', () => {
     expect(box, 'the #construction callout').toBeTruthy();
     expect(box[1]).toBe('highlight-box');
-    expect(box[2]).toMatch(/^<strong>Concourse E Opened November 10, 2026:<\/strong> United and MWAA unveiled/);
+    expect(box[2]).toContain('<strong>Concourse E opened November 10, 2026.</strong>');
+    expect(box[2]).toContain('https://www.mwaa.com/news/dulles-international-unveils-concourse-e');
     expect(EMOJI.test(box[2])).toBe(false);
   });
 });

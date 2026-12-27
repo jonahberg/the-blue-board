@@ -129,7 +129,8 @@ export type ScheduleCurrent = { hub: string; dir: BoardDirection; day: number };
 export type HubHow = 'default' | 'saved' | 'chosen' | 'link';
 
 /** A row the search palette asked the board to reveal. Cleared once the table has scrolled. */
-export type ScheduleGoto = { flight: string; key: number } | null;
+type ScheduleTarget = Partial<ScheduleCurrent> & { flight: string; dep?: number };
+export type ScheduleGoto = { board: BoardKey; flight: string; dep?: number; key: number } | null;
 
 /**
  * "Board `key` landed; anchor it at NOW."
@@ -164,7 +165,7 @@ export type ScheduleValue = {
    */
   hubHow: HubHow | null;
   /** Select a board and reveal one flight on it (the palette's `goto-schedule-result`). */
-  goto: (target: { hub?: string; dir?: BoardDirection; day?: number; flight: string }) => void;
+  goto: (target: ScheduleTarget) => void;
   pendingGoto: ScheduleGoto;
   clearGoto: () => void;
   /** Raised when a FRESH today board lands, naming the board, so only it anchors at NOW. */
@@ -691,7 +692,7 @@ export function ScheduleProvider({
    * only it knows which rows survived the filters.
    */
   const goto = useCallback(
-    (target: { hub?: string; dir?: BoardDirection; day?: number; flight: string }) => {
+    (target: ScheduleTarget) => {
       const hub = target.hub && HUBS.has(target.hub) ? target.hub : current.hub;
       const dir = target.dir ?? 'departures';
       // The caller names the board its match came from. Without that, a palette hit found on
@@ -703,7 +704,7 @@ export function ScheduleProvider({
       setCurrentState((prev) =>
         prev.hub === hub && prev.dir === dir && prev.day === day ? prev : { ...prev, hub, dir, day },
       );
-      setPendingGoto({ flight: target.flight, key: Date.now() });
+      setPendingGoto({ board: boardKey(hub, dir, day), flight: target.flight, dep: target.dep, key: Date.now() });
       void load(hub, dir, day);
     },
     [current.hub, current.day, load],

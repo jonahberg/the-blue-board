@@ -5,6 +5,7 @@ import ContentSection from '../components/site/ContentSection.astro';
 import HighlightBox from '../components/site/HighlightBox.astro';
 import JumpNav from '../components/site/JumpNav.astro';
 import StatTile from '../components/site/StatTile.astro';
+import { hubTravel, TRAVEL_REVIEW } from '../data/hub-travel.js';
 import { HUB_ORDER } from '../lib/hub-health.js';
 import { hubLink, hubStatusLink } from '../lib/hub-link.js';
 
@@ -12,32 +13,26 @@ const faqEntries = [
   {
     question: 'Why is Newark (EWR) capped?',
     answer:
-      "In spring 2025, the Philadelphia TRACON facility that controls Newark arrivals suffered repeated radar and radio outages — including a roughly 90-second total loss of radar and radio on April 28, 2025 — which, combined with chronic air traffic controller staffing shortages, threw EWR operations into crisis. The FAA responded by capping total operations (arrivals plus departures) well below Newark's physical runway capacity so the reduced number of available controllers could safely handle the traffic.",
+      'The FAA limits scheduled flights to match the number of aircraft controllers can handle. Staffing shortages, communications outages, construction and congestion contributed to the original restrictions in 2025. The FAA cited continued staffing constraints when it extended the order in June 2026.',
   },
   {
     question: 'How long will the Newark flight caps last?',
     answer:
-      'The FAA first imposed an interim cap of 28 arrivals and 28 departures per hour on May 20, 2025, then raised it to 34/34. The cap was later extended to 72 total operations per hour (36 arrivals + 36 departures) through October 24, 2026. A subsequent FAA order (Federal Register document 2026-12589, issued June 18 and published June 23, 2026) extended the 72-per-hour cap through October 30, 2027, and the FAA’s October 9, 2026 scheduling notice for summer 2027 confirmed it, saying staffing at the Philadelphia TRACON’s Area C remains level and will not increase significantly before the summer 2027 season starts.',
+      'The current FAA order runs through October 30, 2027. It allows 36 scheduled arrivals and 36 scheduled departures per hour across all airlines.',
   },
   {
-    question: 'Is it safe to fly through Newark?',
+    question: 'Does the cap mean my flight is delayed?',
     answer:
-      "Yes. The caps exist because of an air traffic control staffing shortfall at the Philadelphia TRACON, and PHL TRACON's Area C — the team that handles EWR arrivals — had 28 certified controllers against a target of 46 (60.8%) at the time of the FAA's June 2026 order, with six of them due to rotate back to New York by the end of July 2026. Rather than let controllers manage more traffic than they can safely separate, the FAA reduced Newark's hourly schedule to match available controller capacity. The caps are a capacity-management response to a staffing gap, not a signal of unsafe operations.",
+      'Airlines plan their schedules around the limit. Check the status of your own flight and its inbound aircraft. A ground stop or ground delay program can cause additional delays.',
   },
   {
-    question: 'Which flights are most affected?',
-    answer:
-      'Evening banks and weather days see the most disruption — delays compound as the day goes on and any thunderstorm, fog, or snow event across the New York area triggers ground delay programs on top of the already-reduced schedule. Some construction weekends have seen even lower rates than the standard 72/hour cap. Early-morning departures (before 9 AM) consistently have the best on-time performance at EWR.',
+    question: 'Can I connect between Terminals A and C without another security check?',
+    answer: hubTravel.ewr.text,
   },
   {
-    question: 'What caused the 2025 Newark crisis in the first place?',
+    question: 'How many of the 72 hourly flights belong to United?',
     answer:
-      'A combination of air traffic controller staffing shortages at the Philadelphia TRACON and a series of telecommunications and radar outages — including outages on April 28, May 9, and May 11, 2025 — that briefly left controllers without radar or radio contact with aircraft. Several controllers took trauma leave afterward, further reducing the already-thin staffing. Concurrent rehabilitation of runway 4L-22R (April 15 – June 2, 2025) compounded the disruption.',
-  },
-  {
-    question: 'Does the cap mean fewer United flights at Newark?',
-    answer:
-      'Yes. United proactively cut about 35 daily roundtrips from Newark starting in May 2025 to align its schedule with the reduced FAA operating rate. United now operates roughly 350–400 daily departures from EWR under the current caps, down from prior years, making EWR United’s most heavily schedule-managed hub.',
+      'The 72 flights cover all airlines. The FAA allocates times among airlines based on their schedules. United’s share varies by hour and season.',
   },
 ];
 
@@ -45,46 +40,39 @@ const ogImage = 'https://theblueboard.co/og/og-hub-ewr.jpg';
 
 const timeline = [
   {
-    date: 'Apr 15, 2025',
-    label: 'Runway 4L-22R rehabilitation begins',
-    detail: 'Construction on runway 4L-22R runs through June 2, 2025, cutting available runway capacity during the same window as the ATC crisis below.',
-  },
-  {
     date: 'Apr 28, 2025',
-    label: 'Philadelphia TRACON telecom/radar outage',
-    detail: 'A roughly 90-second total loss of radar and radio contact with aircraft at the facility that controls EWR arrivals. Several controllers subsequently took trauma leave, deepening an already thin staffing shortage.',
+    label: 'FAA slows arrivals and departures',
+    detail: 'Equipment and communications problems at the Philadelphia air traffic control facility disrupt Newark flights. Staffing problems continue after the equipment returns to service.',
   },
   {
     date: 'May 9 and 11, 2025',
-    label: 'Additional outages',
-    detail: 'Further telecommunications/radar outages at the Philadelphia TRACON compound the crisis and controller attrition.',
+    label: 'Further communications problems',
+    detail: 'The May 9 outage affects radio communications and radar displays for about 90 seconds. On May 11, the FAA briefly slows traffic while it checks backup systems.',
   },
   {
     date: 'May 20, 2025',
-    label: 'FAA imposes interim cap: 28/28 per hour',
-    detail: 'The FAA orders an interim limit of 28 arrivals and 28 departures per hour — later raised to 34 arrivals and 34 departures per hour — to match the reduced number of available controllers.',
+    label: 'Interim scheduling limits take effect',
+    detail: 'The FAA limits airlines to 28 arrivals and 28 departures an hour during runway construction and 34 of each outside those periods.',
   },
   {
     date: 'Jun 2, 2025',
-    label: 'Runway 4L-22R rehabilitation completes',
-    detail: 'Full runway capacity restored, but the ATC staffing shortfall remains the binding constraint on Newark’s schedule.',
+    label: 'Runway 4L/22R reopens for departures',
+    detail: 'Construction ends. The FAA requires navigation checks before the runway can also take arrivals.',
   },
   {
-    // The source gives this step no date of its own, only the date the cap ran to, which is in
-    // the label: the date column shows "—" rather than an end date out of order among event dates.
-    date: null,
-    label: 'Cap raised to 72 ops/hour, extended through Oct 24, 2026',
-    detail: 'The FAA raises the cap to 72 total operations per hour (36 arrivals + 36 departures) and extends it through October 24, 2026, giving airlines a stable planning horizon while ATC staffing recovers.',
+    date: 'Sep 29, 2025',
+    label: 'FAA increases the hourly limit to 72',
+    detail: 'The revised order allows 36 scheduled arrivals and 36 scheduled departures each hour through October 24, 2026.',
   },
   {
     date: 'Jun 23, 2026',
-    label: 'Federal Register order 2026-12589',
-    detail: 'The FAA extends the 72-operations-per-hour cap through October 30, 2027 (the order was issued June 18 and published June 23), citing continued Philadelphia TRACON Area C staffing shortfalls — 28 certified controllers against a target of 46 (60.8%), with six temporary controllers due to leave by the end of July 2026 — and saying it does not expect Area C to reach its target before the end of the summer 2027 season.',
+    label: 'FAA publishes a one-year extension',
+    detail: 'The order keeps the hourly limit in place through October 30, 2027. In June 2026, the FAA reported 28 certified controllers against a target of 46 in Area C, the Philadelphia team handling Newark traffic.',
   },
   {
     date: 'Oct 9, 2026',
-    label: 'Summer 2027 schedules: cap confirmed',
-    detail: 'The FAA’s summer 2027 scheduling notice restates the cap through October 30, 2027, noting that Area C staffing remains level and will not increase significantly before the summer 2027 season starts.',
+    label: 'FAA confirms the limit for summer 2027',
+    detail: 'The FAA tells airlines it expects little change in Area C staffing before the summer schedule begins.',
   },
 ];
 const faqSchema = {
@@ -113,13 +101,13 @@ const ctaClass =
 
 <BaseLayout
   title="Newark (EWR) Flight Cap Explained | The Blue Board"
-  description="Newark (EWR) is FAA-capped at 72 operations an hour through October 30, 2027. Live United flight status, the ATC crisis timeline and what the cap means."
+  description="Newark (EWR) is FAA-capped at 72 operations an hour through October 30, 2027. Live United flight status, the FAA timeline and what the cap means."
   canonical="/newark"
   ogImage={ogImage}
   ogTitle="Newark Operations Center — The FAA Cap, Explained"
-  ogDescription="EWR is FAA-capped at 72 ops/hour through October 30, 2027. Live United flight status, the full crisis timeline, and what it means for your flight."
+  ogDescription="EWR is FAA-capped at 72 ops/hour through October 30, 2027. Live United flight status, the FAA timeline, and what it means for your flight."
   ogImageAlt="The Blue Board — Newark Operations Center"
-  twitterDescription="EWR is FAA-capped at 72 ops/hour through October 30, 2027. Live United flight status and the full crisis timeline."
+  twitterDescription="EWR is FAA-capped at 72 ops/hour through October 30, 2027. Live United flight status and the FAA timeline."
   jsonLd={[faqSchema]}
 >
   <div class="mx-auto max-w-4xl px-4 py-8">
@@ -130,18 +118,10 @@ const ctaClass =
         Newark Operations Center
       </h1>
       <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
-        United's Newark Liberty (EWR) hub is operating under an FAA flight cap of <strong
-          class="font-semibold text-foreground">72 total operations per hour</strong
-        > (36 arrivals + 36 departures), extended through <strong
-          class="font-semibold text-foreground">October 30, 2027</strong
-        > by Federal Register order 2026-12589 (issued June 18, published June 23, 2026). The cap
-        exists because the Philadelphia TRACON facility that controls EWR arrivals — its Area C team
-        specifically — had only <strong class="font-semibold text-foreground"
-          >28 of its 46 targeted certified controllers (60.8%)</strong
-        > when that order was issued, a shortfall exposed by a series of 2025 telecommunications and
-        radar outages. Some
-        construction weekends have seen even lower rates. This page is the bookmarkable reference
-        for what's happening at Newark and why.
+        The FAA limits Newark’s schedule to <strong class="font-semibold text-foreground">36 arrivals
+        and 36 departures an hour</strong> across all airlines through
+        <strong class="font-semibold text-foreground">October 30, 2027</strong>.
+        Check the panel below for a ground stop or delay program that could affect your flight today.
       </p>
     </header>
 
@@ -187,16 +167,17 @@ const ctaClass =
 
     <ContentSection id="the-cap" heading="The Cap, Explained" first>
       <p>
-        Newark's flight caps are the result of an air traffic control staffing crisis, not a
-        construction project or a weather event — though both compounded the disruption in 2025.
-        Here's the full timeline:
+        The <a href="https://www.govinfo.gov/content/pkg/FR-2026-06-23/html/2026-12589.htm">FAA’s June 2026 order</a>
+        sets a limit on scheduled flights. The agency confirmed the extension in its
+        <a href="https://www.govinfo.gov/content/pkg/FR-2026-10-09/html/2026-20784.htm">summer 2027 scheduling notice</a>.
+        The <a href="https://www.faa.gov/newsroom/faa-statements-newark-liberty-international-airport">FAA’s 2025 incident reports</a>
+        explain the original disruptions.
       </p>
 
-      <HighlightBox tone="alert">
-        <strong>🚨 Bottom line:</strong> The FAA caps EWR at 72 total operations per hour (36
-        arrivals + 36 departures) through <strong>October 30, 2027</strong>. This is a deliberate,
-        planned reduction to match the number of controllers the Philadelphia TRACON can actually
-        staff — not an emergency measure that could lift on short notice.
+      <HighlightBox>
+        <strong>What counts toward 72?</strong> One landing and one takeoff use two of the 72
+        scheduled operations in an hour. That limit applies across the airport. Weather,
+        construction and traffic restrictions can reduce the number of flights that actually move.
       </HighlightBox>
 
       <ol class="mt-5 list-none space-y-0 pl-0">
@@ -204,19 +185,11 @@ const ctaClass =
           timeline.map((t) => (
             <li class="flex flex-col gap-1 border-b border-border py-3 last:border-b-0 sm:flex-row sm:items-baseline sm:gap-4">
               <span class="shrink-0 font-mono text-[11px] font-semibold text-muted-foreground sm:w-32">
-                {t.date ?? (
-                  <>
-                    <span aria-hidden="true">—</span>
-                    <span class="sr-only">No date given</span>
-                  </>
-                )}
+                {t.date}
               </span>
               <span class="flex-1">
-                <span class="block text-sm font-semibold text-foreground" set:html={t.label} />
-                <span
-                  class="mt-1 block text-xs leading-relaxed text-muted-foreground"
-                  set:html={t.detail}
-                />
+                <span class="block text-sm font-semibold text-foreground">{t.label}</span>
+                <span class="mt-1 block text-xs leading-relaxed text-muted-foreground">{t.detail}</span>
               </span>
             </li>
           ))
@@ -226,40 +199,24 @@ const ctaClass =
 
     <ContentSection id="your-flight" heading="What It Means For Your Flight">
       <p>
-        The Newark cap means the schedule is <strong>deliberately thinned, not chaotic</strong> —
-        United and other carriers plan their EWR schedules around the 72-operations-per-hour
-        ceiling, so a normal day at EWR should run close to on-time. The risk comes from what
-        happens on top of an already-tight schedule:
+        Check the <a href="/?tab=schedule&hub=ewr">EWR departure board</a> for the latest
+        available times. Confirm your gate and boarding time with United.
       </p>
       <ul>
         <li>
-          <strong>Evening banks are the most fragile.</strong> Delays compound throughout the day,
-          and by the evening push a single weather cell or ATC hiccup has nowhere to absorb the
-          slack.
+          <strong>Flying to Newark?</strong> A ground delay program can hold your flight at its
+          departure airport to space out arrivals. A ground stop can temporarily prevent affected
+          flights from taking off.
         </li>
         <li>
-          <strong>Weather days hit hard.</strong> Thunderstorms, snow, fog, or wind shifts trigger
-          ground delay programs on top of the reduced schedule — there's less cushion than at an
-          uncapped airport.
+          <strong>Flying from Newark?</strong> Check whether your aircraft has arrived. Delays
+          on its previous flight can affect your departure even when local conditions improve.
         </li>
         <li>
-          <strong>Morning departures are the most reliable.</strong> Flights before 9 AM
-          consistently post the best on-time performance at EWR, before delays have a chance to
-          cascade.
-        </li>
-        <li>
-          <strong>Some weekends run even tighter.</strong> Construction and maintenance windows have
-          occasionally dropped the rate below the standard 72/hour cap — <a
-            href="/?tab=schedule&hub=ewr">check the live board</a
-          > before you head to the airport.
+          <strong>Changing terminals?</strong> {hubTravel.ewr.text}
+          <a href={hubTravel.ewr.url}>{hubTravel.ewr.label}</a> · Checked {TRAVEL_REVIEW}
         </li>
       </ul>
-      <p>
-        Before you leave for the airport, check the live board: <a href="/?tab=schedule&hub=ewr"
-          >EWR Schedule on The Blue Board →</a
-        > or read the full <a href="/hubs/ewr">EWR Hub Guide</a> for terminal maps, lounges, and
-        Starlink WiFi coverage.
-      </p>
     </ContentSection>
 
     <ContentSection id="faq" heading="Frequently Asked Questions">
@@ -276,12 +233,11 @@ const ctaClass =
     <ContentSection id="more" heading="More on Newark & United">
       <ul>
         <li>
-          <a href="/hubs/ewr">EWR Hub Guide</a> — terminals, lounges, Starlink WiFi, and delay
+          <a href="/hubs/ewr">EWR Hub Guide</a> — terminals, transfers, Starlink WiFi and delay
           patterns.
         </li>
         <li>
-          <a href="/?tab=schedule&hub=ewr">Live EWR Schedule</a> — every United departure and
-          arrival, updated every 30 seconds.
+          <a href="/?tab=schedule&hub=ewr">EWR Schedule</a> — United departures and arrivals with the latest available times.
         </li>
         <li>
           <a href="/hubs">All United Hubs</a> — status across {

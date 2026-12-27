@@ -37,9 +37,9 @@ const PROMISES = [
 const FIELDS = ['title', 'seoTitle', 'summary', 'seoDescription', 'body'];
 
 describe('the ground stop radio story', () => {
-  it('keeps its slug and its place as the newest story', () => {
+  it('keeps its slug and original publication date', () => {
     expect(story).toBeTruthy();
-    expect(articles[0].slug).toBe(SLUG);
+    expect(articles.filter(a => a.slug === SLUG)).toHaveLength(1);
     expect(story.date).toBe('2026-11-13');
   });
 
@@ -112,7 +112,8 @@ describe.skipIf(!hasDist)('the ground stop radio story in the built site', () =>
 
   it('news-latest.json (the dashboard banner) prints the new headline', () => {
     const latest = JSON.parse(read('data/news-latest.json'));
-    expect(latest[0]).toEqual({ slug: SLUG, title: story.title, date: '2026-11-13', category: 'Operations' });
+    expect(latest[0].slug).toBe(articles[0].slug);
+    expect(latest[articles.indexOf(story)]).toEqual({ slug: SLUG, title: story.title, date: '2026-11-13', category: 'Operations' });
   });
 
   it('the article page shows the update day beside the publication day', () => {

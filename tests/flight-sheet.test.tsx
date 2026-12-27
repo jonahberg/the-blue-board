@@ -18,6 +18,7 @@ import type { Flight } from '../src/app/data/types';
 const h = vi.hoisted(() => ({
   focusOn: vi.fn(),
   times: null as unknown,
+  lookup: vi.fn(),
 }));
 
 const ui = vi.hoisted(() => ({}) as Record<string, unknown>);
@@ -38,7 +39,7 @@ vi.mock('../src/app/state/watch', () => ({ useWatch: () => watch }));
 vi.mock('../src/app/state/follow-link', () => ({ useFollowDeepLink: () => () => {} }));
 vi.mock('../src/app/data/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/app/data/api')>()),
-  fetchFlightTimes: async () => h.times,
+  fetchFlightTimes: async (...args: unknown[]) => { h.lookup(...args); return h.times; },
 }));
 
 import { FlightSheet } from '../src/app/features/FlightSheet';
@@ -365,6 +366,20 @@ describe('FlightSheet times (F11)', () => {
     expect(screen.getByText(/schedule returned a different leg/)).toBeTruthy();
   });
 
+  it('rejects tomorrow’s partial schedule on a live map peek', async () => {
+    viewport(390);
+    h.times = {
+      success: true, flight: 'UA2106', destination: { iata: 'SFO' },
+      departure: { gate: { scheduled: new Date(Date.now() + 86400000).toISOString() } },
+      arrival: { gate: { estimated: new Date(Date.now() + 99000000).toISOString() } },
+    };
+    await open(flight());
+    expect(screen.queryByText('Est. gate arrival')).toBeNull();
+    expect(screen.getByText(/schedule returned a different leg/)).toBeTruthy();
+    expect(screen.getByText('Open flight page').getAttribute('href')).toBe('/flight/UA2106');
+    expect(dialog().dataset.peek).toBe('true');
+  });
+
   it('labels an ORD takeoff in Chicago time even when the payload has no tz', async () => {
     viewport(1280);
     h.times = {
@@ -554,4 +569,42 @@ it('offers Watch beside the flight and seeds the checker with the selected route
     ['event', { name: 'feature_used', data: { feature: 'watch', action: 'watch_add', surface: 'flight_sheet' } }],
     ['event', { name: 'feature_used', data: { feature: 'flight_detail', action: 'check_connection', surface: 'flight_sheet' } }],
   ]);
+});
+
+
+describe('schedule leg and gate preview', () => {
+  const dep = Date.parse('2026-12-26T12:00Z') / 1000;
+  const leg = { from: 'ORD', to: 'SFO', date: '2026-12-26', dep };
+  async function boardRow(scheduled: string, number = 'UAL2106') {
+    viewport(390);
+    feed.flights = [flight({ origin: 'DEN', dest: 'IAH' })];
+    Object.assign(ui, { selection: { kind: 'ident', ident: 'UA2106', source: 'schedule', leg },
+      select: vi.fn(), focusOn: vi.fn(), openAircraft: vi.fn(), announce: vi.fn() });
+    h.times = {
+      success: true, flight: number, origin: { iata: 'ORD' }, destination: { iata: 'SFO' },
+      departure: { gate: { scheduled } }, arrival: { gate: { estimated: '2026-12-26T16:00Z' } },
+    };
+    await act(async () => { render(<FlightSheet />); });
+  }
+
+  it('keeps the selected sector and previews the destination gate clock', async () => {
+    await boardRow('2026-12-26T12:00Z');
+    expect(h.lookup).toHaveBeenLastCalledWith('UA2106', expect.anything(), 'ORD', dep);
+    expect(screen.getByText('Est. gate arrival').nextElementSibling?.textContent).toMatch(/8:00.*PST/);
+    expect(screen.getByText('Open flight page').getAttribute('href')).toContain('2026-12-26');
+    expect(dialog().dataset.peek).toBe('true');
+  });
+
+  it('rejects a different number even at the same departure time', async () => {
+    await boardRow('2026-12-26T12:00Z', 'UA2107');
+    expect(screen.queryByText('Est. gate arrival')).toBeNull();
+    expect(screen.getByText(/different leg/)).toBeTruthy();
+  });
+
+  it('rejects another day on the same route, retaining the displayed board departure', async () => {
+    await boardRow('2026-12-27T12:00Z');
+    expect(screen.queryByText('Est. gate arrival')).toBeNull();
+    expect(screen.getByText('Board departure')).toBeTruthy();
+    expect(screen.getByText(/different leg/)).toBeTruthy();
+  });
 });

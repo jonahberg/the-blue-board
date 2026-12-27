@@ -1,4 +1,7 @@
+import { hubTravel, TRAVEL_REVIEW, UNITED_2027 } from '../hub-travel.js';
 import { STARLINK_EQUIPPED_LABEL, STARLINK_AS_OF, STARLINK_FLEET_SHARE_PCT } from '../starlink-facts.js';
+
+const note = hubTravel.den;
 
 export const den = {
   "iata": "DEN",
@@ -23,7 +26,7 @@ export const den = {
     "url": "https://www.flydenver.com"
   },
   "headerTitle": "United Airlines at <span class=\"iata\">DEN</span> — Denver International",
-  "subtitle": "United's second-largest hub · ~570 daily departures · Concourse B",
+  "subtitle": "Denver · United check-in on Level 6 West · Concourses A and B",
   "jumpNav": [
     {
       "href": "#overview",
@@ -50,5 +53,83 @@ export const den = {
       "label": "All Hubs"
     }
   ],
-  "contentHtml": `\n  <!-- Dive Deep -->\n  <div class=\"section\">\n    <h2>Dive Deep at The Blue Board</h2>\n    <p><strong>The Blue Board</strong> is the only real-time operations dashboard built specifically for United Airlines passengers. Live flight tracking, delay risk scores with AI-written explanations, inbound aircraft tracking, Starlink WiFi status, and IROPS monitoring, updated in real-time.</p>\n    <p>This page gives you the overview — but the real action is on the dashboard. Track every United flight at DEN in real time, set up flight watch alerts, check equipment swaps, and monitor weather radar overlaid on the live map.</p>\n    <div style=\"display:flex;flex-wrap:wrap;gap:10px;margin-top:12px\">\n      <a class=\"cta\" href=\"/?hub=den\" style=\"margin:0\">🗺️ Live DEN Map</a>\n      <a class=\"cta\" href=\"/?tab=schedule&hub=den\" style=\"margin:0\">📋 DEN Schedules</a>\n      <a class=\"cta\" href=\"/?tab=fleet&filter=starlink\" style=\"margin:0\">📡 Starlink Fleet</a>\n      <a class=\"cta\" href=\"/?tab=irops&hub=den\" style=\"margin:0\">⚠️ IROPS Monitor</a>\n    </div>\n  </div>\n\n  <!-- Hub Overview -->\n  <div class=\"section\">\n    <h2 id=\"overview\">Hub Overview</h2>\n    <p>Denver International Airport is <strong>United Airlines' second-largest hub</strong> and a critical connecting point for its domestic and mountain west network. With about 570 daily departures on its late-September 2026 schedule, DEN connects to 180+ destinations across the United States, Canada, Europe, and Latin America — and United now calls Denver its <strong>fastest-growing hub</strong>.</p>\n    <p>United operates primarily from <strong>Concourse B</strong>, the largest of DEN's three concourses. DEN now has <strong>four United Clubs</strong> on Concourse B, totaling roughly 100,000 sq ft of club space; the newest is a 33,000 sq ft, 600+ seat club near B32 on the west side. Opened in 1995, DEN is one of the newest major airports in the U.S. and sits 25 miles northeast of downtown Denver via Peña Boulevard.</p>\n\n    <div class=\"highlight-box\">\n      <strong>DEN by the numbers:</strong> ~570 daily departures · 180+ destinations · United's fastest-growing hub · 4 United Clubs (~100,000 sq ft) · Concourse B · Opened 1995 · 25 miles from downtown via Peña Blvd · 6 runways (longest: 16,000 ft)\n    </div>\n\n\n    <div class=\"highlight-box highlight-warn\">\n      <span id=\"construction\"></span><strong>⚠️ Construction Alert:</strong> The <a href=\"https://www.flydenver.com/great_hall\" target=\"_blank\" rel=\"noopener noreferrer\">Great Hall Renovation</a> at the Jeppesen Terminal is now in its final \"Completion Phase,\" targeted to be substantially complete by the end of 2027 (the new East Security Checkpoint opened in August 2025, and an eight-lane North Security Checkpoint, mainly for connecting international passengers, opened alongside a redesigned international arrivals area in October 2026). Expect continued construction impacts in the main terminal including check-in areas and security. Concourse B's gate expansion is already done — B-West opened in November 2020 and B-East was completed in October 2022.\n    </div>\n\n    <h3>Key Routes from DEN</h3>\n    <ul>\n      <li><strong>Domestic:</strong> ORD, SFO, LAX, EWR, IAH, IAD — all major United hub connections plus extensive mountain west coverage</li>\n      <li><strong>Transatlantic:</strong> LHR, FRA, MUC (winter pause Jan 5–Feb 18, 2027), plus new daily CDG from May 27, 2027</li>\n      <li><strong>Pacific:</strong> NRT — daily nonstop to Tokyo-Narita</li>\n      <li><strong>Latin America:</strong> CUN, SJD, PVR, LIR (seasonal)</li>\n      <li><strong>Mountain West:</strong> Extensive regional network to ski destinations including EGE, HDN, MTJ, JAC, SUN</li>\n    </ul>\n  </div>\n\n  <!-- Delay Patterns -->\n  <div class=\"section\">\n    <h2 id=\"delay-patterns\">Delay Patterns at DEN</h2>\n    <p>Denver International's Front Range location makes it vulnerable to dramatic and fast-moving weather systems. Understanding typical disruption patterns helps set expectations:</p>\n\n    <h3>Winter (Nov–Mar)</h3>\n    <p>Blizzards are the defining delay event at DEN. Major snowstorms can strand thousands of passengers and shut down operations for 12–24 hours. Denver's position on the plains means storms arrive fast with little warning. De-icing operations are extensive, and runway clearing after heavy snow takes time across DEN's six runways.</p>\n\n    <h3>Summer (Jun–Aug)</h3>\n    <p>Afternoon thunderstorms along the Front Range build almost daily, producing lightning, hail, and microbursts. These typically develop between 2–7 PM and can trigger ground stops. Morning flights have significantly better on-time performance.</p>\n\n    <h3>Spring (Mar–May)</h3>\n    <p>Late-season snowstorms are common and often the heaviest of the year. March and April blizzards regularly disrupt DEN operations. Wind events can also reduce runway capacity.</p>\n\n    <div class=\"highlight-box\">\n      <strong>Tip:</strong> Morning departures (before 11 AM) consistently have the best on-time performance at DEN. Summer thunderstorms and winter storms both tend to peak in the afternoon and evening.\n    </div>\n  </div>\n\n  <!-- Starlink -->\n  <div class=\"section\">\n    <h2 id=\"starlink\">Starlink WiFi at DEN</h2>\n    <p>United Airlines is equipping its fleet with <strong>Starlink satellite internet</strong> — the fastest WiFi ever offered on a commercial airline, and <strong>free for all MileagePlus members, gate-to-gate</strong>. As of ${STARLINK_AS_OF}, ${STARLINK_EQUIPPED_LABEL} United aircraft are equipped (about ${STARLINK_FLEET_SHARE_PCT}% of the combined fleet). United Express regional jets led the rollout — Embraer 175s first, starting May 2025 — and over half the regional fleet is now equipped, which is good news at DEN given how much of its schedule flies on Express regional jets.</p>\n    <p>Mainline is catching up fast: the first mainline Starlink aircraft was a Boeing 737-800 (first flight Oct 15, 2025, EWR→IAH), and narrowbody installs (737, A321neo) are ramping through 2026. The first widebody (777) entered transatlantic service on June 22, 2026, with the entire widebody fleet expected by summer 2027; United expects Starlink on about 61% of its flights by the end of 2026 and fleet-wide by the end of 2027.</p>\n    <p>Use <a href=\"/?tab=fleet&filter=starlink\">The Blue Board's Fleet tab</a> to check if your specific aircraft has Starlink. You can search by tail number, flight number, or aircraft type.</p>\n\n    <div class=\"highlight-box\">\n      <strong>How to check:</strong> Look up your flight on The Blue Board → check the aircraft details panel → look for \"Starlink\" in the WiFi field. Equipped aircraft show <span class=\"starlink-on\">● Starlink</span>.\n    </div>\n  </div>\n\n  <!-- FAQ (visible, matches schema) -->\n  <div class=\"section\">\n    <h2 id=\"faq\">Frequently Asked Questions</h2>\n\n    <h3>Is United Airlines delayed at DEN today?</h3>\n    <p>Check the departures board near the top of this page for the next United departures with their delays, plus today's on-time share and cancellations; it says what time its data is from. For flight-level detail, <a href=\"/?hub=den\">open DEN on The Blue Board</a> to see every flight in real time.</p>\n\n    <h3>What concourse is United at Denver?</h3>\n    <p>United mainline and United Express flights operate from Concourse B, DEN's largest concourse. DEN now has four United Clubs on Concourse B (~100,000 sq ft in total), the newest being a 33,000 sq ft, 600+ seat club near B32 on the west side. All concourses are connected to the main terminal via an underground train.</p>\n\n    <h3>How many United flights depart from DEN daily?</h3>\n    <p>About 570 daily departures on the late-September 2026 schedule, making DEN United's second-busiest hub after Chicago O'Hare (ORD) — and the airline's fastest-growing hub, now serving 180+ destinations.</p>\n\n    <h3>Which United planes at DEN have Starlink WiFi?</h3>\n    <p>Starlink is free for all MileagePlus members, gate-to-gate. As of ${STARLINK_AS_OF}, ${STARLINK_EQUIPPED_LABEL} United aircraft are equipped (~${STARLINK_FLEET_SHARE_PCT}% of the combined fleet) — United Express regional jets led the rollout (Embraer 175s first, from May 2025), and mainline narrowbody installs (737, A321neo) are ramping through 2026 — United expects Starlink on about 61% of its flights by year-end and fleet-wide by the end of 2027. Check <a href=\"/?tab=fleet&filter=starlink\">the Fleet tab</a> for the latest count and specific tail numbers.</p>\n  </div>`
+  "contentHtml": `
+  <!-- Transfers and check-in -->
+  <div class="section">
+    <h2>${note.heading}</h2>
+    <p>${note.text}</p>
+    <p><a href="${note.url}">${note.label}</a> · Checked ${TRAVEL_REVIEW}</p>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px">
+      <a class="cta" href="/?hub=den" style="margin:0">🗺️ Live DEN Map</a>
+      <a class="cta" href="/?tab=schedule&hub=den" style="margin:0">📋 DEN Schedules</a>
+      <a class="cta" href="/?tab=fleet&filter=starlink" style="margin:0">📡 Starlink Fleet</a>
+      <a class="cta" href="/?tab=irops&hub=den" style="margin:0">⚠️ IROPS Monitor</a>
+    </div>
+  </div>
+
+  <!-- Hub Overview -->
+  <div class="section">
+    <h2 id="overview">Hub Overview</h2>
+    <p>Denver is a major connecting point for United flights across the Mountain West. Its late-September 2026 schedule included about 570 departures a day to more than 180 destinations.</p>
+    <p>From the main terminal, the airport train serves all three concourses. For a connection between A and B, follow signs to the train near the center of the concourse.</p>
+
+    <div class="highlight-box">
+      <span id="construction"></span>Denver opened the <a href="https://www.flydenver.com/press-release/denver-international-airport-unveils-newly-transformed-north-end-and-returns-iconic-artworks-to-the-great-hall/">North Security Checkpoint</a> in October 2026 for passengers continuing after international arrivals. The airport recommends the East and West checkpoints on Level 6 for TSA PreCheck, CLEAR and travelers who need assistance.
+    </div>
+
+    <h3>Key Routes from DEN</h3>
+    <ul>
+      <li><strong>Domestic</strong> · ORD, SFO, LAX, EWR, IAH, IAD</li>
+      <li><strong>Europe</strong> · LHR, FRA, MUC. Munich service varies by season.</li>
+      <li><strong>Pacific</strong> · NRT — daily nonstop to Tokyo-Narita</li>
+      <li><strong>Latin America</strong> · CUN, SJD, PVR, LIR (seasonal)</li>
+      <li><strong>Mountain West</strong> · Extensive regional network to ski destinations including EGE, HDN, MTJ, JAC, SUN</li>
+    </ul>
+    <p><a href="${UNITED_2027}">United’s 2027 plan</a> includes daily flights to Paris Charles de Gaulle (CDG) starting May 27.</p>
+  </div>
+
+  <!-- Delay Patterns -->
+  <div class="section">
+    <h2 id="delay-patterns">Delay Patterns at DEN</h2>
+
+    <h3>Winter (Nov–Mar)</h3>
+    <p>Blowing snow can reduce visibility on the airfield. Deicing and runway clearing can continue after the snow stops.</p>
+
+    <h3>Summer (Jun–Aug)</h3>
+    <p>Thunderstorms along the Front Range can disrupt arrivals and departures. Lightning can also interrupt work on the ramp, including baggage handling.</p>
+
+    <h3>Spring (Mar–May)</h3>
+    <p>Late-season snowstorms are common and often the heaviest of the year. March and April blizzards regularly disrupt DEN operations. Wind events can also reduce runway capacity.</p>
+
+    <div class="highlight-box">
+      <strong>Travel tip</strong> · If snow is slowing operations, check both the gate departure time and the arrival of your inbound aircraft.
+    </div>
+  </div>
+
+  <!-- Starlink -->
+  <div class="section">
+    <h2 id="starlink">Starlink WiFi at DEN</h2>
+    <p>The fleet tracker lists ${STARLINK_EQUIPPED_LABEL} United aircraft with Starlink as of ${STARLINK_AS_OF}, about ${STARLINK_FLEET_SHARE_PCT}% of the combined fleet. This is a systemwide figure. The aircraft assigned to your flight determines what is available on board.</p>
+
+    <div class="highlight-box">
+      <a href="/#starlink">Check the Starlink roster</a> by aircraft registration.
+    </div>
+  </div>
+
+  <!-- FAQ (visible, matches schema) -->
+  <div class="section">
+    <h2 id="faq">Frequently Asked Questions</h2>
+
+    <h3>Is United Airlines delayed at DEN today?</h3>
+    <p>Check the departures board above for delays, cancellations and the timestamp of the latest data. Confirm any gate or departure change with United. <a href="/?hub=den">Open the DEN map</a> for aircraft positions.</p>
+
+    <h3>What concourse is United at Denver?</h3>
+    <p>United uses Concourses A and B at Denver. Check the gate letter before taking the train. United check-in is on Level 6 West.</p>
+
+    <h3>How many United flights depart from DEN daily?</h3>
+    <p>United scheduled about 570 departures a day in late September 2026. The total varies by season and day of the week.</p>
+
+    <h3>Which United planes at DEN have Starlink WiFi?</h3>
+    <p>Look up the registration of your assigned aircraft in the <a href="/#starlink">Starlink roster</a>. Check again if United swaps the aircraft before departure.</p>
+  </div>`
 };
