@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
+import { storedOnly } from './_lookup-traffic.js';
 import { createRateLimiter } from './_rate-limit.js';
 import { loadScheduleSnapshot, saveScheduleSnapshot, isSnapshotCandidateBetter } from './_schedule-snapshots.js';
 import { budgetWithin, withinBudget, DEADLINE_SAFETY_MARGIN_MS } from './_bounded.js';
@@ -1941,7 +1942,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // decided once, before any serve path below. A day beyond the range is never refreshed and never
     // takes a board's background-refresh turn (shouldEnable…ForBackgroundRefresh): every
     // triggerBackgroundRefresh call below is behind this check.
-    const fetchDay = isScheduleFetchDay(hub, ts);
+    const wantsForce = hasForceRefreshParam(req);
+    const forceRefresh = wantsForce && isAuthorizedCronRequest(req);
+    // Use the existing snapshot-only path, including its background-refresh
+    // checks. A signed warm still needs to populate the shared board.
+    const stored = !forceRefresh && storedOnly(req, res, 'schedule');
+    const fetchDay = !stored && isScheduleFetchDay(hub, ts);
 
     // Live FAA disruption magnitude for this hub (meta.hubDisruptionMinutes). The frontend feeds
     // it into classifySchedStatus so a GDP hub stops time-inferring false "Departed" rows.
@@ -1978,6 +1984,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // v1.12.1: and one physical flight is one row — snapshots written before the same-tail dedupe
     // (src/lib/board-dedupe.js) still carry the re-timed copies and "Approaching" ghosts.
     const withDisruption = (payload: any) => {
+      // Serve paths set their own cache lifetimes before calling this finalizer.
+      if (stored) res.setHeader('Cache-Control', 'private, no-store');
       const board = dedupeServedBoard(
         sanitizeServedBoard(payload, Math.floor(Date.now() / 1000)),
         dir as 'departures' | 'arrivals',
@@ -1995,9 +2003,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Authorized cron warms bypass every serve-from-cache path below: a complete snapshot would
     // otherwise satisfy the warm request, report "ok", and never be refetched — freezing the board
     // for the rest of the day while it self-reports completeness 1.0.
-    const wantsForce = hasForceRefreshParam(req);
-    const forceRefresh = wantsForce && isAuthorizedCronRequest(req);
-
     const cached = forceRefresh ? null : cacheGet(currentAggKey);
     const hasImmediateScheduleRecovery =
       (allowScraperFallback && hasConfiguredFr24ScraperTransport()) ||

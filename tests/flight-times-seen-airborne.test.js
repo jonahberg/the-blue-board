@@ -98,6 +98,22 @@ describe('/api/flight-times snapshot tier — seen-airborne override', () => {
     expect(d.title).toBe('UA2278 departed SFO');
   });
 
+  it('a crawler gets the stored answer without filling a visitor’s live cache', async () => {
+    sightingsMock.map = new Map();
+    const req = cronReq();
+    delete req.query.officialFallback;
+    const bot = createRes();
+    await handler({ ...req, headers: { ...req.headers, 'user-agent': 'Googlebot/2.1' } }, bot);
+    expect(bot.body.source).toBe('schedule-cache');
+    expect(bot.headers['Cache-Control']).toContain('no-store');
+    expect(fetch).not.toHaveBeenCalled();
+    const visitor = createRes();
+    await handler(req, visitor);
+    expect(visitor.body.source).toBe('schedule-cache');
+    expect(visitor.body.cached).toBe(false);
+    expect(visitor.headers['X-Board-Lookup-Policy']).toBeUndefined();
+  });
+
   it('unseen → still canceled_uncertain, which the push engine does not announce', async () => {
     sightingsMock.map = new Map();
     const res = createRes();

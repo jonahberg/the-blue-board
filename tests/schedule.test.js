@@ -2714,6 +2714,27 @@ describe('days beyond two either side of today are answered from stored copies o
     expect(calls.provider).toBe(0); // the first spy was replaced before any request
   });
 
+  it('serves a crawler an old board without starting a paid refresh or caching a downgrade', async () => {
+    const calls = countOutsideCalls();
+    scheduleSnapshotMocks.loadScheduleSnapshot.mockResolvedValue(storedBoard('ORD', 0));
+    const res = await get('ORD', 0, {}, { 'user-agent': 'OAI-SearchBot/1.0' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.total).toBe(1);
+    expect(res.headers['Cache-Control']).toContain('no-store');
+    expect(calls).toEqual({ provider: 0, official: 0, scrape: 0, feed: 0 });
+    expect(scheduleSnapshotMocks.saveScheduleSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('keeps a cold prefetch out of shared caches and lets the next visitor load the board', async () => {
+    const calls = countOutsideCalls();
+    const res = await get('ORD', 1, { forceRefresh: '1' }, { 'sec-purpose': 'prefetch' });
+    expect(res.body.meta.providerDeferred).toBe(true);
+    expect(res.headers['Cache-Control']).toContain('no-store');
+    expect(calls).toEqual({ provider: 0, official: 0, scrape: 0, feed: 0 });
+    await get('ORD', 1, { officialFallback: '0', scraperFallback: '0' });
+    expect(calls.provider).toBe(2);
+  });
+
   it('a forced warm of an offered day still reaches the provider', async () => {
     const calls = countOutsideCalls();
     const res = await get('ORD', 1, { forceRefresh: '1', officialFallback: '0', providerFallback: '1', scraperFallback: '0' },

@@ -26,6 +26,7 @@
 
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
+import { storedOnly } from './_lookup-traffic.js';
 import { icaoToIata } from '../src/lib/airport-metadata.js';
 import { isOfficialFr24Enabled, isOfficialApiQuotaBlocked, recordOfficialApi402, fr24Datetime, pickFr24SummaryLeg, FR24_LEG_EARLY_MS } from './_official-fr24.js';
 import { airportTz } from '../src/lib/time-format.js';
@@ -581,7 +582,7 @@ const NOT_FOUND = Object.freeze({
 // the gate times every consumer needs. FR24 is then asked only about that leg, and only once it
 // could have started — an hour before its departure — so a not-yet-departed flight never pays for
 // (or is answered with) the previous day's leg.
-async function respondFromChain(res: VercelResponse, flight: string, cacheKey: string, dateParam = '', allowOfficial = true, origin = '', depSec = 0, clientKey = 'unknown', fresh = false) {
+async function respondFromChain(res: VercelResponse, flight: string, cacheKey: string, dateParam = '', allowOfficial = true, origin = '', depSec = 0, clientKey = 'unknown', fresh = false, stored = false) {
   // allowOfficial=false lets a caller (e.g. api/cron/watch-alerts.ts) skip the paid FR24 official
   // API tier entirely and resolve only from the free schedule-snapshot cache.
   //
@@ -613,6 +614,12 @@ async function respondFromChain(res: VercelResponse, flight: string, cacheKey: s
   // landed. Only ever an upgrade (src/lib/watch-leg.js applyLegEvidence).
   const flightKey = normalizeFlightNum(flight) || flight.replace('UAL', 'UA');
   result = applyLegEvidence(result, sightings.get(flightKey), Date.now());
+  // A request-specific downgrade must never fill either shared cache, even
+  // with a negative answer. Preserve a board timeout as a retryable failure.
+  if (stored && result) return res.status(200).json(result);
+  if (stored && !unavailable) {
+    return res.status(429).json({ success: false, error: 'Live lookup deferred', reason: 'STORED_ONLY' });
+  }
   if (result && (unavailable || fr24Outcome.addressLimited)) {
     // The boards could not be read, so this is FR24's word alone (no gate times): fine for this
     // visitor, but not worth keeping for the next one — the boards may answer a second from now.
@@ -720,5 +727,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   if (fresh) forgetBoards(flight.replace('UAL', 'UA'));
-  return await respondFromChain(res, flight, cacheKey, dateParam, allowOfficial, origin, pinnedDep, getClientIp(req), fresh);
+  const stored = allowOfficial && storedOnly(req, res, 'flight-times');
+  return await respondFromChain(res, flight, cacheKey, dateParam, allowOfficial && !stored, origin, pinnedDep, getClientIp(req), fresh, stored);
 }
