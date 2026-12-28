@@ -157,6 +157,9 @@ async function traffic(browser, viewport) {
   try {
     await page.route('**/*', route => {
       const request = route.request();
+      const asset = new URL(request.url());
+      if (asset.origin === origin && (asset.pathname === '/ops-theme.css' || /^\/_astro\/[\w.-]+\.(css|woff2)$/.test(asset.pathname)))
+        return route.fulfill({ path:resolve(root,'.'+asset.pathname) });
       if (request.url() === origin + '/ops-traffic.js')
         return route.fulfill({ path:resolve(root, 'ops-traffic.js'), contentType:'text/javascript' });
       if (!request.url().startsWith(origin + '/api/ops/traffic')) return route.abort();
@@ -170,6 +173,9 @@ async function traffic(browser, viewport) {
     await page.goto(origin + '/api/ops/traffic');
     await page.getByText('UA929',{exact:true}).waitFor({timeout:5000});
     assert.ok(await page.getByText(/Observation only/).isVisible());
+    assert.ok(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--primary').trim()));
+    await page.evaluate(()=>document.fonts.ready);
+    assert.ok(await page.evaluate(()=>[...document.fonts].some(f=>f.family.includes('Geist Mono') && f.status==='loaded')));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     assert.equal(await page.evaluate(()=>localStorage.length),0);
   } finally { await page.close(); }

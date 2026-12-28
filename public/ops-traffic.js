@@ -28,7 +28,7 @@ function render({ counts, top, costs, units, hours, mode, enabled, asOf, cap, gu
   const pages = counts.filter(r => ['flight','home','content','discovery'].includes(r.surface));
   const upstream = counts.filter(r => r.audience === 'upstream');
   const joins = counts.filter(r => r.audience === 'shared');
-  const lookup = counts.filter(r => !pages.includes(r) && !upstream.includes(r) && !joins.includes(r));
+  const lookup = counts.filter(r => !['flight','home','content','discovery'].includes(r.surface) && !['upstream','shared'].includes(r.audience));
   const protectedCount = total(lookup,r => r.signal.startsWith('guard-') || r.signal === 'restricted');
   const errors = total(upstream,r => r.signal !== 'ok');
   const activeRisk = total(lookup,r => r.audience === 'active' && (r.signal === 'excluded' || r.signal.startsWith('guard-')));
@@ -51,7 +51,7 @@ function render({ counts, top, costs, units, hours, mode, enabled, asOf, cap, gu
     el(card,'div',name,'label'); el(card,'strong',fmt(n)); el(card,'small',sub);
   }
   const chart = panel(root,'Page requests over time');
-  const groups = [['Activated','#2264cd'],['Known profile','#db790c'],['Named crawler','#008477'],['Other','#9cabbd']];
+  const groups = [['Activated','var(--primary)'],['Known profile','var(--color-bb-warn)'],['Named crawler','var(--color-bb-info)'],['Other','var(--chart-2)']];
   const width = hours === 1 ? 900000 : hours === 168 ? 14400000 : 3600000;
   const end = Math.floor(asOf / width) * width;
   const start = Math.floor((Math.floor(asOf/900000)*900000 - hours*3600000 + 900000)/width)*width;
@@ -77,7 +77,7 @@ function render({ counts, top, costs, units, hours, mode, enabled, asOf, cap, gu
   const axis = el(chart,'div','','row');
   el(axis,'small',time(start)); el(axis,'small','UTC · '+width/60000+' min'); el(axis,'small',time(end));
   chart.append(table);
-  el(chart,'p','Browser activation suggests interaction. Profile matches and declared bots are clues, not verified identities. Other includes unknowns and prefetches.');
+  el(chart,'p','Browser activation suggests interaction. Profile matches and crawler names are unverified. Other includes unknowns and prefetches.');
   const grid = el(root,'div','','grid');
   const ref = panel(grid,'Search & answer engines');
   for (const [name,match] of [
@@ -96,6 +96,7 @@ function render({ counts, top, costs, units, hours, mode, enabled, asOf, cap, gu
   el(policy,'p','Signals can overlap. Investigate activity conflicts before promoting a rule.');
   for (const [name,prefix] of [['Flight numbers · suspected traffic','UA'],['Aircraft · suspected traffic','N']]) {
     const box = panel(grid,name);
+    box.classList.add('targets');
     const rows = top.filter(r=>r.subject.startsWith(prefix) && r.n>=2);
     if (!rows.length) el(box,'p','No repeated targets in this window.');
     for (const row of rows) line(box,row.subject,row.n);
@@ -111,7 +112,7 @@ function render({ counts, top, costs, units, hours, mode, enabled, asOf, cap, gu
   }
   el(paid,'p','Application cache hits only. Credit estimates use returned rows at 2 credits per recent summary or 8 per full position, 1 for an empty result. Savings count shared work only. CDN hits and hypothetical guard savings are excluded.');
   const costsBox=panel(root,'Provider counters today · UTC');
-  costsBox.style.marginTop='14px';
+  costsBox.style.marginTop='.75rem';
   line(costsBox,'FR24 summary calls',fmt(calls)+' / '+fmt(cap)+' reference');
   line(costsBox,'AeroDataBox units',units ?? 'No report');
   for (const c of costs.filter(c=>c.feature!=='fr24-summary')) line(costsBox,c.feature,fmt(c.calls)+' calls · $'+Number(c.usd).toFixed(3));

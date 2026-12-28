@@ -24,3 +24,9 @@ if (urls.every(Boolean) && html.includes('</head>')) {
 } else {
   console.warn('Dashboard entry names changed. Skipping preload hints.');
 }
+
+// The private operations shell is served by a function, outside Astro's
+// layouts. Reuse the same hashed stylesheets (including self-hosted Geist)
+// without adding any assets or requests to the public dashboard.
+const styles = Array.from(html.matchAll(/<link\b[^>]*\bhref="(\/_astro\/[\w.-]+\.css)"[^>]*>/g), match => match[1]);
+await writeFile('dist/ops-theme.css', [...new Set(styles)].map(url => `@import url("${url}");`).join('\n'));
