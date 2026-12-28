@@ -51,6 +51,44 @@ describe('paid lookup policy', () => {
   });
 });
 
+describe('sustained rotation on paid misses', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['aircraft-history', 'flight-times', 'fr24-flight'])('keeps %s closed during a sustained sweep, then recovers', route => {
+    const check = createLookupGuard();
+    const hit = (i, ms, headers = {}) => check(req(i, i % 2 ? win : linux, headers), route, ms,
+      route === 'aircraft-history' ? 'N' + (10000 + i) : 'UAL' + i);
+    for (let i = 1; i <= 3; i++) expect(hit(i, 0)).toBeNull();
+    for (let i = 4; i <= 10; i++) expect(hit(i, (i - 3) * 10000)).toBe('burst');
+    // The original three slots expire at t=90s while the sweep keeps going.
+    for (let i = 11; i <= 70; i++) expect(hit(i, 90000 + (i - 11) * 10000)).toBe('sweep');
+    expect(hit(71, 680001, { 'x-board-lookup': 'interactive' })).toBeNull();
+    expect(check(req(71, 'Safari'), route, 680001, 'N24103')).toBeNull();
+    expect(check(req(71, 'BlueBoard-WatchAlerts/1.0'), route, 680001, 'UAL777')).toBeNull();
+    expect(check(req(71), 'schedule', 680001, 'ORD')).toBeNull();
+    expect(hit(72, 770000)).toBeNull();
+  });
+
+  it('keeps single-subject interest, settled addresses and separate routes out of the sweep decision', () => {
+    const check = createLookupGuard();
+    const route = 'aircraft-history';
+    for (let i = 1; i < 10; i++) check(req(i), route, i * 8000, 'N12345');
+    expect(check(req(10), route, 98000, 'N12345')).toBeNull();
+    expect(check(req(11), 'flight-times', 98000, 'UAL101')).toBeNull();
+    for (let i = 0; i < 20; i++) expect(check(req(10), route, 98001 + i, 'N' + (30000 + i))).toBeNull();
+  });
+
+  it('can roll back just the sweep rule and retain the original three-slot guard', () => {
+    const check = createLookupGuard();
+    const hit = (i, at) => check(req(i), 'aircraft-history', at, 'N' + (20000 + i));
+    for (let i=1; i<=9; i++) hit(i, i * 9000);
+    expect(hit(10, 99000)).toBe('sweep');
+    vi.stubEnv('FR24_SWEEP_GUARD', 'off');
+    expect(hit(11, 99001)).toBeNull();
+    expect(hit(12, 99002)).toBe('burst');
+  });
+});
+
 async function ask(handler, query, headers) {
   const res = {
     headers: {},
@@ -82,6 +120,33 @@ describe('cold and warm FR24 lookups', () => {
     expect(fetch).not.toHaveBeenCalled();
     await ask(handler, query, req(10, linux).headers);
     expect(fetch.mock.calls.some(([url]) => new URL(url).hostname === 'fr24api.flightradar24.com')).toBe(true);
+  });
+
+  it('spends nothing on sustained sweeps and lets a real interaction fetch the same tail', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // Start after the other tests’ per-instance guard windows expire.
+      const start = Date.now() + 180000;
+      for (let i=1; i<=9; i++) {
+        vi.setSystemTime(start + i * 9000);
+        await ask(history, { reg: 'N' + (75000 + i) }, req(100 + i).headers);
+      }
+      vi.setSystemTime(start + 99000);
+      const query = { reg: 'N75010' };
+      fetch.mockClear();
+      const deferred = await ask(history, query, req(110).headers);
+      expect(deferred.statusCode).toBe(429);
+      expect(deferred.headers['Cache-Control']).toContain('no-store');
+      expect(fetch).not.toHaveBeenCalled();
+      const active = await ask(history, query, req(110, win, { 'x-board-lookup':'interactive' }).headers);
+      expect(active.statusCode).toBe(200);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const cached = await ask(history, query, req(111).headers);
+      expect(cached.body.cached).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps cached history available to bots without paying for it again', async () => {

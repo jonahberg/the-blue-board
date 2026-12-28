@@ -33,6 +33,25 @@ the selected window. Shared-call savings exclude policy denials. Concurrent
 work is shared only within one running instance after request validation.
 Use `BOARD_SHARE_PAID=off` to disable and `BOARD_TELEMETRY=off` to stop collection.
 
+## Sustained bursts at the existing paid lookup guard
+
+The initial three admissions expire after 90 seconds. To avoid admitting
+another three on every cycle of a continuous sweep, also retain the latest
+target for up to eight distinct addresses per paid route in process memory.
+Include denied arrivals. Discard samples at 90 seconds on the next eligible
+request. No addresses leave the process. Only the two existing desktop
+profiles qualify. A new admission during a rolling window of five or more
+addresses across four or more distinct subjects gets the existing stored-only
+response, recorded as `guard-sweep`. Active same-origin lookups and returning
+Watch hints bypass the check. Cached data, schedule refreshes, public pages,
+discovery and the live feed are unchanged.
+
+This reduces paid calls during sustained rotation. It cannot stop cold starts,
+other browser profiles or static downloads. Check `guard-sweep`, upstream calls
+and credit estimates alongside real-user failures. To restore the original
+admission behavior, set `FR24_SWEEP_GUARD=off` and redeploy. This does not
+enable or modify the separate `BOARD_TRAFFIC_MODE` experiment.
+
 ## Review after at least 48 hours of production observation
 
 Use the dashboard or the service-only `select public.board_traffic_report(48)`.

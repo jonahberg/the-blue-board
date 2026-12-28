@@ -16,9 +16,29 @@ type Route = 'schedule' | 'flight-times' | 'fr24-flight' | 'aircraft-history';
 // flights from one device must never by itself trigger this check.
 const BURST_WINDOW_MS = 90_000;
 
+// Record denied arrivals too. The original window only remembers its first
+// three admissions, so it reopens every 90s even during continuous rotation.
+// Keep the most recent target per address, in arrival order, only in memory.
+function createSweepCheck() {
+  const windows = new Map<Route, Map<string, { at: number; subject: string }>>();
+  return (route: Route, ip: string, subject: string, now: number) => {
+    if (route === 'schedule' || !subject || process.env.FR24_SWEEP_GUARD === 'off') return false;
+    const recent = windows.get(route) ?? new Map<string, { at: number; subject: string }>();
+    windows.set(route, recent);
+    for (const [address, sample] of recent) {
+      if (now - sample.at >= BURST_WINDOW_MS) recent.delete(address);
+    }
+    recent.delete(ip);
+    recent.set(ip, { at: now, subject });
+    if (recent.size > 8) recent.delete(recent.keys().next().value!);
+    return recent.size >= 5 && new Set(Array.from(recent.values(), entry => entry.subject)).size >= 4;
+  };
+}
+
 export function createLookupGuard() {
+  const sweeping = createSweepCheck();
   const windows = new Map<Route, Map<string, number>>();
-  return (req: Request, route: Route, now = Date.now()) => {
+  return (req: Request, route: Route, now = Date.now(), subject = '') => {
     const h: Request['headers'] = req.headers ?? {};
     const ua = String(h['user-agent'] ?? '');
     if (PREFETCH.test(String(h['sec-purpose'])) || PREFETCH.test(String(h.purpose))) return 'prefetch';
@@ -37,8 +57,12 @@ export function createLookupGuard() {
     const recent = windows.get(route) ?? new Map<string, number>();
     windows.set(route, recent);
     for (const [address, at] of recent) if (now - at >= BURST_WINDOW_MS) recent.delete(address);
+    // Preserve the original decision and counters. Never spend a fresh slot
+    // just because a sustained sweep outlasted the first three admissions.
+    const sweep = sweeping(route, ip, subject, now);
     if (recent.has(ip)) return null;
     if (recent.size >= 3) return 'burst';
+    if (sweep) return 'sweep';
     recent.set(ip, now);
     return null;
   };
@@ -48,7 +72,7 @@ const classify = createLookupGuard();
 
 export function storedOnly(req: Request, res: VercelResponse, route: Route, subject = ''): boolean {
   if (process.env.FR24_CRAWLER_GUARD === 'off') return false;
-  const existing = classify(req, route);
+  const existing = classify(req, route, Date.now(), subject);
   const restrict = observeLookup(req, route, existing, subject);
   const reason = existing || (restrict ? 'corroborated' : null);
   if (!reason) return false;
