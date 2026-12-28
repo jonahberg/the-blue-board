@@ -6,6 +6,7 @@
 
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
+import { storedOnly } from './_lookup-traffic.js';
 import { createRateLimiter, getClientIp } from './_rate-limit.js';
 import { isOfficialFr24Enabled, isOfficialApiQuotaBlocked, recordOfficialApi402, fr24Datetime } from './_official-fr24.js';
 import { icaoToIata } from '../src/lib/airport-metadata.js';
@@ -169,6 +170,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (cached) {
     res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
     return res.status(200).json({ ...cached, cached: true });
+  }
+
+  if (storedOnly(req, res, 'aircraft-history')) {
+    return res.status(429).json({ success: false, error: 'Live lookup deferred', reason: 'STORED_ONLY' });
   }
 
   if (isRateLimited(req)) {

@@ -7,6 +7,7 @@
 
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
+import { storedOnly } from './_lookup-traffic.js';
 import { isOfficialFr24Enabled, isOfficialApiQuotaBlocked, recordOfficialApi402, fr24Datetime, pickFr24SummaryLeg } from './_official-fr24.js';
 import { icaoToIata } from '../src/lib/airport-metadata.js';
 import { fr24SummaryPausedFields, getFr24SummaryLimitMode, reserveFr24SummaryCall } from './_cost-state.js';
@@ -314,6 +315,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   // Rate limit
+  if (storedOnly(req, res, 'fr24-flight')) {
+    return res.status(429).json({ success: false, error: 'Live lookup deferred', reason: 'STORED_ONLY' });
+  }
+
   if (isRateLimited(req)) {
     return res.status(429).json({ success: false, error: 'Rate limited — max 10 requests/minute' });
   }

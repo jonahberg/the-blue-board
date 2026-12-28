@@ -10,6 +10,7 @@
  * `astro.config.mjs` (production origin); on Vercel they are the project's own functions.
  */
 
+import { lookupHeaders } from '@/lib/lookup-traffic.js';
 import { faaAnswerAsOf } from '@/lib/faa-freshness.js';
 import { parseFr24Feed, parseStaleHeader } from '@/lib/feed-health.js';
 import { isFr24LookupPaused } from '@/lib/fr24-lookup.js';
@@ -105,7 +106,10 @@ export function fetchFlightTimes(flight: string, signal?: AbortSignal, from?: st
   const hint = from ? `&from=${encodeURIComponent(from)}` : '';
   const pin = dep ? `&dep=${encodeURIComponent(String(dep))}` : '';
   const policy = boardsOnly ? '&officialFallback=0' : '';
-  return getJson<FlightTimes>(`/api/flight-times?flight=${encodeURIComponent(flight)}${hint}${pin}${policy}`, { signal });
+  return getJson<FlightTimes>(`/api/flight-times?flight=${encodeURIComponent(flight)}${hint}${pin}${policy}`, {
+    signal,
+    ...(boardsOnly ? {} : { headers: lookupHeaders(globalThis.navigator) }),
+  });
 }
 
 /** The stored boards' gate times for one leg, past the caches. Never reaches a paid source. */
@@ -268,7 +272,7 @@ export async function fetchSchedule(
     timestamp: String(params.timestamp),
   });
   const res = await fetch(`/api/schedule?${query}`, {
-    headers: { Accept: 'application/json' },
+    headers: lookupHeaders(globalThis.navigator),
     signal,
   });
   if (!res.ok) throw new ApiError(res.status, `/api/schedule → HTTP ${res.status}`);
@@ -343,7 +347,7 @@ export type AircraftHistory = {
 };
 
 export function fetchAircraftHistory(reg: string): Promise<AircraftHistory> {
-  return getJson<AircraftHistory>(`/api/aircraft-history?reg=${encodeURIComponent(reg)}`);
+  return getJson<AircraftHistory>(`/api/aircraft-history?reg=${encodeURIComponent(reg)}`, { headers: lookupHeaders(globalThis.navigator) });
 }
 
 /** Never throws: a missing VAPID key must degrade to "push not offered", not an error state. */
@@ -414,7 +418,7 @@ export type Fr24FlightLookup = {
  */
 export async function fetchFr24Flight(flight: string): Promise<Fr24FlightLookup> {
   const path = `/api/fr24-flight?flight=${encodeURIComponent(flight)}`;
-  const res = await fetch(path, { headers: { Accept: 'application/json' } });
+  const res = await fetch(path, { headers: lookupHeaders(globalThis.navigator) });
   if (res.ok) return (await res.json()) as Fr24FlightLookup;
   if (res.status === 503) {
     const body: unknown = await res.json().catch(() => null);
