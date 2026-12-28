@@ -1,3 +1,4 @@
+import { observeLookup } from './_traffic-policy.js';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getClientIp } from './_rate-limit.js';
 import { lookupProfile } from '../src/lib/lookup-traffic.js';
@@ -45,9 +46,11 @@ export function createLookupGuard() {
 
 const classify = createLookupGuard();
 
-export function storedOnly(req: Request, res: VercelResponse, route: Route): boolean {
+export function storedOnly(req: Request, res: VercelResponse, route: Route, subject = ''): boolean {
   if (process.env.FR24_CRAWLER_GUARD === 'off') return false;
-  const reason = classify(req, route);
+  const existing = classify(req, route);
+  const restrict = observeLookup(req, route, existing, subject);
+  const reason = existing || (restrict ? 'corroborated' : null);
   if (!reason) return false;
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Board-Lookup-Policy', 'stored-only');

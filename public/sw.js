@@ -94,6 +94,9 @@ self.addEventListener('fetch', (event) => {
   // Let the browser handle all cross-origin resources directly (Leaflet/CDNs/tiles/etc).
   if (url.origin !== self.location.origin) return;
 
+  // Protected operations pages must never enter an offline cache.
+  if (url.pathname.startsWith('/api/ops/')) return;
+
   const isNavigation = request.mode === 'navigate' || request.destination === 'document' || url.pathname === '/' || url.pathname.endsWith('.html');
   const isDataRequest = url.pathname.startsWith('/api/') || url.pathname.startsWith('/data/');
 

@@ -8,6 +8,8 @@
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { storedOnly } from './_lookup-traffic.js';
+import { measured, sharePaid } from './_share-paid.js';
+import { observeLookup } from './_traffic-policy.js';
 import { isOfficialFr24Enabled, isOfficialApiQuotaBlocked, recordOfficialApi402, fr24Datetime, pickFr24SummaryLeg } from './_official-fr24.js';
 import { icaoToIata } from '../src/lib/airport-metadata.js';
 import { fr24SummaryPausedFields, getFr24SummaryLimitMode, reserveFr24SummaryCall } from './_cost-state.js';
@@ -309,13 +311,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Check cache
   const cacheKey = `fr24:${flight}`;
   const cached = getCached(cacheKey);
+  if (cached) observeLookup(req, 'fr24-flight', null, flight, true);
   if (cached) {
     res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=120');
     return res.status(200).json({ ...cached, cached: true });
   }
 
   // Rate limit
-  if (storedOnly(req, res, 'fr24-flight')) {
+  if (storedOnly(req, res, 'fr24-flight', flight)) {
     return res.status(429).json({ success: false, error: 'Live lookup deferred', reason: 'STORED_ONLY' });
   }
 
@@ -323,6 +326,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).json({ success: false, error: 'Rate limited — max 10 requests/minute' });
   }
 
+  const reply = await sharePaid('fr24-flight', cacheKey, () => loadPaid(flight, cacheKey, getClientIp(req)));
+  if (reply.status === 503) res.setHeader('Cache-Control', 'no-store');
+  if (reply.status === 200 && reply.body.success) res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=120');
+  return res.status(reply.status).json(reply.body);
+}
+
+async function loadPaid(flight: string, cacheKey: string, client: string) {
+  let credits = 0;
   // The limits on flight-summary calls (api/_cost-state.ts): the shared daily ceiling and the
   // per-address limit. With them enforced (FR24_SUMMARY_LIMIT_MODE=enforce), when either is reached
   // the whole lookup (live call included) answers like the kill switch, which the lookup dialog
@@ -331,10 +342,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // ceiling of 0 never resets and names neither). In count mode (the default) the call is only
   // counted. The place is held until the summary call is made, and given back if it is not.
   const refusal: { refusedBy?: 'ceiling' | 'address'; resetsAt?: string } = {};
-  const booking = await reserveFr24SummaryCall(getClientIp(req), refusal);
+  const booking = await reserveFr24SummaryCall(client, refusal);
   if (!booking) {
-    res.setHeader('Cache-Control', 'no-store');
-    return res.status(503).json({ success: false, error: 'Flight lookup temporarily unavailable', ...fr24SummaryPausedFields(refusal) });
+    return { status: 503, body: { success: false, error: 'Flight lookup temporarily unavailable', ...fr24SummaryPausedFields(refusal) }, credits };
   }
 
   try {
@@ -350,9 +360,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const liveResp = await fr24Fetch(LIVE_PATH, { flights: flight }, handlerDeadline);
     if (liveResp.ok) {
       const liveData = await liveResp.json();
+      credits += measured('live-position', liveResp.status, liveData);
       console.log(`FR24 live response for ${flight}: status=${liveResp.status}, entries=${liveData?.data?.length || 0}`);
       flightData = normalizeLiveResponse(liveData, flight);
     } else {
+      measured('live-position', liveResp.status);
       const body = await liveResp.text().catch(() => '');
       console.error(`FR24 live error for ${flight}: status=${liveResp.status} ${body.slice(0, 200)}`);
       if (liveResp.status === 402) recordOfficialApi402(body || 'fr24-flight live 402');
@@ -377,6 +389,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       booking.settle(summaryResp.status); // counted once FR24 answers; a 5xx gives the place back
       if (summaryResp.ok) {
         const summaryData = await summaryResp.json();
+        credits += measured('fr24-flight', summaryResp.status, summaryData);
         console.log(`FR24 summary response for ${flight}: status=${summaryResp.status}, entries=${summaryData?.data?.length || 0}`);
         const summaryFlight = normalizeSummaryResponse(summaryData, flight);
         if (flightData && summaryFlight && !summaryFlight.previousLeg) {
@@ -393,6 +406,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           flightData = summaryFlight;
         }
       } else {
+        measured('fr24-flight', summaryResp.status);
         const body = await summaryResp.text().catch(() => '');
         console.error(`FR24 summary error for ${flight}: status=${summaryResp.status} ${body.slice(0, 200)}`);
         if (summaryResp.status === 402) recordOfficialApi402(body || 'fr24-flight summary 402');
@@ -402,7 +416,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     booking.release(); // no effect once counted: only a summary call not made is given back
 
     if (!flightData) {
-      return res.status(404).json({ success: false, error: `No data found for ${flight}` });
+      return { status: 404, body: { success: false, error: `No data found for ${flight}` }, credits };
     }
 
     // Remove raw debug data from client response
@@ -432,12 +446,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     };
 
     setCache(cacheKey, result);
-    res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=120');
-    return res.status(200).json(result);
+    return { status: 200, body: result, credits };
   } catch (e: any) {
+    measured('fr24-flight', 0);
     booking.release();
     console.error('FR24 flight lookup error:', e);
-    if (e.name === 'AbortError') return res.status(504).json({ success: false, error: 'FR24 API timeout' });
-    return res.status(502).json({ success: false, error: 'FR24 API unavailable' });
+    if (e.name === 'AbortError') return { status: 504, body: { success: false, error: 'FR24 API timeout' }, credits };
+    return { status: 502, body: { success: false, error: 'FR24 API unavailable' }, credits };
   }
 }

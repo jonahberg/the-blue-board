@@ -100,3 +100,22 @@ describe('cold and warm FR24 lookups', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+it('consolidates concurrent aircraft lookups after the guard and keeps crawler misses separate', async () => {
+  vi.stubEnv('FR24_API_TOKEN','test');
+  vi.stubEnv('SCHEDULE_OFFICIAL_FALLBACK_ENABLED','true');
+  vi.stubEnv('FR24_SUMMARY_LIMIT_MODE','count');
+  const upstream = vi.spyOn(globalThis,'fetch').mockImplementation(async () => new Response('{"data":[]}'));
+  try {
+    const query = { reg:'N98871' };
+    const [first,second,bot] = await Promise.all([
+      ask(history, query, req(71,'Safari').headers),
+      ask(history, query, req(72,'Safari').headers),
+      ask(history, query, req(73,'Googlebot/2.1').headers),
+    ]);
+    expect(first.body.success).toBe(true);
+    expect(second.body).toEqual(first.body);
+    expect(bot.statusCode).toBe(429);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  } finally { vi.unstubAllEnvs(); vi.restoreAllMocks(); }
+});

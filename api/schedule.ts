@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { storedOnly } from './_lookup-traffic.js';
+import { measured } from './_share-paid.js';
 import { createRateLimiter } from './_rate-limit.js';
 import { loadScheduleSnapshot, saveScheduleSnapshot, isSnapshotCandidateBetter } from './_schedule-snapshots.js';
 import { budgetWithin, withinBudget, DEADLINE_SAFETY_MARGIN_MS } from './_bounded.js';
@@ -1205,6 +1206,7 @@ async function fetchViaOfficialAPI(hub: string, dir: string, ts: number, timeout
       });
 
       if (!resp.ok) {
+        measured('schedule', resp.status);
         const body = await untilAborted(Promise.resolve().then(() => resp.text()), controller.signal).catch(() => '');
         clearTimeout(timeout);
         console.error(`Official FR24 API returned ${resp.status} for ${logHub} (page ${page}): ${body.slice(0, 200)}`);
@@ -1242,6 +1244,7 @@ async function fetchViaOfficialAPI(hub: string, dir: string, ts: number, timeout
 
       const data = await untilAborted(Promise.resolve().then(() => resp.json()), controller.signal);
       clearTimeout(timeout);
+      measured('schedule', resp.status, data);
       const flights = (data as any)?.data || [];
 
       if (page === 1) {

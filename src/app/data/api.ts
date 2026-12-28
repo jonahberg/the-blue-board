@@ -39,7 +39,16 @@ import type {
 // flight details. Ordinary browser profiles need no storage read.
 const returningWatch = !!browserLookupProfile(globalThis.navigator)
   && /^\s*\[\s*\{/.test(readString(STORAGE_KEYS.watchedFlights) ?? '');
-const liveHeaders = () => lookupHeaders(globalThis.navigator, returningWatch);
+const liveHeaders = () => {
+  const headers = lookupHeaders(globalThis.navigator, returningWatch);
+  // Independent of the original policy. No new storage, beacon or user ID.
+  try {
+    const browser = globalThis.navigator;
+    if (returningWatch || browser?.userActivation?.hasBeenActive) headers['X-Board-Context'] = 'active';
+    else if (browser?.webdriver) headers['X-Board-Context'] = 'automation';
+  } catch { /* Optional only. */ }
+  return headers;
+};
 
 /** A non-2xx response, carrying the status so callers can tell 404 from 500. */
 export class ApiError extends Error {
