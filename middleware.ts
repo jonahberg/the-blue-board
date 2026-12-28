@@ -19,6 +19,7 @@
 // a Vercel runtime (see tests/accept-negotiation.test.js and tests/agent-readiness.test.js).
 
 import { next, rewrite } from '@vercel/functions';
+import { observePage } from './src/lib/traffic-observation.js';
 
 import { resolveAgentResponse } from './src/lib/agent-negotiation.js';
 
@@ -44,6 +45,7 @@ export default function middleware(request: Request): Response {
   let decision;
   try {
     const url = new URL(request.url);
+    observePage(url, request);
     decision = resolveAgentResponse({
       pathname: url.pathname,
       accept: request.headers.get('accept'),

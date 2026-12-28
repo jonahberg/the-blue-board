@@ -7,6 +7,8 @@
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { storedOnly } from './_lookup-traffic.js';
+import { measured, sharePaid } from './_share-paid.js';
+import { observeLookup } from './_traffic-policy.js';
 import { createRateLimiter, getClientIp } from './_rate-limit.js';
 import { isOfficialFr24Enabled, isOfficialApiQuotaBlocked, recordOfficialApi402, fr24Datetime } from './_official-fr24.js';
 import { icaoToIata } from '../src/lib/airport-metadata.js';
@@ -167,12 +169,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Check cache
   const cacheKey = `history:${reg}`;
   const cached = getCached(cacheKey);
+  if (cached) observeLookup(req, 'aircraft-history', null, reg, true);
   if (cached) {
     res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
     return res.status(200).json({ ...cached, cached: true });
   }
 
-  if (storedOnly(req, res, 'aircraft-history')) {
+  if (storedOnly(req, res, 'aircraft-history', reg)) {
     return res.status(429).json({ success: false, error: 'Live lookup deferred', reason: 'STORED_ONLY' });
   }
 
@@ -180,6 +183,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(429).json({ success: false, error: 'Rate limited — try again shortly' });
   }
 
+  const reply = await sharePaid('aircraft-history', cacheKey, () => loadPaid(reg, cacheKey, getClientIp(req)));
+  if (reply.status === 503) res.setHeader('Cache-Control', 'no-store');
+  if (reply.status === 200 && reply.body.success) res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
+  return res.status(reply.status).json(reply.body);
+}
+
+async function loadPaid(reg: string, cacheKey: string, client: string) {
+  let credits = 0;
   // The limits on flight-summary calls (api/_cost-state.ts): the shared daily ceiling and the
   // per-address limit (the same address as the rate limit above). With them enforced
   // (FR24_SUMMARY_LIMIT_MODE=enforce), when either is reached this answers like the kill switch;
@@ -187,10 +198,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // does so, and the answer also says why and when the count resets. In count mode (the default)
   // the call is only counted.
   const refusal: { refusedBy?: 'ceiling' | 'address'; resetsAt?: string } = {};
-  const booking = await reserveFr24SummaryCall(getClientIp(req), refusal);
+  const booking = await reserveFr24SummaryCall(client, refusal);
   if (!booking) {
-    res.setHeader('Cache-Control', 'no-store');
-    return res.status(503).json({ success: false, error: 'Aircraft history temporarily unavailable', ...fr24SummaryPausedFields(refusal) });
+    return { status: 503, body: { success: false, error: 'Aircraft history temporarily unavailable', ...fr24SummaryPausedFields(refusal) }, credits };
   }
 
   try {
@@ -219,6 +229,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     booking.settle(resp.status); // counted once FR24 answers; a 5xx gives the place back
 
     if (!resp.ok) {
+      measured('aircraft-history', resp.status);
       const text = await resp.text().catch(() => '');
       console.error(`FR24 aircraft history error for ${reg}: status=${resp.status} ${text.slice(0, 200)}`);
       if (resp.status === 402) recordOfficialApi402(text || 'aircraft-history 402');
@@ -231,22 +242,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // service emits in prod, and would trip any 5xx uptime canary. Map those to 200 + success:false
       // (the frontend degrades identically); reserve 502 for a genuine upstream 5xx / outage.
       const billingDeclined = resp.status === 402 || resp.status === 403 || resp.status === 429;
-      return res
-        .status(billingDeclined ? 200 : 502)
-        .json({ success: false, error: 'FR24 API error', upstreamStatus: resp.status });
+      return { status: billingDeclined ? 200 : 502,
+        body: { success: false, error: 'FR24 API error', upstreamStatus: resp.status }, credits };
     }
 
     const data = await resp.json();
+    credits = measured('aircraft-history', resp.status, data);
     const segments = normalizeSegments(data);
 
     const result = { success: true, reg, segments };
     setCache(cacheKey, result);
-    res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
-    return res.status(200).json(result);
+    return { status: 200, body: result, credits };
   } catch (e: any) {
+    measured('aircraft-history', 0);
     booking.release(); // no answer (network error, timeout): not counted; no effect once counted
     console.error('Aircraft history error:', e);
-    if (e.name === 'AbortError') return res.status(504).json({ success: false, error: 'FR24 API timeout' });
-    return res.status(502).json({ success: false, error: 'FR24 API unavailable' });
+    if (e.name === 'AbortError') return { status: 504, body: { success: false, error: 'FR24 API timeout' }, credits };
+    return { status: 502, body: { success: false, error: 'FR24 API unavailable' }, credits };
   }
 }

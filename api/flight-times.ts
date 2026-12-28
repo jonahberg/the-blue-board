@@ -27,6 +27,8 @@
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
 import { storedOnly } from './_lookup-traffic.js';
+import { measured, sharePaid } from './_share-paid.js';
+import { observeLookup } from './_traffic-policy.js';
 import { icaoToIata } from '../src/lib/airport-metadata.js';
 import { isOfficialFr24Enabled, isOfficialApiQuotaBlocked, recordOfficialApi402, fr24Datetime, pickFr24SummaryLeg, FR24_LEG_EARLY_MS } from './_official-fr24.js';
 import { airportTz } from '../src/lib/time-format.js';
@@ -134,7 +136,7 @@ async function fetchFr24Summary(
   flight: string,
   schedDepMs: number | null = null,
   clientKey = 'unknown',
-  outcome: { addressLimited?: boolean; callFailed?: boolean } = {},
+  outcome: { addressLimited?: boolean; callFailed?: boolean; credits: number },
 ): Promise<any | null> {
   if (!process.env.FR24_API_TOKEN) return null;
   // Paid official API: honour the operator kill switch (SCHEDULE_OFFICIAL_FALLBACK_ENABLED=false).
@@ -177,6 +179,7 @@ async function fetchFr24Summary(
     clearTimeout(timeout);
     booking.settle(resp.status); // counted once FR24 answers; a 5xx gives the place back
     if (!resp.ok) {
+      measured('flight-times', resp.status);
       outcome.callFailed = true;
       if (resp.status === 402) {
         const body = await resp.text().catch(() => '');
@@ -185,6 +188,7 @@ async function fetchFr24Summary(
       return null;
     }
     const data = await resp.json();
+    outcome.credits = measured('flight-times', resp.status, data);
     // F0: never `flights[0]` — that is whichever leg last OPERATED, usually yesterday's.
     const picked = pickFr24SummaryLeg((data as any)?.data || [], { nowMs: now.getTime(), schedDepMs });
     if (!picked) return null;
@@ -227,6 +231,7 @@ async function fetchFr24Summary(
       cached: false,
     };
   } catch (e) {
+    measured('flight-times', 0);
     booking.release(); // no answer (network error, timeout): not counted; no effect once counted
     outcome.callFailed = true;
     return null;
@@ -603,7 +608,13 @@ async function respondFromChain(res: VercelResponse, flight: string, cacheKey: s
       || Date.parse(sched.departure.gate.estimated || sched.departure.gate.scheduled) - Date.now() <= FR24_LEG_EARLY_MS;
     // A pinned leg the boards do not hold is not answered from FR24's guess at "the" leg.
     if (legStarted && !sched?.cancelled && !(depSec && !sched)) {
-      const fr24 = await fetchFr24Summary(flight, Number.isFinite(schedDepMs) ? schedDepMs : null, clientKey, fr24Outcome);
+      const paid = await sharePaid('flight-times', cacheKey + ':' + schedDepMs, async () => {
+        const outcome: typeof fr24Outcome & { credits: number } = { credits: 0 };
+        const data = await fetchFr24Summary(flight, Number.isFinite(schedDepMs) ? schedDepMs : null, clientKey, outcome);
+        return { data, outcome, credits: outcome.credits };
+      });
+      Object.assign(fr24Outcome, paid.outcome);
+      const fr24 = paid.data && { ...paid.data };
       result = sched ? mergeFr24IntoSchedule(sched, fr24) : fr24;
     }
   }
@@ -712,6 +723,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // the minute-long memories. Boards only, so repeating it can never spend a paid call.
   const fresh = !allowOfficial && getQuery(req).fresh === '1';
   const cached = fresh ? null : getCached(cacheKey);
+  if (allowOfficial && cached) observeLookup(req, 'flight-times', null, flight, true);
   if (cached === NOT_FOUND) {
     // A fresh 60-second network-cache life on an answer up to a minute old: see respondFromChain.
     res.setHeader('Cache-Control', 's-maxage=60');
@@ -727,6 +739,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   if (fresh) forgetBoards(flight.replace('UAL', 'UA'));
-  const stored = allowOfficial && storedOnly(req, res, 'flight-times');
+  const stored = allowOfficial && storedOnly(req, res, 'flight-times', flight);
   return await respondFromChain(res, flight, cacheKey, dateParam, allowOfficial && !stored, origin, pinnedDep, getClientIp(req), fresh, stored);
 }

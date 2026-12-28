@@ -1,6 +1,7 @@
 // Run after the Astro build. Playwright fulfills the whole site in memory.
 // No local server, credentials, production data or paid lookups are needed.
 import { chromium } from 'playwright';
+import { shell } from '../api/_traffic-shell.js';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
@@ -151,7 +152,33 @@ async function journeys(browser, viewport) {
   } finally { await context.close(); }
 }
 
+async function traffic(browser, viewport) {
+  const page = await browser.newPage({ viewport });
+  try {
+    await page.route('**/*', route => {
+      const request = route.request();
+      if (request.url() === origin + '/ops-traffic.js')
+        return route.fulfill({ path:resolve(root, 'ops-traffic.js'), contentType:'text/javascript' });
+      if (!request.url().startsWith(origin + '/api/ops/traffic')) return route.abort();
+      if (request.headers().accept !== 'application/json')
+        return route.fulfill({ contentType:'text/html', body:shell });
+      const asOf = Date.now();
+      return route.fulfill({ json:{asOf,hours:48,mode:'observe',enabled:true,guard:true,cap:1500,
+        costs:[{feature:'brief',usd:0.02,calls:1}],top:[{subject:'UA929',n:33}],
+        counts:[{surface:'flight',bucket:new Date(asOf).toISOString(),audience:'profile',signal:'internal',n:33,credits:0}]} });
+    });
+    await page.goto(origin + '/api/ops/traffic');
+    await page.getByText('UA929',{exact:true}).waitFor({timeout:5000});
+    assert.ok(await page.getByText(/Observation only/).isVisible());
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await page.evaluate(()=>localStorage.length),0);
+  } finally { await page.close(); }
+}
+
 const browser = await chromium.launch();
 try {
-  for (const viewport of [{width:390,height:844},{width:1440,height:900}]) await journeys(browser,viewport);
+  for (const viewport of [{width:390,height:844},{width:1440,height:900}]) {
+    await journeys(browser,viewport);
+    await traffic(browser,viewport);
+  }
 } finally { await browser.close(); }
