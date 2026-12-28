@@ -7,7 +7,9 @@ import { policyMode } from '../_traffic-policy.js';
 import { getFr24SummaryDailyCap } from '../_cost-state.js';
 import { shell } from '../_traffic-shell.js';
 
-const failed = createRateLimiter('ops-traffic-auth', 12);
+// Bound both credential checks and report reads. One dashboard view
+// normally sends two authenticated requests. Do not charge a Basic challenge.
+const limited = createRateLimiter('ops-traffic-auth', 40);
 export function authorized(header?: string) {
   const password = process.env.BOARD_TRAFFIC_PASSWORD;
   if (!password || password.length < 32 || !header?.startsWith('Basic ')) return false;
@@ -25,8 +27,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Vary', 'Authorization, Accept');
   res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
   if (req.method !== 'GET') return res.status(405).end();
+  if (req.headers.authorization && limited(req)) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).end();
+  }
   if (!authorized(req.headers.authorization)) {
-    if (failed(req)) return res.status(429).end();
     res.setHeader('WWW-Authenticate', 'Basic realm="Blue Board Operations"');
     return res.status(401).end();
   }

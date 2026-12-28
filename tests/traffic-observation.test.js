@@ -83,13 +83,22 @@ describe('concurrent paid work', () => {
 
 describe('private report', () => {
   const pass = 'a'.repeat(43);
-  async function ask(password, accept='application/json', url=undefined) {
-    const headers = {accept,authorization:'Basic '+Buffer.from('board:'+password).toString('base64')};
+  async function ask(password, accept='application/json', url=undefined, ip='192.0.2.28') {
+    const headers = {accept,'x-real-ip':ip,authorization:'Basic '+Buffer.from('board:'+password).toString('base64')};
     const res = { headers:{},setHeader(k,v){this.headers[k]=v;},status(n){this.code=n;return this;},
       end(){},send(s){this.body=s;},json(s){this.body=s;} };
     await traffic({headers, url, method:'GET', query:{hours:'999999'}},res);
     return res;
   }
+  it('limits before validation and never reads the report when throttled', async () => {
+    vi.stubEnv('BOARD_TRAFFIC_PASSWORD',pass);
+    const attempt = p => ask(p,'application/json',undefined,'192.0.2.29');
+    for (let i=0;i<40;i++) expect((await attempt('incorrect')).code).toBe(401);
+    expect((await attempt(pass)).code).toBe(429);
+    expect((await attempt('incorrect')).code).toBe(429);
+    expect(rpc).not.toHaveBeenCalled();
+    expect((await ask(pass)).code).toBe(200);
+  });
   it('fails closed, never caches HTML or data, limits the report and excludes offline storage', async () => {
     vi.stubEnv('BOARD_TRAFFIC_PASSWORD','');
     expect((await ask('')).code).toBe(401);
