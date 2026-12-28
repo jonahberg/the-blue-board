@@ -29,7 +29,8 @@ describe('paid lookup policy', () => {
     expect(check(req(4, win.replace('145.', '146.')), route, 300)).toBeNull();
     expect(check(req(4, win, { 'x-board-lookup': 'interactive' }), route, 300)).toBeNull();
     expect(check(req(4, win, { 'x-board-lookup': 'interactive', 'sec-fetch-site': 'cross-site' }), route, 300)).toBe('cross-site');
-    expect(check(req(4, linux), route, 30000)).toBeNull();
+    expect(check(req(4, linux), route, 71000)).toBe('burst');
+    expect(check(req(4, linux), route, 90000)).toBeNull();
   });
 
   it('does not require hints, cookies, referrers, or a gesture', () => {
@@ -37,6 +38,10 @@ describe('paid lookup policy', () => {
     for (const headers of [{}, { 'user-agent': linux }, { 'user-agent': 'BlueBoard-WatchAlerts/1.0' }]) {
       expect(check({ headers }, 'flight-times')).toBeNull();
     }
+    expect(lookupHeaders({ userAgent: win }, true)['X-Board-Lookup']).toBe('interactive');
+    expect(lookupHeaders({ userAgent: win, webdriver: true }, true)['X-Board-Lookup']).toBe('automated');
+    expect(lookupHeaders({ get userAgent() { throw new TypeError(); } })).toEqual({ Accept: 'application/json' });
+    expect(lookupHeaders({ userAgent: win, get userActivation() { throw new TypeError(); } })).toEqual({ Accept: 'application/json' });
     expect(lookupHeaders(undefined)).toEqual({ Accept: 'application/json' });
     expect(lookupHeaders({ userAgent: win })).toEqual({ Accept: 'application/json' });
     expect(lookupHeaders({ userAgent: linux, webdriver: true })['X-Board-Lookup']).toBe('automated');

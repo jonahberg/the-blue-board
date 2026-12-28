@@ -6,13 +6,20 @@ export function lookupProfile(ua) {
   return null;
 }
 
-// A hint for the burst check only. No cookie, identifier, extra round trip or
-// interaction requirement. A background poll can still use the ordinary API.
+// Browser properties can throw in wrapped or privacy-restricted environments.
+// Losing the optional hint should never prevent a request from going out.
+export function browserLookupProfile(browser) {
+  try { return lookupProfile(browser?.userAgent); } catch { return null; }
+}
+
 /** @returns {Record<string, string>} */
-export function lookupHeaders(browser) {
+export function lookupHeaders(browser, returning = false) {
   const headers = { Accept: 'application/json' };
-  if (!lookupProfile(browser?.userAgent)) return headers;
-  if (browser.userActivation?.hasBeenActive) return { ...headers, 'X-Board-Lookup': 'interactive' };
-  if (browser.webdriver) return { ...headers, 'X-Board-Lookup': 'automated' };
+  if (!browserLookupProfile(browser)) return headers;
+  try {
+    if (browser.userActivation?.hasBeenActive) return { ...headers, 'X-Board-Lookup': 'interactive' };
+    if (browser.webdriver) return { ...headers, 'X-Board-Lookup': 'automated' };
+    if (returning) return { ...headers, 'X-Board-Lookup': 'interactive' };
+  } catch { /* Optional browser hints unavailable. */ }
   return headers;
 }

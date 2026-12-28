@@ -13,6 +13,8 @@ type Route = 'schedule' | 'flight-times' | 'fr24-flight' | 'aircraft-history';
 // At most three addresses per route per warm instance. Rotate across BOTH
 // observed profiles. A family on one network or a Watch list polling twenty
 // flights from one device must never by itself trigger this check.
+const BURST_WINDOW_MS = 90_000;
+
 export function createLookupGuard() {
   const windows = new Map<Route, Map<string, number>>();
   return (req: Request, route: Route, now = Date.now()) => {
@@ -33,7 +35,7 @@ export function createLookupGuard() {
     if (ip === 'unknown') return null;
     const recent = windows.get(route) ?? new Map<string, number>();
     windows.set(route, recent);
-    for (const [address, at] of recent) if (now - at >= 30_000) recent.delete(address);
+    for (const [address, at] of recent) if (now - at >= BURST_WINDOW_MS) recent.delete(address);
     if (recent.has(ip)) return null;
     if (recent.size >= 3) return 'burst';
     recent.set(ip, now);
