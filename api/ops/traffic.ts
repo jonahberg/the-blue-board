@@ -1,3 +1,4 @@
+import { getQuery } from '../_query.js';
 import { timingSafeEqual } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '../_types.js';
 import { createRateLimiter } from '../_rate-limit.js';
@@ -34,7 +35,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     return res.status(200).send(shell);
   }
-  const hours = [1, 24, 48, 168].find(n => String(n) === req.query?.hours) ?? 48;
+  const requested = getQuery(req).hours;
+  const hours = [1, 24, 48, 168].find(n => String(n) === requested) ?? 48;
   try {
     const db = await getSupabaseAdmin();
     if (db) {

@@ -83,11 +83,11 @@ describe('concurrent paid work', () => {
 
 describe('private report', () => {
   const pass = 'a'.repeat(43);
-  async function ask(password, accept='application/json') {
+  async function ask(password, accept='application/json', url=undefined) {
     const headers = {accept,authorization:'Basic '+Buffer.from('board:'+password).toString('base64')};
     const res = { headers:{},setHeader(k,v){this.headers[k]=v;},status(n){this.code=n;return this;},
       end(){},send(s){this.body=s;},json(s){this.body=s;} };
-    await traffic({headers, method:'GET', query:{hours:'999999'}},res);
+    await traffic({headers, url, method:'GET', query:{hours:'999999'}},res);
     return res;
   }
   it('fails closed, never caches HTML or data, limits the report and excludes offline storage', async () => {
@@ -105,6 +105,8 @@ describe('private report', () => {
     expect(data.code).toBe(200);
     expect(data.headers['Cache-Control']).toContain('no-store');
     expect(rpc).toHaveBeenCalledWith('board_traffic_report',{p_hours:48});
+    await ask(pass,'application/json','/api/ops/traffic?hours=24');
+    expect(rpc).toHaveBeenLastCalledWith('board_traffic_report',{p_hours:24});
     expect(readFileSync('public/sw.js','utf8')).toContain("if (url.pathname.startsWith('/api/ops/')) return;");
   });
 });
