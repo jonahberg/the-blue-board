@@ -1,0 +1,30 @@
+---
+import { seatPlans, checkedOn } from '../../data/seat-atlas/index.js';
+import { expandPlan, planIndex } from '../../lib/seat-atlas.js';
+import { atlasView, linksFor } from '../../lib/seat-atlas-view.js';
+import '../../styles/seat-atlas.css';
+
+const { slug, aircraft, official } = Astro.props;
+const plans = seatPlans[slug as keyof typeof seatPlans];
+const tails = Object.fromEntries(aircraft.map((a: {r: string}) => [a.r,planIndex(plans,a)]));
+const maps = plans.map(expandPlan);
+const first = maps[0];
+const html = atlasView({ slug, tails, maps, map:first, id:first.rows[0].ids[0], mode:'Explore', tail:'' });
+---
+<section id="seat-map" aria-labelledby="atlas-heading" data-seat-atlas={JSON.stringify({slug,plans,tails})}>
+  <div class="sa-line sa-heading">
+    <h2 id="atlas-heading">Seat map</h2>
+    <span>Layout only · No live availability</span>
+  </div>
+  {slug==='a321neo' && <p class="sa-description">Flying the 161-seat <a href="#coastliner">Coastliner</a>? Check United for its layout while we verify the rows.</p>}
+  <div data-atlas-panel set:html={html}></div>
+  <noscript>
+    <p>Enable JavaScript for seat selection, or use the cabin tables below.</p>
+    {plans.map(p => <p>{p.name} · <Fragment set:html={linksFor(p)} /></p>)}
+  </noscript>
+  <div class="sa-line sa-caption">
+    <span>Seat positions schematic · Reviewed <time datetime={checkedOn}>{new Date(checkedOn).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric', timeZone:'UTC' })}</time></span>
+    <a href={official} rel="noopener noreferrer">Verify with United ↗</a>
+  </div>
+</section>
+<script src="../../scripts/seat-atlas.js"></script>

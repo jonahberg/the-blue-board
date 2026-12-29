@@ -1,0 +1,166 @@
+/* Cabin Atlas. Split a wide row at real aisles before a seat falls below 44px. */
+#seat-map {
+  --sky:var(--color-bb-info);
+  --quiet:var(--muted-foreground);
+  --soft:color-mix(in srgb,var(--sky) 11%,var(--card));
+  container:atlas / inline-size;
+  background:var(--card);
+  padding:12px 16px 0;
+  border:1px solid var(--border);
+  border-radius:14px;
+  font-size:14px;
+  line-height:1.45;
+  scroll-margin-top:4.5rem;
+  font-variant-numeric:tabular-nums;
+}
+#seat-map * { min-width:0 }
+#seat-map :is(button,select,summary,a) { min-height:44px;cursor:pointer;touch-action:manipulation }
+#seat-map :is(button,select,summary,a):focus-visible { outline:2px solid var(--sky);outline-offset:1px;position:relative;z-index:1 }
+#seat-map :is(button,select) {
+  border-radius:8px;padding:6px 10px;font-weight:550;font-size:13px;
+  background:var(--background);border:1px solid var(--border);color:var(--foreground);max-width:100%;
+}
+#seat-map button[aria-pressed=true] { color:var(--sky);background:var(--soft);border-color:var(--sky);font-weight:700 }
+#seat-map button:hover:not(:disabled) { border-color:var(--sky) }
+#seat-map button:disabled { opacity:.4;cursor:default }
+#seat-map a { display:inline-flex;align-items:center;text-decoration:underline;text-underline-offset:3px }
+#seat-map summary { align-content:center;width:max-content;max-width:100%;font-weight:550 }
+#seat-map details { font-size:12px;color:var(--quiet);overflow-wrap:anywhere }
+#seat-map h2 { font-size:18px;letter-spacing:-.03em;font-weight:680 }
+#seat-map .sa-line { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px }
+#seat-map .sa-heading { margin-bottom:8px }
+#seat-map :is(.sa-heading span,.sa-caption,.sa-description,.sa-key,.sa-finder p,.sa-facts dt,.sa-id p,.sa-version span,.sa-step>span) { color:var(--quiet);font-size:12px }
+#seat-map .sa-caption { border-top:1px solid var(--border) }
+#seat-map label { display:flex;gap:8px;align-items:center;font-size:12px;color:var(--quiet) }
+#seat-map .sa-selectors { margin-bottom:10px }
+#seat-map .sa-selectors strong { font-size:13px }
+#seat-map .sa-selectors label:last-child select { width:9.5rem }
+#seat-map .sa-modes, #seat-map .sa-options {
+  display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--border);
+  border-radius:10px;padding:3px;gap:3px;background:var(--background);
+}
+#seat-map .sa-modes button:not([aria-pressed=true]) { border-color:transparent;color:var(--quiet) }
+#seat-map .sa-modes button[aria-pressed=true] { box-shadow:inset 0 -2px var(--sky) }
+#seat-map .sa-overview {
+  display:grid;grid-template-columns:minmax(0,1.8fr) minmax(192px,1fr);gap:16px;
+  align-items:center;max-width:760px;margin:12px auto;
+}
+#seat-map .sa-figure { position:relative;container-type:inline-size }
+#seat-map .sa-plane { width:100%;display:block;max-height:350px }
+#seat-map .sa-plane [data-row] { cursor:pointer }
+#seat-map .sa-plane [data-row]:hover { fill:var(--sky);opacity:.23 }
+#seat-map .sa-plane [data-cabin=Y] { --tone:#b1c4d6 }
+#seat-map .sa-scale, #seat-map .sa-hint {
+  position:absolute;left:0;font-size:clamp(10px,3.3cqw,12px);line-height:1.6;color:var(--quiet);pointer-events:none
+}
+#seat-map .sa-scale { top:0;display:grid }
+#seat-map .sa-scale strong { color:var(--foreground);font:650 clamp(13px,4.6cqw,17px) var(--font-mono);letter-spacing:-.03em }
+#seat-map .sa-hint { bottom:0 }
+#seat-map .sa-cabins { flex-direction:column }
+#seat-map .sa-cabins button[data-do] { justify-content:start;padding-inline:8px;text-align:left }
+#seat-map .sa-cabins b { margin-left:auto }
+#seat-map [data-cabin] { --tone:var(--quiet) }
+#seat-map :is([data-cabin=J],[data-cabin=F]) { --tone:var(--sky) }
+#seat-map [data-cabin=S] { --tone:var(--color-bb-warn) }
+#seat-map [data-cabin=W] { --tone:var(--color-bb-starlink) }
+#seat-map [data-cabin=E] { --tone:var(--color-bb-ok) }
+#seat-map .sa-cabins, #seat-map .sa-recs { display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin:5px 0 }
+#seat-map .sa-cabins button { display:flex;gap:6px;align-items:center;justify-content:center;border-color:transparent;background:none;font-size:12px }
+#seat-map .sa-cabins button[aria-pressed=true] { border-color:var(--border);color:var(--foreground);background:var(--muted) }
+#seat-map .sa-cabins i { height:9px;width:9px;flex-shrink:0;background:var(--tone);border-radius:2px }
+#seat-map .sa-cabins b { color:var(--quiet);font:550 12px var(--font-mono) }
+#seat-map .sa-body {
+  display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:22px;align-items:center;
+  padding-top:12px;border-top:1px solid var(--border);margin-top:10px;
+}
+#seat-map .sa-step { margin-bottom:8px }
+#seat-map .sa-step div { display:flex;align-items:center;gap:5px }
+#seat-map .sa-step button { width:44px;font-size:23px;line-height:1;padding:0 }
+#seat-map .sa-step select { font-family:var(--font-mono);font-size:14px }
+#seat-map .sa-bay { display:grid;gap:5px;background:var(--background);padding:10px 6px;border:1px solid var(--border);border-radius:12px }
+#seat-map .sa-row { display:grid;grid-template-columns:var(--columns);gap:12px;align-items:center }
+#seat-map .sa-group { display:flex;align-items:center;justify-content:center }
+#seat-map .sa-empty { color:var(--quiet);font-size:12px }
+#seat-map button[data-do=seat] {
+  display:grid;place-items:center;flex:1 0 44px;max-width:66px;min-width:44px;
+  background:none;border:none;padding:0;
+}
+#seat-map .sa-chair {
+  width:39px;height:39px;display:grid;place-content:center;
+  border:1px solid color-mix(in srgb,var(--tone) 65%,var(--background));border-bottom-width:5px;
+  border-radius:9px 9px 7px 7px;position:relative;font:650 12px var(--font-mono);
+  background:color-mix(in srgb,var(--tone) 18%,var(--background));color:var(--foreground);
+}
+#seat-map .sa-chair[data-cabin=J], #seat-map .sa-chair[data-cabin=S] {
+  width:44px;height:43px;border-radius:14px 14px 8px 8px;
+  box-shadow:inset 0 0 0 3px var(--background);
+}
+#seat-map .sa-chair[data-rear] { border-width:5px 1px 1px }
+#seat-map .sa-chair>span { position:absolute;inset:-1px 0 auto;font:700 10px var(--font-sans) }
+#seat-map button:hover .sa-chair { border-color:var(--foreground) }
+#seat-map .sa-chair[data-pair] { outline:2px dashed var(--sky);outline-offset:-2px }
+#seat-map button[aria-pressed=true] .sa-chair {
+  background:var(--primary-fill);color:var(--primary-foreground);
+  border-color:var(--sky);text-decoration:underline;text-underline-offset:3px;
+}
+#seat-map .sa-key { display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:9px }
+#seat-map .sa-key b { color:var(--foreground) }
+#seat-map .sa-id { display:flex;align-items:center;flex-wrap:wrap;gap:6px 13px }
+#seat-map .sa-id strong { font:650 30px/1 var(--font-mono);color:var(--sky);letter-spacing:-.05em }
+#seat-map .sa-id h3 { font-size:16px;font-weight:650;letter-spacing:-.02em }
+#seat-map .sa-facts>p { margin-block:12px;line-height:1.55 }
+#seat-map .sa-facts dl div { display:flex;justify-content:space-between;flex-wrap:wrap;align-items:baseline;border-top:1px solid var(--border);padding-block:7px;gap:5px }
+#seat-map .sa-facts dd { font:550 12px var(--font-mono) }
+#seat-map .sa-description { margin-top:10px }
+#seat-map .sa-options { grid-template-columns:repeat(4,1fr);border:0;background:none;padding:0;margin-block:9px }
+#seat-map .sa-recs { justify-content:start }
+#seat-map .sa-recs button { flex:auto;font-size:12px }
+#seat-map .sa-recs strong { display:block;font:650 15px var(--font-mono) }
+#seat-map .sa-comparison label { display:grid;gap:3px }
+#seat-map .sa-comparison select { width:100%;padding-inline:5px }
+#seat-map .sa-versions { display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-block:10px }
+#seat-map .sa-version { display:flex;flex-direction:column;gap:5px;font-size:13px;padding:8px;background:var(--background);border-radius:8px;overflow-wrap:anywhere }
+#seat-map .sa-cross { margin-top:auto;display:flex;gap:5px;flex-wrap:wrap }
+#seat-map .sa-cross span { font:500 12px var(--font-mono) }
+#seat-map .sa-cross b { background:var(--primary-fill);color:var(--primary-foreground);padding:2px }
+#seat-map .sa-comparison p { padding:8px;border-radius:8px;background:var(--soft);font-size:13px }
+@container atlas (max-width:798px) {
+  #seat-map .sa-body { grid-template-columns:1fr;gap:14px }
+  #seat-map .sa-facts { border-top:1px solid var(--border);padding-top:12px }
+  #seat-map .sa-bay { width:min(100%,530px);margin-inline:auto }
+  #seat-map .sa-step { max-width:530px;margin-inline:auto }
+}
+@container atlas (max-width:595px) {
+  #seat-map .sa-selectors { display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:6px }
+  #seat-map .sa-selectors label { display:grid;gap:2px }
+  #seat-map .sa-selectors select { width:100%;padding-inline:4px;text-overflow:ellipsis }
+  #seat-map .sa-selectors label:last-child select { width:100% }
+  #seat-map .sa-selectors strong { align-self:end;padding-bottom:10px }
+  #seat-map .sa-overview { grid-template-columns:1fr;gap:4px;margin-bottom:4px }
+  #seat-map .sa-cabins { display:grid;grid-template-columns:1fr 1fr;gap:2px 4px }
+  #seat-map .sa-cabins button[data-do] { justify-content:start;padding:4px;gap:5px }
+  #seat-map .sa-cabins b { margin-left:auto;font-size:11px }
+  #seat-map .sa-modes button, #seat-map .sa-options button { font-size:12px;padding:3px }
+  #seat-map .sa-heading span, #seat-map .sa-caption { font-size:11px }
+  #seat-map .sa-heading h2 { font-size:16px }
+  #seat-map .sa-recs button { flex:1 0 42%;padding-inline:3px }
+}
+@container atlas (max-width:480px) {
+  #seat-map .sa-bay.sa-full .sa-row:not([data-current]) { display:none }
+  #seat-map .sa-bay.sa-full .sa-row { grid-template-columns:1fr;gap:4px }
+  #seat-map .sa-full .sa-group { justify-content:start;width:min(100%,274px);margin:auto }
+  #seat-map .sa-full .sa-group:before { content:attr(data-side);color:var(--quiet);font-size:12px;width:60px;flex-shrink:0 }
+  #seat-map .sa-full .sa-group+.sa-group { padding-top:4px;border-top:1px dashed var(--border) }
+  #seat-map .sa-full .sa-empty:after { content:" No seats" }
+  #seat-map .sa-row { gap:8px }
+}
+@container atlas (max-width:320px) {
+  #seat-map .sa-options { grid-template-columns:1fr 1fr }
+  #seat-map .sa-cabins button { font-size:11px }
+  #seat-map .sa-selectors select { font-size:12px }
+  #seat-map .sa-id strong { font-size:25px }
+}
+@media (max-width:640px) {
+  #seat-map { padding:10px 10px 0;margin-inline:-6px }
+}
+@media (scripting:none) { #seat-map [data-atlas-panel] { display:none } }

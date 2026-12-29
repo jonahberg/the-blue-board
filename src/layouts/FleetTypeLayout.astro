@@ -14,6 +14,8 @@ import BaseLayout from '../components/site/BaseLayout.astro';
 import Breadcrumbs from '../components/site/Breadcrumbs.astro';
 import ContentSection from '../components/site/ContentSection.astro';
 import { fleetFamilies, fleetSources } from '../data/fleet-report.js';
+import { airframes } from '../lib/airframe.js';
+import SeatAtlas from '../components/site/SeatAtlas.astro';
 import FleetLive from '../components/site/FleetLive.astro';
 import JumpNav from '../components/site/JumpNav.astro';
 import PillNav from '../components/site/PillNav.astro';
@@ -34,6 +36,11 @@ import { STARLINK_TAB_HREF } from '../lib/starlink-link.js';
 const { data } = Astro.props;
 const slug: string = data.slug;
 const typeCode: string = data.typeCode;
+const airframe = airframes[slug as keyof typeof airframes];
+const dimension = (m: number) => `${m.toFixed(2)} m (${Math.round(m / .3048)} ft)`;
+const span = airframe.tip === 'blended'
+  ? `${dimension(airframe.span)} with winglets · ${data.aircraftSchema.wingspan} without`
+  : dimension(airframe.span);
 const family = fleetFamilies.find(row => row.types.includes(slug));
 const seo = fleetSeo(data);
 const databaseHref = fleetTypeLink(typeCode, 'dashboard')?.href;
@@ -76,8 +83,8 @@ const aircraftGuideSchema = {
       { '@type': 'PropertyValue', name: 'Engines', value: data.aircraftSchema.engines },
       { '@type': 'PropertyValue', name: 'Range', value: data.aircraftSchema.range },
       { '@type': 'PropertyValue', name: 'Cruise speed', value: data.aircraftSchema.cruiseSpeed },
-      { '@type': 'PropertyValue', name: 'Wingspan', value: data.aircraftSchema.wingspan },
-      { '@type': 'PropertyValue', name: 'Length', value: data.aircraftSchema.length },
+      { '@type': 'PropertyValue', name: 'Wingspan', value: span },
+      { '@type': 'PropertyValue', name: 'Length', value: dimension(airframe.length) },
       { '@type': 'PropertyValue', name: 'Fleet count', value: String(data.count) },
       { '@type': 'PropertyValue', name: 'Total seats', value: String(data.seatConfig.total) },
     ],
@@ -101,8 +108,8 @@ const SPEC_ROWS: ReadonlyArray<[string, string]> = [
   ['Engines', data.aircraftSchema.engines],
   ['Range', data.aircraftSchema.range],
   ['Cruise speed', data.aircraftSchema.cruiseSpeed],
-  ['Wingspan', data.aircraftSchema.wingspan],
-  ['Length', data.aircraftSchema.length],
+  ['Wingspan', span],
+  ['Length', dimension(airframe.length)],
 ];
 
 const fleetNavItems = fleetOrder.map((t: string) => ({
@@ -145,35 +152,38 @@ function statusClass(status: string | undefined): string {
   twitterDescription={seo.twitterDescription}
   jsonLd={[faqSchemaObj, aircraftGuideSchema]}
 >
-  <div class="mx-auto max-w-4xl px-4 py-8" data-fleet-guide>
+  <div class="mx-auto max-w-4xl px-4 py-5" data-fleet-guide>
     <Breadcrumbs items={[{ label: 'Fleet', href: '/fleet' }, { label: data.breadcrumbName }]} />
 
-    <header class="mt-6 border-b border-border pb-5">
+    <header class="mt-4">
       {/* The type code in the h1 (`.type-badge`, mono) names this page, so it is not a link
           (self-links are plain text) and content.css gives it body colour. */}
       <h1 class="bb-content text-2xl font-bold tracking-tight text-balance text-foreground">
         <Fragment set:html={data.headerTitle.replace(/ — /g, "&nbsp;— ")} />
       </h1>
       <p class:list={['mt-1.5', data.seatMapUrl ? 'max-w-prose text-sm leading-relaxed' : 'text-xs text-muted-foreground']}>{data.subtitle}</p>
-      {data.seatMapUrl && (
-        <nav aria-label={`${typeCode} seats and aircraft`} class="flex flex-wrap gap-x-3">
-          <a class={shortcut} href="#seat-config">Cabin layout</a>
-          <a class={shortcut} href={data.seatMapUrl} rel="noopener noreferrer">United seat map</a>
-          <a class={shortcut} href="#registry">Tail numbers</a>
-        </nav>
-      )}
-      <p class="mt-1 text-xs text-muted-foreground">
-        Registry dated <time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time>
-        {!data.seatMapUrl && <> · <a class="underline underline-offset-2" href={fleetSources.seatMaps} rel="noopener noreferrer">United seat maps</a></>}
-      </p>
-      <SupportNote variant="inline" placement="fleet-top" />
+      <nav aria-label={`${typeCode} seats and aircraft`} class="flex flex-wrap items-center gap-x-2 text-muted-foreground sm:gap-x-4">
+        <a class={shortcut} href="#seat-map">Seat map</a>
+        <a class={shortcut} href="#fleet-live-title">Live</a>
+        <a class={shortcut} href="#routes">Routes</a>
+        <a class={shortcut} href="#registry">Registry</a>
+        <a class={shortcut} href="#seat-config">Cabins</a>
+        <a class:list={[shortcut,"max-[360px]:hidden"]} href="#specs">Specs</a>
+        <a class:list={[shortcut,"max-sm:hidden"]} href={data.seatMapUrl || fleetSources.seatMaps} rel="noopener noreferrer">United seat map ↗</a>
+      </nav>
     </header>
+
+    <SeatAtlas slug={slug} aircraft={typeAircraft} official={data.seatMapUrl || fleetSources.seatMaps} />
+    <div class="mt-2 flex flex-wrap items-baseline justify-between gap-x-4">
+      <p class="text-xs text-muted-foreground">Registry dated <time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time></p>
+      <SupportNote variant="inline" placement="fleet-top" />
+    </div>
 
     {/* "Aircraft" counts the type, and the dashboard's Fleet tab filtered to the type lists every
         one of them, so that tile links there. The other three count nothing a page lists. */}
     <div class="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
       <StatTile label="Aircraft" value={data.count} href={databaseHref} />
-      <StatTile label={slug === 'a321neo' || slug === '787-9-dreamliner' ? 'Standard seats' : 'Total Seats'} value={data.seatConfig.total} />
+      <StatTile label={slug === '777-200er' ? 'International seats' : ['a321neo','787-9-dreamliner','737-max-8'].includes(slug) ? 'Standard seats' : 'Total Seats'} value={data.seatConfig.total} />
       <StatTile label="Deliveries" value={data.deliveryRange} />
       <StatTile label="Body Type" value={data.bodyType === 'widebody' ? 'Wide' : 'Narrow'} />
     </div>
@@ -200,7 +210,7 @@ function statusClass(status: string | undefined): string {
     </FleetLive>
     <FlightLinks type={typeCode} />
 
-    <JumpNav items={data.jumpNav} />
+    <JumpNav items={[{ href: '#seat-map', label: 'Seat map' }, ...data.jumpNav]} />
 
     <div class="bb-content mt-6">
       <Fragment set:html={wrapTables(data.contentHtml)} />

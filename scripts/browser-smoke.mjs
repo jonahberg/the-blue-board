@@ -203,10 +203,82 @@ async function traffic(browser, viewport) {
   } finally { await page.close(); }
 }
 
+// Exercise the built guide, including the separately loaded comparison module.
+// All assets stay on the test origin. No fleet feeds or external pages are fetched.
+async function seatMaps(browser, viewport) {
+  const phone = viewport.width < 600;
+  const page = await browser.newPage({viewport, isMobile:phone,hasTouch:phone,serviceWorkers:'block'});
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  page.setDefaultTimeout(6500);
+  await page.route('**/*',route=>{
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    const path = url.pathname;
+    if (path.startsWith('/api/')) return route.fulfill({status:503,json:{}});
+    const file = resolve(root,'.'+(path.startsWith('/fleet/')?path+'.html':path));
+    if (file.startsWith(root+sep) && existsSync(file) && /\.\w+$/.test(file))
+      return route.fulfill({path:file});
+    return route.abort();
+  });
+  try {
+    const atlas = page.locator('[data-seat-atlas][data-ready=true]');
+    const check = async () => {
+      const problems = await atlas.evaluate(el=>{
+        const problems=[];
+        const plane=el.querySelector('.sa-plane');
+        if (plane) {
+          const {width,height}=plane.viewBox.baseVal, shape=plane.querySelector('[data-airframe]').getBBox();
+          const {a,d}=plane.getScreenCTM();
+          // One metre of clearance on all sides. A broken path can render
+          // without a JS exception, so check the painted extents, too.
+          if (Math.abs(a-d)>.001 || Math.abs(shape.width-width+2)>.04 || Math.abs(shape.height-height+2)>.04 ||
+            [...plane.querySelectorAll('[data-row]')].length!==el.querySelector('[data-do=row]').options.length)
+            problems.push(['airframe',shape.width,shape.height,width,height,a,d]);
+        }
+        for (const item of [el,...el.querySelectorAll('button,select,summary,.sa-group,.sa-body')]) {
+          const box=item.getBoundingClientRect();
+          if (!box.width) continue;
+          if (box.left < -1 || box.right>innerWidth+1 || (item.matches('button,select,summary') && (box.width<43.9 || box.height<43.9)))
+            problems.push([item.tagName,item.dataset.do,box.x,box.width,box.height]);
+        }
+        return problems;
+      });
+      assert.deepEqual(problems,[]);
+    };
+    for(const slug of ['787-9-dreamliner','737-800','777-200','a321neo']) {
+      await page.goto(origin+'/fleet/'+slug,{waitUntil:'domcontentloaded'});
+      await atlas.waitFor();
+      await check();
+      await atlas.locator('[data-do=cabin][value=E]').click();
+      await check();
+      await atlas.locator('[data-do=mode][value="Seat Finder"]').click();
+      await atlas.locator('[data-do=goal][value=Together]').click();
+      assert.ok(await atlas.locator('[data-pair]').isVisible());
+      await check();
+      if(slug==='787-9-dreamliner'){
+        await atlas.locator('[data-do=tail]').selectOption('N61101');
+        await atlas.locator('[data-do=row]').selectOption('34');
+        await atlas.locator('[data-do=seat][value="34L"]').click();
+        await atlas.locator('[data-do=mode][value="Swap Check"]').click();
+        await atlas.locator('[data-do=compare]').waitFor();
+        assert.match(await atlas.locator('.sa-comparison p').innerText(),/34″ → 31″/);
+        await check();
+        await atlas.locator('[data-do=tail]').selectOption('N71117');
+        assert.equal(await atlas.locator('[data-do=seat]').count(),0);
+        await atlas.locator('[data-do=clear]').click();
+        await atlas.locator('[data-do=seat][aria-pressed=true]').waitFor();
+      }
+    }
+    assert.deepEqual(errors,[]);
+  } finally { await page.close(); }
+}
+
 const browser = await chromium.launch();
 try {
   for (const viewport of [{width:390,height:844},{width:1440,height:900}]) {
     await journeys(browser,viewport);
     await traffic(browser,viewport);
+    await seatMaps(browser,viewport);
   }
 } finally { await browser.close(); }
