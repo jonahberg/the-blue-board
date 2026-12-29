@@ -29,7 +29,7 @@ import type { FleetDeepLinks } from './deep-links';
 
 /** What the flight sheet is showing: a live aircraft, or a flight number to look up. */
 export type Selection =
-  | { kind: 'flight'; flight: Flight }
+  | { kind: 'flight'; flight: Flight; mapDelayMs?: number }
   | { kind: 'ident'; ident: string; source?: 'schedule'; leg?: import('@/lib/flight-preview').ScheduleLeg | null }
   | null;
 

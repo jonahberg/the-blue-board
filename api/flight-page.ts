@@ -253,6 +253,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const archived = renderFlightShell(shell, parsed.ident, leg, flightKnown.rows(parsed.ident));
     if (archived.ok) rendered.html = archived.html;
   }
-  res.setHeader('Cache-Control', PAGE_CACHE_CONTROL);
+  // Keep the indexable shell on a timeout, but let the next visitor recover
+  // the route history after five minutes instead of caching its absence for an hour.
+  res.setHeader('Cache-Control', known === 'doubt' && flightKnown.coolingDown()
+    ? 'public, max-age=0, s-maxage=300' : PAGE_CACHE_CONTROL);
   return res.status(200).send(req.method === 'HEAD' ? '' : rendered.html);
 }

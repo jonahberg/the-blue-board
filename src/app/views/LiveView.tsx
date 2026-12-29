@@ -22,6 +22,7 @@ import { matchAircraft } from '@/lib/fleet-match.js';
 import { HUB_ORDER } from '@/lib/hub-health.js';
 import { AIRPORTS } from '@/lib/airports.js';
 import { DEFAULT_REGION_ID, resolveRegionId } from '@/lib/map-regions.js';
+import { nextMapLookup } from '@/lib/map-lookup';
 import { LiveMap } from '../map/LiveMap';
 import type { RegionRequest } from '../map/LiveMap';
 import type { Flight } from '../data/types';
@@ -193,13 +194,22 @@ export default function LiveView() {
     [watch.watched, monitor],
   );
 
+  const recentPicks = useRef<number[]>([]);
   const onSelect = useCallback(
     (flight: Flight) => {
       trackFeature('flight_detail', 'open', surface);
-      select({ kind: 'flight', flight });
       setSidebarOpen(false);
+      if (surface === 'live_map') {
+        // A second tap on the open flight must not restart its lookup.
+        if (selectedId === flight.fr24id) return;
+        const { recent, delayMs } = nextMapLookup(recentPicks.current, performance.now());
+        recentPicks.current = recent;
+        select({ kind: 'flight', flight, mapDelayMs: delayMs });
+      } else {
+        select({ kind: 'flight', flight });
+      }
     },
-    [select, surface],
+    [select, surface, selectedId],
   );
 
   const onHubFilter = useCallback(

@@ -93,6 +93,55 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('FlightSheet during fast map browsing', () => {
+  beforeEach(() => {
+    viewport(390);
+    vi.useFakeTimers();
+    h.lookup.mockClear();
+    feed.flights = [];
+    Object.assign(ui, { select: vi.fn(), focusOn: h.focusOn, announce: vi.fn(), openAircraft: vi.fn() });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const pick = (ident: string) => ({
+    kind: 'flight', flight: flight({ fr24id: ident, flightIATA: ident }), mapDelayMs: 2_500,
+  });
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  it('shows each selection immediately and fetches only the one that stays open', async () => {
+    ui.selection = pick('UA12');
+    const view = render(<FlightSheet />);
+    expect(dialog().textContent).toContain('UA12');
+    expect(new URLSearchParams(location.search).get('flight')).toBe('UA12');
+    await tick(1_500);
+    ui.selection = pick('UA13');
+    view.rerender(<FlightSheet />);
+    expect(dialog().textContent).toContain('UA13');
+    await tick(1_000);
+    feed.flights = [flight({ fr24id: 'UA13', flightIATA: 'UA13', alt: 12000 })];
+    view.rerender(<FlightSheet />);
+    await tick(1_499);
+    expect(h.lookup).not.toHaveBeenCalled();
+    await tick(1);
+    expect(h.lookup).toHaveBeenCalledTimes(1);
+    expect(h.lookup).toHaveBeenCalledWith('UA13', expect.anything(), undefined, undefined);
+  });
+
+  it('cancels on dismissal and keeps a subsequent ordinary flight selection immediate', async () => {
+    ui.selection = pick('UA12');
+    const view = render(<FlightSheet />);
+    await tick(500);
+    ui.selection = null;
+    view.rerender(<FlightSheet />);
+    await tick(3_000);
+    expect(h.lookup).not.toHaveBeenCalled();
+    ui.selection = { kind: 'flight', flight: flight() };
+    await act(async () => { view.rerender(<FlightSheet />); });
+    expect(h.lookup).toHaveBeenCalledTimes(1);
+    expect(h.lookup.mock.calls[0][0]).toBe('UA2106');
+  });
+});
+
 describe('FlightSheet on a phone (F20)', () => {
   it('opens as a bottom peek that leaves the map centre visible', async () => {
     viewport(390);

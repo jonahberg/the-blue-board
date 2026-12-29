@@ -54,15 +54,24 @@ export function briefResponseBody(row: BriefRow | null, nowMs: number, note?: st
     };
   }
   const facts = Array.isArray(row.facts) ? row.facts : [];
-  const cited = new Set(citedFactIds(row));
+  // The cron may have rechecked a cached article. That cannot extend its board readings.
+  const deadlines = new Map(facts.filter(f => Number.isFinite(f?.boardExpiresAt)).map(f => [f.id, f.boardExpiresAt]));
+  const expiry = (ids: string[] = []) => Math.min(...ids.map(id => deadlines.get(id) ?? Infinity));
+  const current = (item: any) => expiry(item?.fact_ids) >= nowMs;
+  const items = row.items.filter(current);
+  const traveler_note = current(row.traveler_note) ? row.traveler_note ?? null : null;
+  const cited = new Set(citedFactIds({ ...row, items, traveler_note }));
+  // Also guard a body already in the CDN or an open tab between refreshes.
+  const boardExpiresAt = expiry([...cited]);
+  const expired = boardExpiresAt < nowMs || (row.items.length > 0 && items.length === 0);
   const checkedMs = Date.parse(row.checked_at || row.generated_at);
   const verifier = (row.verifier || {}) as Record<string, unknown>;
   return {
     brief: {
       headline: row.headline,
       tone: row.tone,
-      items: row.items,
-      traveler_note: row.traveler_note ?? null,
+      items,
+      traveler_note,
       source: row.source,
     },
     facts: facts.filter((f) => cited.has(f?.id)).map(publicFact),
@@ -70,9 +79,10 @@ export function briefResponseBody(row: BriefRow | null, nowMs: number, note?: st
     generatedAt: row.generated_at,
     checkedAt: row.checked_at || row.generated_at,
     nextUpdateAt: new Date(nextCronRunMs(nowMs)).toISOString(),
-    stale: !Number.isFinite(checkedMs) || nowMs - checkedMs > BRIEF_STALE_AFTER_MS,
+    ...(Number.isFinite(boardExpiresAt) ? { boardExpiresAt } : {}),
+    stale: expired || !Number.isFinite(checkedMs) || nowMs - checkedMs > BRIEF_STALE_AFTER_MS,
     verified: row.source === 'model'
-      ? { itemsIn: Number(verifier.itemsIn ?? row.items.length), itemsKept: row.items.length }
+      ? { itemsIn: Number(verifier.itemsIn ?? row.items.length), itemsKept: items.length }
       : null,
   };
 }

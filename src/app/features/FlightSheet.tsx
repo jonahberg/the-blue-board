@@ -279,6 +279,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
     wasOpen.current = open;
   }, [open, ident]);
 
+  const mapDelayMs = selection?.kind === 'flight' ? selection.mapDelayMs ?? 0 : 0;
   useEffect(() => {
     if (!open || !ident) {
       setTimes({ key: '', data: null, error: null, loading: false });
@@ -286,7 +287,7 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
     }
     const controller = new AbortController();
     setTimes({ key: selectionKey, data: null, error: null, loading: true });
-    fetchFlightTimes(ident, controller.signal, pin?.from, pin?.dep).then(
+    const lookup = () => fetchFlightTimes(ident, controller.signal, pin?.from, pin?.dep).then(
       (data) => {
         if (controller.signal.aborted) return;
         setTimes({
@@ -306,8 +307,15 @@ export function FlightSheet({ openingInput }: { openingInput?: ReturnType<typeof
         });
       },
     );
-    return () => controller.abort();
-  }, [open, ident, selectionKey, pin?.from, pin?.dep]);
+    // The live route, aircraft and share link are already available. Only the
+    // schedule request waits for a rapid sequence of map picks to settle.
+    const timer = mapDelayMs ? window.setTimeout(lookup, mapDelayMs) : undefined;
+    if (!mapDelayMs) void lookup();
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, ident, selectionKey, pin?.from, pin?.dep, mapDelayMs]);
 
   // Resolved once in src/app/data/route.ts so the map draws exactly the route this panel
   // names — including an estimated one.

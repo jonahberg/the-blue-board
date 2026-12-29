@@ -551,6 +551,17 @@ describe('a database that does not answer (one wait per instance per minute, not
     expect(readAlive).not.toHaveBeenCalled();
   });
 
+  it('retains evidence for a known flight during an unrelated timeout without reading again', async () => {
+    const read = vi.fn().mockImplementationOnce(row).mockImplementation(timedOutAnswer);
+    const check = createFlightKnownCheck({ read, readAlive: row, readCovered: row, now, timedOut });
+    expect(await check.check('UA929')).toBe('known');
+    expect(await check.check('UA930')).toBe('doubt');
+    expect(check.coolingDown()).toBe(true);
+    expect(await check.check('UA929')).toBe('known');
+    expect(check.rows('UA929')).toEqual([{ service_date: '2026-11-10' }]);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it('remembered answers do not make a page noindex while the archive is not answering', async () => {
     const hang = { on: false };
     const read = vi.fn((ident) => (hang.on && ident === 'UA2' ? never() : empty()));

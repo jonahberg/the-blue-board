@@ -45,15 +45,15 @@ export const HUB_LINE_SHORT = "8 hubs + NRT gateway";
 // Q3 2026 release restates the goal as Starlink on 61% of flights by the end of 2026 and fleet-wide by the end
 // of 2027, with no aircraft-count target. Nothing imported it.
 
-/** Airframe count in The Blue Board's fleet database (2026-11-03 snapshot — NOT United's live fleet size). */
-export const FLEET_DB_COUNT = 1154;
+/** Airframe count in The Blue Board's fleet database (2026-12-29 snapshot — NOT United's live fleet size). */
+export const FLEET_DB_COUNT = 1165;
 
 /**
  * The day that fleet database (`/data/fleet.json`) last changed. It is a hand-maintained
  * snapshot with no refresh job, so copy describing it says "as of" this — never "updated
  * daily" (F86).
  */
-export const FLEET_DB_AS_OF = '2026-11-03';
+export const FLEET_DB_AS_OF = '2026-12-29';
 
 /** Conservative, verified social-proof user count. Raise via this constant only when re-verified. */
 export const SOCIAL_PROOF_USERS = '22,000+';

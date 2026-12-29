@@ -30,7 +30,7 @@ const HOME = `# The Blue Board — United Airlines Flight Tracker & Live Operati
 
 The Blue Board tracks airborne United Airlines flights on a live map refreshed every
 30 seconds, and monitors delays, cancellations, and ground stops across all 8 United hubs
-plus the Tokyo-Narita gateway. It also carries a searchable database of 1,154 United
+plus the Tokyo-Narita gateway. It also carries a searchable database of 1,165 United
 mainline airframes with seat configuration, WiFi type, and in-flight entertainment detail,
 hub departure and arrival boards with equipment-swap detection, and NEXRAD radar and METAR
 weather.
@@ -87,7 +87,7 @@ are not a public API, so please read the pages rather than scraping \`/api/\`.
   Intercontinental (IAH), Newark Liberty (EWR), San Francisco (SFO), Washington Dulles
   (IAD), Los Angeles (LAX), Guam (GUM) — plus the Tokyo Narita (NRT) gateway.
   9 tracked boards in total.
-- **Fleet:** 1,154 United mainline airframes across 19 types as of November 3, 2026.
+- **Fleet:** 1,165 United mainline airframes across 19 types as of December 29, 2026.
 
 ## Data freshness
 
@@ -162,9 +162,9 @@ ${DISCLAIMER}
 
 const FLEET = `# United Airlines Fleet Database — The Blue Board
 
-Searchable detail for 1,154 United mainline airframes across 19 aircraft types: tail
+Searchable detail for 1,165 United mainline airframes across 19 aircraft types: tail
 number, seat configuration by cabin, WiFi type (including Starlink equipment status),
-in-flight entertainment, and delivery date. Registry snapshot dated November 3, 2026.
+in-flight entertainment, and delivery date. Registry snapshot dated December 29, 2026.
 United reported 1,143 mainline aircraft at September 30 and projected 1,166 for year-end.
 Source: https://ir.united.com/static-files/75da4193-0a15-4071-9f12-b96bd60a5fea#page=21
 The A321 guide distinguishes the 200-seat standard cabin, 161-seat Coastliner and 150-seat XLR.
