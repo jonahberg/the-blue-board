@@ -234,7 +234,7 @@ function deferred() {
  *   staleLogEveryMs?: number, warn?: (message: string) => void, notAnsweringMs?: number,
  *   timedOut?: (answer: unknown) => boolean }} options  `timedOut` says whether an answer is the
  *   reader's own "ran out of time" (api/_bounded.ts boundedQuery), which counts as no answer.
- * @returns {{ check: (ident: string) => Promise<FlightKnown>, rows: (ident: string) => any[], size: () => number, reset: () => void }}
+ * @returns {{ check: (ident: string) => Promise<FlightKnown>, rows: (ident: string) => any[], coolingDown: () => boolean, size: () => number, reset: () => void }}
  */
 export function createFlightKnownCheck({
   read,
@@ -395,12 +395,13 @@ export function createFlightKnownCheck({
 
   return {
     async check(ident) {
-      // The archive did not answer in time a moment ago: no read at all, the page as before.
-      if (now() < notAnsweringUntil) return 'doubt';
       const key = String(ident);
       const hit = memo.get(key);
       const remembered = hit && now() < hit.until ? hit.verdict : null;
+      // An unrelated timeout should not strip an already verified route record.
+      // Still suppress negative answers and all new reads until recovery.
       if (remembered === 'known') return 'known';
+      if (now() < notAnsweringUntil) return 'doubt';
       const at = now();
       const deadline = at + timeoutMs;
       const own = remembered || (await untilWoken(askNumber(key, at, deadline)));
@@ -413,6 +414,7 @@ export function createFlightKnownCheck({
       const entry = memo.get(ident);
       return entry && entry.until > now() ? entry.rows ?? [] : [];
     },
+    coolingDown: () => now() < notAnsweringUntil,
     size: () => memo.size,
     reset() {
       memo.clear();

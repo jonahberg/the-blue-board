@@ -187,7 +187,7 @@ const faqSchema = {
       name: 'How many aircraft does United Airlines have?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: `United reported 1,143 mainline aircraft at the end of September 2026 in its October 20, 2026 fleet plan. The Blue Board's fleet database lists ${totalAircraftText} mainline aircraft as of ${formatFleetAsOf()}, including jets delivered in October, across ${fleetOrder.length} types: the Boeing 737, 757, 767, 777, and 787 families, plus Airbus A319, A320, and A321neo. Both counts exclude the United Express regional fleet — 432 aircraft at the end of September 2026 (Embraer E175, Bombardier CRJ550, and others) — flown by partner carriers such as SkyWest and Republic.`,
+        text: `United reported 1,143 mainline aircraft at the end of September 2026 in its October 20, 2026 fleet plan. The Blue Board's fleet database lists ${totalAircraftText} mainline aircraft as of ${formatFleetAsOf()}, including the additions verified in December, across ${fleetOrder.length} types: the Boeing 737, 757, 767, 777, and 787 families, plus Airbus A319, A320, and A321neo. Both counts exclude the United Express regional fleet — 432 aircraft at the end of September 2026 (Embraer E175, Bombardier CRJ550, and others) — flown by partner carriers such as SkyWest and Republic.`,
       },
     },
     {
@@ -296,6 +296,9 @@ const hubLinkClass =
         Its <a href={fleetSources.plan}>October 20 fleet plan</a> projected 1,166 mainline and 441 regional
         aircraft by the end of 2026. The table counts the {totalAircraftText} mainline registrations in our
         {' '}<time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time> database.
+        We checked the 11 additions on December 29 against United flight sightings and the
+        <a href="https://registry.faa.gov/AircraftInquiry/Search/NNumberInquiry">FAA aircraft registry</a>.
+        Cabin and Wi-Fi details stay blank until verified for that aircraft.
       </p>
       <p>
         For a particular flight, compare the <a href={fleetSources.seatMaps}>United seat maps</a> with
@@ -494,7 +497,7 @@ const hubLinkClass =
       <p>
         United reported 1,143 mainline aircraft at the end of September 2026 in its October 20, 2026
         fleet plan. The Blue Board's fleet database lists {totalAircraftText} mainline aircraft as of
-        {formatFleetAsOf()}, including jets delivered in October, across {fleetOrder.length} types: the
+        {formatFleetAsOf()}, including the additions verified in December, across {fleetOrder.length} types: the
         Boeing 737, 757, 767, 777, and 787 families, plus Airbus A319, A320, and A321neo. Both counts
         exclude the United Express regional fleet — 432 aircraft at the end of September 2026
         (Embraer E175, Bombardier CRJ550, and others) — flown by partner carriers such as SkyWest and
@@ -561,12 +564,12 @@ const hubLinkClass =
 
     <ContentSection heading="About This Data">
       <p>
-        Fleet data sourced from <a
+        The registry starts with data from <a
           href="https://unitedfleetsite.com/"
           target="_blank"
           rel="noopener noreferrer">United Fleet Site</a
-        >, as of <time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time>; new aircraft are checked
-        against the FAA aircraft registry before they are added. Starlink equipment data via <a
+        >. We last updated it on <time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time>
+        using FAA registrations and United flight sightings. Starlink equipment data via <a
           href="https://unitedstarlinktracker.com"
           target="_blank"
           rel="noopener noreferrer">unitedstarlinktracker.com</a

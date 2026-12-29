@@ -825,7 +825,7 @@ describe('IROPS API handler', () => {
     const res = createRes();
     await handler(makeReq({ headers: { origin: 'https://theblueboard.co' } }), res);
     expect(res.statusCode).toBe(200);
-    expect(res.headers['Cache-Control']).toBe('s-maxage=900, stale-while-revalidate=300');
+    expect(res.headers['Cache-Control']).toBe('s-maxage=720, stale-while-revalidate=180');
   });
 
   it('allows requests with no origin header', async () => {
@@ -854,7 +854,7 @@ describe('IROPS API handler', () => {
     const first = createRes();
     await handler(makeReq(), first);
     expect(first.statusCode).toBe(200);
-    // 2) Expire the 15-min cache but stay inside the 1-hour stale grace window.
+    // 2) Expire the response cache but stay inside the 1-hour stale grace window.
     vi.setSystemTime(new Date('2027-06-01T12:20:00Z'));
     // 3) The rebuild throws (malformed provider payload -> computeMetrics iterates a non-array).
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, json: async () => ({ flights: { length: 3 } }) });

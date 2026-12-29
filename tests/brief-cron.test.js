@@ -11,6 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { collectBriefSources } from '../api/_brief-collect.js';
 import { fakeSupabase } from './fixtures/fake-supabase.js';
 
 const supabaseMocks = vi.hoisted(() => ({ getSupabaseAdmin: vi.fn(async () => null) }));
@@ -312,6 +313,37 @@ describe('change detection', () => {
 });
 
 describe('honest degradation', () => {
+  const live = (fx, nowMs) => () => collectBriefSources({
+    nowMs, baseUrl: 'https://site.test',
+    fetchImpl: async url => {
+      const feed = new URL(url).pathname;
+      if (feed === '/api/irops') return Response.json(fx.sources.irops);
+      if (feed === '/api/faa') return Response.json(fx.sources.faa);
+      return new Response('', { status: 503 });
+    },
+  });
+  it('does not re-confirm an old healthy-hub comparison when LAX ages out', async () => {
+    useDb();
+    await runBriefCron({ nowMs: NOW, collect: live(CALM, NOW), generate: modelOk() });
+    const changed = structuredClone(CALM);
+    changed.sources.irops.hubMetrics.LAX.generatedAt = NOW / 1000 - 7200;
+    const regenerate = modelOk();
+    const run = await runBriefCron({ nowMs: NOW + 60_000, collect: live(changed, NOW + 60_000), generate: regenerate });
+    expect(run.status).toBe('published');
+    const facts = regenerate.mock.calls[0][0];
+    expect(facts.find(f => f.id === 'otp.LAX')).toBeUndefined();
+    expect(facts.find(f => f.id === 'net.index')).toBeUndefined();
+    expect(briefRows().find(r => r.generated_at === new Date(NOW + 60_000).toISOString()).collection.excludedBoards).toEqual(['LAX']);
+  });
+
+  it('does not pay to generate an update from stale departure boards', async () => {
+    useDb();
+    const generate = modelOk();
+    const run = await runBriefCron({ nowMs: NOW + 3600_000, collect: live(CALM, NOW + 3600_000), generate });
+    expect(run.status).toBe('skipped');
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it('publishes nothing without /api/irops or /api/faa', async () => {
     useDb();
     const generate = modelOk();

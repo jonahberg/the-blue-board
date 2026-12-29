@@ -25,6 +25,7 @@
 import { getSupabaseAdmin } from './_schedule-snapshots.js';
 import { AIRBORNE_SAMPLES_TABLE } from './_airborne-samples.js';
 import { boundedQuery, isDbTimeout } from './_bounded.js';
+import { currentBriefBoards } from '../src/lib/brief-boards.js';
 import { parseFr24Feed } from '../src/lib/feed-health.js';
 import { airborneNormal, countAirborneAndStarlink, sameClockDaysBefore, scheduleReadNeeded } from '../src/lib/brief-facts.js';
 import { scheduleWindows, type ScheduleCounts } from '../src/lib/brief-schedule.js';
@@ -170,6 +171,7 @@ export async function loadScheduleCounts(nowMs: number, timeoutMs = BRIEF_SCHEDU
 }
 
 export type CollectedSources = {
+  boardFreshness?: { excluded: string[]; deadlines: Map<string, number>; readingHubs: string[] };
   irops: any | null;
   faa: any[] | null;
   nas: any | null;
@@ -219,6 +221,13 @@ export async function collectBriefSources(options: { fetchImpl?: Fetch; nowMs?: 
     asOf,
     errors,
   };
+  // Apply the live one-hour limit at ingestion, before generation, optional radio
+  // enrichment or any attempt to re-confirm an already published summary.
+  if (out.irops) {
+    const { current, excluded, deadlines, readingHubs } = currentBriefBoards(out.irops, nowMs);
+    out.irops = current;
+    out.boardFreshness = { excluded, deadlines, readingHubs };
+  }
   if (!normal) errors.airNormal = 'unavailable';
 
   const feedJson = take('air', feed, (j) => j && typeof j === 'object');

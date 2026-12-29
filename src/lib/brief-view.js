@@ -78,7 +78,8 @@ export function briefViewState(payload, { error = false, nowMs }) {
   if (!headline || !tone || items.length === 0 || generatedAtMs === null || checkedAtMs === null) {
     return { status: 'unavailable', reason: 'invalid' };
   }
-  if (payload.stale === true || nowMs - checkedAtMs > BRIEF_STALE_AFTER_MS) {
+  if (payload.stale === true || nowMs - checkedAtMs > BRIEF_STALE_AFTER_MS
+    || (Number.isFinite(payload.boardExpiresAt) && nowMs > payload.boardExpiresAt)) {
     return { status: 'unavailable', reason: 'stale' };
   }
 

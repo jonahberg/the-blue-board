@@ -78,3 +78,16 @@ describe('matchAircraft regression cases', () => {
     expect(icao24ToNNumber('C00001')).toBeNull(); // above AFFFFF
   });
 });
+
+describe('December registry reconciliation', () => {
+  it('matches the registrations to the aircraft models confirmed by the FAA and airborne feed', () => {
+    const byTail = buildIndex(FLEET);
+    for (const reg of ['N37490', 'N17491', 'N37492', 'N17493', 'N37494', 'N17495', 'N17496', 'N17497', 'N37498']) {
+      expect(byTail[reg]?.t, reg).toBe('737 MAX 9');
+    }
+    expect(byTail.N14575?.t).toBe('A321neo');
+    expect(byTail.N71117?.t).toBe('787-9');
+    expect(byTail.N64324.s).not.toMatch(/Induction 10\/30\/26/);
+    expect(byTail.N17485.s).not.toMatch(/Induction 10\/30\/26/);
+  });
+});

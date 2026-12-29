@@ -15,11 +15,12 @@ import { isAuthorizedCronRequest } from '../_cron-auth.js';
 import { sendAlert } from '../_alert.js';
 import { hydrateAdbSpend, getAdbUnitsToday, getAdbDailyUnitBudget } from '../_cost-state.js';
 import { getDisruptedAirportsMap } from '../faa.js';
-import { getStartOfHubDay } from '../../src/lib/hubTz.js';
+import { BOARD_ROLLOVER_HOUR, getHubLocalHour, getStartOfHubDay } from '../../src/lib/hubTz.js';
 import { parseFr24Feed } from '../../src/lib/feed-health.js';
 import { recordFeedSightings } from '../_reg-sightings.js';
 import { fetchUnitedFeed } from '../_united-feed.js';
-import { cleanupExpiredSnapshots } from '../_schedule-snapshots.js';
+import { cleanupExpiredSnapshots, getSupabaseAdmin } from '../_schedule-snapshots.js';
+import { boundedQuery, withinBudget } from '../_bounded.js';
 import { startFlightHistoryRun } from '../_flight-history.js';
 
 const HUBS = UNITED_HUBS;
@@ -375,7 +376,10 @@ export function isExtraArrivalsWarmEnabled(): boolean {
 
 /** The budget-minus-headroom paced line, the same shape as getAdbPacedAllowance (1h head start). */
 export function extraArrivalsSpendLine(budget: number, nowMs: number): number {
-  const pool = budget - EXTRA_ARRIVALS_HEADROOM_UNITS;
+  return pacedSpendLine(budget - EXTRA_ARRIVALS_HEADROOM_UNITS, nowMs);
+}
+
+function pacedSpendLine(pool: number, nowMs: number): number {
   if (!(pool > 0)) return 0;
   const DAY_MS = 86_400_000;
   const msIntoDay = ((nowMs % DAY_MS) + DAY_MS) % DAY_MS;
@@ -401,6 +405,76 @@ export function pickExtraArrivalsTask(
   return null;
 }
 
+// The four-task ring visits today's boards every six fires. Revisit ONE stale departure
+// halfway through that gap, after the regular plan and any extra arrivals. Never displace a
+// warm. Rotate the first choice within each pair so a busy hub cannot starve its neighbour.
+const DEPARTURE_RESERVE = 80;
+const MIN_DEPARTURE_AGE_MS = 75 * 60_000;
+const MAX_DEPARTURE_START_MS = 165_000; // +55s fetch leaves 80s for feed, Starlink, archive and alerts
+const MAX_BOARD_UNITS = ADB_UNITS_PER_BOARD * 4; // two windows, up to four billed attempts per window
+
+export function departureSpendLine(budget: number, nowMs: number): number {
+  const slotsPerDay = 86_400_000 / SLOT_MS;
+  const futureSlots = slotsPerDay - 1 - getWarmSlot(nowMs) % slotsPerDay;
+  // Protect every remaining four-board stride and its possible extra arrival, even in the
+  // final hour when the paced line would otherwise allow the whole daily pool.
+  const perSlot = 5 * ADB_UNITS_PER_BOARD;
+  const pool = budget - DEPARTURE_RESERVE;
+  if (pool < slotsPerDay * perSlot + MAX_BOARD_UNITS) return 0;
+  return Math.min(pacedSpendLine(pool, nowMs), pool - futureSlots * perSlot);
+}
+
+export function departureCandidates(plan: WarmTask[], nowMs: number, disrupted: string[]): WarmTask[] {
+  if (getWarmTasksPerRun() !== 4) return []; // the midpoint only applies to the default stride
+  const nextMs = nowMs + SLOT_MS;
+  const next = applyRolloverPriority(buildWarmPlan(nextMs), nextMs, getWarmSlot(nextMs));
+  const nextPlan = applyIropsPriority(next.plan, disrupted, getWarmSlot(nextMs)).plan;
+  const scheduled = new Set([...plan, ...nextPlan].map(taskKey));
+  const now = new Date(nowMs);
+  const candidates = buildWarmPlan(nowMs - 3 * SLOT_MS).filter((task) => {
+    if (task.dayOffset !== 0 || task.dir !== 'departures' || scheduled.has(taskKey(task))) return false;
+    const hour = getHubLocalHour(task.hub, now);
+    return hour >= BOARD_ROLLOVER_HOUR && hour < 23;
+  });
+  if (Math.floor(getWarmSlot(nowMs) / 6) % 2) candidates.reverse();
+  const daytime = (t: WarmTask) => {
+    const hour = getHubLocalHour(t.hub, now);
+    return Number(hour >= 8 && hour < 21);
+  };
+  return candidates.sort((a, b) => daytime(b) - daytime(a));
+}
+
+async function pickExtraDeparture(
+  plan: WarmTask[], startedAt: number, disrupted: string[],
+): Promise<WarmTask | null> {
+  if (/^(0|off|false|no)$/i.test((process.env.SCHEDULE_WARM_EXTRA_DEPARTURES ?? '').trim())) return null;
+  const budget = getAdbDailyUnitBudget();
+  const line = departureSpendLine(budget, startedAt);
+  if (line < MAX_BOARD_UNITS || Date.now() + getInterTaskDelayMs() > startedAt + MAX_DEPARTURE_START_MS) return null;
+  const candidates = departureCandidates(plan, startedAt, disrupted);
+  if (!candidates.length) return null;
+  const db = await withinBudget(getSupabaseAdmin(), 1_000, null);
+  if (!db) return null;
+  const day = new Date(startedAt).toISOString().slice(0, 10);
+  const keys = candidates.map(t => `agg:${t.hub}:departures:${getStartOfHubDay(t.hub, 0, new Date(startedAt))}`);
+  // hydrateAdbSpend can return an old local counter after a failed read. A paid extra
+  // requires fresh, positive confirmation from the shared ledger and the exact day's key.
+  const [spend, boards] = await Promise.all([
+    boundedQuery<any>(db.from('schedule_provider_spend').select('units, updated_at').eq('day', day).limit(1), 1_500),
+    boundedQuery<any>(db.from('schedule_snapshots').select('cache_key, refreshed_at').in('cache_key', keys), 1_500),
+  ]);
+  if (spend.error || boards.error || !Array.isArray(boards.data)) return null;
+  const row = spend.data?.[0];
+  const updated = Date.parse(row?.updated_at);
+  if (!Number.isSafeInteger(row?.units) || row.units <= 0 || !(updated >= startedAt && updated <= Date.now())) return null;
+  if (Math.max(row.units, getAdbUnitsToday()) + MAX_BOARD_UNITS > line) return null;
+  const index = keys.findIndex(key => {
+    const snapshot = boards.data.find((b: { cache_key: string }) => b.cache_key === key);
+    return startedAt - Date.parse(snapshot?.refreshed_at) >= MIN_DEPARTURE_AGE_MS;
+  });
+  return candidates[index] ?? null;
+}
+
 export function buildScheduleWarmUrl(hub: string, dir: string, timestamp: number): string {
   // Background warming uses the PROVIDER (AeroDataBox) — the only source that returns the full
   // board from Vercel — and keeps officialFallback off so warming never burns FR24 credits, and
@@ -424,9 +498,9 @@ export function buildScheduleWarmUrl(hub: string, dir: string, timestamp: number
 async function warmOne(hub: string, dir: string, timestamp: number, label: string): Promise<{ key: string; result: any; board?: any }> {
   const key = `${hub}-${dir}-${label}`;
   const url = buildScheduleWarmUrl(hub, dir, timestamp);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 55000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 55000);
     const resp = await fetch(url, {
       signal: controller.signal,
       headers: {
@@ -435,7 +509,6 @@ async function warmOne(hub: string, dir: string, timestamp: number, label: strin
         'Authorization': `Bearer ${process.env.CRON_SECRET}`,
       }
     });
-    clearTimeout(timeout);
     const cdnStatus = resp.headers.get('x-vercel-cache') || 'unknown';
     if (resp.ok) {
       const data = await resp.json() as any;
@@ -475,6 +548,8 @@ async function warmOne(hub: string, dir: string, timestamp: number, label: strin
     return { key, result: { status: `http_${resp.status}`, cdn: cdnStatus } };
   } catch (e: any) {
     return { key, result: { status: 'error', message: e.message } };
+  } finally {
+    clearTimeout(timeout); // the timeout also covers reading the response body
   }
 }
 
@@ -514,9 +589,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // the front of each run's stride (capped at stride-1 injections; same task count — lowest-
   // priority ring slots are displaced, so the 300s budget holds). The warm slot seeds the
   // rotation so consecutive runs prioritize different disrupted hubs.
+  let disruptedHubs: string[] = [];
   try {
     const disruptions = await getDisruptedAirportsMap();
-    const disruptedHubs = HUBS.filter((h) => (disruptions.get(h) || 0) > 0);
+    disruptedHubs = HUBS.filter((h) => (disruptions.get(h) || 0) > 0);
     if (disruptedHubs.length > 0) {
       const adjusted = applyIropsPriority(warmPlan, disruptedHubs, getWarmSlot());
       console.log(
@@ -546,6 +622,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
+  async function warmExtra(extra: WarmTask) {
+    await new Promise(r => setTimeout(r, getInterTaskDelayMs()));
+    if (extra.dir === 'departures' &&
+        (Date.now() - startedAt > MAX_DEPARTURE_START_MS || getWarmSlot() !== getWarmSlot(startedAt))) return;
+    const { key, result, board } = await warmOne(extra.hub, extra.dir, getStartOfHubDay(extra.hub, 0), extra.label);
+    results[key] = { ...result, extra: true };
+    flightHistory.ingest(board, extra);
+    if (result.status === 'ok') { scheduleWarmed++; warmed++; } else { scheduleFailed++; failed++; }
+    warmPlan = [...warmPlan, extra];
+  }
+
   // v1.12.1: one extra today-arrivals board, paid only from spend headroom (see pickExtraArrivalsTask).
   try {
     await hydrateAdbSpend();
@@ -555,14 +642,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       budget: getAdbDailyUnitBudget(),
       elapsedMs: Date.now() - startedAt,
     });
-    if (extra) {
-      await new Promise(r => setTimeout(r, getInterTaskDelayMs()));
-      const { key, result, board } = await warmOne(extra.hub, extra.dir, getStartOfHubDay(extra.hub, 0), extra.label);
-      results[key] = { ...result, extra: true };
-      flightHistory.ingest(board, extra);
-      if (result.status === 'ok') { scheduleWarmed++; warmed++; } else { scheduleFailed++; failed++; }
-      warmPlan = [...warmPlan, extra];
-    }
+    if (extra) await warmExtra(extra);
   } catch (e: any) {
     console.warn('warm-schedules extra arrivals warm skipped:', e?.message || e);
   }
@@ -574,6 +654,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     await cleanupExpiredSnapshots();
   } catch (e: any) {
     console.warn('warm-schedules snapshot cleanup failed:', e?.message || e);
+  }
+
+  // Decide after cleanup: a large backlog can consume the spare time for this run.
+  if (scheduleFailed === 0) {
+    try {
+      const departure = await pickExtraDeparture(warmPlan, startedAt, disruptedHubs);
+      if (departure) await warmExtra(departure);
+    } catch (e: any) {
+      console.warn('warm-schedules extra departure skipped:', e?.message || e);
+    }
   }
 
   // Phase 2 backstop: harvest reg sightings once per fire so the ledger stays populated

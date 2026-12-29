@@ -59,6 +59,7 @@ import {
 } from '../_feature-spend.js';
 import { generateBriefWithModel, type BriefModelResult } from '../_brief-model.js';
 import { BRIEF_MIN_HUB_READINGS, buildBriefFacts, computeTone, hubReadingCount, materialKey } from '../../src/lib/brief-facts.js';
+import { stampBoardExpiry } from '../../src/lib/brief-boards.js';
 import { buildTemplateBrief } from '../../src/lib/brief-template.js';
 import { verifyBrief } from '../../src/lib/brief-verify.js';
 import { strictCheckBrief } from '../../src/lib/brief-strict.js';
@@ -82,8 +83,12 @@ function switchOff(name: string): boolean {
 export function briefCronEnabled(): boolean { return !switchOff('BRIEF_CRON'); }
 export function briefGenerationEnabled(): boolean { return !switchOff('BRIEF_GENERATION'); }
 
-export function factsHash(facts: any[]): string {
-  return createHash('sha256').update(materialKey(facts)).digest('hex');
+export function factsHash(facts: any[], freshness?: CollectedSources['boardFreshness']): string {
+  const hash = createHash('sha256').update(materialKey(facts));
+  // Healthy hub changes are normally immaterial. A seven-hub summary still
+  // cannot be re-confirmed after one of its source boards has expired.
+  if (freshness) hash.update(JSON.stringify([freshness.excluded, [...freshness.deadlines], freshness.readingHubs]));
+  return hash.digest('hex');
 }
 
 export type BriefCronDeps = {
@@ -167,7 +172,8 @@ export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronS
     return { status: 'skipped', reason: 'required source missing (irops and faa are both required)', errors: collected.errors };
   }
 
-  let { facts, collection } = buildBriefFacts({ ...collected }, { nowMs });
+  const { boardFreshness } = collected;
+  let { facts, collection } = buildBriefFacts(collected, { nowMs });
   // Before anything optional (or paid) runs: no on-time evidence, no brief.
   const readings = hubReadingCount(collection);
   if (readings < BRIEF_MIN_HUB_READINGS) {
@@ -179,8 +185,9 @@ export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronS
   });
   if (extra.facts.length) ({ facts, collection } = buildBriefFacts({ ...collected, extraFacts: extra.facts }, { nowMs }));
   const collectionReport: Record<string, unknown> = { ...collection, errors: collected.errors };
+  if (boardFreshness) collectionReport.excludedBoards = boardFreshness.excluded;
   if (extra.report !== undefined) collectionReport.radio = extra.report;
-  const hash = factsHash(facts);
+  const hash = factsHash(facts, boardFreshness);
 
   const latest = await loadLatestBrief<LatestBriefMeta>('id, generated_at, checked_at, facts_hash, source, template_reason, tone');
   if (!latest.ok) return { status: latest.reason === 'table missing' ? 'unconfigured' : 'error', reason: latest.reason };
@@ -263,7 +270,7 @@ export async function runBriefCron(deps: BriefCronDeps = {}): Promise<BriefCronS
     items: brief.items,
     traveler_note: brief.traveler_note,
     headline_fact_ids: brief.headline_fact_ids || [],
-    facts,
+    facts: boardFreshness ? stampBoardExpiry(facts, boardFreshness.deadlines, boardFreshness.readingHubs) : facts,
     facts_hash: hash,
     model: modelResult ? modelResult.modelId : null,
     input_tokens: modelResult?.inputTokens ?? null,

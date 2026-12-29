@@ -1,10 +1,14 @@
 // Server-side IROPS aggregation — fetches schedule data for all UA hubs
 // via the internal /api/schedule endpoint (which benefits from cron cache warming),
-// computes disruption metrics, caches for 15 minutes.
+// computes disruption metrics, caches for up to 15 minutes including revalidation.
 
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { createRateLimiter } from './_rate-limit.js';
 import { CacheStore } from './_cache.js';
+import { boundedQuery, budgetWithin, withinBudget } from './_bounded.js';
+import { getSupabaseAdmin, isCompleteSnapshotAcceptable } from './_schedule-snapshots.js';
+import { scheduleSnapshotKey } from '../src/lib/hub-board.js';
+import { newerDepartureSnapshot } from '../src/lib/irops-snapshot.js';
 import { getStartOfHubDay, defaultSchedDayOffset } from '../src/lib/hubTz.js';
 import {
   HUB_READING_STALE_MS, boardAsOfMs, boardCoverageGapSec, boardLacksActualTimes, hubBoardCoverage, operatedOutcome,
@@ -18,10 +22,17 @@ const isRateLimited = createRateLimiter('irops', 60);
 
 const HUBS = ['ORD', 'DEN', 'IAH', 'EWR', 'SFO', 'IAD', 'LAX', 'NRT', 'GUM'];
 export const HUB_TZ: Record<string, string> = {ORD:'America/Chicago',DEN:'America/Denver',IAH:'America/Chicago',EWR:'America/New_York',SFO:'America/Los_Angeles',IAD:'America/New_York',LAX:'America/Los_Angeles',NRT:'Asia/Tokyo',GUM:'Pacific/Guam'};
-const iropsCache = new CacheStore<Record<string, unknown>>('irops', { maxSize: 1, defaultTTL: 15 * 60 * 1000 });
+const FRESH_SEC = 12 * 60;
+const iropsCache = new CacheStore<ReturnType<typeof computeMetrics>>('irops', { maxSize: 1, defaultTTL: FRESH_SEC * 1000 });
+// An instance hit shares the original build's lifetime with the edge. A hit
+// eleven minutes in gets one more minute there, then up to three for SWR.
+function setIropsCacheHeader(res: VercelResponse, generatedAt: string) {
+  const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(generatedAt)) / 1000));
+  res.setHeader('Cache-Control', `s-maxage=${Math.max(0, FRESH_SEC - elapsed)}, stale-while-revalidate=180`);
+}
 let fetching: Promise<any> | null = null;
 // Persistent per-hub cache — survives full refresh failures
-let hubCache: Record<string, { flights: any[]; fetchedAt: number; generatedAt: number | null; day: HubBoardDay }> = {};
+let hubCache: Record<string, SelectedBoard> = {};
 
 /** Test helper: drop the response cache, the per-hub cache and any in-flight build. */
 export function __resetIropsForTests(): void {
@@ -34,6 +45,13 @@ export function __resetIropsForTests(): void {
 interface HubBoard {
   flights: any[];
   generatedAt: number | null;
+}
+
+interface SelectedBoard extends HubBoard {
+  hub: string;
+  day: HubBoardDay;
+  fetchedAt: number;
+  shared: boolean;
 }
 
 /** Which hub-local day a board covers: 0 today, -1 yesterday (before 06:00 local), and when it ends. */
@@ -476,6 +494,45 @@ export function overlayHubBoards(
   return out;
 }
 
+// The cron writes shared snapshots without purging /api/schedule's edge copy.
+// Recheck only stale today boards in one bounded read. Never force a warm.
+async function recheckStaleBoards(boards: SelectedBoard[]) {
+  const now = Date.now();
+  const stale = boards.filter(b => b.day.dayOffset === 0 && b.flights.length &&
+    b.generatedAt !== null && now - b.generatedAt * 1000 >= HUB_READING_STALE_MS);
+  if (!stale.length) return;
+
+  const deadline = now + 1_500;
+  try {
+    const client = await withinBudget(getSupabaseAdmin(), budgetWithin(1_500, deadline, 0), null);
+    if (!client) return;
+    // Even the oldest board must advance by at least one second. Filter out
+    // unmodified snapshots in Postgres before transferring the large JSON rows.
+    const earliest = Math.min(...stale.map(b => b.generatedAt!)) + 1;
+    const { data, error } = await boundedQuery<any>(
+      client.from('schedule_snapshots')
+        .select('cache_key,hub,direction,day_ts,payload')
+        .in('cache_key', stale.map(b => scheduleSnapshotKey(b.hub, b.day.startSec)))
+        .gt('expires_at', new Date(now).toISOString())
+        .gte('refreshed_at', new Date(earliest * 1000).toISOString()),
+      budgetWithin(1_500, deadline, 0),
+    );
+    if (error || !Array.isArray(data)) return;
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (const board of stale) {
+      const row = data.find(r => r?.hub === board.hub);
+      const newer = newerDepartureSnapshot(row, board.hub, board.day, board.generatedAt, nowSec);
+      if (!newer || !isCompleteSnapshotAcceptable(newer, { total: board.flights.length })) continue;
+      board.flights = newer.flights;
+      board.generatedAt = newer.meta.generatedAt;
+      board.shared = true;
+      board.fetchedAt = Date.now();
+    }
+  } catch {
+    // The schedule response remains usable when the optional shared read fails.
+  }
+}
+
 async function buildIropsData() {
   const flightsByHub: Record<string, any[]> = {};
   const generatedAtByHub: Record<string, number | null> = {};
@@ -488,10 +545,18 @@ async function buildIropsData() {
   const sightingsPromise = awaitRegSightings(5000);
   const results = await Promise.allSettled(
     HUBS.map(async (hub) => {
-      const board = await fetchHubFromScheduleAPI(hub, dayByHub[hub].startSec);
-      return { hub, ...board };
+      const day = dayByHub[hub];
+      const board = await fetchHubFromScheduleAPI(hub, day.startSec);
+      const held = hubCache[hub];
+      // The same older edge copy can outlive several IROPS builds. Reuse a
+      // verified snapshot without resetting its clock or downloading it again.
+      if (held?.shared && day.dayOffset === 0 && held.day.startSec === day.startSec &&
+          Date.now() - held.fetchedAt < HUB_READING_STALE_MS && held.generatedAt !== null &&
+          board.generatedAt !== null && held.generatedAt > board.generatedAt) return { ...held };
+      return { hub, ...board, day, fetchedAt: Date.now(), shared: false };
     })
   );
+  await recheckStaleBoards(results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []));
   const sightings = await sightingsPromise;
 
   const useHubCache = (hub: string) => {
@@ -508,7 +573,7 @@ async function buildIropsData() {
         flightsByHub[hub] = flights;
         generatedAtByHub[hub] = generatedAt;
         boardDayByHub[hub] = dayByHub[hub];
-        hubCache[hub] = { flights, fetchedAt: Date.now(), generatedAt, day: dayByHub[hub] };
+        hubCache[hub] = result.value;
         if (generatedAt !== null && Date.now() - generatedAt * 1000 > HUB_READING_STALE_MS) {
           console.warn(`IROPS: ${hub} board is ${Math.round((Date.now() - generatedAt * 1000) / 60000)}m old`);
         }
@@ -549,14 +614,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const cached = iropsCache.get('irops');
     if (cached) {
-      res.setHeader('Cache-Control', 's-maxage=900, stale-while-revalidate=300');
+      setIropsCacheHeader(res, cached.generatedAt);
       return res.status(200).json({ ...cached, cached: true });
     }
 
     if (fetching) {
       try {
         const result = await fetching;
-        res.setHeader('Cache-Control', 's-maxage=900, stale-while-revalidate=300');
+        setIropsCacheHeader(res, result.generatedAt);
         return res.status(200).json({ ...result, cached: true });
       } catch (e) {
         console.error('IROPS concurrent fetch error:', e);
@@ -573,7 +638,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       fetching = buildIropsData();
       const result = await fetching;
       iropsCache.set('irops', result);
-      res.setHeader('Cache-Control', 's-maxage=900, stale-while-revalidate=300');
+      setIropsCacheHeader(res, result.generatedAt);
       return res.status(200).json({ ...result, cached: false });
     } catch (e) {
       console.error('IROPS API error:', e);

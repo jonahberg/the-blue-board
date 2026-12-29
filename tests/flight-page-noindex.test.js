@@ -191,6 +191,12 @@ function livePage(ident, leg = null, method = 'GET') {
   };
 }
 
+function timeoutPage(ident) {
+  const page = livePage(ident);
+  page.headers['Cache-Control'] = 'public, max-age=0, s-maxage=300';
+  return page;
+}
+
 /** What the PAGE says for the plain address, from the real /api/flight payload on the same rows. */
 async function pageSays(ident) {
   __resetFlightForTests();
@@ -386,7 +392,7 @@ describe('any doubt serves the live page, remembers nothing, and the next reques
     db.hang = true;
     const pending = call({ ident: 'UA9999' });
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS);
-    expect(await pending).toEqual(livePage('UA9999'));
+    expect(await pending).toEqual(timeoutPage('UA9999'));
     // The stuck read was cancelled, not left running.
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS);
     expect(archiveReads()[0].signal.aborted).toBe(true);
@@ -474,7 +480,7 @@ describe('noindex also needs the archive to be alive', () => {
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
     expect(res).toBe(null);
     await vi.advanceTimersByTimeAsync(1);
-    expect(res).toEqual(livePage('UA9999'));
+    expect(res).toEqual(timeoutPage('UA9999'));
   });
 
   it('both reads share one budget: a slow number read plus a guard that never answers still ends at 800 ms', async () => {
@@ -492,7 +498,7 @@ describe('noindex also needs the archive to be alive', () => {
     expect(coveredReads()).toHaveLength(1);
     expect(res).toBe(null);
     await vi.advanceTimersByTimeAsync(1);
-    expect(res).toEqual(livePage('UA9999'));
+    expect(res).toEqual(timeoutPage('UA9999'));
     expect(guardReads()[0].signal.aborted).toBe(true);
     expect(coveredReads()[0].signal.aborted).toBe(true);
   });
@@ -588,9 +594,9 @@ describe('noindex also needs the archive to cover the start of the page\'s windo
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
     expect(res).toBe(null);
     await vi.advanceTimersByTimeAsync(1);
-    expect(res).toEqual(livePage('UA9999'));
+    expect(res).toEqual(timeoutPage('UA9999'));
     db.history = historyRows(['2026-11-11']);
-    expect(await call({ ident: 'UA929' })).toEqual(livePage('UA929')); // no timer advanced
+    expect(await call({ ident: 'UA929' })).toEqual(timeoutPage('UA929')); // no timer advanced
   });
 });
 
@@ -638,7 +644,7 @@ describe('a database that does not answer: one wait per instance per minute, not
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 1);
     expect(first).toBe(null);
     await vi.advanceTimersByTimeAsync(1);
-    expect(first).toEqual(livePage('UA9999'));
+    expect(first).toEqual(timeoutPage('UA9999'));
     const started = NOW_MS + FLIGHT_KNOWN_TIMEOUT_MS;
     const readsSoFar = db.calls.length;
     expect(readsSoFar).toBe(1);
@@ -646,11 +652,11 @@ describe('a database that does not answer: one wait per instance per minute, not
     // each the live page at once, and nothing is read.
     db.history = historyRows(['2026-11-11']);
     const leg = { from: 'ORD', to: 'LHR', date: '2026-11-11' };
-    expect(await call({ ident: 'UA9998' })).toEqual(livePage('UA9998'));
-    expect(await call({ ident: 'UA929' })).toEqual(livePage('UA929'));
+    expect(await call({ ident: 'UA9998' })).toEqual(timeoutPage('UA9998'));
+    expect(await call({ ident: 'UA929' })).toEqual(timeoutPage('UA929'));
     expect(await call({ ident: 'UA9999', ...leg })).toEqual(livePage('UA9999', leg));
     vi.setSystemTime(started + NOT_ANSWERING_MS - 1);
-    expect(await call({ ident: 'UA9997' })).toEqual(livePage('UA9997'));
+    expect(await call({ ident: 'UA9997' })).toEqual(timeoutPage('UA9997'));
     expect(db.calls.length).toBe(readsSoFar);
     // A minute after it started, one request tries again (still hanging: it waits the limit once).
     vi.setSystemTime(started + NOT_ANSWERING_MS);
@@ -659,7 +665,7 @@ describe('a database that does not answer: one wait per instance per minute, not
     await vi.advanceTimersByTimeAsync(0);
     expect(db.calls.length).toBe(readsSoFar + 1);
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS);
-    expect(retry).toEqual(livePage('UA9996'));
+    expect(retry).toEqual(timeoutPage('UA9996'));
     // The database recovers: after the next minute it is read normally again.
     db.hang = false;
     vi.setSystemTime(started + 2 * NOT_ANSWERING_MS + 2 * FLIGHT_KNOWN_TIMEOUT_MS);
@@ -676,7 +682,7 @@ describe('a database that does not answer: one wait per instance per minute, not
     await vi.advanceTimersByTimeAsync(400);
     call({ ident: 'UA9002' }).then((r) => { done.b = r; });
     await vi.advanceTimersByTimeAsync(FLIGHT_KNOWN_TIMEOUT_MS - 400);
-    expect(done).toEqual({ a: livePage('UA9001'), b: livePage('UA9002') });
+    expect(done).toEqual({ a: timeoutPage('UA9001'), b: timeoutPage('UA9002') });
     expect([archiveReads().length, guardReads().length, coveredReads().length]).toEqual([2, 0, 0]);
   });
 
