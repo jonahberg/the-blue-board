@@ -6,7 +6,7 @@ const note = hubTravel.den;
 export const den = {
   "iata": "DEN",
   "variant": "full",
-  "title": "United Denver Hub Delays & On-Time",
+  "title": "United Denver (DEN) Hub Delays & Departures",
   "description": "Live United delays, cancellations and on-time performance at Denver (DEN), United's second-largest hub, with delay-risk scores and departures.",
   "keywords": "United Airlines DEN delays, United Denver hub status, United Airlines DEN on-time, United DEN cancellations today, United Airlines Denver delays, DEN flight status, United hub Denver, United Airlines Denver departures",
   "ogTitle": "United Denver (DEN) Hub — Live Delays & On-Time",

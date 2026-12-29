@@ -17,6 +17,7 @@ import {
   newsIndexLastmodPaths,
   privacyLastmodPaths,
   routeLastmodPaths,
+  starlinkLastmodPaths,
   xmlEscape,
 } from '../lib/buildMetadata.js';
 import { SITE_URL as BASE_URL } from '../lib/site.js';
@@ -42,6 +43,7 @@ export function GET() {
     renderUrl('/routes/compare', routeLastmod, 'weekly', '0.8'),
     ...ROUTE_EVIDENCE.map(({ slug }) => renderUrl(`/routes/${slug}`, routeLastmod, 'weekly', '0.8')),
     renderUrl('/connections', getLastModified(connectionsLastmodPaths), 'weekly', '0.9'),
+    renderUrl('/starlink', getLastModified(starlinkLastmodPaths), 'daily', '0.9'),
     renderUrl('/fleet', getLastModified(fleetIndexLastmodPaths), 'daily', '0.9'),
     ...fleetKeys.map((key) =>
       renderUrl(

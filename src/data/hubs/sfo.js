@@ -6,7 +6,7 @@ const note = hubTravel.sfo;
 export const sfo = {
   "iata": "SFO",
   "variant": "full",
-  "title": "United SFO Hub Delays & On-Time",
+  "title": "United San Francisco (SFO) Hub Delays & Departures",
   "description": "Live United delays, cancellations and on-time performance at San Francisco (SFO), United's Asia-Pacific gateway, with delay-risk scores.",
   "keywords": "United Airlines SFO delays, United San Francisco hub status, United Airlines SFO on-time, United SFO cancellations today, United Airlines San Francisco delays, SFO flight status, United hub San Francisco, United Airlines SFO departures",
   "ogTitle": "United San Francisco (SFO) Hub — Live Delays & On-Time",

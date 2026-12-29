@@ -146,7 +146,8 @@ export function boardRowForLeg(boards, leg, nowSec, sightings = new Map()) {
   for (const board of boards || []) {
     const flights = Array.isArray(board?.data?.flights) ? board.data.flights : [];
     const mine = flights.filter((f) => String(f?.identification?.number?.default || '').toUpperCase() === leg.ident
-      && String(f?.airport?.origin?.code?.iata || '').toUpperCase() === leg.origin);
+      && String(f?.airport?.origin?.code?.iata || '').toUpperCase() === leg.origin
+      && String(f?.airport?.destination?.code?.iata || '').toUpperCase() === leg.dest);
     if (!mine.length) continue;
     const clean = applySightingsToBoard(
       { dir: board.dir, flights: sanitizeBoardFlights(mine, nowSec).flights },
@@ -356,5 +357,5 @@ export const HISTORY_COLUMNS = Object.freeze([
 /** The columns of a tail's legs. */
 export const TAIL_COLUMNS = Object.freeze([
   'flight_no', 'service_date', 'origin', 'dest', 'sched_dep', 'sched_arr', 'dep_at', 'dep_basis',
-  'arr_at', 'arr_basis', 'outcome', 'final',
+  'arr_at', 'arr_basis', 'outcome', 'final', 'last_seen',
 ]);

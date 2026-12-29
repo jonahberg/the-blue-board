@@ -26,14 +26,15 @@ import { fleetTypeLink } from './fleet-type-link.js';
 import { STARLINK_TAB_HREF } from './starlink-link.js';
 import { hubLink } from './hub-link.js';
 import { tailLink } from './tail-link.js';
-import { CABIN_LABELS, HISTORY_DAY_KINDS, historyWords, inboundLeg, shortDate, summarizeHistory, tailLegsView } from './flight-page.js';
+import { CABIN_LABELS, HISTORY_DAY_KINDS, historyPeriod, historyWords, inboundLeg, shortDate, summarizeHistory, tailLegsView } from './flight-page.js';
 import { dayPhrase, flightLegState, flightVerdict, formatLocalTime, minutesPhrase, placeName } from './flight-verdict.js';
 import { haversineNm } from './geo.js';
 import { liveArrivalEstimate } from './my-flights.js';
 import { ACTUAL_LINE_THRESHOLD_MINUTES } from './schedule-row-model.js';
 import { SEAT_BAR_COLORS } from './special-aircraft.js';
-import { flightLegPath, legDay, legDayWords } from './flight-leg.js';
+import { flightLegHref, flightLegPath, legDay, legDayWords } from './flight-leg.js';
 import { airportTz } from './time-format.js';
+import { backupView, connectionNote, inboundNote } from './flight-page-options.js';
 import { formatDataAge, dataAgeSeverity } from './data-age.js';
 
 /** Tone name → text class (DESIGN.md content tokens; colour always beside words). */
@@ -219,7 +220,8 @@ export function timelineSteps(leg, row, nowSec, { inbound = null, live = null } 
     const city = cityFor(inbound.from) || inbound.from;
     const tz = airportTz(oCode);
     if (inbound.arrMin && REAL.has(inbound.arrBasis)) push(inbound.arrMin * 60, tz, `Aircraft arrived from ${city} (${inbound.flight})`, 'event');
-    else if (inbound.arrMin && inbound.arrBasis === 'estimate') push(inbound.arrMin * 60, tz, `Aircraft due in from ${city} (${inbound.flight}), estimated`, 'plan');
+    else if (inbound.arrMin * 60 >= nowSec && inbound.arrBasis === 'estimate' &&
+        inbound.seenSec <= nowSec && dataAgeSeverity(nowSec - inbound.seenSec) === 'recent') push(inbound.arrMin * 60, tz, `Aircraft due in from ${city} (${inbound.flight}), estimated`, 'plan');
     else if (inbound.depMin && REAL.has(inbound.depBasis)) push(inbound.depMin * 60, airportTz(inbound.from), `Aircraft left ${city} (${inbound.flight})`, 'event');
   }
 
@@ -317,6 +319,10 @@ export function flightHistoryView(history) {
     days,
     key,
     ...words,
+    period: span ? historyPeriod(summary) : '',
+    typical: summary.typicalLateMin
+      ? `Median delay on the ${summary.counts.late} late days was about ${summary.typicalLateMin} minutes.`
+      : '',
   };
 }
 
@@ -357,6 +363,7 @@ export function aircraftView(aircraft, tail, current) {
     route: { origin: airportEnd(leg.origin), dest: airportEnd(leg.dest) },
   }));
   const notes = [];
+  if (cabins.length) notes.push('Seat counts show the cabin layout. Check availability with United');
   if (aircraft.delivered) notes.push(`Delivered ${aircraft.delivered}`);
   if (aircraft.ife) notes.push(`seatback: ${aircraft.ife}`);
   return {
@@ -368,7 +375,7 @@ export function aircraftView(aircraft, tail, current) {
     cabins,
     cabinLine: cabins.map((c) => `${c.count} ${c.label}`).join(' · '),
     legs,
-    note: notes.length ? `${notes.join(' · ')}. Fleet data as the dashboard shows it.` : 'Fleet data as the dashboard shows it.',
+    note: notes.length ? `${notes.join(' · ')}.` : 'Cabin details are unavailable for this aircraft.',
   };
 }
 
@@ -430,10 +437,13 @@ export function flightPageView(payload, nowSec, { live = null, stableDays = fals
   const dTz = airportTz(dCode);
   const sched = row.time?.scheduled || {};
   const schedDepMin = Math.floor((Number(sched.departure) || Number(row.time?.real?.departure) || 0) / 60);
-  const inbound = PREDICTABLE_STATES.has(leg.state) || leg.state === 'in-air' || leg.state === 'landed'
-    ? inboundLeg(payload?.tail?.rows || [], { origin: oCode, schedDepMin })
+  const registration = String(row.aircraft?.registration || payload.aircraft?.reg || '').toUpperCase().replace(/-/g, '');
+  const tail = registration && registration === payload.tail?.reg ? payload.tail : null;
+  const inbound = tail && (PREDICTABLE_STATES.has(leg.state) || leg.state === 'in-air' || leg.state === 'landed')
+    ? inboundLeg(tail.rows || [], { origin: oCode, schedDepMin })
     : null;
 
+  const inboundDate = inbound && legDay(inbound.from, inbound.scheduledSec);
   const boardAt = Number(payload?.leg?.boardAt) || 0;
   let stamp = '';
   if (boardAt > 0) {
@@ -457,9 +467,15 @@ export function flightPageView(payload, nowSec, { live = null, stableDays = fals
       dest: { code: dCode, href: airportEnd(dCode).href, city: placeName(row.airport?.destination), time: sideTime(arrivalTime, Number(sched.arrival) || 0, dTz, false) },
       progress: progressView(leg, row, nowSec, live),
       steps: timelineSteps(leg, row, nowSec, { inbound, live }),
+      inboundHref: inbound && inboundDate
+        ? flightLegHref(inbound.rawFlight, { from: inbound.from, to: oCode, date: inboundDate })
+        : null,
+      inboundNote: PREDICTABLE_STATES.has(leg.state) ? inboundNote(inbound, oCode, sched.departure, nowSec) : '',
+      connectionNote: connectionNote(leg, dCode, boardAt, nowSec),
+      backup: backupView(payload, leg.state, nowSec),
     },
     history: historyView,
-    aircraft: aircraftView(payload?.aircraft || null, payload?.tail || null, { ident, schedDepMin, origin: oCode, dest: dCode }),
+    aircraft: aircraftView(payload?.aircraft || null, tail, { ident, schedDepMin, origin: oCode, dest: dCode }),
     // The read explains a delay risk, and the board predicts only a flight that has not left. Once
     // it has, there is nothing to ask for, so the card is not shown at all (an empty box saying
     // "has left" told the reader nothing the verdict had not).

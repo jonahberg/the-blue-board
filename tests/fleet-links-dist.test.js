@@ -35,6 +35,19 @@ function painted(doc) {
 }
 
 describe.skipIf(!hasDist)('fleet type pages: the registry links every tail', () => {
+  it.each(fleetOrder.filter(slug => fleetTypes[slug].seatMapUrl))('%s opens with cabin counts, an official seat map and access to tail numbers', slug => {
+    const doc = page(`fleet/${slug}.html`);
+    const guide = fleetTypes[slug];
+    const header = doc.querySelector('[data-fleet-guide] header');
+    expect(header.textContent).toContain(guide.subtitle);
+    expect(header.querySelector('a[href="#seat-config"]')).toBeTruthy();
+    expect(header.querySelector('a[href="#registry"]')).toBeTruthy();
+    expect(header.querySelector('a[href^="https://www.united.com/"]').href).toBe(guide.seatMapUrl);
+    expect(doc.getElementById('seat-config').parentElement.querySelector('table')).toBeTruthy();
+    expect(doc.getElementById('specs')).toBeTruthy();
+    expect(doc.getElementById('routes')).toBeTruthy();
+  });
+
   for (const slug of fleetOrder) {
     it(`/fleet/${slug}`, () => {
       const doc = hasDist ? page(`fleet/${slug}.html`) : null;

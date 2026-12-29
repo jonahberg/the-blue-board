@@ -6,7 +6,7 @@ const note = hubTravel.iad;
 export const iad = {
   "iata": "IAD",
   "variant": "full",
-  "title": "United Dulles Hub Delays & On-Time",
+  "title": "United Washington Dulles (IAD) Hub Delays & Departures",
   "description": "Live United delays, cancellations and on-time performance at Washington Dulles (IAD), United's D.C. hub, with delay-risk scores and departures.",
   "keywords": "United Airlines IAD delays, United Washington Dulles hub status, United Airlines IAD on-time, United IAD cancellations today, United Airlines Dulles delays, IAD flight status, United hub Washington, United Airlines Dulles departures",
   "ogTitle": "United Dulles (IAD) Hub — Live Delays & On-Time",

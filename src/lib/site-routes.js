@@ -11,7 +11,7 @@
 // section can't silently fall outside.
 
 /** Exact HTML routes (Astro pages + the dashboard shell at /). */
-export const HTML_ROUTE_PATHS = ['/', '/404', '/about', '/contact', '/connections', '/newark', '/privacy', '/routes', '/routes/compare', '/thanks'];
+export const HTML_ROUTE_PATHS = ['/', '/404', '/about', '/contact', '/connections', '/newark', '/privacy', '/routes', '/routes/compare', '/starlink', '/thanks'];
 
 /**
  * Route sections — both the index (/fleet) and everything under it (/fleet/737-800).

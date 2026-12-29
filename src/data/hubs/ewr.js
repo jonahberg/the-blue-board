@@ -6,7 +6,7 @@ const note = hubTravel.ewr;
 export const ewr = {
   "iata": "EWR",
   "variant": "full",
-  "title": "United Newark Hub Delays & On-Time",
+  "title": "United Newark (EWR) Hub Delays & Departures",
   "description": "Live United delays, cancellations and on-time performance at Newark Liberty (EWR), United’s New York gateway, with delay-risk scores.",
   "keywords": "United Airlines EWR delays, United Newark hub status, United Airlines EWR on-time, United EWR cancellations today, United Airlines Newark delays, EWR flight status, United hub Newark, United Airlines Newark departures",
   "ogTitle": "United Newark (EWR) Hub — Live Delays & On-Time",

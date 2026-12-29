@@ -41,6 +41,8 @@ async function journeys(browser, viewport) {
     if (path === '/flight/UA929') return route.fulfill({contentType:'text/html; charset=utf-8',body:page929.html});
     if (path === '/api/flight' && url.searchParams.get('ident') === 'UA929')
       return route.fulfill({json:payloadFor(row,{boardAt:nowSec})});
+    if (path === '/api/starlink-data' && url.searchParams.get('fields') === 'roster' && route.request().frame().url().endsWith('/starlink'))
+      return route.fulfill({json:{aircraft:[{tail:'N76265',fleet:'Mainline'}],syncedAt:when(0)}});
     if (path === '/api/fr24-feed') return route.fulfill({json:feed});
     if (path === '/api/flight-times') {
       const flight = url.searchParams.get('flight');
@@ -49,7 +51,7 @@ async function journeys(browser, viewport) {
       if (['UA1','UA2'].includes(flight)) return route.fulfill({json:times(flight,fresh)});
     }
     if (path.startsWith('/api/')) return route.fulfill({status:503,json:{error:'unavailable'}});
-    const file = resolve(root,'.'+(path === '/' ? '/index.html' : path === '/flight' ? '/flight.html' : path));
+    const file = resolve(root,'.'+(path === '/' ? '/index.html' : ['/flight','/hubs','/starlink'].includes(path) ? path+'.html' : path));
     if (file.startsWith(root+sep) && existsSync(file) && !file.endsWith(sep) && /\.\w+$/.test(file))
       return route.fulfill({path:file});
     return route.fulfill({status:404,body:''});
@@ -67,6 +69,26 @@ async function journeys(browser, viewport) {
   });
   const go = path => page.goto(origin+path,{waitUntil:'domcontentloaded'});
   try {
+    await go('/starlink');
+    const check = page.getByLabel('United flight or tail number');
+    await check.fill('n76265');
+    await check.press('Enter');
+    await page.locator('#result-detail[href="/?aircraft=N76265"]').waitFor();
+    assert.match(await page.locator('#result-title').innerText(), /Starlink listed/);
+    await check.fill('UA929');
+    await check.press('Enter');
+    await page.locator('#result-detail[href="/flight/UA929"]').waitFor();
+    assert.match(await page.locator('#result-title').innerText(), /ORD.*LHR/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await go('/hubs');
+    await page.locator('[data-hub-select="den"][aria-pressed="false"]').click();
+    await page.locator('#map-den:visible').waitFor();
+    assert.equal(await page.locator('#map-ord').isVisible(), false);
+    await page.locator('[data-hub-select="nrt"]:visible').click();
+    await page.locator('#map-nrt:visible').waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    console.log(viewport.width,'Starlink lookup and hub map passed');
+
     await go('/flight');
     await page.locator('[data-flight-page][data-state="lookup"]').waitFor();
     const finder = page.locator('#fp-lookup-input');

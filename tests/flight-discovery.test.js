@@ -19,6 +19,10 @@ describe('searchable archive', () => {
     const {html} = renderFlightShell(shell,'UA310',null,rows,today);
     expect(html).toContain('<title>United UA310 Flight Status — Denver to Buffalo</title>');
     expect(html).toContain('On time 0 of 3 days');
+    expect(html).toMatch(/data-fp-verdict[^>]*>On UA310 from DEN to BUF, 0 of 3 recorded departures/);
+    expect(html).toContain('Median delay when late ≈ 40 min');
+    expect(html).toContain('/fleet/737-800');
+    expect(html).toContain('Dec 11–24, 2026 sample');
     expect(html).toContain('2026-12-24 · 40 min after schedule');
     expect(html).toContain('Compare DEN to BUF');
     expect(html).not.toContain('id="flight-directory"');

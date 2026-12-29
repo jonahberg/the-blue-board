@@ -154,8 +154,18 @@ function statusClass(status: string | undefined): string {
       <h1 class="bb-content text-2xl font-bold tracking-tight text-balance text-foreground">
         <Fragment set:html={data.headerTitle.replace(/ — /g, "&nbsp;— ")} />
       </h1>
-      <p class="mt-1.5 text-xs text-muted-foreground">{data.subtitle}</p>
-      <p class="mt-1 text-xs text-muted-foreground">Registry dated <time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time> · <a class="underline underline-offset-2" href={fleetSources.seatMaps}>United seat maps</a></p>
+      <p class:list={['mt-1.5', data.seatMapUrl ? 'max-w-prose text-sm leading-relaxed' : 'text-xs text-muted-foreground']}>{data.subtitle}</p>
+      {data.seatMapUrl && (
+        <nav aria-label={`${typeCode} seats and aircraft`} class="flex flex-wrap gap-x-3">
+          <a class={shortcut} href="#seat-config">Cabin layout</a>
+          <a class={shortcut} href={data.seatMapUrl} rel="noopener noreferrer">United seat map</a>
+          <a class={shortcut} href="#registry">Tail numbers</a>
+        </nav>
+      )}
+      <p class="mt-1 text-xs text-muted-foreground">
+        Registry dated <time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time>
+        {!data.seatMapUrl && <> · <a class="underline underline-offset-2" href={fleetSources.seatMaps} rel="noopener noreferrer">United seat maps</a></>}
+      </p>
       <SupportNote variant="inline" placement="fleet-top" />
     </header>
 
@@ -163,7 +173,7 @@ function statusClass(status: string | undefined): string {
         one of them, so that tile links there. The other three count nothing a page lists. */}
     <div class="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
       <StatTile label="Aircraft" value={data.count} href={databaseHref} />
-      <StatTile label={slug === 'a321neo' ? 'Standard seats' : 'Total Seats'} value={data.seatConfig.total} />
+      <StatTile label={slug === 'a321neo' || slug === '787-9-dreamliner' ? 'Standard seats' : 'Total Seats'} value={data.seatConfig.total} />
       <StatTile label="Deliveries" value={data.deliveryRange} />
       <StatTile label="Body Type" value={data.bodyType === 'widebody' ? 'Wide' : 'Narrow'} />
     </div>
@@ -226,6 +236,12 @@ function statusClass(status: string | undefined): string {
         These {typeAircraft.length} aircraft were in our <time datetime={FLEET_DB_AS_OF}>{formatFleetAsOf()}</time>
         {' '}registry. Equipment and status can change.{registryNote ? ` ${registryNote}` : ''}
       </p>
+      {data.seatMapUrl && (
+        <p>
+          <a href={databaseHref}>Search by tail number</a> to check the aircraft’s equipment.
+          If United changes your plane, compare <a href={fleetSources.seatMaps} rel="noopener noreferrer">United’s seat maps</a> with your reservation.
+        </p>
+      )}
       {family && (
         <p class="text-sm">
           For the combined {family.name} group, United reported {family.reported} aircraft on September 30, 2026.

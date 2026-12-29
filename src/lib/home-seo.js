@@ -49,12 +49,12 @@ const PROJECT_PROFILES = [
 const FLEET_COUNT_TEXT = FLEET_DB_COUNT.toLocaleString('en-US');
 
 /** `<title>` / `og:title`. */
-export const HOME_TITLE = 'United Airlines Flight Tracker & Hub Delays | The Blue Board';
+export const HOME_TITLE = 'United Airlines Flight Tracker & Live Map | The Blue Board';
 
 /** `<meta name="description">`. */
 export const HOME_DESCRIPTION =
-  'Independent United Airlines flight tracker and ops dashboard: live flight status, hub '
-  + 'delays, fleet data, Starlink coverage, schedules and weather.';
+  'Track United flights on a map that refreshes every 30 seconds. Search by flight number, '
+  + 'follow the inbound plane and check delays at United hubs.';
 
 /**
  * The crawlable page brief. Rendered inside `<section class="sr-only">` BEFORE any
@@ -67,11 +67,10 @@ export const HOME_DESCRIPTION =
  * covers the Weather tab and stays.
  */
 export const HOME_BRIEF = {
-  h1: 'The Blue Board — United Airlines Flight Tracker and Live Operations Dashboard',
+  h1: 'The Blue Board — United Airlines Flight Tracker and Live Map',
   intro:
-    'The Blue Board is a free, independent, real-time operations dashboard for United Airlines '
-    + 'flights. It shows airborne United flights on a live map refreshed every 30 seconds, '
-    + `and tracks delays, cancellations, and FAA ground stops across ${HUB_LINE_LONG} — `
+    HOME_DESCRIPTION + ' The Blue Board is a free, independent operations dashboard. '
+    + `It tracks delays, cancellations, and FAA ground stops across ${HUB_LINE_LONG} — `
     + "Chicago O'Hare (ORD), Denver (DEN), Houston Intercontinental (IAH), Newark Liberty (EWR), "
     + 'San Francisco (SFO), Washington Dulles (IAD), Los Angeles (LAX), Guam (GUM), and Tokyo '
     + 'Narita (NRT). It is built for the United community and is not affiliated with United '
@@ -155,6 +154,7 @@ const HUB_LINKS = [
 ];
 
 const FLIGHT_LINK = { href: '/flight', label: 'United flight status and departure history' };
+const STARLINK_LINK = { href: '/starlink', label: 'United Starlink tracker by flight or tail number' };
 const ROUTES_LINK = { href: '/routes', label: 'Compare United flights and route history' };
 const CONNECTION_LINK = { href: '/connections', label: 'United layover calculator' };
 
@@ -166,6 +166,7 @@ export const HOME_NAV_LINKS = [
   FLIGHT_LINK,
   ROUTES_LINK,
   CONNECTION_LINK,
+  STARLINK_LINK,
   ...HUB_LINKS,
   { href: '/hubs', label: 'All United Airlines Hubs' },
   { href: '/fleet', label: 'United Airlines Fleet Database' },
@@ -174,7 +175,7 @@ export const HOME_NAV_LINKS = [
 
 /** The `<noscript>` fallback: prose, the nine hub links, resource links, byline. */
 export const NOSCRIPT_LINKS = {
-  heading: 'The Blue Board — United Airlines Flight Tracker & Live Status',
+  heading: 'The Blue Board — United Airlines Flight Tracker & Live Map',
   intro:
     'Track United Airlines flights in real time with The Blue Board — a free, independent '
     + 'operations dashboard built for United frequent flyers, 1K members, and AvGeeks. See live '
@@ -192,6 +193,7 @@ export const NOSCRIPT_LINKS = {
     FLIGHT_LINK,
     ROUTES_LINK,
     CONNECTION_LINK,
+    STARLINK_LINK,
     { href: '/fleet', label: `United Airlines Fleet Database (${FLEET_COUNT_TEXT} Aircraft)` },
     { href: '/hubs', label: 'All United Airlines Hubs' },
   ],

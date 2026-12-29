@@ -5,7 +5,7 @@ const note = hubTravel.gum;
 export const gum = {
   "iata": "GUM",
   "variant": "compact",
-  "title": "United Guam Hub Delays & On-Time",
+  "title": "United Guam (GUM) Hub Delays & Departures",
   "description": "Live United delays, cancellations and on-time performance at Guam (GUM), United's Western Pacific hub, with delay-risk scores and departures.",
   "keywords": "United Airlines GUM delays, United Guam hub status, United Airlines GUM on-time, United GUM cancellations today, United Airlines Guam delays, GUM flight status, United hub Guam, United Airlines GUM departures, United Island Hopper",
   "ogTitle": "United Guam (GUM) Hub — Live Delays & On-Time",

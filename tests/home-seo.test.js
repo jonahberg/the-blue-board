@@ -53,7 +53,10 @@ function crawlableText() {
 describe('crawlable page brief', () => {
   it('names the product and the job in the page h1', () => {
     expect(HOME_BRIEF.h1).toContain('The Blue Board');
-    expect(HOME_BRIEF.h1).toContain('United Airlines');
+    expect(HOME_TITLE).toBe('United Airlines Flight Tracker & Live Map | The Blue Board');
+    expect(HOME_BRIEF.h1).toContain('United Airlines Flight Tracker and Live Map');
+    expect(HOME_BRIEF.intro.startsWith(HOME_DESCRIPTION)).toBe(true);
+    for (const word of ['30 seconds', 'flight number', 'inbound plane', 'delays']) expect(HOME_DESCRIPTION).toContain(word);
   });
 
   it('ships well past 500 characters of crawlable text', () => {
@@ -101,7 +104,7 @@ describe('crawlable navigation', () => {
     for (const hub of ['ord', 'den', 'iah', 'ewr', 'sfo', 'iad', 'lax', 'nrt', 'gum']) {
       expect(hrefs, hub).toContain(`/hubs/${hub}`);
     }
-    for (const index of ['/flight', '/routes', '/connections', '/hubs', '/fleet', '/news']) {
+    for (const index of ['/flight', '/routes', '/connections', '/starlink', '/hubs', '/fleet', '/news']) {
       expect(hrefs, index).toContain(index);
     }
   });
@@ -109,7 +112,7 @@ describe('crawlable navigation', () => {
   it('the noscript block carries prose, the nine hubs, flight tools and the byline', () => {
     expect(NOSCRIPT_LINKS.intro.length).toBeGreaterThan(500);
     expect(NOSCRIPT_LINKS.hubs).toHaveLength(9);
-    expect(NOSCRIPT_LINKS.resources.map(({ href }) => href)).toEqual(['/flight', '/routes', '/connections', '/fleet', '/hubs']);
+    expect(NOSCRIPT_LINKS.resources.map(({ href }) => href)).toEqual(['/flight', '/routes', '/connections', '/starlink', '/fleet', '/hubs']);
     expect(NOSCRIPT_LINKS.bylineLink.label).toBe('Jonah Berg');
     // The byline is the homepage's static-HTML author credit: it links the author's site,
     // like every other "Built by" credit, not the GitHub profile.

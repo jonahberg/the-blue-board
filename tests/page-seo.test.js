@@ -19,7 +19,7 @@ import {
 
 describe('withBrand', () => {
   it('appends the brand only while the title stays within the target', () => {
-    expect(withBrand("United O'Hare Hub Delays & On-Time")).toBe("United O'Hare Hub Delays & On-Time | The Blue Board");
+    expect(withBrand('United Hub Delays')).toBe('United Hub Delays | The Blue Board');
     expect(withBrand('United 787-9 Dreamliner: 59 Aircraft & Seat Maps')).toBe('United 787-9 Dreamliner: 59 Aircraft & Seat Maps');
     const exact = 'x'.repeat(TITLE_TARGET - BRAND_SUFFIX.length);
     expect(withBrand(exact)).toBe(`${exact}${BRAND_SUFFIX}`);
@@ -35,11 +35,28 @@ describe('fillCount', () => {
 });
 
 describe('fleet type SEO', () => {
-  it.each(fleetOrder)('%s: title leads with "United", carries the live count, fits the SERP', (slug) => {
+  const seatMapTitles = {
+    '757-200': 'United 757-200 Seat Map: 16 Lie-Flat Seats & Economy',
+    '777-300er': 'United 777-300ER Seat Map: Polaris & Premium Plus',
+    '787-9-dreamliner': 'United 787-9 Seat Maps: Polaris Studio vs. Standard',
+    '737-max-9': 'United 737 MAX 9 Seat Map, Wi-Fi & Entertainment',
+  };
+
+  it.each(fleetOrder)('%s: title leads with "United", answers the search and fits the SERP', (slug) => {
     const data = fleetTypes[slug];
     const seo = fleetSeo(data);
     expect(seo.title.startsWith('United ')).toBe(true);
-    expect(seo.title).toContain(`${data.count.toLocaleString('en-US')} Aircraft`);
+    if (seatMapTitles[slug]) {
+      expect(seo.title).toBe(seatMapTitles[slug]);
+      expect(seo.description).toContain(data.count.toLocaleString('en-US'));
+      expect(data.headerTitle).toContain('Seat Map');
+      expect(data.seatMapUrl).toBe(`https://www.united.com/en/us/fly/company/aircraft/boeing-${slug}.html`);
+      expect(data.jumpNav[0].href).toBe('#seat-config');
+      expect(data.contentHtml).toMatch(/^<div class="section"><h2 id="seat-config">/);
+      expect(data.contentHtml).toContain('id="overview"');
+    } else {
+      expect(seo.title).toContain(`${data.count.toLocaleString('en-US')} Aircraft`);
+    }
     expect(seo.title.length).toBeLessThanOrEqual(TITLE_MAX);
     expect(seo.description.length).toBeLessThanOrEqual(DESCRIPTION_MAX);
     expect(seo.ogTitle.length).toBeLessThanOrEqual(SHARE_TITLE_MAX);
@@ -52,21 +69,21 @@ describe('fleet type SEO', () => {
     const data = fleetTypes[slug];
     const handTyped = new RegExp(`(^|[^\\d.,-])${data.count}(?![\\d,])`);
     for (const field of ['title', 'description', 'ogTitle', 'ogDescription', 'twitterTitle', 'twitterDescription']) {
-      expect(data[field], `${slug}.${field}`).toContain('{count}');
+      if (field !== 'title' || !seatMapTitles[slug]) expect(data[field], `${slug}.${field}`).toContain('{count}');
       expect(data[field], `${slug}.${field}`).not.toMatch(handTyped);
     }
   });
 
-  it('the owner-approved 787-9 title', () => {
-    expect(fleetSeo(fleetTypes['787-9-dreamliner']).title).toBe(
-      `United 787-9 Dreamliner: ${fleetTypes['787-9-dreamliner'].count} Aircraft & Seat Maps`,
-    );
+  it.each(['737-800', '737-900er'])('%s keeps its registry-led title', slug => {
+    const data = fleetTypes[slug];
+    expect(fleetSeo(data).title).toBe(withBrand(`United ${data.typeCode}: ${data.count} Aircraft & Seat Maps`));
   });
 });
 
 describe('hub SEO', () => {
   it.each(hubOrder)('%s: title leads with "United" and fits the SERP', (code) => {
     const seo = hubSeo(hubs[code]);
+    expect(seo.title).toContain(`(${hubs[code].iata})`);
     expect(seo.title.startsWith('United ')).toBe(true);
     expect(seo.title.length).toBeLessThanOrEqual(TITLE_TARGET);
     expect(seo.description.length).toBeGreaterThanOrEqual(120);
@@ -75,8 +92,8 @@ describe('hub SEO', () => {
     expect(seo.twitterDescription.length).toBeLessThanOrEqual(DESCRIPTION_MAX);
   });
 
-  it('the owner-approved ORD title', () => {
-    expect(hubSeo(hubs.ord).title).toBe("United O'Hare Hub Delays & On-Time | The Blue Board");
+  it('names the airport and code on the ORD page', () => {
+    expect(hubSeo(hubs.ord).title).toBe("United Chicago O'Hare (ORD) Hub Delays & Departures");
   });
 });
 

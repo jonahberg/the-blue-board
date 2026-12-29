@@ -34,6 +34,21 @@ describe('fleet config consistency (src/data/fleet/index.js)', () => {
     expect(sum).toBe(FLEET_DB_COUNT);
   });
 
+  it('keeps related aircraft counts in sync with the linked guides', () => {
+    for (const { slug, contentHtml } of Object.values(fleetTypes)) {
+      for (const [, target, count] of contentHtml.matchAll(/href="\/fleet\/([a-z0-9-]+)">[^<]+<\/a> \((\d+)\)/g)) {
+        expect(Number(count), `${slug} links to ${target}`).toBe(fleetTypes[target].count);
+      }
+    }
+  });
+
+  it('states the 737-800 registry count without claiming fleet leadership, including in FAQ schema', () => {
+    const guide = fleetTypes['737-800'];
+    expect(JSON.stringify(guide)).not.toMatch(/most numerous|most common|largest (?:single )?type/i);
+    expect(guide.faqSchema[0].answer).toContain(`${guide.count} Boeing 737-800s`);
+    expect(guide.contentHtml).toContain(`${guide.count} Boeing 737-800s`);
+  });
+
   it("the homepage's fleet summary quotes that same total and every per-type count", () => {
     // Derived, not hand-typed — but a derivation that silently dropped a type would still
     // ship wrong SEO copy, so the heading and the breakdown are pinned to the data here.

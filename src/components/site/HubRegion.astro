@@ -1,0 +1,52 @@
+---
+import { project, regions } from '../../data/hubs/geography.js';
+import { hubs } from '../../data/hubs/index.js';
+
+interface Props {
+  region: keyof typeof regions;
+  class?: string;
+}
+
+const region = regions[Astro.props.region];
+const { width, height, land, neighbors, states } = region;
+const pins = Object.entries(region.labels).map(([key, [left, top]]) => {
+  const { iata, airportSchema } = hubs[key];
+  const [x, y] = project(region, airportSchema.longitude, airportSchema.latitude);
+  return { key, iata, name: airportSchema.name, left, top, x, y };
+});
+---
+
+<div
+  class:list={['relative', Astro.props.class]}
+  style={`aspect-ratio: ${width} / ${height}`}
+  role="group"
+  aria-label={Astro.props.region === 'us' ? 'Continental United States' : 'Western Pacific inset'}
+>
+  <svg class="absolute inset-0 size-full" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+    {neighbors && <path d={neighbors} class="fill-background stroke-border" />}
+    <path d={land} class="fill-muted stroke-muted-foreground/60" />
+    {states && <path d={states} class="fill-none stroke-muted-foreground/35" />}
+    {pins.map(({ key, x, y, left, top }) => (
+      <g>
+        <line x1={x} x2={left} y1={y} y2={top} class="stroke-foreground" vector-effect="non-scaling-stroke" />
+        {key === 'nrt'
+          ? <rect x={x - 5} y={y - 5} width="10" height="10" transform={`rotate(45 ${x} ${y})`} class="fill-card stroke-foreground" stroke-width="2" />
+          : <circle cx={x} cy={y} r="6" class="fill-foreground stroke-card" stroke-width="2" />}
+      </g>
+    ))}
+  </svg>
+  {pins.map(({ key, iata, name, left, top }) => (
+    <a
+      href={`/hubs/${key}`}
+      aria-label={`${iata} · ${name} · ${key === 'nrt' ? 'gateway' : 'hub'}`}
+      data-hub-select={key}
+      style={`left: ${100 * left / width}%; top: ${100 * top / height}%`}
+      class="group absolute inline-flex min-h-11 min-w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md"
+    >
+      <span class:list={[
+        'rounded-md border border-foreground bg-card px-1.5 py-1 font-mono text-xs font-bold text-foreground group-hover:border-primary group-aria-pressed:border-primary-fill group-aria-pressed:bg-primary-fill group-aria-pressed:text-primary-foreground sm:px-2 sm:text-sm',
+        key === 'nrt' && 'border-dashed',
+      ]}>{iata}</span>
+    </a>
+  ))}
+</div>
