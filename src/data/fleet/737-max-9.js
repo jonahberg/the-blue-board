@@ -49,14 +49,14 @@ export const _737_max_9 = {
     "wingspan": "35.9 m (118 ft)",
     "length": "42.2 m (138 ft)"
   },
-  "title": "United 737 MAX 9: {count} Aircraft & Seat Maps",
-  "description": "United Airlines' {count} Boeing 737 MAX 9s — the world's largest MAX 9 fleet, factory-fit Signature Interior. Seat maps, cabins, WiFi, specs and delivery dates.",
+  "title": "United 737 MAX 9 Seat Map, Wi-Fi & Entertainment",
+  "description": "United’s 179-seat 737 MAX 9 has 20 First seats. Check the seat map, Wi-Fi and seatback screens by tail number in our registry of {count} aircraft.",
   "keywords": "United Airlines 737 MAX 9, United 737 MAX 9 seat map, largest 737 MAX 9 operator, United 737 MAX 10, United 737 MAX 9 WiFi, UA 737 MAX 9",
-  "ogTitle": "United Airlines 737 MAX 9 — {count} Aircraft, World's Largest MAX 9 Fleet",
-  "ogDescription": "United's {count} Boeing 737 MAX 9s — the world's largest MAX 9 fleet with the Signature Interior at every seat. Seat maps, cabins, WiFi, specs and delivery dates.",
+  "ogTitle": "United 737 MAX 9 Seat Map, Wi-Fi & Entertainment · {count} aircraft",
+  "ogDescription": "United’s 179-seat 737 MAX 9 has 20 First seats. Check the seat map, Wi-Fi and seatback screens by tail number in our registry of {count} aircraft.",
   "ogImageAlt": "The Blue Board — United Airlines Boeing 737 MAX 9 Fleet",
-  "twitterTitle": "United Airlines 737 MAX 9 — {count} Aircraft, World's Largest MAX 9 Fleet",
-  "twitterDescription": "United's {count} Boeing 737 MAX 9s — world's largest MAX 9 fleet, factory-fit Signature Interior, Viasat WiFi with Starlink rolling out. Seat configs and specs.",
+  "twitterTitle": "United 737 MAX 9 Seat Map, Wi-Fi & Entertainment · {count} aircraft",
+  "twitterDescription": "United’s 179-seat 737 MAX 9 has 20 First seats. Check the seat map, Wi-Fi and seatback screens by tail number in our registry of {count} aircraft.",
   "breadcrumbName": "Boeing 737 MAX 9",
   "faqSchema": [
     {
@@ -84,16 +84,17 @@ export const _737_max_9 = {
       "answer": "Domestic routes from Denver (DEN), Chicago O'Hare (ORD), Houston (IAH) and Newark (EWR), plus Mexico and Caribbean leisure destinations."
     }
   ],
-  "headerTitle": "United Airlines <span class=\"type-badge\">737 MAX 9</span>",
-  "subtitle": "197 aircraft · 179 seats · 20F / 45E+ / 114Y · Next-gen narrowbody",
+  "headerTitle": "United Airlines <span class=\"type-badge\">737 MAX 9</span> Seat Map, Wi-Fi & Entertainment",
+  "seatMapUrl": "https://www.united.com/en/us/fly/company/aircraft/boeing-737-max-9.html",
+  "subtitle": "The 179-seat MAX 9 has 20 First seats in pairs and six seats per row in Economy. Most planes have seatback screens. Wi-Fi and entertainment vary by tail number.",
   "jumpNav": [
+    {
+      "href": "#seat-config",
+      "label": "Cabin layout"
+    },
     {
       "href": "#overview",
       "label": "Overview"
-    },
-    {
-      "href": "#seat-config",
-      "label": "Seat Config"
     },
     {
       "href": "#specs",
@@ -120,5 +121,5 @@ export const _737_max_9 = {
       "label": "All Types"
     }
   ],
-  "contentHtml": `<div class=\"section\"><h2 id=\"overview\">Overview</h2><p>The <strong>Boeing 737 MAX 9</strong> is one of the newest narrowbody aircraft in United's fleet — and, at <strong>197 aircraft</strong> delivered between 2018 and 2026, the <strong>world's largest 737 MAX 9 fleet</strong>. Newer aircraft arrive factory-fit with United's <strong>Signature Interior</strong> (4K seatback screens, Bluetooth audio, power at every seat, larger overhead bins), and CFM LEAP-1B engines deliver improved fuel efficiency and lower noise. United is also the largest customer for the larger <strong>Boeing 737 MAX 10</strong>, which the FAA certified on October 20, 2026; as of its September 30, 2026 quarterly filing, United expected no MAX 10 deliveries in 2026 and 19 in 2027, and 26 more MAX 9s in 2027.</p><p>United deploys the MAX 9 from hubs like <a href=\"/hubs/den\">Denver (DEN)</a>, <a href=\"/hubs/ord\">Chicago O'Hare (ORD)</a>, <a href=\"/hubs/iah\">Houston (IAH)</a>, and <a href=\"/hubs/ewr\">Newark (EWR)</a>.</p><div class=\"highlight-box\"><strong>Key facts:</strong> 197 aircraft · 179 seats · World's largest MAX 9 fleet · Signature Interior · Deliveries continuing into 2027</div></div><div class=\"section\"><h2 id=\"seat-config\">Seat Configuration</h2><table class=\"config-table\"><thead><tr><th>Cabin</th><th>Seats</th><th>Layout</th><th>Pitch</th></tr></thead><tbody><tr><td><strong>First</strong></td><td>20</td><td>2-2</td><td>37–38\"</td></tr><tr><td><span class=\"cabin-tag cabin-ep\">Economy Plus</span></td><td>45</td><td>3-3</td><td>34\"</td></tr><tr><td>Economy</td><td>114</td><td>3-3</td><td>30\"</td></tr></tbody></table></div><div class=\"section\"><h2 id=\"wifi\">WiFi & In-Flight Entertainment</h2><p>Most fly with <strong>Viasat Ka-band WiFi</strong> gate-to-gate; at least 176 have AVOD seatback screens and 12 earlier aircraft use personal-device entertainment, with <strong>110V AC power</strong> at every seat. United's <strong>free Starlink WiFi</strong> — free for MileagePlus members — has begun reaching the MAX 9: ${SL.equipped} of the ${SL.total} had it as of ${STARLINK_ROSTER_AS_OF}.</p></div><div class=\"section\"><h2 id=\"routes\">Routes & Hubs</h2><ul><li><a href=\"/hubs/den\">Denver (DEN)</a> — Western U.S. domestic</li><li><a href=\"/hubs/ord\">Chicago (ORD)</a> — Midwest and East Coast</li><li><a href=\"/hubs/iah\">Houston (IAH)</a> — Southern U.S. and Mexico</li><li><a href=\"/hubs/ewr\">Newark (EWR)</a> — East Coast and Caribbean</li></ul><h3>Related Aircraft</h3><p>Other 737s: <a href=\"/fleet/737-max-8\">MAX 8</a> (123), <a href=\"/fleet/737-800\">737-800</a> (141), <a href=\"/fleet/737-900er\">737-900ER</a> (136), <a href=\"/fleet/737-900\">737-900</a> (12), <a href=\"/fleet/737-700\">737-700</a> (40).</p></div>`
+  "contentHtml": `<div class=\"section\"><h2 id=\"seat-config\">Cabin layout</h2><p>Most MAX 9s have 45 Economy Plus and 114 Economy seats. Some have 48 and 111. Check your reservation for the layout on your flight.</p><table class=\"config-table\"><thead><tr><th>Cabin</th><th>Seats</th><th>Layout</th><th>Pitch</th></tr></thead><tbody><tr><td><strong>First</strong></td><td>20</td><td>2-2</td><td>37–38\"</td></tr><tr><td><span class=\"cabin-tag cabin-ep\">Economy Plus</span></td><td>45</td><td>3-3</td><td>34\"</td></tr><tr><td>Economy</td><td>114</td><td>3-3</td><td>30\"</td></tr></tbody></table></div><div class=\"section\"><h2 id=\"overview\">Overview</h2><p>The <strong>Boeing 737 MAX 9</strong> is one of the newest narrowbody aircraft in United's fleet — and, at <strong>197 aircraft</strong> delivered between 2018 and 2026, the <strong>world's largest 737 MAX 9 fleet</strong>. Newer aircraft arrive factory-fit with United's <strong>Signature Interior</strong> (4K seatback screens, Bluetooth audio, power at every seat, larger overhead bins), and CFM LEAP-1B engines deliver improved fuel efficiency and lower noise. United is also the largest customer for the larger <strong>Boeing 737 MAX 10</strong>, which the FAA certified on October 20, 2026; as of its September 30, 2026 quarterly filing, United expected no MAX 10 deliveries in 2026 and 19 in 2027, and 26 more MAX 9s in 2027.</p><p>United deploys the MAX 9 from hubs like <a href=\"/hubs/den\">Denver (DEN)</a>, <a href=\"/hubs/ord\">Chicago O'Hare (ORD)</a>, <a href=\"/hubs/iah\">Houston (IAH)</a>, and <a href=\"/hubs/ewr\">Newark (EWR)</a>.</p><div class=\"highlight-box\"><strong>Key facts:</strong> 197 aircraft · 179 seats · World's largest MAX 9 fleet · Signature Interior · Deliveries continuing into 2027</div></div><div class=\"section\"><h2 id=\"wifi\">WiFi & In-Flight Entertainment</h2><p>Most fly with <strong>Viasat Ka-band WiFi</strong> gate-to-gate; at least 176 have AVOD seatback screens and 12 earlier aircraft use personal-device entertainment, with <strong>110V AC power</strong> at every seat. United's <strong>free Starlink WiFi</strong> — free for MileagePlus members — has begun reaching the MAX 9: ${SL.equipped} of the ${SL.total} had it as of ${STARLINK_ROSTER_AS_OF}.</p></div><div class=\"section\"><h2 id=\"routes\">Routes & Hubs</h2><ul><li><a href=\"/hubs/den\">Denver (DEN)</a> — Western U.S. domestic</li><li><a href=\"/hubs/ord\">Chicago (ORD)</a> — Midwest and East Coast</li><li><a href=\"/hubs/iah\">Houston (IAH)</a> — Southern U.S. and Mexico</li><li><a href=\"/hubs/ewr\">Newark (EWR)</a> — East Coast and Caribbean</li></ul><h3>Related Aircraft</h3><p>Other 737s: <a href=\"/fleet/737-max-8\">MAX 8</a> (123), <a href=\"/fleet/737-800\">737-800</a> (141), <a href=\"/fleet/737-900er\">737-900ER</a> (136), <a href=\"/fleet/737-900\">737-900</a> (12), <a href=\"/fleet/737-700\">737-700</a> (40).</p></div>`
 };

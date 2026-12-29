@@ -259,9 +259,9 @@ if (root) {
           // "Aircraft arrived from Tulsa (UA5442)": the inbound flight's number links to its page.
           label.replaceChildren(
             ...splitFlightIdents(step.label).map((part) => {
-              if (!part.href || part.href === flightPagePath(ident)) return document.createTextNode(part.text);
+              if (!part.href || part.href === flightPagePath(ident) || !t.inboundHref) return document.createTextNode(part.text);
               const a = el('a', STEP_FLIGHT_LINK, part.text) as HTMLAnchorElement;
-              a.href = part.href;
+              a.href = t.inboundHref;
               return a;
             }),
           );
@@ -269,6 +269,29 @@ if (root) {
           return li;
         }),
       );
+    }
+    for (const [name, text] of [['inbound-note', t.inboundNote], ['connection-note', t.connectionNote]]) {
+      const line = f(name);
+      if (line) {
+        line.textContent = text;
+        line.hidden = !text;
+      }
+    }
+    const backup = f('backup');
+    if (backup) {
+      backup.hidden = !t.backup;
+      if (t.backup) {
+        f('backup-title')!.textContent = t.backup.title;
+        f('backup-note')!.textContent = t.backup.note;
+        f('backup-link')!.setAttribute('href', t.backup.compare);
+        const options = t.backup.flights.map(({ text, href }) => {
+          const li = el('li');
+          li.dataset.key = href;
+          li.append(linkOrText(text, href, 'inline-flex min-h-11 items-center text-primary underline underline-offset-4'));
+          return li;
+        });
+        replaceChildrenKeepingFocus(f('backup-list')!, options);
+      }
     }
     trip.hidden = false;
   };
@@ -282,6 +305,8 @@ if (root) {
     }
     const f = (name: string) => q<HTMLElement>(historyCard, `[data-f="${name}"]`);
     f('title')!.textContent = h.title;
+    const period = f('period');
+    if (period) period.textContent = h.period;
     replaceChildrenKeepingFocus(f('route')!, routeNodes(h.route, HIT_BOX_NARROW));
     const strip = f('strip') as HTMLOListElement;
     const template = q<HTMLTemplateElement>(historyCard, 'template[data-fp-day]');
@@ -437,10 +462,11 @@ if (root) {
     paintLegs(view);
     paintHistory(view);
     const archive = q<HTMLElement>(root, '[data-fp-archive]');
-    if (archive && view.trip) {
+    const displayedRoute = view.trip || view.route;
+    if (archive && displayedRoute) {
       const copy = q<HTMLElement>(archive, '[data-fp-history-copy]');
       if (copy) copy.hidden = Boolean(view.history);
-      archive.hidden = archive.dataset.route !== view.trip.origin.code + '-' + view.trip.dest.code ||
+      archive.hidden = archive.dataset.route !== displayedRoute.origin.code + '-' + displayedRoute.dest.code ||
         (Boolean(view.history) && !archive.querySelector('nav'));
     }
     paintAircraft(view);
@@ -618,7 +644,7 @@ if (root) {
     if (guide) guide.hidden = true;
     root.dataset.state = 'loading';
     if (title) title.textContent = ident;
-    if (verdictEl) setVerdict([{ text: `Loading the latest on ${ident}…` }]);
+    if (verdictEl && !root.querySelector('[data-fp-archive]')) setVerdict([{ text: `Loading the latest on ${ident}…` }]);
     void load();
     let timerId: ReturnType<typeof setInterval> | null = null;
     const start = () => {

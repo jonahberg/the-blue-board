@@ -5,12 +5,12 @@ const note = hubTravel.nrt;
 export const nrt = {
   "iata": "NRT",
   "variant": "compact",
-  "title": "United Tokyo Narita Delays & On-Time",
+  "title": "United Tokyo Narita (NRT) Delays & Departures",
   "description": "Live United delays, cancellations and on-time performance at Tokyo Narita (NRT), United's Asia-Pacific connecting point, with delay-risk scores.",
-  "keywords": "United Airlines NRT delays, United Tokyo Narita hub status, United Airlines NRT on-time, United NRT cancellations today, United Airlines Tokyo Narita delays, NRT flight status, United hub Tokyo Narita, United Airlines NRT departures",
+  "keywords": "United Airlines NRT delays, United Tokyo Narita flight status, United Airlines NRT on-time, United NRT cancellations today, United Airlines Tokyo Narita delays, NRT flight status, United Tokyo Narita connections, United Airlines NRT departures",
   "ogTitle": "United Tokyo Narita (NRT) — Live Delays & On-Time",
   "ogDescription": "Real-time United Airlines operations at Narita International. Delay-risk scores, cancellations, on-time %, Starlink WiFi fleet, and schedules.",
-  "ogImageAlt": "The Blue Board — United Airlines NRT Hub Status",
+  "ogImageAlt": "The Blue Board — United Airlines NRT Gateway Status",
   "twitterTitle": "United Tokyo Narita (NRT) — Live Delays & On-Time",
   "twitterDescription": "United departures, delays and cancellations at Tokyo Narita, plus Terminal 1 check-in and onward connections.",
   "subtitle": "Tokyo Narita · Terminal 1 South Wing · Check-in on the fourth floor",
@@ -28,7 +28,7 @@ export const nrt = {
   },
   "contentHtml": `
   <h1>United Airlines at Tokyo Narita (NRT)</h1>
-  <div class="subtitle">Hub status and next departures · <a href="/">Open Full Dashboard →</a></div>
+  <div class="subtitle">Gateway status and next departures · <a href="/">Open Full Dashboard →</a></div>
 
   <div class="live-bar" style="flex-direction:column;align-items:stretch;gap:12px">
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">

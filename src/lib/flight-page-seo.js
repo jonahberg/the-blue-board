@@ -18,11 +18,9 @@ import { SITE_URL } from './site.js';
 export function flightPageMeta(ident, leg = null) {
   const q = legQuery(leg);
   const title = `${ident} flight status and on-time history | The Blue Board`;
-  const description =
-    `Where United ${ident} is right now, in one plain sentence: departure and arrival times, delays, ` +
-    'the aircraft, and how often it has run on time lately.';
+  const description = `Check United ${ident} flight status, inbound aircraft and cabin details. See past departure delays and compare later flights when available.`;
   const ogTitle = `United ${ident}: live flight status`;
-  const ogDescription = `Where ${ident} is now, its times and delays, and how often it has run on time lately.`;
+  const ogDescription = description;
   return {
     title: clamp(title, TITLE_MAX),
     description: clamp(description, DESCRIPTION_MAX),
@@ -89,8 +87,8 @@ function substitutions(meta, ident) {
  * @param {{from: string, to: string, date: string} | null} [leg]  the leg the address names.
  * @returns {{ok: true, html: string} | {ok: false, missing: string[]}}
  */
-export function renderFlightShell(html, ident, leg = null, rows = [], today = new Date().toISOString().slice(0,10)) {
-  const record = !leg && flightRecord(ident, rows, today);
+export function renderFlightShell(html, ident, leg = null, rows = [], today = '') {
+  const record = !leg && flightRecord(ident, rows, today, Date.now() / 1000);
   const meta = flightPageMeta(ident, leg);
   if (record) {
     meta.title = meta.ogTitle = meta.twitterTitle = record.title;
@@ -110,18 +108,31 @@ export function renderFlightShell(html, ident, leg = null, rows = [], today = ne
     // A function replacer: a `$` in a value must never be read as a group reference.
     out = out.replace(pattern, (_, before, _old, after) => `${before}${escapeHtml(value)}${after}`);
   }
+  // The cached page can describe measured history, never the current status.
+  // A requested leg is what the reader asked for, not proof that it operates.
+  const lead = record ? record.lead : leg
+    ? `Check ${ident} from ${leg.from} to ${leg.to} for departure on ${leg.date}.`
+    : `Check United ${ident} departure and arrival times, the inbound aircraft and past delays when available.`;
+  out = out.replace(/(<p\b[^>]*\bdata-fp-verdict\b[^>]*>)[^<]*(<\/p>)/, (_, before, after) => before + escapeHtml(lead) + after);
   if (record) {
     const anchor = (href, label) => '<a class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="' +
       escapeHtml(href) + '">' + escapeHtml(label) + '</a>';
     const links = record.others.map(id => anchor('/flight/' + id, id));
-    if (record.compare) links.push(anchor(record.compare, 'Compare ' + record.origin + ' to ' + record.dest));
+    if (record.compare) links.unshift(anchor(record.compare, 'Compare ' + record.origin + ' to ' + record.dest));
+    const aircraft = record.aircraft
+      ? '<p class="mt-2 text-sm">United flew the ' + escapeHtml(record.aircraft.typeCode) +
+        ' on this route in our Dec 11–24, 2026 sample. Aircraft can change. ' +
+        anchor(record.aircraft.href, record.aircraft.typeCode + ' seats and cabins') + '</p>' : '';
     const summary = '<section data-fp-archive data-route="' + record.origin + '-' + record.dest +
       '" class="mt-6 border-t border-border pt-4 text-sm">' +
       '<h2 class="font-semibold">' + escapeHtml(ident + ' · ' + record.route + ' (' + record.origin + ' to ' + record.dest + ')') + '</h2>' +
       '<div data-fp-history-copy><p class="mt-2 text-xs text-muted-foreground">' + escapeHtml('Departure history · ' + record.period) +
       '</p><p class="mt-2 leading-relaxed">' + escapeHtml(record.record) + '</p>' +
       '<ul class="mt-2 text-xs text-muted-foreground">' + record.recent.map(day => '<li>' + escapeHtml(day) + '</li>').join('') +
-      '</ul></div>' + (links.length ? '<nav aria-label="Other flights on this route" class="flex flex-wrap gap-x-5">' + links.join('') + '</nav>' : '') + '</section>';
+      '</ul></div>' + aircraft + (links.length ? '<nav aria-label="Other flights on this route" class="flex flex-wrap gap-x-5">' +
+      links.join('') + '</nav>' : '') +
+      (record.others.length ? '<p class="text-xs text-muted-foreground">Other flight numbers flew this route Dec 11–24, 2026. Check the current schedule before changing plans.</p>' : '') +
+      '</section>';
     out = out.replace(/<div data-fp-record><\/div>/, () => summary);
   }
   return missing.length ? { ok: false, missing } : { ok: true, html: out };

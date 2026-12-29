@@ -1,5 +1,9 @@
 import { cityFor } from './airports.js';
-import { addDays, summarizeHistory, historyWords, FLIGHT_IDENT_RE } from './flight-page.js';
+import { addDays, historyPeriod, summarizeHistory, historyWords, FLIGHT_IDENT_RE } from './flight-page.js';
+import { ON_TIME_GRACE_MIN } from './hub-health.js';
+import { fleetTypeLink } from './fleet-type-link.js';
+import { localDate } from './flight-history.js';
+import { HUB_TZ } from './hubTz.js';
 import { directory } from './flight-directory.js';
 import { routeLink } from './route-link.js';
 
@@ -10,8 +14,15 @@ const valid = r => r && airport.test(r.origin) && airport.test(r.dest) &&
   r.origin !== r.dest && /^\d{4}-\d{2}-\d{2}$/.test(r.service_date);
 const pair = r => r.origin + '-' + r.dest;
 
-export function flightRecord(ident, rows, today) {
+export function flightRecord(ident, rows, today, nowSec) {
   if (!FLIGHT_IDENT_RE.test(ident) || !Array.isArray(rows)) return null;
+  // The archive files departures by origin hub day, other flights by arrival
+  // hub day. After midnight UTC the US departure day can still be in progress.
+  if (!today) {
+    const first = rows.find(valid);
+    if (!first) return null;
+    today = localDate(HUB_TZ[first.origin] || HUB_TZ[first.dest] || 'UTC', nowSec);
+  }
   const recent = rows.filter(r => valid(r) && r.service_date >= addDays(today, -2) &&
     r.service_date <= addDays(today, 1));
   if (!recent.length || new Set(recent.map(pair)).size !== 1) return null;
@@ -23,12 +34,20 @@ export function flightRecord(ident, rows, today) {
   const route = from + ' to ' + to;
   const title = 'United ' + ident + ' Flight Status — ' + route;
   const words = historyWords(summary);
-  const others = directory.filter(r => r.ident !== ident && r.origin === origin && r.dest === dest)
-    .slice(0,4).map(r => r.ident);
+  const period = historyPeriod(summary);
+  const reliability = `${summary.counts['on-time']} of ${summary.withTime} recorded departures left within ${ON_TIME_GRACE_MIN} minutes of schedule`;
+  const typical = summary.typicalLateMin
+    ? ` Median delay when late ≈ ${summary.typicalLateMin} min.`
+    : ' Check times and the inbound plane.';
+  // This is a dated example of a type used on this route, never today's assignment.
+  const sample = today < '2026-12-24' ? [] : directory.filter(r => r.origin === origin && r.dest === dest);
+  const aircraft = fleetTypeLink(sample.find(r => r.ident === ident)?.type, 'site');
+  const others = sample.filter(r => r.ident !== ident).slice(0,4).map(r => r.ident);
   return {
     title: title.length <= 65 ? title : 'United ' + ident + ' Flight Status — ' + origin + ' to ' + dest,
-    description: 'Track United ' + ident + ' from ' + origin + ' to ' + dest +
-      '. See departure and arrival times, aircraft and delays. ' + words.count.split('.')[0] + '.',
+    description: `United ${ident} ${origin} to ${dest}. ${reliability} (${period}).${typical}`,
+    lead: `On ${ident} from ${origin} to ${dest}, ${reliability} (${period}).`,
+    aircraft,
     origin, dest, route, others, compare: routeLink(origin,dest)?.href,
     period: summary.start + ' – ' + summary.end,
     record: [words.count, words.typical, words.note].filter(Boolean).join(' '),

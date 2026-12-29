@@ -11,6 +11,15 @@ export const homeLastmodPaths = [
   'public/data/starlink.json',
 ];
 
+export const starlinkLastmodPaths = [
+  'src/pages/starlink.astro',
+  'src/scripts/starlink-check.ts',
+  'src/lib/starlink-check.js',
+  'src/data/starlink-facts.js',
+  'src/data/starlink-live.json',
+  'public/data/fleet.json',
+];
+
 export const connectionsLastmodPaths = [
   'src/pages/connections.astro',
   'src/scripts/connection-planner.ts',
@@ -39,6 +48,8 @@ export const fleetIndexLastmodPaths = [
 
 export const hubIndexLastmodPaths = [
   'src/pages/hubs/index.astro',
+  'src/data/hubs/departures.js',
+  'src/components/site/HubMap.astro',
   'src/data/hub-travel.js',
   'src/data/hubs/index.js',
 ];

@@ -1,0 +1,106 @@
+---
+import BaseLayout from '../components/site/BaseLayout.astro';
+import Breadcrumbs from '../components/site/Breadcrumbs.astro';
+import ContentSection from '../components/site/ContentSection.astro';
+import { STARLINK_BY_TYPE, STARLINK_MAINLINE_EQUIPPED, STARLINK_ROSTER_AS_OF } from '../data/starlink-facts.js';
+import { roster } from '../data/starlink-live.json';
+import { fleetTypeLink } from '../lib/fleet-type-link.js';
+import { STARLINK_TAB_HREF } from '../lib/starlink-link.js';
+import { UNITED_STARLINK_TARGET } from '../lib/starlink-facts.js';
+import { SITE_URL } from '../lib/site.js';
+
+const title = 'United Starlink Tracker';
+const description = 'Does your United flight have Starlink Wi-Fi? Check by flight or tail number, compare aircraft types and see installation progress on United and United Express.';
+const types = Object.entries(STARLINK_BY_TYPE).map(([type, counts]) => ({
+  type, ...counts, href: fleetTypeLink(type, 'site')!.href,
+})).sort((a,b) => b.equipped/b.total - a.equipped/a.total || b.total - a.total);
+const mainline = types.reduce((n, row) => n + row.total, 0);
+const fleets = [
+  { name: 'United mainline', equipped: STARLINK_MAINLINE_EQUIPPED, total: mainline },
+  { name: 'United Express', equipped: roster.express.installed, total: roster.express.total },
+];
+const pct = (n: number, total: number) => (100 * n / total).toFixed(1) + '%';
+const jsonLd = [{ '@context': 'https://schema.org', '@type': 'WebPage',
+  name: title, description, url: SITE_URL + '/starlink',
+  isPartOf: { '@type': 'WebSite', name: 'The Blue Board', url: SITE_URL },
+}];
+---
+<BaseLayout title="United Starlink Tracker by Flight or Tail | The Blue Board" description={description} canonical="/starlink" jsonLd={jsonLd}>
+  <div class="mx-auto max-w-4xl px-4 pt-6 pb-12 md:pt-10">
+    <Breadcrumbs items={[{ label: title }]} />
+    <h1 class="mt-4 text-2xl font-bold tracking-tight">{title}</h1>
+    <p class="mt-1 max-w-prose text-sm leading-relaxed text-muted-foreground">
+      Does your United flight have Starlink Wi-Fi? Check the aircraft assigned to your flight or look up a specific plane.
+    </p>
+    <div role="search" aria-label="Check Starlink" id="starlink-check" class="mt-5 rounded-lg border bg-card p-4" hidden>
+      <label for="sl-number" class="text-sm font-medium">United flight or tail number</label>
+      <div class="mt-2 flex gap-2">
+        <input id="sl-number" class="min-h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 font-mono text-base uppercase placeholder:normal-case"
+          placeholder="UA929 or N76265" enterkeyhint="search" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+        <button type="button" class="min-h-11 rounded-md bg-primary-fill px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-fill/90">Check</button>
+      </div>
+      <div role="status" aria-atomic="true" class="text-sm">
+        <p id="result-title" class="mt-3 font-mono font-semibold empty:hidden"></p>
+        <p id="result-note" class="mt-1 text-muted-foreground empty:hidden"></p>
+      </div>
+      <a hidden id="result-detail" class="mt-1 min-h-11 items-center text-primary underline underline-offset-4 not-[hidden]:inline-flex"></a>
+    </div>
+    <noscript>Turn on JavaScript to check a flight or registration. The fleet breakdown below works without it.</noscript>
+    <p class="mt-3 max-w-prose text-sm leading-relaxed text-muted-foreground">
+      Check the date and route. An aircraft swap can change your Wi-Fi. A listing means the plane has the equipment.
+      Service can still be offline, and recent installations may be missing.
+    </p>
+    <a class="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4" href={STARLINK_TAB_HREF}>Open the full roster and Starlink departures →</a>
+    <section id="progress" class="mt-5 border-t pt-5">
+      <h2 class="text-lg font-semibold">How much of the fleet has Starlink?</h2>
+      <p class="mt-1 text-sm text-muted-foreground">Aircraft equipped as of <time datetime={roster.syncedAt}>{STARLINK_ROSTER_AS_OF}</time> UTC</p>
+      <dl class="mt-3 grid gap-3 sm:grid-cols-2">
+        {fleets.map(({ name, equipped, total }) => (
+          <div class="rounded-lg border bg-card p-4">
+            <dt class="text-sm font-medium">{name}</dt>
+            <dd class="mt-2 flex flex-wrap items-baseline justify-between gap-x-2 font-mono tabular-nums">
+              <span class="text-lg font-semibold">{equipped.toLocaleString('en-US')} <span class="text-sm font-normal text-muted-foreground">of {total.toLocaleString('en-US')}</span></span>
+              <span class="text-sm">{pct(equipped, total)}</span>
+              <progress aria-label={name} class="mt-2 block basis-full h-2 w-full accent-primary" value={equipped} max={total}></progress>
+            </dd>
+
+          </div>
+        ))}
+      </dl>
+      <p class="mt-3 max-w-prose text-sm leading-relaxed text-muted-foreground">
+        These percentages count aircraft. A plane can fly several times a day, so the share of flights with Starlink can differ.
+      </p>
+    </section>
+    <section class="mt-6">
+      <h2 class="text-lg font-semibold">Mainline installations by aircraft type</h2>
+      <p class="mt-1 text-sm text-muted-foreground">Choose a type for cabin layouts, aircraft history and the tail list.</p>
+      <table class="mt-3 w-full text-right text-sm">
+        <caption class="sr-only">Mainline aircraft on the equipped list, highest share first</caption>
+        <thead class="text-xs text-muted-foreground">
+          <tr class="border-b"><th scope="col" class="py-2 text-left">Aircraft</th><th scope="col">Equipped</th><th scope="col">Share</th></tr>
+        </thead>
+        <tbody>
+          {types.map(({ type, href, equipped, total }) => (
+            <tr class="border-b border-border/60 hover:bg-muted/50">
+              <th scope="row" class="text-left font-medium"><a href={href} class="inline-flex min-h-11 items-center text-primary underline underline-offset-4">{type}</a></th>
+              <td class="font-mono tabular-nums">{equipped} <span class="text-muted-foreground">/ {total}</span></td>
+              <td class="font-mono tabular-nums">{pct(equipped, total)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+    <ContentSection heading="Where the numbers come from">
+      <p>
+        The Blue Board checks <a href="https://unitedstarlinktracker.com/" rel="noopener noreferrer">United Starlink Tracker</a>
+        every four hours. For mainline, we match equipped registrations to our <a href="/fleet">aircraft registry</a>.
+        United Express counts come from the tracker. The lookup can have newer information than this dated table.
+      </p>
+      <p>
+        <a href={UNITED_STARLINK_TARGET.source.url} rel="noopener noreferrer">United’s October 2026 update</a>
+        set a goal of fleet-wide service by the end of 2027. Check your assigned plane again before departure.
+      </p>
+    </ContentSection>
+  </div>
+  <script src="../scripts/starlink-check.ts"></script>
+</BaseLayout>

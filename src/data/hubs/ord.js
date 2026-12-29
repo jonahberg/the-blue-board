@@ -6,7 +6,7 @@ const note = hubTravel.ord;
 export const ord = {
   "iata": "ORD",
   "variant": "full",
-  "title": "United O'Hare Hub Delays & On-Time",
+  "title": "United Chicago O'Hare (ORD) Hub Delays & Departures",
   "description": "Live United delays, cancellations and on-time performance at Chicago O'Hare (ORD), United's largest hub, with delay-risk scores and departures.",
   "keywords": "United Airlines ORD delays, United Chicago O'Hare hub status, United Airlines ORD on-time, United ORD cancellations today, United Airlines Chicago delays, ORD flight status, United hub Chicago, United Airlines O'Hare departures",
   "ogTitle": "United O'Hare (ORD) Hub — Live Delays & On-Time",

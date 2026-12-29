@@ -13,6 +13,7 @@
 // into dist/ at build time by scripts/stamp-seo-build-date.mjs and any copy living
 // outside that stamping pass ships stale.
 
+import { hubDepartures, departureWeek, rankedHubs } from '../data/hubs/departures.js';
 import { hubTravel, TRAVEL_REVIEW } from '../data/hub-travel.js';
 import { FLIGHT_EXAMPLES, FLIGHT_GUIDE } from './flight-guide.js';
 import { CHECK_CONNECTION_HREF } from './tab-links.js';
@@ -23,9 +24,10 @@ const DISCLAIMER =
   + 'respective owners. Data may be delayed — do not use it as your only source for '
   + 'day-of-travel decisions.';
 
-const HOME = `# The Blue Board — United Airlines Flight Tracker & Live Operations Dashboard
+const HOME = `# The Blue Board — United Airlines Flight Tracker & Live Map
 
-> A free, independent, real-time operations dashboard for United Airlines flights.
+> Track United flights on a map that refreshes every 30 seconds. Search by flight number,
+> follow the inbound plane and check delays at United hubs.
 > Built for the United community. Not affiliated with United Airlines, Inc.
 
 The Blue Board tracks airborne United Airlines flights on a live map refreshed every
@@ -65,6 +67,7 @@ Everything below is a plain HTTPS GET. There is no API key and no authentication
 | United flight status and departure history | \`https://theblueboard.co/flight\` · \`https://theblueboard.co/flight/UA1234\` |
 | Compare United departures before booking | \`https://theblueboard.co/routes\` |
 | Compare two connecting itineraries | \`https://theblueboard.co/routes/compare\` |
+| Check Starlink equipment | \`https://theblueboard.co/starlink\` |
 | Plan a layover | \`https://theblueboard.co/connections\` |
 | Check two flights on travel day | \`https://theblueboard.co${CHECK_CONNECTION_HREF}\` |
 | Locate a flight on the map | \`https://theblueboard.co/?flight=UA1234\` |
@@ -182,9 +185,32 @@ The complete, current list of fleet URLs is in https://theblueboard.co/sitemap.x
 ${DISCLAIMER}
 `;
 
-const HUBS = `# United Airlines Hub Status — The Blue Board
+const STARLINK = `# United Starlink Tracker — The Blue Board
 
-The nine airport guides cover United’s eight hubs and its Tokyo Narita gateway.
+Check a United flight number or a US registration at https://theblueboard.co/starlink.
+For a flight, check the route and date first. United may change aircraft before departure.
+A listed tail means the aircraft has been reported equipped. An unlisted tail is unconfirmed.
+The roster cannot establish whether the connection is working on board.
+
+- Dated mainline and United Express installation counts and mainline shares by aircraft type: https://theblueboard.co/starlink#progress
+- Sort the roster by tail, type and operator, or check upcoming departures: https://theblueboard.co/#starlink
+- Aircraft records and cabin layouts: https://theblueboard.co/fleet
+- Roster source: https://unitedstarlinktracker.com
+
+${DISCLAIMER}
+`;
+
+const HUBS = `# United Airlines Hubs, Terminals & Live Delays — The Blue Board
+
+United’s eight hubs are Chicago O’Hare, Denver, Houston Intercontinental, Newark, San Francisco,
+Washington Dulles, Los Angeles and Guam. Tokyo Narita is a separate gateway.
+
+Observed departures, ${departureWeek}, by local departure date. Counts include operated and
+diverted UA flights with numeric designators, excluding cancellations and unconfirmed outcomes.
+
+${rankedHubs
+    .map((code) => `- [${code.toUpperCase()}](https://theblueboard.co/hubs/${code.toLowerCase()}) — ${hubDepartures[code].toLocaleString('en-US')}`).join('\n')}
+
 Each departures board shows the time of its latest snapshot. Check United for
 gate changes and use the airport links below for current transfer instructions.
 
@@ -228,6 +254,7 @@ export const agentMarkdown = Object.freeze({
   '/flight': FLIGHT,
   '/routes': ROUTES,
   '/fleet': FLEET,
+  '/starlink': STARLINK,
   '/hubs': HUBS,
   '/news': NEWS,
 });

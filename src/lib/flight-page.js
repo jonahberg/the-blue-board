@@ -132,6 +132,14 @@ export function shortDate(dateStr) {
   return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
+// Explicit dates stay accurate on cached pages and when the selected flight
+// is an older leg. Include both years across New Year.
+export function historyPeriod({ start, end }) {
+  const firstYear = start.slice(0, 4);
+  const lastYear = end.slice(0, 4);
+  return `${shortDate(start)}${firstYear === lastYear ? '' : ', ' + firstYear}–${shortDate(end)}, ${lastYear}`;
+}
+
 // ── The 30-day record ──
 
 const REAL_BASIS = new Set(['gate', 'actual', 'runway']);
@@ -314,21 +322,28 @@ export function tailLegsView(rows, current, limit = 4) {
  *
  * @param {any[]} rows  the tail's flight_history rows.
  * @param {{origin: string, schedDepMin: number}} current
- * @returns {{flight: string, from: string, arrMin: number|null, arrBasis: string|null, depMin: number|null, depBasis: string|null, outcome: string}|null}
+ * @returns {{flight: string, rawFlight: string, from: string, scheduledSec: number, seenSec: number, arrMin: number|null, arrBasis: string|null, depMin: number|null, depBasis: string|null, outcome: string}|null}
  */
 export function inboundLeg(rows, current) {
   if (!current?.origin || !(current.schedDepMin > 0)) return null;
   for (const r of sortTailLegs(rows)) {
-    if (r.dest !== current.origin) continue;
+    // Only the immediately preceding leg can be this aircraft's inbound.
+    // Its own departure may be earlier than scheduled and must not block it.
+    if (Number(r.sched_dep) >= current.schedDepMin) continue;
     const arr = Number(r.arr_at) || Number(r.sched_arr) || 0;
     const dep = Number(r.dep_at) || Number(r.sched_dep) || 0;
     // The leg that brings the aircraft in: arrives before we leave, within the same rotation.
     if (!dep || dep >= current.schedDepMin) continue;
-    if (arr && (arr > current.schedDepMin + 60 || current.schedDepMin - arr > 18 * 60)) continue;
-    if (r.outcome === 'canceled') return null;
+    if (r.dest !== current.origin || !r.origin || r.origin === r.dest ||
+        r.outcome === 'canceled' || r.outcome === 'diverted') return null;
+    if (arr && (arr <= dep || arr > current.schedDepMin + 60 || current.schedDepMin - arr > 18 * 60)) return null;
+    if (!arr && current.schedDepMin - dep > 18 * 60) return null;
     return {
       flight: displayIdent(r.flight_no),
+      rawFlight: r.flight_no,
       from: r.origin,
+      scheduledSec: (Number(r.sched_dep) || 0) * 60,
+      seenSec: (Number(r.last_seen) || 0) * 60,
       arrMin: Number(r.arr_at) || null,
       arrBasis: r.arr_basis || null,
       depMin: Number(r.dep_at) || null,

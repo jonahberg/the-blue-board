@@ -54,6 +54,7 @@ import { localDate } from '../src/lib/flight-history.js';
 import { applyVerifiedStarlinkOverrides } from '../src/lib/starlink-overrides.js';
 import { addDays, HISTORY_WINDOW_DAYS, parseFlightIdent, pickScheduleLeg, sortTailLegs } from '../src/lib/flight-page.js';
 import { archiveRowLeg, boardRowLeg, boardRowServiceDate, legIs, legMatches, legQuery, parseLegPin } from '../src/lib/flight-leg.js';
+import { laterDepartures } from '../src/lib/flight-page-options.js';
 import { airportTz } from '../src/lib/time-format.js';
 import {
   HISTORY_COLUMNS,
@@ -327,6 +328,7 @@ async function buildBody(ident: string, nowMs: number, pin: LegPin | null): Prom
     ? { origin: current.history.origin, dest: current.history.dest }
     : pin && (pinRouteFlown || pinOnBoards) ? { origin: pin.from, dest: pin.to } : { origin: hist[0].origin, dest: hist[0].dest };
   let boardLeg: ReturnType<typeof boardRowForLeg> = null;
+  let boards: Awaited<ReturnType<typeof readBoards>> = [];
   if (current && Math.abs(current.off) <= 1) {
     const h = current.history;
     const keys = boardKeysForLeg({
@@ -335,17 +337,18 @@ async function buildBody(ident: string, nowMs: number, pin: LegPin | null): Prom
       schedDepSec: (Number(h.sched_dep) || Number(h.dep_at) || 0) * 60,
       schedArrSec: (Number(h.sched_arr) || Number(h.arr_at) || 0) * 60,
     });
-    const boards = await readBoards(keys, nowMs);
+    boards = await readBoards(keys, nowMs);
     boardLeg = boardRowForLeg(boards, { ident, origin: h.origin, dest: h.dest, schedDepSec: (Number(h.sched_dep) || Number(h.dep_at) || 0) * 60 }, nowSec, sightings);
   } else if (!current && (!pin || pinOnBoards)) {
     const keys = pin && pinOnBoards
       ? legBoardKeys(pin)
       : boardKeysForLeg({ origin: route.origin, dest: route.dest, schedDepSec: nowSec, schedArrSec: nowSec });
-    const boards = await readBoards(keys, nowMs);
+    boards = await readBoards(keys, nowMs);
     const candidates = boards.flatMap((b) =>
       (Array.isArray(b.data?.flights) ? b.data.flights : [])
         .filter((f: any) => String(f?.identification?.number?.default || '').toUpperCase() === ident
           && String(f?.airport?.origin?.code?.iata || '').toUpperCase() === route.origin
+          && String(f?.airport?.destination?.code?.iata || '').toUpperCase() === route.dest
           && (!pin || legIs(boardRowLeg(f, b), pin)))
         .map((row: any) => ({ row, schedDep: Number(row?.time?.scheduled?.departure) || 0 })),
     );
@@ -355,6 +358,8 @@ async function buildBody(ident: string, nowMs: number, pin: LegPin | null): Prom
     }
   }
 
+  // The nearest board time may cross the ticket's local midnight.
+  if (pin && boardLeg && !legIs(boardRowLeg(boardLeg.row, boardLeg), pin)) boardLeg = null;
   const row = boardLeg?.row || current?.row || null;
   const boardHub = boardHubFor(route);
   const hubToday = boardHub ? localDate((HUB_TZ as Record<string, string>)[boardHub.hub], nowSec) : utcToday;
@@ -409,8 +414,16 @@ async function buildBody(ident: string, nowMs: number, pin: LegPin | null): Prom
   }
 
   const source = boardLeg ? 'board' : 'history';
+  // Never lose a valid flight if an unrelated schedule row is malformed.
+  let later: ReturnType<typeof laterDepartures> = [];
+  try {
+    later = laterDepartures(boards, row, ident, nowSec);
+  } catch {
+    // The route comparison link remains available.
+  }
   return {
     ...base('ok'),
+    ...(later.length ? { later } : {}),
     legs,
     leg: {
       row: trimBoardRow(row),

@@ -159,14 +159,11 @@ describe('redirects', () => {
     expect(redirectFor('/sitemap-index.xml')).toEqual({ status: 308, location: '/sitemap.xml' });
   });
 
-  it.each(['/starlink', '/starlink/'])('%s → /#starlink (308; Starlink is a dashboard tab, not a page)', (path) => {
-    expect(redirectFor(path)).toEqual({ status: 308, location: '/#starlink' });
-  });
-
-  it('the /starlink redirect lands on the hash that really opens the Starlink tab', () => {
-    // ui.tsx initialTab() matches location.hash against TAB_HASHES exactly.
+  it('serves the Starlink guide directly while keeping existing dashboard links', () => {
+    expect(redirectFor('/starlink')).toBeNull();
+    expect(redirectFor('/starlink/')).toBeNull();
     expect(TAB_HASHES.starlink).toBe('#starlink');
-    expect(resolveTabParam(redirectFor('/starlink').location.replace(/^\//, ''))).toBe('starlink');
+    expect(resolveTabParam('#starlink')).toBe('starlink');
     expect(redirectFor('/starlinks')).toBeNull();
   });
 

@@ -1,7 +1,8 @@
 ---
 import { TRAVEL_REVIEW } from '../../data/hub-travel.js';
 import { hubOrder, hubs } from '../../data/hubs/index.js';
-import { HUB_LINE_LONG, HUB_LINE_SHORT } from '../../data/facts.js';
+import { departureWeek, hubDepartures, rankedHubs } from '../../data/hubs/departures.js';
+import HubMap from '../../components/site/HubMap.astro';
 import BaseLayout from '../../components/site/BaseLayout.astro';
 import { NAS_STATUS_HREF } from '../../lib/hub-link.js';
 import { STARLINK_TAB_HREF } from '../../lib/starlink-link.js';
@@ -23,20 +24,22 @@ for (const key of hubOrder) {
   };
 }
 
-const title = withBrand('United Airlines Hubs: Live Delays & On-Time');
-const description = `Live delays, cancellations and on-time performance across ${HUB_LINE_LONG}: ORD, DEN, IAH, EWR, SFO, IAD, LAX, NRT and GUM.`;
-const shareTitle = `United Airlines Hubs — ${HUB_LINE_SHORT} & Live Status`;
+const title = withBrand('United Airlines Hubs: 8 Airports, Terminals & Live Delays');
+const description = 'Explore all 8 United Airlines hubs on a map. Compare departure counts, check live delays and find terminal and connection tips, including Tokyo Narita.';
+const shareTitle = 'United Airlines Hubs Map and Live Airport Conditions';
+const airports = [...rankedHubs, 'nrt'];
+const hubAnswer = 'United Airlines has 8 hubs at Chicago O’Hare (ORD), Denver (DEN), Houston Intercontinental (IAH), Newark Liberty (EWR), San Francisco (SFO), Washington Dulles (IAD), Los Angeles (LAX) and Guam (GUM).';
+const airportName = (key: string) => hubs[key].subtitle.split(' · ')[0];
+const leader = (key: string) => `${airportName(key)} (${hubs[key].iata})`;
+const [first, second] = rankedHubs;
+const largestAnswer = `${leader(first)} led with ${hubDepartures[first].toLocaleString('en-US')} United departures recorded by The Blue Board during ${departureWeek}. ${leader(second)} followed with ${hubDepartures[second].toLocaleString('en-US')}. Rankings vary by season and board coverage.`;
 
 const faqs = [
+  { question: 'How many hubs does United Airlines have and where are they?', answer: hubAnswer },
+  { question: 'What is the largest United Airlines hub by departures?', answer: largestAnswer },
   {
-    question: "What are United Airlines' hub airports?",
-    answer:
-      "United’s eight hubs are Chicago O’Hare (ORD), Denver (DEN), Houston Intercontinental (IAH), Newark Liberty (EWR), San Francisco (SFO), Washington Dulles (IAD), Los Angeles (LAX) and Guam (GUM). The Blue Board also tracks Tokyo Narita (NRT), a connecting gateway.",
-  },
-  {
-    question: 'Which United Airlines hub has the most flights?',
-    answer:
-      'Chicago O’Hare led the late-September 2026 schedule with about 640 United departures a day, followed by Denver with about 570. United reported about 500 a day in Houston in October 2026. Actual departures vary by day and season.',
+    question: 'Is Tokyo Narita a United Airlines hub?',
+    answer: 'Tokyo Narita (NRT) is a connecting gateway in Japan. Guam (GUM) is the United hub in the western Pacific.',
   },
   {
     question: 'How can I check for delays at a United hub?',
@@ -79,7 +82,7 @@ const itemListSchema = {
   description:
     "The 9 airports The Blue Board tracks: United's 8 hubs plus the Tokyo-Narita gateway, with live status, delays, and operations data",
   numberOfItems: hubOrder.length,
-  itemListElement: hubOrder.map((key, i) => ({
+  itemListElement: airports.map((key, i) => ({
     '@type': 'ListItem',
     position: i + 1,
     name: HUB_LIST_NAMES[key],
@@ -94,9 +97,9 @@ const itemListSchema = {
   canonical="/hubs"
   ogImage="https://theblueboard.co/og/og-hubs.jpg"
   ogTitle={shareTitle}
-  ogDescription={`Live status across ${HUB_LINE_LONG}. Delays, cancellations, on-time performance, Starlink WiFi, and each hub's next departures.`}
+  ogDescription={description}
   ogImageAlt="The Blue Board — United Airlines Hub Status Dashboard"
-  twitterDescription={`Live status across ${HUB_LINE_LONG}. Delays, cancellations, on-time performance, and each hub's next departures.`}
+  twitterDescription={description}
   jsonLd={[faqSchema, itemListSchema]}
 >
   <div class="mx-auto max-w-4xl px-4 py-8">
@@ -104,36 +107,75 @@ const itemListSchema = {
 
     <header class="mt-6 border-b border-border pb-5">
       <h1 class="text-2xl font-bold tracking-tight text-balance text-foreground">
-        United Airlines Hub Airports&nbsp;— Live Status &amp;
-        Delays
+        United Airlines hubs map and airport guide
       </h1>
-      <p class="mt-1.5 text-xs text-muted-foreground">
-        Real-time operations across all 8 United hubs plus the Tokyo-Narita gateway · Delays,
-        cancellations, on-time performance
+      <p class="mt-2 text-sm leading-relaxed text-foreground">
+        {hubAnswer} Tokyo Narita (NRT) is a separate connecting gateway.
       </p>
-      <SupportNote variant="inline" placement="hubs-index-top" />
+      <nav aria-label="Hub guide" class="flex flex-wrap gap-x-5 text-sm font-medium">
+        <a href="#largest" class="inline-flex min-h-11 items-center text-primary underline underline-offset-2">Largest hubs</a>
+        <a href="#airports" class="inline-flex min-h-11 items-center text-primary underline underline-offset-2">Airport guides</a>
+        <a href="#connections" class="inline-flex min-h-11 items-center text-primary underline underline-offset-2">Connections</a>
+      </nav>
     </header>
 
-    <div class="mt-6 rounded-lg border border-border bg-card p-5 text-center">
-      <p class="text-sm text-muted-foreground">
-        See all hubs on the live dashboard with real-time delay counts and flight positions.
-      </p>
-      <a
-        class="mt-3 inline-flex min-h-11 items-center rounded-md bg-primary-fill px-6 text-sm font-semibold text-primary-foreground hover:bg-primary-fill/90"
-        href="/">Open The Blue Board Dashboard &#8594;</a
-      >
-    </div>
+    <HubMap />
+    <SupportNote variant="inline" placement="hubs-index-top" />
 
-    <section class="mt-8">
+    <section id="largest" class="mt-8" aria-labelledby="largest-heading">
+      <h2 id="largest-heading" class="text-base font-bold tracking-tight text-balance text-foreground">
+        Largest United hubs by recorded departures
+      </h2>
+      <p class="mt-1 text-sm leading-relaxed text-muted-foreground">{largestAnswer}</p>
+      <table class="mt-3 w-full text-left text-sm">
+        <caption class="sr-only">Observed United departures by hub, {departureWeek}</caption>
+        <thead class="border-b border-border text-xs text-muted-foreground">
+          <tr>
+            <th scope="col" class="py-2 pr-3">Rank</th>
+            <th scope="col">Airport</th>
+            <th scope="col" class="text-right">Departures</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {rankedHubs.map((key, i) => (
+            <tr>
+              <td class="w-12 font-mono text-muted-foreground">{i + 1}</td>
+              <th scope="row" class="font-medium">
+                <a href={`/hubs/${key}`} class="inline-flex min-h-11 items-center gap-2 text-primary hover:underline">
+                  <span class="font-mono font-semibold">{hubs[key].iata}</span>
+                  <span>{airportName(key)}</span>
+                </a>
+              </th>
+              <td class="text-right">
+                <div class="flex items-center justify-end gap-3">
+                  <svg viewBox="0 0 100 4" class="hidden w-36 fill-muted-foreground sm:block" aria-hidden="true">
+                    <rect width={100 * hubDepartures[key] / hubDepartures[rankedHubs[0]]} height="4" rx="1" />
+                  </svg>
+                  <span class="w-14 font-mono font-semibold">{hubDepartures[key].toLocaleString('en-US')}</span>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="mt-3 text-xs leading-relaxed text-muted-foreground">
+        The Blue Board counted each United flight number and route once per local departure date,
+        including diverted flights. We included only flight numbers with UA followed by digits and
+        excluded cancellations and unconfirmed outcomes. Gaps in the boards can lower the totals. The Narita gateway
+        recorded {hubDepartures.nrt} departures separately.
+      </p>
+    </section>
+
+    <section id="airports" class="mt-8">
       <h2
         class="mb-3 border-b border-border pb-1.5 text-base font-bold tracking-tight text-balance text-foreground"
       >
-        Airports The Blue Board Tracks&nbsp;— 8 Hubs + NRT Gateway
+        Airport guides for all 8 United hubs and the Narita gateway
       </h2>
       {/* Three across from md: the nine airports fill a 3×3 grid with no stranded last card. */}
       <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
         {
-          hubOrder.map((key) => {
+          airports.map((key) => {
             const hub = hubSummaries[key];
             return (
               <li class="relative flex flex-col rounded-lg border border-border bg-card p-4 hover:border-primary">
@@ -158,7 +200,7 @@ const itemListSchema = {
                   class="mt-auto inline-flex min-h-11 w-fit items-center rounded-md bg-primary-fill px-4 text-xs font-semibold text-primary-foreground after:absolute after:inset-0 after:rounded-lg hover:bg-primary-fill/90"
                   href={`/hubs/${key}`}
                 >
-                  View {hub.iata} Hub Status &#8594;
+                  View {hub.iata} {key === 'nrt' ? 'departures' : 'hub status'} &#8594;
                 </a>
               </li>
             );
@@ -167,7 +209,12 @@ const itemListSchema = {
       </ul>
     </section>
 
-    <ContentSection heading="United Airlines Hub Network">
+    <ContentSection id="connections" heading="Domestic and international connections">
+      <p>
+        Chicago and Denver offer extensive domestic connections across the U.S. For international trips,
+        Newark and Washington Dulles serve Europe, Houston connects to Latin America and San Francisco
+        and Los Angeles serve transpacific routes. Guam links islands across Micronesia.
+      </p>
       <p>
         Choose an airport above to see upcoming United departures, the time of the latest
         schedule snapshot and advice for changing gates. We reviewed the transfer and check-in

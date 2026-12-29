@@ -1,6 +1,6 @@
 // Shared by /flight and its text/markdown representation. This module reaches the middleware,
 // so it stays independent of the fleet and hub guides (and their bare JSON imports).
-import { HISTORY_WINDOW_DAYS } from './flight-page.js';
+import { HISTORY_WINDOW_DAYS, TYPICAL_LATE_MIN_DAYS } from './flight-page.js';
 import { ON_TIME_GRACE_MIN } from './hub-health.js';
 
 export const FLIGHT_EXAMPLES = ['UA1', 'UA929', 'UA5103'];
@@ -25,6 +25,14 @@ export const FLIGHT_GUIDE = [
   {
     question: 'What counts as on time?',
     answer: `For this route and flight number, we count recorded departures up to ${ON_TIME_GRACE_MIN} minutes after schedule as on time. The last ${HISTORY_WINDOW_DAYS} days exclude today. Cancellations, diversions and missing times stay out of the rate.`,
+  },
+  {
+    question: 'How late is this flight when it runs late?',
+    answer: `After at least ${TYPICAL_LATE_MIN_DAYS} departures more than ${ON_TIME_GRACE_MIN} minutes late, we show the median delay on those days, rounded to five minutes. A departure delay can shrink in the air. For a connection, check the expected arrival time.`,
+  },
+  {
+    question: 'Which seats and Wi-Fi will my plane have?',
+    answer: 'When we can match the aircraft, you can see its cabin layout, seat counts and Wi-Fi. United can switch planes. Check the aircraft registration again before boarding and confirm your seat with United.',
   },
   {
     question: 'Why is a flight missing?',

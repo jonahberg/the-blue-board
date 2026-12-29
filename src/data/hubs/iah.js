@@ -6,7 +6,7 @@ const note = hubTravel.iah;
 export const iah = {
   "iata": "IAH",
   "variant": "full",
-  "title": "United Houston Hub Delays & On-Time",
+  "title": "United Houston (IAH) Hub Delays & Departures",
   "description": "Live United delays, cancellations and on-time performance at Houston Intercontinental (IAH), United's Latin America gateway, with delay-risk scores.",
   "keywords": "United Airlines IAH delays, United Houston hub status, United Airlines IAH on-time, United IAH cancellations today, United Airlines Houston delays, IAH flight status, United hub Houston, United Airlines Houston departures",
   "ogTitle": "United Houston (IAH) Hub — Live Delays & On-Time",

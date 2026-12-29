@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderFlightShell } from '../src/lib/flight-page-seo.js';
-import { D, historyRows, inAirCase, payloadFor, scheduledCase, ua929Aircraft } from './fixtures/flight-page-fixtures.js';
+import { D, delayedCase, historyRows, inAirCase, payloadFor, scheduledCase, ua929Aircraft } from './fixtures/flight-page-fixtures.js';
 
 const SHELL = join(resolve(__dirname, '..'), 'dist', 'flight.html');
 const hasDist = existsSync(SHELL);
@@ -58,6 +58,26 @@ describe.skipIf(!hasDist)('flight page: flight numbers are links', () => {
     document.body.innerHTML = '';
   });
 
+  it('shows dated later departures and the connection impact without another lookup', async () => {
+    vi.resetModules();
+    const { row, nowSec } = delayedCase();
+    vi.setSystemTime(nowSec * 1000);
+    const payload = payloadFor(row, { boardAt: nowSec - 60 });
+    const fetch = vi.fn(async () => Response.json({
+      ...payload, later: [{ ident: 'UA933', dep: D + 3600, at: nowSec - 60 }],
+    }));
+    vi.stubGlobal('fetch', fetch);
+    await import('../src/scripts/flight-page.ts');
+    const root = document.querySelector<HTMLElement>('[data-flight-page]')!;
+    await vi.waitFor(() => expect(root.dataset.state).toBe('live'));
+    const block = root.querySelector<HTMLElement>('[data-f="backup"]')!;
+    expect(block.hidden).toBe(false);
+    expect(block.querySelector('[data-f="backup-list"] a')?.getAttribute('href')).toBe('/flight/UA933?from=ORD&to=LHR&date=2026-11-11');
+    expect(block.querySelector('[data-f="backup-link"]')?.getAttribute('href')).toBe('/routes?from=ORD&to=LHR');
+    expect(root.querySelector('[data-f="connection-note"]')?.textContent).toContain('40 minutes less');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('hides a superseded route record when the live assignment changes', async () => {
     vi.resetModules();
     const rows = historyRows(['2026-11-08','2026-11-09','2026-11-10'])
@@ -91,7 +111,8 @@ describe.skipIf(!hasDist)('flight page: flight numbers are links', () => {
     const step = [...document.querySelectorAll('[data-f="timeline"] [data-f="label"]')].find((s) => /Aircraft/.test(s.textContent || ''));
     expect(step?.textContent).toMatch(/^Aircraft (arrived|due in) from .+ \(UA930\)/);
     const link = step!.querySelector('a');
-    expect(link?.getAttribute('href')).toBe('/flight/UA930');
+    // Use the scheduled departure day at LHR, not the archive's filing day.
+    expect(link?.getAttribute('href')).toBe('/flight/UA930?from=LHR&to=ORD&date=2026-11-11');
     expect(link?.textContent).toBe('UA930');
   });
 });

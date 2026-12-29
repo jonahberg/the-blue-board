@@ -50,6 +50,7 @@ const PAGES = [
   { name: 'route-compare', path: '/routes/compare' },
   { name: 'flight',     path: '/flight' },
   { name: 'flight-detail', path: '/flight/UA929' },
+  { name: 'starlink',   path: '/starlink' },
   { name: 'layovers',   path: '/connections' },
   { name: 'thanks',     path: '/thanks' },
   { name: '404',      path: '/this-page-does-not-exist' },

@@ -59,9 +59,18 @@ import { CHECK_CONNECTION_HREF } from '../../lib/tab-links.js';
 
   <ol class="mt-7 grid grid-cols-2 gap-x-3 gap-y-5 md:grid-flow-col md:auto-cols-fr md:grid-cols-none" aria-label="Timeline" data-f="timeline"></ol>
 
+  <p data-f="inbound-note" class="mt-4 text-sm leading-relaxed" hidden></p>
+  <p data-f="connection-note" class="mt-3 text-sm leading-relaxed" hidden></p>
   <a data-fp-connection href={CHECK_CONNECTION_HREF} class="mt-2 inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4">
     Check my connection and compare later flights
   </a>
+
+  <section data-f="backup" class="mt-2 rounded-lg border border-border bg-card px-4 pt-3 pb-2 text-sm" aria-labelledby="fp-backup-title" hidden>
+    <h3 id="fp-backup-title" data-f="backup-title" class="font-semibold"></h3>
+    <ul data-f="backup-list" class="flex flex-wrap gap-x-5 font-mono text-xs tabular-nums"></ul>
+    <p data-f="backup-note" class="mt-1 text-xs leading-relaxed text-muted-foreground"></p>
+    <a data-f="backup-link" class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes">Compare flights on this route</a>
+  </section>
 
   <template data-fp-step>
     <li class="relative flex min-w-0 flex-col gap-0.5 border-t-2 border-border pt-3 before:absolute before:-top-1.5 before:left-0 before:size-2.5 before:rounded-full before:border-2 before:border-inherit before:bg-background">

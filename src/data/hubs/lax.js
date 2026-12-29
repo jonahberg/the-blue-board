@@ -6,7 +6,7 @@ const note = hubTravel.lax;
 export const lax = {
   "iata": "LAX",
   "variant": "full",
-  "title": "United LAX Hub Delays & On-Time",
+  "title": "United Los Angeles (LAX) Hub Delays & Departures",
   "description": "Live United delays, cancellations and on-time performance at Los Angeles (LAX), United's Pacific gateway hub, with delay-risk scores.",
   "keywords": "United Airlines LAX delays, United Los Angeles status, United Airlines LAX on-time, United LAX cancellations today, United Airlines Los Angeles delays, LAX flight status, United LAX, United Airlines LAX departures",
   "ogTitle": "United Los Angeles (LAX) Hub — Live Delays & On-Time",

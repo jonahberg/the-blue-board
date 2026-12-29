@@ -172,6 +172,22 @@ describe('GET /api/flight — stored data only', () => {
     expect(sightings.calls).toBe(0);
   });
 
+  it('lists a later nonstop from the same board without another read', async () => {
+    vi.setSystemTime((D - 600) * 1000);
+    supa.history = todayHistory();
+    const row = ua929Row();
+    row.status = { text: 'canceled', generic: { status: { text: 'canceled' } } };
+    const next = ua929Row();
+    next.identification.number.default = 'UA933';
+    next.time.scheduled.departure += 3600;
+    next.time.scheduled.arrival += 3600;
+    supa.snapshots.set(ORD_DEP_KEY, snapshotRow([row, next], D - 800));
+    const res = await call(makeReq({ ident:'UA929', from:'ORD', to:'LHR', date:'2026-11-11' }));
+    expect(res.body.later).toEqual([{ ident:'UA933', dep:D + 3600, at:D - 800 }]);
+    expect(reads('schedule_snapshots').map(c => c.filters.cache_key)).toEqual([ORD_DEP_KEY]);
+    expect(res.headers['Cache-Control']).toBe(OK_CACHE_CONTROL);
+  });
+
   it('serves the leg from its own board: the archive names it, only its board is read', async () => {
     const { row } = inAirCase();
     supa.history = todayHistory();

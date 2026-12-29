@@ -41,6 +41,11 @@ const linkClass =
           <span aria-hidden="true">·</span><a href="/flight" class={linkClass}>United flight status</a>
         </span>
       )}
+      {currentPath !== '/starlink' && (
+        <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span aria-hidden="true">·</span><a href="/starlink" class={linkClass}>United Starlink tracker</a>
+        </span>
+      )}
       {currentPath !== '/connections' && (
         <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
           <span aria-hidden="true">·</span><a href="/connections" class={linkClass}>Layover calculator</a>

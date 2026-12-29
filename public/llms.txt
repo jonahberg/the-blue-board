@@ -34,6 +34,7 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 | United flight status and departure history | `https://theblueboard.co/flight` · `https://theblueboard.co/flight/UA1234` |
 | Compare United departures before booking | `https://theblueboard.co/routes` |
 | Compare two connecting itineraries | `https://theblueboard.co/routes/compare` |
+| Check Starlink by flight or tail number | `https://theblueboard.co/starlink` |
 | Plan a layover | `https://theblueboard.co/connections` · `https://theblueboard.co/connections?hub=ORD` |
 | Check two flights on travel day | `https://theblueboard.co/?tab=myflight&section=connection` |
 | Locate a flight on the map | `https://theblueboard.co/?flight=UA1234` |
@@ -45,7 +46,7 @@ Everything is a plain HTTPS GET. No API key, no authentication, no login wall.
 | About · Contact · Privacy | `https://theblueboard.co/about` · `https://theblueboard.co/contact` · `https://theblueboard.co/privacy` |
 | This summary · full documentation | `/llms.txt` · `/llms-full.txt` |
 
-Send `Accept: text/markdown` to `/`, `/flight`, `/routes`, `/fleet`, `/hubs` or `/news` and the site returns a
+Send `Accept: text/markdown` to `/`, `/flight`, `/routes`, `/fleet`, `/starlink`, `/hubs` or `/news` and the site returns a
 Markdown version of that page instead of the HTML (see acceptmarkdown.com); every other
 page answers with its HTML. Responses carry `Vary: Accept`. A path outside the site's
 sections returns a real HTTP 404, with a Markdown body listing these same entry points when
