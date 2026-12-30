@@ -254,6 +254,18 @@ describe('GET /api/flight — stored data only', () => {
     expect(res.body.status).toBe('unavailable');
   });
 
+  it('rechecks the shared snapshot after one minute near departure without a provider call', async () => {
+    vi.setSystemTime((D - 3600) * 1000);
+    supa.history = todayHistory();
+    supa.snapshots.set(ORD_DEP_KEY, snapshotRow([inAirCase().row]));
+    await call(makeReq());
+    await call(makeReq({ ident: 'UA929', z: '2' }));
+    expect(reads('schedule_snapshots')).toHaveLength(1);
+    vi.setSystemTime((D - 3600 + 61) * 1000);
+    await call(makeReq());
+    expect(reads('schedule_snapshots')).toHaveLength(2);
+  });
+
   it('memoizes: junk query strings that bust the CDN do not multiply reads; the board is re-read only after 5 minutes', async () => {
     supa.history = todayHistory();
     supa.snapshots.set(ORD_DEP_KEY, snapshotRow([inAirCase().row]));

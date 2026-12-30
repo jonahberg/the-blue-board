@@ -45,14 +45,14 @@ afterEach(() => {
 describe('the card says what the page says', () => {
   it('in the air: number, route, one status line, and when the snapshot was taken', () => {
     const { row, nowSec } = inAirCase();
-    expect(flightCardModel(payloadFor(row), nowSec)).toEqual({
+    expect(flightCardModel(payloadFor(row, { boardAt: nowSec }), nowSec)).toEqual({
       ident: 'UA929',
       route: 'ORD → LHR',
       place: "Chicago O'Hare to London Heathrow · Wed, Nov 11",
       status: [{ text: 'In the air' }, { text: ' · ' }, { text: 'on time', tone: 'ok' }],
       // No "tomorrow" on a card a message thread keeps: "next day" against the printed date.
       line: 'Lands about 5:42 AM GMT next day at London Heathrow',
-      asOf: 'Status as of 5:45 PM CST, Nov 11',
+      asOf: 'Schedule as of 5:45 PM CST, Nov 11',
     });
   });
 
@@ -70,7 +70,7 @@ describe('the card says what the page says', () => {
 });
 
 describe('GET /flight/:ident/card.png', () => {
-  it('renders a 1200×630 PNG with the bundled fonts, CDN-cached for five minutes', async () => {
+  it('renders a 1200×630 PNG with the bundled fonts, CDN-cached for one minute', async () => {
     const { row, nowSec } = inAirCase();
     flight.payload = payloadFor(row);
     vi.useFakeTimers({ toFake: ['Date'], now: nowSec * 1000 });

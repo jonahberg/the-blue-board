@@ -14,6 +14,7 @@ vi.mock(process.cwd() + '/api/_schedule-snapshots.ts', () => snapshotMocks);
 import handler, {
   EXTRA_ARRIVALS_HEADROOM_UNITS,
   extraArrivalsSpendLine,
+  imminentPriorities,
   pickExtraArrivalsTask,
 } from '../api/cron/warm-schedules.js';
 import { __resetAlertThrottleForTests } from '../api/_alert.js';
@@ -24,6 +25,24 @@ const today = (hub, dir) => ({ hub, dir, dayOffset: 0, label: 'today' });
 
 describe('pickExtraArrivalsTask', () => {
   afterEach(() => { delete process.env.SCHEDULE_WARM_EXTRA_ARRIVALS; });
+
+  it('uses the spare arrival slot for an imminent non-hub departure with a split forecast', () => {
+    const nowMs = Date.parse('2026-12-30T18:30:00Z');
+    const min = nowMs / 60_000;
+    const opts = { nowMs, budget: 1400, unitsToday: 800, elapsedMs: 5000 };
+    const ua2462 = { origin: 'RSW', dest: 'ORD', sched_dep: min + 65, sched_arr: min + 270,
+      dep_at: min + 65, arr_at: min + 291, last_seen: min - 30, dep_basis: 'estimate', arr_basis: 'estimate' };
+    const competing = { ...ua2462, dest: 'DEN', dep_at: min + 86 };
+    const priorities = imminentPriorities([competing, ua2462], nowMs);
+    expect(pickExtraArrivalsTask([], opts, priorities)).toEqual(today('ORD', 'arrivals'));
+    expect(pickExtraArrivalsTask([today('ORD', 'arrivals')], opts, priorities)).toEqual(today('DEN', 'arrivals'));
+    expect(pickExtraArrivalsTask([], { ...opts, unitsToday: 1400 }, priorities)).toBeNull();
+    expect(imminentPriorities([{ ...ua2462, origin: 'SFO' }], nowMs).has('SFO-departures')).toBe(true);
+    for (const skip of [{ last_seen: min - 9 }, { sched_dep: min + 91 }, { dep_basis: 'gate' },
+      { sched_arr: min + 24 * 60 }, { dest: 'XYZ' }]) {
+      expect(imminentPriorities([{ ...ua2462, ...skip }], nowMs).size).toBe(0);
+    }
+  });
 
   it('the spend line is the 1,400 budget minus 150, paced over the UTC day', () => {
     expect(EXTRA_ARRIVALS_HEADROOM_UNITS).toBe(150);

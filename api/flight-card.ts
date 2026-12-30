@@ -11,7 +11,7 @@
 // would never fetch the image.
 //
 // Cost: the same stored-data reads as /api/flight (memoized per instance) and a render; no provider.
-// CDN-cached for five minutes; link-preview services cache it themselves after that.
+// CDN-cached for one minute; link-preview services cache it themselves after that.
 //
 // Fonts are bundled, never fetched: Geist and Geist Mono TTFs (SIL OFL, from the `geist` package by
 // Vercel; api/_flight-card/OFL.txt) beside this file — satori cannot read the woff2 files the site
@@ -31,7 +31,7 @@ import { parseLegPin } from '../src/lib/flight-leg.js';
 
 const isRateLimited = createRateLimiter('flight-card', 30);
 
-export const CARD_CACHE_CONTROL = 'public, max-age=300, s-maxage=300, stale-while-revalidate=600';
+export const CARD_CACHE_CONTROL = 'public, max-age=60, s-maxage=60, stale-while-revalidate=30';
 
 let fonts: { name: string; data: Buffer; weight: 500 | 600; style: 'normal' }[] | null = null;
 function loadFonts() {

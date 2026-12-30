@@ -449,6 +449,12 @@ if (root) {
     }
     setVerdict(view.verdict.parts);
     if (stampEl) stampEl.textContent = view.stamp;
+    const united = q<HTMLAnchorElement>(root, '[data-fp-united]');
+    if (united) {
+      united.hidden = !view.unitedHref;
+      if (view.unitedHref) united.href = view.unitedHref;
+      else united.removeAttribute('href');
+    }
     if (noteEl) {
       noteEl.textContent = view.note || '';
       noteEl.hidden = !view.note;

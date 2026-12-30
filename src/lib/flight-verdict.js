@@ -20,7 +20,7 @@
 // A side with no time says nothing about that side.
 //
 // Thresholds are the board's: a delta of 5 minutes or less is "on time" (the board's noise line,
-// ACTUAL_LINE_THRESHOLD_MINUTES), a departure estimate more than 15 minutes late is "Delayed" (the
+// ACTUAL_LINE_THRESHOLD_MINUTES), an estimate on either side more than 15 minutes late is "Delayed" (the
 // classifier's own line for the delayed pill), and the colour of a delay follows the board's delay
 // tone (≤ 15 min ok, ≤ 60 warn, above red; delay-format.js). Colour is only ever on the status
 // words, and the words carry the meaning alone.
@@ -115,7 +115,7 @@ export function minutesPhrase(minutes) {
 }
 
 /** Signed minutes between a measured time and the schedule, or null when the board would not show one. */
-function deltaMinutes(ev) {
+export function deltaMinutes(ev) {
   if (!ev || ev.derivedActual || !(ev.actualTimeSec > 0) || !(ev.schedTimeSec > 0)) return null;
   if (!isPlausibleDelta(ev.actualTimeSec, ev.schedTimeSec, { estimate: !ev.hasRealTime })) return null;
   return Math.round((ev.actualTimeSec - ev.schedTimeSec) / 60);
@@ -142,6 +142,10 @@ export function flightLegState(row, nowSec) {
   const depEv = boardTimeEvidence(row, 'departures', dep);
   const arrEv = boardTimeEvidence(row, 'arrivals', arr);
   const keys = [dep.key, arr.key];
+  const depMinutes = depEv.basis === 'estimate' ? deltaMinutes(depEv) : null;
+  const arrMinutes = !arrEv.hasRealTime && arrEv.actualTimeSec > nowSec ? deltaMinutes(arrEv) : null;
+  const reportedDelay = keys.includes('delayed') || [row?.status?.text, row?.status?.generic?.status?.text]
+    .some(text => /^delayed\b/i.test(String(text || '').trim()));
   let state;
   if (keys.includes('canceled')) state = 'canceled';
   else if (keys.includes('diverted')) state = 'diverted';
@@ -151,12 +155,17 @@ export function flightLegState(row, nowSec) {
   else if (arr.key === 'enroute' || dep.key === 'departed' || dep.key === 'enroute') state = 'in-air';
   else if (/board/i.test(String(row?.status?.text || '')) || /gate ?closed/i.test(String(row?.status?.text || ''))) state = 'boarding';
   else {
-    const minutes = deltaMinutes(depEv);
-    if (minutes !== null && minutes > DELAYED_MIN) state = 'delayed';
-    else if (dep.pastDue) state = 'overdue';
+    if (dep.pastDue || (depEv.basis === 'estimate' && depEv.actualTimeSec <= nowSec)) state = 'overdue';
+    else if (reportedDelay || depMinutes > DELAYED_MIN || arrMinutes > DELAYED_MIN) state = 'delayed';
     else state = 'scheduled';
   }
-  return { state, dep, arr, depEv, arrEv };
+  return { state, dep, arr, depEv, arrEv, depMinutes, arrMinutes, reportedDelay };
+}
+
+// A newly served API response can contain a much older airport board.
+export function scheduleIsCurrent(boardAt, nowSec, schedDep) {
+  const limit = schedDep > nowSec + 3 * 3600 ? 3600 : 15 * 60;
+  return boardAt > 0 && boardAt <= nowSec && nowSec - boardAt < limit;
 }
 
 /**
@@ -201,12 +210,12 @@ const sentence = (s) => (s ? `${s.charAt(0).toUpperCase()}${s.slice(1)}${/[.!?]$
  *
  * @param {object|null} row  the leg's board row, or null when we do not have the flight.
  * @param {number} nowSec
- * @param {{ident?: string, stableDays?: boolean}} [opts]
+ * @param {{ident?: string, stableDays?: boolean, boardAt?: number}} [opts]
  * @returns {{state: string, parts: Part[], text: string, status: Part[], line: string}}
  *   `parts` is the sentence with the status words toned; `status` + `line` are the share card's
  *   two short lines.
  */
-export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays = false } = {}) {
+export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays = false, boardAt = 0 } = {}) {
   if (!row) {
     const parts = [{ text: `We don't have ${ident} on any United hub board right now.`, tone: null }];
     return finish('not-found', parts, [{ text: 'Not on the boards right now', tone: null }], '');
@@ -231,7 +240,37 @@ export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays =
     const time = formatLocalTime(sec, dTz);
     return depDay && time && dayKey(sec, dTz) > depDay ? `${time} next day` : time;
   };
-  const { depEv, arrEv } = leg;
+  const { depEv, arrEv, depMinutes, arrMinutes } = leg;
+  const current = scheduleIsCurrent(boardAt, nowSec, schedDep);
+  const preflight = ['scheduled', 'delayed', 'boarding'].includes(leg.state);
+  const boarding = leg.state === 'boarding' ? 'Boarding. ' : '';
+  // An arrival slip is not evidence of a late pushback. Keep the two clocks separate.
+  if (preflight && arrMinutes > ACTUAL_LINE_THRESHOLD_MINUTES && !(depMinutes > DELAYED_MIN)) {
+    const late = minutesPhrase(arrMinutes);
+    const tone = arrMinutes > DELAYED_MIN ? delayTone(arrMinutes) : 'warn';
+    const departure = depMinutes !== null && Math.abs(depMinutes) > ACTUAL_LINE_THRESHOLD_MINUTES
+      ? ` Departure from ${origin} estimated at ${depAt(depEv.actualTimeSec)}, ${punctuality(depMinutes).text}.`
+      : schedDep ? ` Scheduled departure from ${origin} is ${depAt(schedDep)}.` : '';
+    return finish(leg.state, [
+      { text: `${boarding}Arrival expected ${late} late.`, tone },
+      { text: ` ${current ? 'Estimated' : 'Last estimate for'} ${dest} ${current ? 'arrival is' : 'was'} ${arrAt(arrEv.actualTimeSec)} instead of ${arrAt(schedArr)}.${departure}` },
+    ], [{ text: `Arrival ${late} late`, tone }], `Due at ${dest} about ${arrAt(arrEv.actualTimeSec)}`);
+  }
+  if (preflight && leg.reportedDelay && !(depMinutes > ACTUAL_LINE_THRESHOLD_MINUTES)) {
+    return finish(leg.state, [
+      { text: `${boarding}Delay reported.`, tone: 'warn' },
+      { text: ' Check United for updated times.' },
+    ], [{ text: 'Delay reported', tone: 'warn' }], 'Check United for updated times');
+  }
+  if (preflight && depMinutes > ACTUAL_LINE_THRESHOLD_MINUTES) {
+    const late = minutesPhrase(depMinutes);
+    const tone = depMinutes > DELAYED_MIN ? delayTone(depMinutes) : 'warn';
+    const arrBit = arrMinutes !== null ? `, reaching ${dest} about ${arrAt(arrEv.actualTimeSec)}` : '';
+    return finish(leg.state, [
+      { text: `${boarding}${current ? 'Delayed about' : 'Departure estimated to be late by'} ${late}.`, tone },
+      { text: ` ${current ? 'Now expected' : 'Last expected'} to leave ${origin} about ${depAt(depEv.actualTimeSec)} instead of ${formatLocalTime(schedDep, oTz)}${arrBit}.` },
+    ], [{ text: `Delayed about ${late}`, tone }], `Leaves ${origin} about ${depAt(depEv.actualTimeSec)}`);
+  }
 
   switch (leg.state) {
     case 'canceled': {
@@ -299,7 +338,8 @@ export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays =
       // Punctuality is the arrival's when there is an arrival forecast (it is what the person
       // meeting the flight needs), else the departure's.
       const minutes = arrEstimate ? deltaMinutes(arrEv) : depEv.bound ? null : deltaMinutes(depEv);
-      const p = punctuality(minutes);
+      const p = current || arrEv.basis === 'live' || minutes > ACTUAL_LINE_THRESHOLD_MINUTES
+        ? punctuality(minutes) : null;
       // Colour goes on the punctuality words only; "In the air" is a fact, not a verdict.
       const lead = [{ text: 'In the air' }];
       if (p) lead.push(p.late ? { text: ', running about ' } : { text: ' and ' }, { text: p.late ? p.text : 'on time', tone: p.tone });
@@ -312,16 +352,6 @@ export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays =
       if (p) status.push({ text: ' · ' }, { text: p.late ? p.text : 'on time', tone: p.tone });
       const line = arrEstimate ? `Lands about ${arrAt(arrEv.actualTimeSec)} at ${dest}` : schedArr ? `Due ${arrAt(schedArr)} at ${dest} (scheduled)` : `Headed for ${dest}`;
       return finish('in-air', lead, status, line);
-    }
-    case 'delayed': {
-      const minutes = deltaMinutes(depEv);
-      const arrBit = arrEv.actualTimeSec > 0 && !arrEv.hasRealTime && ['estimate', 'derived'].includes(arrEv.basis)
-        ? `, reaching ${dest} about ${arrAt(arrEv.actualTimeSec)}`
-        : '';
-      return finish('delayed', [
-        { text: `Delayed about ${minutesPhrase(minutes)}.`, tone: delayTone(minutes) },
-        { text: ` Now expected to leave ${origin} about ${depAt(depEv.actualTimeSec)} instead of ${formatLocalTime(schedDep, oTz)}${arrBit}.` },
-      ], [{ text: `Delayed about ${minutesPhrase(minutes)}`, tone: delayTone(minutes) }], `Leaves ${origin} about ${depAt(depEv.actualTimeSec)}`);
     }
     case 'overdue': {
       // The provider having no word on the flight ("No update" on the board) is neutral, not a warning.
@@ -342,17 +372,21 @@ export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays =
       // Scheduled. An estimate within the noise line is "on time"; a small one either way is
       // said in minutes; no estimate at all is "no delay reported" — the absence of news, not a
       // promise.
-      const minutes = depEv.basis === 'estimate' ? deltaMinutes(depEv) : null;
+      const minutes = depMinutes;
       const p = punctuality(minutes);
       const arrEst = arrEv.actualTimeSec > 0 && !arrEv.hasRealTime && ['estimate', 'derived'].includes(arrEv.basis);
       const arrBit = arrEst ? `arrive at ${dest} about ${arrAt(arrEv.actualTimeSec)}` : schedArr ? `arrive at ${dest} at ${arrAt(schedArr)}` : `fly to ${dest}`;
-      if (p && p.late) {
+      if (!current) {
+        const times = schedDep ? ` Scheduled to leave ${origin} at ${depAt(schedDep)}${schedArr ? ` and reach ${dest} at ${arrAt(schedArr)}` : ''}.` : '';
         return finish('scheduled', [
-          { text: 'Scheduled,', tone: null },
-          { text: ` expected to leave ${origin} about ${depAt(depEv.actualTimeSec)}, ` },
-          { text: p.text, tone: p.tone },
-          { text: `, and ${arrBit}.` },
-        ], [{ text: 'Scheduled' }, { text: ' · ' }, { text: p.text, tone: p.tone }], `Leaves ${origin} about ${depAt(depEv.actualTimeSec)}`);
+          { text: 'Awaiting an update.', tone: null }, { text: times },
+        ], [{ text: 'Awaiting an update' }], schedDep ? `Scheduled departure ${depAt(schedDep)}` : '');
+      }
+      if (p && arrMinutes === null) {
+        return finish('scheduled', [
+          { text: `Departure expected at ${depAt(depEv.actualTimeSec)} from ${origin}.` },
+          { text: schedArr ? ` Scheduled arrival at ${dest} is ${arrAt(schedArr)}.` : '' },
+        ], [{ text: 'Departure estimate' }], `Leaves ${origin} about ${depAt(depEv.actualTimeSec)}`);
       }
       if (p) {
         const leave = minutes < -ACTUAL_LINE_THRESHOLD_MINUTES ? `about ${depAt(depEv.actualTimeSec)}, ${p.text}` : `about ${depAt(depEv.actualTimeSec)}`;

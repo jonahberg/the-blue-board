@@ -171,11 +171,26 @@ export function boardRowForLeg(boards, leg, nowSec, sightings = new Map()) {
   const arr = found.arrivals;
   if (!dep && !arr) return null;
   const row = mergeLegRows(dep?.row || null, arr?.row || null);
+  // mergeLegRows preserves gate and movement evidence. Forecasts can change on
+  // either board first. Never date an older fallback estimate with a newer stamp.
+  let boardAtSec = Math.max(dep?.at || 0, arr?.at || 0);
+  if (dep && arr) {
+    for (const side of ['departure', 'arrival']) {
+      if (row.time.real?.[side] > 0) continue;
+      const primary = side === 'departure' ? dep : arr;
+      const other = primary === dep ? arr : dep;
+      const source = [primary, other].filter(b => b.row.time?.estimated?.[side] > 0)
+        .sort((a, b) => b.at - a.at)[0];
+      if (!source) continue;
+      row.time.estimated[side] = source.row.time.estimated[side];
+      boardAtSec = Math.min(boardAtSec, source.at);
+    }
+  }
   return {
     row,
     dir: dep ? 'departures' : 'arrivals',
     hub: (dep || arr).hub,
-    boardAtSec: Math.max(dep?.at || 0, arr?.at || 0),
+    boardAtSec,
   };
 }
 

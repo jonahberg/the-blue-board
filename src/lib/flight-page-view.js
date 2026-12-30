@@ -27,7 +27,7 @@ import { STARLINK_TAB_HREF } from './starlink-link.js';
 import { hubLink } from './hub-link.js';
 import { tailLink } from './tail-link.js';
 import { CABIN_LABELS, HISTORY_DAY_KINDS, historyPeriod, historyWords, inboundLeg, shortDate, summarizeHistory, tailLegsView } from './flight-page.js';
-import { dayPhrase, flightLegState, flightVerdict, formatLocalTime, minutesPhrase, placeName } from './flight-verdict.js';
+import { dayPhrase, deltaMinutes, scheduleIsCurrent, flightLegState, flightVerdict, formatLocalTime, minutesPhrase, placeName } from './flight-verdict.js';
 import { haversineNm } from './geo.js';
 import { liveArrivalEstimate } from './my-flights.js';
 import { ACTUAL_LINE_THRESHOLD_MINUTES } from './schedule-row-model.js';
@@ -236,9 +236,9 @@ export function timelineSteps(leg, row, nowSec, { inbound = null, live = null } 
 
   if (depEv.hasRealTime && depEv.actualTimeSec > 0 && depEv.basis !== 'sighting') {
     const delta = schedDep ? Math.round((depEv.actualTimeSec - schedDep) / 60) : null;
-    const how = delta === null || Math.abs(delta) <= ACTUAL_LINE_THRESHOLD_MINUTES ? 'on time' : delta > 0 ? `${minutesPhrase(delta)} late` : `${minutesPhrase(delta)} early`;
+    const how = delta === null ? '' : Math.abs(delta) <= ACTUAL_LINE_THRESHOLD_MINUTES ? 'on time' : delta > 0 ? `${minutesPhrase(delta)} late` : `${minutesPhrase(delta)} early`;
     const word = { gate: 'Left the gate', runway: 'Took off', actual: 'Departed' }[depEv.basis] || 'Departed';
-    push(depEv.actualTimeSec, oTz, `${word}, ${how}`, 'event');
+    push(depEv.actualTimeSec, oTz, how ? `${word}, ${how}` : word, 'event');
   } else if (depEv.basis === 'sighting' && depEv.bound === 'upper') {
     push(depEv.actualTimeSec, oTz, 'In the air by this time (live feed)', 'event');
   } else if (depEv.basis === 'estimate' && depEv.actualTimeSec > 0 && Math.abs(depEv.actualTimeSec - schedDep) > ACTUAL_LINE_THRESHOLD_MINUTES * 60) {
@@ -264,6 +264,9 @@ export function timelineSteps(leg, row, nowSec, { inbound = null, live = null } 
   } else if (state === 'diverted') {
     push(schedArr, dTz, 'Scheduled arrival (diverted elsewhere)', 'plan');
   } else if (arrEv.actualTimeSec > nowSec && ['estimate', 'derived', 'live'].includes(arrEv.basis)) {
+    if (deltaMinutes(arrEv) > ACTUAL_LINE_THRESHOLD_MINUTES) {
+      push(schedArr, dTz, 'Scheduled arrival', 'plan');
+    }
     push(arrEv.actualTimeSec, dTz, `Expected arrival${dWhere ? `, ${dWhere}` : ''}`, 'plan');
   } else if (schedArr) {
     push(schedArr, dTz, `Scheduled arrival${dWhere ? `, ${dWhere}` : ''}`, 'plan');
@@ -416,6 +419,7 @@ export function flightPageView(payload, nowSec, { live = null, stableDays = fals
       route: ends ? { origin: airportEnd(ends.origin), dest: airportEnd(ends.dest) } : null,
       verdict: { ...verdict, parts: [{ text, tone: null }], text },
       stamp: '',
+      unitedHref: null,
       note: status === 'unavailable'
         ? ''
         : "We see flights that touch one of United's nine hubs, from yesterday through tomorrow. A number that is not flying then, or flies between two other airports, will not show here.",
@@ -429,7 +433,8 @@ export function flightPageView(payload, nowSec, { live = null, stableDays = fals
   }
 
   const leg = flightLegState(row, nowSec);
-  const verdict = flightVerdict(row, nowSec, { ident, stableDays });
+  const boardAt = Number(payload?.leg?.boardAt) || 0;
+  const verdict = flightVerdict(row, nowSec, { ident, stableDays, boardAt });
   const arrivalTime = !leg.arrEv.hasRealTime && leg.arrEv.actualTimeSec <= nowSec ? null : leg.arrEv;
   const oCode = String(row.airport?.origin?.code?.iata || '');
   const dCode = String(row.airport?.destination?.code?.iata || '');
@@ -444,13 +449,16 @@ export function flightPageView(payload, nowSec, { live = null, stableDays = fals
     : null;
 
   const inboundDate = inbound && legDay(inbound.from, inbound.scheduledSec);
-  const boardAt = Number(payload?.leg?.boardAt) || 0;
-  let stamp = '';
-  if (boardAt > 0) {
+  const current = scheduleIsCurrent(boardAt, nowSec, sched.departure);
+  const date = legDay(oCode, sched.departure);
+  const unitedHref = /^UA[1-9]\d{0,3}$/.test(ident) && /^[A-Z]{3}$/.test(oCode) && /^[A-Z]{3}$/.test(dCode) && date
+    ? `https://www.united.com/en/us/flightstatus/details/${ident.slice(2)}/${date}/${oCode}/${dCode}/UA` : null;
+  let stamp = 'Schedule update time unavailable';
+  if (boardAt > 0 && boardAt <= nowSec) {
     const age = Math.max(0, nowSec - boardAt);
     const zone = oTz || dTz;
     stamp = `Schedule data as of ${formatLocalTime(boardAt, zone)} · ${formatDataAge(age) === 'just now' ? 'just now' : `${formatDataAge(age)} ago`}`;
-    if (dataAgeSeverity(age) !== 'recent') stamp += ' · times may have moved since';
+    if (!current && leg.state !== 'landed') stamp += ' · times may have moved since';
   }
 
   return {
@@ -461,6 +469,7 @@ export function flightPageView(payload, nowSec, { live = null, stableDays = fals
     verdict,
     state: leg.state,
     stamp,
+    unitedHref,
     note: '',
     trip: {
       origin: { code: oCode, href: airportEnd(oCode).href, city: placeName(row.airport?.origin), time: sideTime(leg.depEv, Number(sched.departure) || 0, oTz, true) },

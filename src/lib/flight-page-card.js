@@ -53,14 +53,16 @@ export function flightCardModel(payload, nowSec) {
   }
   // A preview is a snapshot that a message thread keeps: it says when it was taken.
   const tz = airportTz(view.trip.origin.code);
-  const date = new Date(nowSec * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: tz || 'UTC' });
+  const boardAt = Number(payload.leg?.boardAt);
+  const asOf = boardAt > 0 && boardAt <= nowSec ? boardAt : 0;
+  const date = new Date(asOf * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: tz || 'UTC' });
   return {
     ident,
     route: `${view.trip.origin.code} → ${view.trip.dest.code}`,
     place: view.routeLine,
     status: view.verdict.status,
     line: view.verdict.line,
-    asOf: `Status as of ${formatLocalTime(nowSec, tz)}, ${date}`,
+    asOf: asOf ? `Schedule as of ${formatLocalTime(asOf, tz)}, ${date}` : 'Schedule update time unavailable',
   };
 }
 

@@ -10,7 +10,7 @@
 // again all day — the frozen-board failure mode this cron exists to prevent.
 
 import type { VercelRequest, VercelResponse } from '../_types.js';
-import { UNITED_HUBS } from '../_hubs.js';
+import { UNITED_HUBS, UNITED_HUB_SET } from '../_hubs.js';
 import { isAuthorizedCronRequest } from '../_cron-auth.js';
 import { sendAlert } from '../_alert.js';
 import { hydrateAdbSpend, getAdbUnitsToday, getAdbDailyUnitBudget } from '../_cost-state.js';
@@ -392,17 +392,79 @@ function pacedSpendLine(pool: number, nowMs: number): number {
  */
 export function pickExtraArrivalsTask(
   plan: WarmTask[],
-  opts: { nowMs: number; unitsToday: number; budget: number; elapsedMs: number }
+  opts: { nowMs: number; unitsToday: number; budget: number; elapsedMs: number },
+  priorities = new Map<string, number>(),
 ): WarmTask | null {
   if (!isExtraArrivalsWarmEnabled() || opts.elapsedMs > EXTRA_ARRIVALS_MAX_ELAPSED_MS) return null;
   if (opts.unitsToday + ADB_UNITS_PER_BOARD > extraArrivalsSpendLine(opts.budget, opts.nowMs)) return null;
   const slot = getWarmSlot(opts.nowMs);
+  let best: WarmTask | null = null;
   for (let k = 0; k < HUBS.length; k++) {
     const hub = HUBS[(((slot + k) % HUBS.length) + HUBS.length) % HUBS.length];
     const inPlan = plan.some((t) => t.hub === hub && t.dir === 'arrivals' && t.dayOffset === 0);
-    if (!inPlan) return { hub, dir: 'arrivals', dayOffset: 0, label: 'today' };
+    if (inPlan) continue;
+    const task: WarmTask = { hub, dir: 'arrivals', dayOffset: 0, label: 'today' };
+    if (!best || priorityOf(task, priorities) > priorityOf(best, priorities)) best = task;
   }
-  return null;
+  return best;
+}
+
+// Only reorder the discretionary slots. The regular ring, FAA priority, spend
+// gates and kill switches still own coverage and the number of provider calls.
+// History stores UTC minutes. An inbound-only leg (RSW → ORD, for example)
+// can be refreshed only via the destination arrivals board.
+type Upcoming = {
+  origin: string; dest: string; sched_dep: number; sched_arr: number;
+  dep_at: number | null; arr_at: number | null; last_seen: number;
+  dep_basis: string | null; arr_basis: string | null;
+};
+export function imminentPriorities(rows: Upcoming[], nowMs: number): Map<string, number> {
+  const minute = Math.floor(nowMs / 60_000);
+  const priorities = new Map<string, number>();
+  for (const r of rows) {
+    const until = r.sched_dep - minute;
+    const age = minute - r.last_seen;
+    if (!(until >= -10 && until <= 90 && age >= 15) || !r.last_seen ||
+        (r.dep_basis && r.dep_basis !== 'estimate') || (r.arr_basis && r.arr_basis !== 'estimate')) continue;
+    const dep = r.dep_at ? r.dep_at - r.sched_dep : 0;
+    const arr = r.arr_at && r.sched_arr ? r.arr_at - r.sched_arr : 0;
+    // A split forecast outranks a known delay, then an old unchanged
+    // estimate. Rank by urgency, not hub size. Ties keep the rotation.
+    const conflict = Math.max(dep, arr) > 15 && Math.min(dep, arr) <= 5;
+    const tier = conflict ? 3 : Math.max(dep, arr) > 15 ? 2 : age >= 60 ? 1 : 0;
+    if (!tier) continue;
+    const score = 1000 * tier + Math.min(age, 120) - Math.max(0, until);
+    const departure = UNITED_HUB_SET.has(r.origin);
+    const hub = departure ? r.origin : r.dest;
+    const at = departure ? r.sched_dep : r.sched_arr;
+    if (!UNITED_HUB_SET.has(hub) || !at ||
+        getStartOfHubDay(hub, 0, new Date(at * 60_000)) !== getStartOfHubDay(hub, 0, new Date(nowMs))) continue;
+    const key = hub + (departure ? '-departures' : '-arrivals');
+    priorities.set(key, Math.max(priorities.get(key) ?? 0, score));
+  }
+  return priorities;
+}
+
+async function loadPriorities(nowMs: number): Promise<Map<string, number>> {
+  const empty = new Map<string, number>();
+  try {
+    const db = await withinBudget(getSupabaseAdmin(), 500, null);
+    if (!db) return empty;
+    const day = (offset: number) => new Date(nowMs + offset * 86_400_000).toISOString().slice(0, 10);
+    const minute = Math.floor(nowMs / 60_000);
+    const result = await boundedQuery<{ data: Upcoming[]; error: unknown }>(
+      db.from('flight_history').select('origin,dest,sched_dep,sched_arr,dep_at,arr_at,dep_basis,arr_basis,last_seen')
+        .gte('service_date', day(-1)).lte('service_date', day(1))
+        .gte('sched_dep', minute - 10).lte('sched_dep', minute + 90)
+        .eq('outcome', 'unknown').is('airborne_at', null).order('sched_dep').limit(600), 1500);
+    return result.error || !result.data ? empty : imminentPriorities(result.data, nowMs);
+  } catch {
+    return empty;
+  }
+}
+
+function priorityOf(task: WarmTask, priorities: Map<string, number>) {
+  return priorities.get(task.hub + '-' + task.dir) ?? 0;
 }
 
 // The four-task ring visits today's boards every six fires. Revisit ONE stale departure
@@ -445,13 +507,14 @@ export function departureCandidates(plan: WarmTask[], nowMs: number, disrupted: 
 }
 
 async function pickExtraDeparture(
-  plan: WarmTask[], startedAt: number, disrupted: string[],
+  plan: WarmTask[], startedAt: number, disrupted: string[], priorities: Map<string, number>,
 ): Promise<WarmTask | null> {
   if (/^(0|off|false|no)$/i.test((process.env.SCHEDULE_WARM_EXTRA_DEPARTURES ?? '').trim())) return null;
   const budget = getAdbDailyUnitBudget();
   const line = departureSpendLine(budget, startedAt);
   if (line < MAX_BOARD_UNITS || Date.now() + getInterTaskDelayMs() > startedAt + MAX_DEPARTURE_START_MS) return null;
-  const candidates = departureCandidates(plan, startedAt, disrupted);
+  const candidates = departureCandidates(plan, startedAt, disrupted)
+    .sort((a, b) => priorityOf(b, priorities) - priorityOf(a, priorities));
   if (!candidates.length) return null;
   const db = await withinBudget(getSupabaseAdmin(), 1_000, null);
   if (!db) return null;
@@ -633,6 +696,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     warmPlan = [...warmPlan, extra];
   }
 
+  const priorities = scheduleFailed === 0 && Date.now() - startedAt < EXTRA_ARRIVALS_MAX_ELAPSED_MS - 2000
+    ? await loadPriorities(startedAt) : new Map<string, number>();
+
   // v1.12.1: one extra today-arrivals board, paid only from spend headroom (see pickExtraArrivalsTask).
   try {
     await hydrateAdbSpend();
@@ -641,7 +707,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       unitsToday: getAdbUnitsToday(),
       budget: getAdbDailyUnitBudget(),
       elapsedMs: Date.now() - startedAt,
-    });
+    }, priorities);
     if (extra) await warmExtra(extra);
   } catch (e: any) {
     console.warn('warm-schedules extra arrivals warm skipped:', e?.message || e);
@@ -659,7 +725,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Decide after cleanup: a large backlog can consume the spare time for this run.
   if (scheduleFailed === 0) {
     try {
-      const departure = await pickExtraDeparture(warmPlan, startedAt, disruptedHubs);
+      const departure = await pickExtraDeparture(warmPlan, startedAt, disruptedHubs, priorities);
       if (departure) await warmExtra(departure);
     } catch (e: any) {
       console.warn('warm-schedules extra departure skipped:', e?.message || e);
