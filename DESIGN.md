@@ -106,7 +106,7 @@ produces them, are unit-tested, and are the only sanctioned hex literals in the 
 
 | Module | Export | Encodes |
 |---|---|---|
-| `plane-icon.js` | `PLANE_COLORS`, `PLANE_SIZES`, `PLANE_LEGEND` | map marker fill: watched → Starlink violet (only with the Starlink highlight on) → long-haul amber (only with the Long-haul highlight on) → United Express white (airborne) → phase; airborne Express draws at 85% size in any colour. By default the map is mainline vs Express. The map key renders `PLANE_LEGEND`, which is computed by `planeIconSpec` itself |
+| `plane-icon.js` | `PLANE_COLORS`, `PLANE_SIZES`, `PLANE_LEGEND` | map marker fill: watched → Starlink violet (only with the Starlink highlight on) → long-haul amber (only with the Long-haul highlight on) → United Express white (airborne) → phase; the aircraft family determines shape and base size (11 px regional, 14 px narrowbody, 17 px widebody). Long-haul markers are at least 16 px, watched markers 18 px. No glow. By default the map is mainline vs Express. The map key renders `PLANE_LEGEND`, which is computed by `planeIconSpec` itself |
 | `metar-explain.js` | `CAT_COLORS` | VFR / MVFR / IFR / LIFR flight categories |
 | `metar-category.js` | `OPS_COLORS` | normal / caution / warning / severe ops impact |
 | `fleet-utils.js` | status list | active, maintenance, stored, NEXT retrofit, painting, Starlink install, future GUM |

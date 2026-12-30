@@ -23,13 +23,13 @@ import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { HUB_LEGEND_ROW, HUB_RING, PLANE_PATH, visibleLegendRows } from '@/lib/plane-icon.js';
+import { HUB_LEGEND_ROW, HUB_RING, visibleLegendRows } from '@/lib/plane-icon.js';
 import { WX_LEGEND } from '@/lib/weather-cards.js';
 import { cn } from '@/lib/utils';
 import { useMediaQuery } from '../../state/hooks';
 import { MAP_BUTTON } from './MapControls';
 
-type LegendRow = { id: string; label: string; fill: string; size: number };
+type LegendRow = { id: string; label: string; src: string; size: number };
 
 /** A phone on its side (global.css `@custom-variant landscape-phone`). */
 export const LANDSCAPE_PHONE_QUERY = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
@@ -86,25 +86,15 @@ export function MapLegend({
         <ul className="space-y-1">
           {rows.filter(row => watching || row.id !== 'watched').map((row) => (
             <li key={row.id} className="flex items-center gap-2" data-legend={row.id}>
-              {/* A 16 px cell holds every size, so the labels line up while each plane keeps
-                  its real on-map size (watched 16, long-haul 14, default 10, Express 8.5). */}
-              <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
-                <svg
-                  width={row.size}
-                  height={row.size}
-                  viewBox="0 0 256 256"
-                  fill={row.fill}
-                  style={{ filter: `drop-shadow(0 0 2px ${row.fill})` }}
-                >
-                  <path d={PLANE_PATH} />
-                </svg>
+              <span className="flex h-4 w-[18px] shrink-0 items-center justify-center" aria-hidden="true">
+                <img src={row.src} width={row.size} height={row.size} alt="" />
               </span>
               <span>{row.label}</span>
             </li>
           ))}
           {hubsLayer ? (
             <li className="flex items-center gap-2" data-legend={HUB_LEGEND_ROW.id}>
-              <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
+              <span className="flex h-4 w-[18px] shrink-0 items-center justify-center" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 16 16">
                   <circle
                     cx="8"
@@ -132,11 +122,8 @@ export function MapLegend({
             <p className="mt-1 text-muted-foreground">— No current report</p>
           </div>
         )}
-        {/* With the Starlink highlight on, most Express jets draw violet (about 3 in 4 are
-            Starlink aircraft), so size is the Express cue that survives (plane-icon.js). With it
-            off, Express has its own colour and the note would only add noise. */}
         {starlinkLayer ? (
-          <p className="mt-1 text-muted-foreground">Smaller icon = United Express</p>
+          <p className="mt-1 text-muted-foreground">Smallest jets = United Express</p>
         ) : null}
       </div>
       {/* The key's button and whatever rides beside it share a row, so a wide open key

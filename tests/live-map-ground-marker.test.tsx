@@ -87,7 +87,8 @@ describe('LiveMap markers', () => {
     const out: Record<string, { name: string; html: string }> = {};
     for (const el of container.querySelectorAll('.leaflet-marker-icon[role="img"]')) {
       const name = el.getAttribute('aria-label') ?? '';
-      out[name.split(' ')[0]] = { name, html: el.innerHTML };
+      const image = el.querySelector('div')!.style.backgroundImage;
+      out[name.split(' ')[0]] = { name, html: decodeURIComponent(image) };
     }
     return out;
   }
