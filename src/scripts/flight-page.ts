@@ -20,6 +20,7 @@
  * say "Watching" on the button; it never writes it.
  */
 
+import { onFlightInteraction, requestViewedBoard } from '../lib/viewed-flight-board';
 import { trackFeature } from '../lib/feature-events';
 import { LINK_TONE } from '../app/features/link-style';
 import { readWatched } from '../lib/watch-utils.js';
@@ -439,6 +440,17 @@ if (root) {
     );
   };
 
+  let interacted = false;
+  const checkBoard = () => {
+    const leg = payload?.leg;
+    if (!leg || leg.source !== 'board' || !currentView?.trip) return;
+    requestViewedBoard([{
+      from: currentView.trip.origin.code, to: currentView.trip.dest.code, state: currentView.state || '',
+      dep: leg.row.time?.scheduled?.departure * 1000, arr: leg.row.time?.scheduled?.arrival * 1000,
+      observed: leg.boardAt * 1000,
+    }], interacted);
+  };
+
   const render = () => {
     if (!payload) return;
     const nowSec = Math.floor(Date.now() / 1000);
@@ -491,7 +503,7 @@ if (root) {
   /** Recheck an overdue leg against the same shared feed as the map. */
   const loadLive = async () => {
     const view = currentView;
-    if (!view || view.status !== 'ok' || !['in-air', 'arrival-unconfirmed', 'gate-return'].includes(view.state ?? '') || !view.trip) {
+    if (!view || view.status !== 'ok' || !['in-air', 'overdue', 'arrival-unconfirmed', 'gate-return'].includes(view.state ?? '') || !view.trip) {
       live = null;
       return;
     }
@@ -544,6 +556,7 @@ if (root) {
       render();
       await loadLive();
       if (live) render();
+      checkBoard();
     } finally {
       loading = false;
     }
@@ -662,6 +675,7 @@ if (root) {
     root.dataset.state = 'loading';
     if (title) title.textContent = ident;
     if (verdictEl && !root.querySelector('[data-fp-archive]')) setVerdict([{ text: `Loading the latest on ${ident}…` }]);
+    onFlightInteraction(() => { interacted = true; checkBoard(); });
     void load();
     let timerId: ReturnType<typeof setInterval> | null = null;
     const start = () => {

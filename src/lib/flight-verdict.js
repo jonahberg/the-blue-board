@@ -252,9 +252,10 @@ export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays =
       ? ` Departure from ${origin} estimated at ${depAt(depEv.actualTimeSec)}, ${punctuality(depMinutes).text}.`
       : schedDep ? ` Scheduled departure from ${origin} is ${depAt(schedDep)}.` : '';
     return finish(leg.state, [
-      { text: `${boarding}Arrival expected ${late} late.`, tone },
+      { text: `${boarding}${current ? 'Arrival expected' : 'Last arrival estimate was'} ${late} late.`, tone },
       { text: ` ${current ? 'Estimated' : 'Last estimate for'} ${dest} ${current ? 'arrival is' : 'was'} ${arrAt(arrEv.actualTimeSec)} instead of ${arrAt(schedArr)}.${departure}` },
-    ], [{ text: `Arrival ${late} late`, tone }], `Due at ${dest} about ${arrAt(arrEv.actualTimeSec)}`);
+    ], [{ text: `${current ? 'Arrival' : 'Last arrival estimate'} ${late} late`, tone }],
+    current ? `Due at ${dest} about ${arrAt(arrEv.actualTimeSec)}` : `${arrAt(arrEv.actualTimeSec)} · Check United for updates`);
   }
   if (preflight && leg.reportedDelay && !(depMinutes > ACTUAL_LINE_THRESHOLD_MINUTES)) {
     return finish(leg.state, [
@@ -354,6 +355,14 @@ export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays =
       return finish('in-air', lead, status, line);
     }
     case 'overdue': {
+      if (arrMinutes > ACTUAL_LINE_THRESHOLD_MINUTES && arrEv.basis === 'estimate' && arrEv.actualTimeSec > nowSec) {
+        const late = minutesPhrase(arrMinutes);
+        return finish('overdue', [
+          { text: 'Departure unconfirmed.', tone: 'warn' },
+          { text: ` The scheduled departure from ${origin} was ${depAt(schedDep)}. The last arrival estimate for ${dest} was ${arrAt(arrEv.actualTimeSec)}, ${late} late.` },
+        ], [{ text: 'Departure unconfirmed', tone: 'warn' }],
+        `Last arrival estimate ${arrAt(arrEv.actualTimeSec)} · ${late} late`);
+      }
       // The provider having no word on the flight ("No update" on the board) is neutral, not a warning.
       const tone = leg.dep.key === 'unknown' ? null : 'warn';
       return finish('overdue', [
