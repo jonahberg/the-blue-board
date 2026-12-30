@@ -183,7 +183,9 @@ async function journeys(browser, viewport) {
     assert.ok(await nas.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     if (phone) await term.tap();
     else await term.hover();
-    const definition = phone ? page.getByRole('dialog',{name:/^tunneling$/i}) : page.getByRole('tooltip');
+    // Leaflet's persistent hub labels also have the tooltip role.
+    const definition = phone ? page.getByRole('dialog',{name:/^tunneling$/i})
+      : page.locator('[data-slot="tooltip-content"]').filter({hasText:/descend earlier/i});
     await definition.waitFor();
     assert.match(await definition.textContent(), /descend earlier/i);
     await page.keyboard.press('Escape');
