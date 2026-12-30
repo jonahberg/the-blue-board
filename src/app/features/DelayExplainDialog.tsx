@@ -43,7 +43,7 @@ import {
   hubLocalTime,
   riskLabelColor,
 } from '@/lib/delay-explain-request.js';
-import { delayHeading } from '@/lib/delay-explain-facts.js';
+import { arrivalOnlyExplanation, delayHeading } from '@/lib/delay-explain-facts.js';
 import { airportTz } from '@/lib/time-format.js';
 import { routeEnds } from '@/lib/name-links.js';
 import { postDelayExplain } from '../data/api';
@@ -75,11 +75,16 @@ export default function DelayExplainDialog() {
     () => asFactors((context?.factors ?? context?.riskFactors) as string[] | string | null) as string[],
     [context],
   );
+  const arrivalNote = arrivalOnlyExplanation(context?.facts, context?.status);
   const reported = delayHeading(context?.facts, context?.status);
   const riskColor = riskLabelColor(riskLabel);
 
   useEffect(() => {
     if (!context?.flight) return undefined;
+    if (arrivalNote) {
+      setState({ phase: 'done', explanation: arrivalNote });
+      return undefined;
+    }
     const run = generation.current + 1;
     generation.current = run;
     setState({ phase: 'loading' });
@@ -108,12 +113,12 @@ export default function DelayExplainDialog() {
     return () => {
       cancelled = true;
     };
-  }, [context]);
+  }, [context, arrivalNote]);
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : openDelayExplain(null))}>
       <DialogContent
-        aria-label="AI delay risk explanation"
+        aria-label={arrivalNote ? 'Arrival delay explanation' : 'AI delay risk explanation'}
         // The title's flight number is a link now; Radix would land on it and Enter would leave
         // the dialog. Focus the dialog itself; the first Tab reaches the link (AircraftDetailDialog).
         onOpenAutoFocus={focusContentOnOpen}
@@ -195,7 +200,7 @@ export default function DelayExplainDialog() {
           ) : null}
         </div>
 
-        <p className="border-t pt-2.5 text-[10px] text-muted-foreground">Powered by Claude AI</p>
+        <p className="border-t pt-2.5 text-[10px] text-muted-foreground">{arrivalNote ? 'Based on the last schedule update' : 'Powered by Claude AI'}</p>
       </DialogContent>
     </Dialog>
   );

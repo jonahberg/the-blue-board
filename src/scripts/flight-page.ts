@@ -586,7 +586,7 @@ if (root) {
     readAsk.disabled = true;
     if (label) label.textContent = 'Asking…';
     try {
-      const [{ buildFlightRead, readInputUrls, riskLine }, { currentFaaAirportsOrNull, faaAnswerAsOf }] = await Promise.all([
+      const [{ arrivalOnlyExplanation, buildFlightRead, readInputUrls, riskLine }, { currentFaaAirportsOrNull, faaAnswerAsOf }] = await Promise.all([
         import('../lib/flight-page-read.js'),
         import('../lib/faa-freshness.js'),
       ]);
@@ -626,6 +626,14 @@ if (root) {
       }
       riskEl.textContent = riskLine(risk, body);
       riskEl.hidden = false;
+      const arrivalNote = arrivalOnlyExplanation(body.facts, body.status);
+      if (arrivalNote) {
+        const signals = (body.facts as { risk?: { parts?: { id: string; text: string }[] } })?.risk?.parts
+          ?.filter(part => part.id !== 'actual-delay' && part.text).slice(0, 2).map(part => part.text);
+        answer.textContent = signals?.length ? `${arrivalNote} Other risk factors include ${signals.join(' and ')}.` : arrivalNote;
+        answer.hidden = false;
+        return;
+      }
       const res = await fetch('/api/delay-explain', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },

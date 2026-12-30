@@ -14,6 +14,7 @@
 //
 // Pure (the page script does the fetching), so tests can feed it the endpoint bodies.
 
+export { arrivalOnlyExplanation } from './delay-explain-facts.js';
 import { delayHeading } from './delay-explain-facts.js';
 import { computeScheduleRowRisk } from './board-risk.js';
 import { buildPredictionContext, hubMetarStations } from './delay-prediction.js';

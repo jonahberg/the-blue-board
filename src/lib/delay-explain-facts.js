@@ -82,6 +82,17 @@ export function delayHeading(facts, status) {
   return `Last ${phase} estimate · ${formatDuration(delay.minutes)} late`;
 }
 
+// An arrival slip cannot tell us how many minutes late the flight will leave.
+// Explain this case directly so generated prose cannot convert one into the other.
+export function arrivalOnlyExplanation(facts, status, nowMs = Date.now()) {
+  if (flightHasGone(status) || facts?.otherLeg) return '';
+  const delay = postedDelay(facts?.times);
+  if (delay?.basis !== 'arrival' || delay.minutes < 15) return '';
+  const at = facts.destination && localTime(toEpochSec(facts.times.estArr), facts.destination, Math.floor(nowMs / 1000));
+  const arrival = at ? `The last arrival estimate was ${at}.` : 'Only the arrival estimate has changed.';
+  return `${arrival} No revised departure time has been reported. Check United for boarding and gate updates.`;
+}
+
 function faaPrograms(faa) {
   const list = Array.isArray(faa?.programs) && faa.programs.length ? faa.programs : Array.isArray(faa?.delays) ? faa.delays : [];
   return list.slice(0, 4).map((p) => ({
