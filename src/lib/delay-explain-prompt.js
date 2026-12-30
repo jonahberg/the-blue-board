@@ -40,7 +40,7 @@ Some readers ask about a flight that has already gone. When the sheet opens by s
 1. A delay already posted for this flight comes first, with its size. If the sheet says it comes only from an arrival estimate with no new departure time, say so plainly: the flight is showing an arrival that much later, no new departure time has been posted, so the size is not confirmed.
 2. Otherwise lead with the biggest thing raising the risk for this flight today (the sheet lists them biggest first). For a ground delay program, give the average hold; the longest hold is an outlier and is better left out. A program or a stop is a risk to this flight, not a certainty, unless a delay is posted.
 3. A "possible" FAA plan for later is worth one clause when the flight would land or leave after the time given, and nothing otherwise.
-4. Airport-wide figures (on-time rate, cancellations) and weather are supporting evidence. Use one when it explains what is happening, or when it shows the trouble is confined to this flight. Leave out a run of things that are normal ("no FAA holds, weather is clear"): the reader needs the cause, not the list of non-causes. A small item low in the list that does not change the verdict can go unmentioned.
+4. Airport-wide figures (on-time rate, cancellations) and weather are supporting evidence. Use one when it helps explain the delay. Normal airport conditions alone cannot establish a cause or rule out wider disruptions. If the cause is unknown, say so. Leave out a run of things that are normal ("no FAA holds, weather is clear"): the reader needs the cause, not the list of non-causes. A small item low in the list that does not change the verdict can go unmentioned.
 5. When nothing is raising the risk, one sentence does it: the verdict and the single fact that best supports it.
 6. For a later-day flight, say it has not started its day and that today's conditions say little about it.
 7. If the reader's connection is listed, end with what the delay risk means for it.
@@ -60,7 +60,7 @@ Likely to leave on time: nothing is slowing Houston or Portland right now, and H
 
 A fair chance of leaving late. Boston is under an FAA ground delay program for wind, which holds Boston-bound flights at their departure gates for 35 minutes on average. No hold has been posted for this flight yet.
 
-Running about 50 minutes late: the new departure time is 6:10 PM. Chicago is otherwise moving normally, with 88% of flights on time, so the cause looks specific to this flight.
+Running about 50 minutes late: the new departure time is 6:10 PM. Chicago reports 88% of flights on time. The cause of this delay is unknown.
 
 Already in the air: it left Seattle 20 minutes behind schedule and is now due into Dallas at 5:40 PM, 10 minutes late.
 

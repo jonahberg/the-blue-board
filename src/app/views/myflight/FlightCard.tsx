@@ -149,6 +149,7 @@ export function FlightCard({
   const hasPayload = Boolean(td && td.success !== false);
   const preflight = !myFlightOtherLeg(origCode, destCode, td) && (resolvedStatus === 'scheduled' || resolvedStatus === 'delayed');
   const timing = hasPayload && preflight ? watchTiming(td, now) : null;
+  const delayed = timing?.arrivalOnly || resolvedStatus === 'delayed';
   const chip = hasPayload
     ? (myFlightStatusChip(timing?.arrivalOnly ? 'delayed' : resolvedStatus) as { text: string; tone: string })
     : (myFlightPendingChip(failures) as { text: string; tone: string; terminal: boolean });
@@ -234,13 +235,13 @@ export function FlightCard({
               >
                 <span
                   className="rounded-md border px-1.5 py-0.5 text-[9px] font-semibold"
-                  style={{
+                  style={delayed ? undefined : {
                     backgroundColor: `${risk.color}20`,
                     color: risk.color,
                     borderColor: `${risk.color}66`,
                   }}
                 >
-                  {timing?.arrivalOnly ? 'DELAY FACTORS' : `${risk.label} RISK`}
+                  {delayed ? 'DELAY FACTORS' : `${risk.label} RISK`}
                 </span>
                 {riskFaaMark ? (
                   <>

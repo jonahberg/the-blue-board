@@ -73,6 +73,15 @@ export function postedDelay(times) {
   return null;
 }
 
+/** Show a known estimate ahead of the predictive score, using the fact sheet's threshold. */
+export function delayHeading(facts, status) {
+  if (flightHasGone(status) || facts?.otherLeg) return '';
+  const delay = postedDelay(facts?.times);
+  if (!delay || delay.minutes < 15) return '';
+  const phase = delay.basis === 'arrival' ? 'arrival' : 'departure';
+  return `Last ${phase} estimate · ${formatDuration(delay.minutes)} late`;
+}
+
 function faaPrograms(faa) {
   const list = Array.isArray(faa?.programs) && faa.programs.length ? faa.programs : Array.isArray(faa?.delays) ? faa.delays : [];
   return list.slice(0, 4).map((p) => ({

@@ -14,6 +14,7 @@
 //
 // Pure (the page script does the fetching), so tests can feed it the endpoint bodies.
 
+import { delayHeading } from './delay-explain-facts.js';
 import { computeScheduleRowRisk } from './board-risk.js';
 import { buildPredictionContext, hubMetarStations } from './delay-prediction.js';
 import { getScheduleRiskContext } from './delay-explain-context.js';
@@ -83,9 +84,15 @@ export function buildFlightRead(row, { hub, dir, ident, nowMs, bodies }) {
   return { risk, body };
 }
 
-/** "Board risk: MOD (42/100) · ORD weather, evening cascade" — the score the model is explaining. */
-export function riskLine(risk) {
+/**
+ * Prefer the latest reported delay to a forecast for the same leg.
+ * @param {any} risk
+ * @param {Record<string, unknown> | null} [body]
+ */
+export function riskLine(risk, body = null) {
   if (!risk) return '';
+  const reported = delayHeading(body?.facts, body?.status);
+  if (reported) return reported;
   const factors = (risk.factors || []).slice(0, 3).map((f) => (typeof f === 'string' ? f : f?.label || '')).filter(Boolean);
   return `Board risk: ${risk.label} (${risk.score}/100)${factors.length ? ` · ${factors.join(', ')}` : ''}`;
 }
