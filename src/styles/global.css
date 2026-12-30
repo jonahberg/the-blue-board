@@ -365,7 +365,7 @@
   text-decoration: underline;
 }
 
-/* Marker hit-area: plane icons render as small as 10x10px CSS, a real click
+/* Marker hit-area: plane icons render as small as 11x11px CSS, a real click
    hazard on touch. The icon element's size and anchor are set inline by
    L.divIcon, so grow the *clickable* box with a ::after pseudo-element instead
    — pseudo-elements are part of the parent's own box for hit-testing, so a

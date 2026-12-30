@@ -16,6 +16,7 @@ import { LiveMap } from '../src/app/map/LiveMap';
 import type { LiveMapProps } from '../src/app/map/LiveMap';
 import type { Flight } from '../src/app/data/types';
 import { filterLiveFlights, mapMarkerFlights } from '../src/lib/live-filters.js';
+import { planeIconSpec } from '../src/lib/plane-icon.js';
 
 const HUBS = [{ iata: 'DEN', lat: 39.8561, lon: -104.6737 }];
 
@@ -104,6 +105,23 @@ describe('LiveMap draws the selected flight under an active filter', () => {
 
   const markerNames = (root: HTMLElement) =>
     [...root.querySelectorAll('.leaflet-marker-icon[role="img"]')].map((el) => el.getAttribute('aria-label') ?? '');
+
+  it('updates the silhouette on an equipment change even at the same heading, size and colour', () => {
+    const flights = [UA300, UA857];
+    const { container, rerender } = render(<LiveMap {...props({ flights, filtered: flights })} />);
+    function check(ident: string, acType: string, size: number) {
+      const el = container.querySelector<HTMLElement>(`[aria-label^="${ident} "]`)!;
+      expect(el.style.width).toBe(size + 'px');
+      expect(el.innerHTML).toContain(planeIconSpec(90, { acType }).src);
+      expect(el.innerHTML).not.toContain('drop-shadow');
+    }
+    check('UA300', 'B738', 14);
+    check('UA857', 'B789', 17);
+    const changed = [{ ...UA300, acType: 'A320' }, UA857];
+    rerender(<LiveMap {...props({ flights: changed, filtered: changed })} />);
+    check('UA300', 'A320', 14);
+    check('UA857', 'B789', 17);
+  });
 
   it('draws selected and watched markers first and cancels stale additions after a filter change', () => {
     vi.useFakeTimers();

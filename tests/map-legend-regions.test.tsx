@@ -76,15 +76,17 @@ describe('MapLegend', () => {
     for (const row of PLANE_LEGEND) {
       const item = container.querySelector(`[data-legend="${row.id}"]`)!;
       expect(item.textContent).toBe(row.label);
-      const svg = item.querySelector('svg')!;
-      expect(svg.getAttribute('fill')).toBe(row.fill);
-      expect(Number(svg.getAttribute('width'))).toBe(row.size);
+      const icon = item.querySelector('img')!;
+      expect(icon.getAttribute('src')).toBe(row.src);
+      expect(decodeURIComponent(row.src)).toContain(row.fill);
+      expect(Number(icon.getAttribute('width'))).toBe(row.size);
+      expect(Number(icon.getAttribute('height'))).toBe(row.size);
     }
-    const express = container.querySelector('[data-legend="express"] svg')!;
-    expect(express.getAttribute('fill')).toBe(PLANE_COLORS.express);
+    const express = container.querySelector('[data-legend="express"] img')!;
+    expect(decodeURIComponent(express.getAttribute('src')!)).toContain(PLANE_COLORS.express);
     // With the Starlink highlight on, size is the Express cue that survives violet, and the key
     // says so in words.
-    expect(screen.getByText('Smaller icon = United Express')).toBeTruthy();
+    expect(screen.getByText('Smallest jets = United Express')).toBeTruthy();
   });
 
   it('by default (no highlights) is mainline vs Express, with no size footnote', () => {
@@ -92,7 +94,7 @@ describe('MapLegend', () => {
     const { container } = render(<MapLegend longhaulLayer={false} starlinkLayer={false} />);
     const ids = [...container.querySelectorAll('[data-legend]')].map((el) => el.getAttribute('data-legend'));
     expect(ids).toEqual(['watched', 'express', 'airborne', 'ground']);
-    expect(screen.queryByText('Smaller icon = United Express')).toBeNull();
+    expect(screen.queryByText('Smallest jets = United Express')).toBeNull();
   });
 
   it('adds a highlight row only while that highlight is on', () => {

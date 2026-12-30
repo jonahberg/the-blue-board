@@ -32,7 +32,7 @@ import { greatCirclePoints, isLonghaul, normalizeLonContinuity, wrapLonNear } fr
 import { northAnchoredView } from '@/lib/map-fit.js';
 import { getRegion, regionBounds } from '@/lib/map-regions.js';
 import { prefersReducedMotion } from '@/lib/motion.js';
-import { HUB_RING, PLANE_PATH, planeIconSpec } from '@/lib/plane-icon.js';
+import { HUB_RING, planeIconSpec } from '@/lib/plane-icon.js';
 import { radarLabelPlacement } from '@/lib/weather-cards.js';
 import type { Flight } from '../data/types';
 import { useWeatherOptional } from '../state/weather';
@@ -195,19 +195,11 @@ function planeIcon(
   flight: Flight,
   opts: { longhaul: boolean; phase: string; watched: boolean; starlink: boolean; express: boolean },
 ): L.DivIcon {
-  const { size, fill, hdgRounded } = planeIconSpec(flight.hdg, opts) as {
-    size: number;
-    fill: string;
-    hdgRounded: number;
-  };
-  const key = `${hdgRounded}|${size}|${fill}`;
+  const { size, src, key, hdgRounded } = planeIconSpec(flight.hdg, { ...opts, acType: flight.acType });
   const cached = iconCache.get(key);
   if (cached) return cached;
-  // Share the decoded silhouette across all headings of each color. Keep the
-  // shadow outside the image so it extends past the small marker bounds.
-  const art = encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path fill="${fill}" d="${PLANE_PATH}"/></svg>`);
   const icon = L.divIcon({
-    html: `<div style="transform:rotate(${hdgRounded}deg);width:100%;height:100%;filter:drop-shadow(0 0 2px ${fill});background:url('data:image/svg+xml,${art}') center/contain no-repeat"></div>`,
+    html: `<div style="transform:rotate(${hdgRounded}deg);width:100%;height:100%;background:url('${src}') center/contain no-repeat"></div>`,
     className: 'bb-plane-marker',
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],

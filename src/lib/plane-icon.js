@@ -1,33 +1,7 @@
-// ═══ PLANE MARKER ICON ═══
-// The SVG and colour rules behind every aircraft marker on the live map.
-//
-// Extracted verbatim from src/dashboard/main.js (:1348-1373). Pure data out — no
-// Leaflet: main.js wraps the returned svg in L.divIcon with the rotation transform
-// and keeps the icon cache keyed on `key`.
-//
-// Starlink marker treatment: distinct violet FILL, no glow halo (owner Jul 4 2026 —
-// the stacked drop-shadow "orb" look is gone). Fill priority: watched green →
-// Starlink violet → long-haul amber → United Express (airborne) → phase color.
-// Accepted trade-off: phase color is not visible on Starlink aircraft — the popup
-// and the Starlink-only filter still carry it.
-//
-// United Express (v1.14.0): the regional operators fly smaller jets, so an AIRBORNE
-// Express flight draws in the dashboard's foreground white — the one DESIGN.md token
-// that is not already a status hue (amber, green, violet), not the mainline blue family
-// (bb-info sits ~20° from it) and not the alarm red — at 85% size. The size cue applies
-// even when Starlink violet wins the fill: on the Oct 4 2026 feed 171 of 225 Express
-// flights were Starlink aircraft, so colour alone would have left three in four Express
-// jets looking exactly like a mainline Starlink 737. Watched and long-haul keep their
-// own sizes. On the ground an Express flight reads as ground like every other
-// aircraft: slate, full size.
-//
-// The map legend (src/app/views/live/MapLegend.tsx) draws its swatches from
-// PLANE_LEGEND below, which runs every row through planeIconSpec itself, so the key
-// cannot drift from the markers.
+import { planeFamily, planeImage } from './plane-silhouettes.js';
 
-// SVG plane pointing north (0°) — classic top-down aircraft silhouette, cross-platform consistent
-export const PLANE_PATH = 'M128 16c-4 0-8 3-9 7l-15 72-88 34c-3 1-4 4-4 7s2 5 5 6l87 20 4 52-28 18c-2 1-3 3-3 5v8c0 2 1 4 3 4l20-6h28l20 6c2 0 3-2 3-4v-8c0-2-1-4-3-5l-28-18 4-52 87-20c3-1 5-3 5-6s-1-6-4-7l-88-34-15-72c-1-4-5-7-9-7z';
-
+// Flight status determines colour. Airframe determines shape even when a
+// highlight overrides the colour. Map markers and key share the same images.
 /** Marker fills, one per state. The only sanctioned hex for the map's aircraft. */
 export const PLANE_COLORS = Object.freeze({
   watched: '#22c55e',
@@ -55,44 +29,30 @@ export const HUB_RING = Object.freeze({
 /** The key row for the hub ring, shown only while the Hubs layer is on. */
 export const HUB_LEGEND_ROW = Object.freeze({ id: 'hub', label: 'United hub' });
 
-/** Marker edge length in CSS px. */
+/** Default edge lengths in CSS pixels. Highlights only enlarge a marker. */
 export const PLANE_SIZES = Object.freeze({
-  watched: 16,
-  longhaul: 14,
-  /** 85% of the default — regional jets are the small ones. */
-  express: 8.5,
-  default: 10,
+  express: 11, default: 14, widebody: 17, longhaul: 16, watched: 18,
 });
 
 /**
- * Build the marker spec for one aircraft.
- *
- * @param {number|null|undefined} hdg  track in degrees (missing → 0).
- * @param {{longhaul?: boolean, phase?: string, watched?: boolean, starlink?: boolean, express?: boolean}} flags
- * @returns {{size: number, fill: string, svg: string, key: string, hdgRounded: number}}
- *   `hdgRounded` is the heading snapped to 5° — the caller needs it for the rotation
- *   transform, and it is already baked into `key`.
+ * @param {number|null|undefined} hdg Track in degrees, snapped to 5°.
+ * @param {{acType?: string, longhaul?: boolean, phase?: string, watched?: boolean, starlink?: boolean, express?: boolean}} flags
  */
-export function planeIconSpec(hdg, { longhaul, phase, watched, starlink, express } = {}) {
-  // Round heading to nearest 5° to maximize cache hits
+export function planeIconSpec(hdg, { acType, longhaul, phase, watched, starlink, express } = {}) {
   const hdgRounded = Math.round((hdg || 0) / 5) * 5;
-  const key = `${hdgRounded}|${longhaul ? 1 : 0}|${phase}|${watched ? 1 : 0}|${starlink ? 1 : 0}|${express ? 1 : 0}`;
   const ground = phase === 'Ground';
-  const expressAirborne = Boolean(express) && !ground;
-  // The Express FILL only when nothing ranks above it; the Express SIZE whenever it is airborne
-  // and not watched or long-haul — so a Starlink Express jet is a small violet plane.
   const fill = watched ? PLANE_COLORS.watched
     : starlink ? PLANE_COLORS.starlink
     : longhaul ? PLANE_COLORS.longhaul
-    : expressAirborne ? PLANE_COLORS.express
+    : express && !ground ? PLANE_COLORS.express
     : (ground ? PLANE_COLORS.ground : PLANE_COLORS.airborne);
-  const size = watched ? PLANE_SIZES.watched
-    : longhaul ? PLANE_SIZES.longhaul
-    : expressAirborne ? PLANE_SIZES.express
+  const family = planeFamily(acType, express);
+  const base = family === 'rearJet' || family === 'eJet' ? PLANE_SIZES.express
+    : family === 'b767' || family === 'b777' || family === 'b787' ? PLANE_SIZES.widebody
     : PLANE_SIZES.default;
-  const filter = `drop-shadow(0 0 2px ${fill})`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 256 256" fill="${fill}" style="filter:${filter}"><path d="${PLANE_PATH}"/></svg>`;
-  return { size, fill, svg, key, hdgRounded };
+  const size = watched ? PLANE_SIZES.watched : longhaul ? Math.max(PLANE_SIZES.longhaul, base) : base;
+  const key = [hdgRounded, family, size, fill].join('|');
+  return { size, fill, family, src: planeImage(family, fill), key, hdgRounded };
 }
 
 /**
@@ -100,19 +60,19 @@ export function planeIconSpec(hdg, { longhaul, phase, watched, starlink, express
  * `fill` and `size` are computed by planeIconSpec from `flags` — never typed twice.
  *
  * @type {ReadonlyArray<{id: 'watched'|'starlink'|'longhaul'|'express'|'airborne'|'ground',
- *   label: string, flags: object, fill: string, size: number}>}
+ *   label: string, flags: object, fill: string, size: number, src: string}>}
  */
 export const PLANE_LEGEND = Object.freeze(
   [
     { id: 'watched', label: 'Watching', flags: { watched: true } },
     { id: 'starlink', label: 'Starlink Wi-Fi', flags: { starlink: true } },
-    { id: 'longhaul', label: 'Long-haul (> 2,500 nm)', flags: { longhaul: true } },
-    { id: 'express', label: 'United Express', flags: { express: true } },
+    { id: 'longhaul', label: 'Long-haul (> 2,500 nm)', flags: { longhaul: true, acType: 'B789' } },
+    { id: 'express', label: 'United Express', flags: { express: true, acType: 'CRJ7' } },
     { id: 'airborne', label: 'Mainline, airborne', flags: {} },
     { id: 'ground', label: 'On the ground', flags: { phase: 'Ground' } },
   ].map((row) => {
-    const { fill, size } = planeIconSpec(0, row.flags);
-    return Object.freeze({ ...row, flags: Object.freeze(row.flags), fill, size });
+    const { fill, size, src } = planeIconSpec(0, row.flags);
+    return Object.freeze({ ...row, flags: Object.freeze(row.flags), fill, size, src });
   }),
 );
 

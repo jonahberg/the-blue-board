@@ -1,9 +1,8 @@
+import { MAINLINE_ICAO_TYPES } from '../src/lib/fleet-utils.js';
 import { describe, it, expect } from 'vitest';
 import {
   PLANE_COLORS,
   PLANE_LEGEND,
-  PLANE_PATH,
-  PLANE_SIZES,
   planeIconSpec,
   visibleLegendRows,
 } from '../src/lib/plane-icon.js';
@@ -45,7 +44,7 @@ describe('planeIconSpec — fill priority', () => {
 
   it('draws an Express flight on the ground as ground, not as Express', () => {
     expect(planeIconSpec(90, { express: true, phase: 'Ground' }).fill).toBe('#64748B');
-    expect(planeIconSpec(90, { express: true, phase: 'Ground' }).size).toBe(10);
+    expect(planeIconSpec(90, { express: true, phase: 'Ground' }).size).toBe(11);
   });
 
   it('treats an unknown or missing phase as airborne (edge case)', () => {
@@ -54,105 +53,85 @@ describe('planeIconSpec — fill priority', () => {
   });
 });
 
-describe('planeIconSpec — size', () => {
-  it('is 16 px for watched, 14 px for long-haul, 10 px otherwise', () => {
-    expect(planeIconSpec(0, { watched: true }).size).toBe(16);
-    expect(planeIconSpec(0, { longhaul: true }).size).toBe(14);
-    expect(planeIconSpec(0, {}).size).toBe(10);
+describe('fleet silhouettes', () => {
+  it.each([
+    ['rearJet', 11, 'CRJ2 CRJ7 CRJ9 E145 E45X E135'],
+    ['eJet', 11, 'E170 E175 E70 E75 E75L E75S'],
+    ['b737', 14, 'B737 B738 B739 B38M B39M'],
+    ['a320', 14, 'A319 A320 A321 A21N'],
+    ['b757', 14, 'B752 B753'],
+    ['b767', 17, 'B763 B764'],
+    ['b777', 17, 'B772 B77E B77L B77W B778 B779'],
+    ['b787', 17, 'B788 B789 B78X'],
+  ])('draws %s with its own planform at %i px', (family, size, codes) => {
+    for (const acType of codes.split(' ')) {
+      expect(planeIconSpec(0, { acType }), acType).toMatchObject({ family, size });
+    }
   });
 
-  it('lets watched win the size race over long-haul', () => {
-    expect(planeIconSpec(0, { watched: true, longhaul: true }).size).toBe(16);
+  it('recognises every mainline type even if an operator hint is missing or wrong', () => {
+    for (const acType of MAINLINE_ICAO_TYPES) {
+      const spec = planeIconSpec(0, { acType, express: true });
+      expect(spec.size, acType).toBeGreaterThan(11);
+      expect(spec.fill).toBe(PLANE_COLORS.express);
+    }
+    expect(planeIconSpec(0, { acType: ' b77w ' }).family).toBe('b777');
   });
 
-  it('does NOT enlarge a Starlink aircraft (edge case — colour only)', () => {
-    expect(planeIconSpec(0, { starlink: true }).size).toBe(10);
+  it('uses a fixed fallback per operator for missing and unfamiliar feed values', () => {
+    for (const acType of [null, undefined, '', '---', 'FA50', 123, '<svg>', '__proto__']) {
+      expect(planeIconSpec(0, { acType })).toEqual(planeIconSpec(0));
+      expect(planeIconSpec(0, { acType, express: true })).toEqual(planeIconSpec(0, { express: true }));
+    }
   });
 
-  it('draws an airborne Express flight at 85% — regional jets are the small ones', () => {
-    expect(planeIconSpec(0, { express: true }).size).toBe(8.5);
-    expect(PLANE_SIZES.express / PLANE_SIZES.default).toBeCloseTo(0.85, 5);
+  it('keeps the airframe through highlights and never shrinks a widebody', () => {
+    const narrow = { acType: 'A21N' };
+    expect(planeIconSpec(0, { ...narrow, watched: true, longhaul: true })).toMatchObject({ size: 18, family: 'a320' });
+    expect(planeIconSpec(0, { ...narrow, longhaul: true }).size).toBe(16);
+    expect(planeIconSpec(0, { ...narrow, starlink: true }).size).toBe(14);
+    expect(planeIconSpec(0, { acType: 'B789', longhaul: true }).size).toBe(17);
+    expect(planeIconSpec(0, { acType: 'CRJ7', express: true, watched: true }).size).toBe(18);
+    const express = { acType: 'E75L', express: true, starlink: true };
+    expect(planeIconSpec(0, express)).toMatchObject({ size: 11, fill: PLANE_COLORS.starlink });
+    expect(planeIconSpec(0, { ...express, phase: 'Ground' }).size).toBe(11);
   });
 
-  it('keeps the watched and long-haul sizes when they beat Express', () => {
-    expect(planeIconSpec(0, { express: true, watched: true }).size).toBe(16);
-    expect(planeIconSpec(0, { express: true, longhaul: true }).size).toBe(14);
-  });
-
-  it('shrinks a Starlink Express jet too — violet fill, Express size (most Express jets are Starlink)', () => {
-    const spec = planeIconSpec(0, { express: true, starlink: true, phase: 'Cruise' });
-    expect(spec.fill).toBe(PLANE_COLORS.starlink);
-    expect(spec.size).toBe(PLANE_SIZES.express);
-    // …and stays apart from a mainline Starlink aircraft in the icon cache.
-    expect(spec.key).not.toBe(planeIconSpec(0, { starlink: true, phase: 'Cruise' }).key);
-  });
-
-  it('keeps a Starlink Express jet on the ground full size, like any grounded aircraft', () => {
-    expect(planeIconSpec(0, { express: true, starlink: true, phase: 'Ground' }).size).toBe(10);
-  });
-});
-
-describe('planeIconSpec — heading rounding and cache key', () => {
-  it('rounds the heading to the nearest 5° so the icon cache actually hits', () => {
-    expect(planeIconSpec(87, {}).hdgRounded).toBe(85);
-    expect(planeIconSpec(88, {}).hdgRounded).toBe(90);
-    expect(planeIconSpec(92.4, {}).hdgRounded).toBe(90);
-  });
-
-  it('builds the cache key from rounded heading and the five flags', () => {
-    expect(planeIconSpec(87, { longhaul: true, phase: 'Cruise', watched: false, starlink: true }).key)
-      .toBe('85|1|Cruise|0|1|0');
-    expect(planeIconSpec(0, { phase: 'Ground' }).key).toBe('0|0|Ground|0|0|0');
-    expect(planeIconSpec(0, { phase: 'Cruise', express: true }).key).toBe('0|0|Cruise|0|0|1');
-  });
-
-  it('never lets an Express and a mainline flight share a cached icon', () => {
-    const mainline = planeIconSpec(90, { phase: 'Cruise' });
-    const express = planeIconSpec(90, { phase: 'Cruise', express: true });
-    expect(express.key).not.toBe(mainline.key);
-    expect(express.svg).not.toBe(mainline.svg);
-  });
-
-  it('gives two flights with the same rounded heading and flags the same key', () => {
-    const a = planeIconSpec(86, { phase: 'Cruise' });
-    const b = planeIconSpec(87, { phase: 'Cruise' });
-    expect(a.key).toBe('85|0|Cruise|0|0|0');
-    expect(a.key).toBe(b.key);
-    expect(a.svg).toBe(b.svg);
-    // …and 89 rounds up to a different bucket.
-    expect(planeIconSpec(89, { phase: 'Cruise' }).key).toBe('90|0|Cruise|0|0|0');
-  });
-
-  it('treats a missing heading as 0 (edge case)', () => {
-    expect(planeIconSpec(undefined, {}).hdgRounded).toBe(0);
-    expect(planeIconSpec(null, {}).hdgRounded).toBe(0);
-    expect(planeIconSpec(0, {}).hdgRounded).toBe(0);
+  it('renders distinct, north-up, mirrored silhouettes with no glow or heading in the image', () => {
+    const sources = new Set();
+    for (const acType of ['CRJ7', 'E75L', 'B738', 'A320', 'B752', 'B763', 'B77W', 'B789']) {
+      const { src, fill } = planeIconSpec(135, { acType });
+      expect(src).toMatch(/^data:image\/svg\+xml,/);
+      const svg = decodeURIComponent(src);
+      expect(svg).toContain('viewBox="-50 0 100 100"');
+      expect(svg).toContain('scale(-1 1)');
+      expect(svg).toContain(fill);
+      expect(svg).not.toMatch(/filter|rotate|shadow/);
+      sources.add(src);
+    }
+    expect(sources.size).toBe(8);
   });
 });
 
-describe('planeIconSpec — SVG payload', () => {
-  it('returns a standalone SVG string sized and filled to match the spec', () => {
-    const spec = planeIconSpec(90, { watched: true });
-    expect(spec.svg).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
-    expect(spec.svg).toContain('width="16" height="16"');
-    expect(spec.svg).toContain('fill="#22c55e"');
-    expect(spec.svg).toContain('viewBox="0 0 256 256"');
+describe('planeIconSpec — heading and appearance cache', () => {
+  it('snaps headings to 5 degrees and treats missing headings as north', () => {
+    expect(planeIconSpec(87).hdgRounded).toBe(85);
+    expect(planeIconSpec(88).hdgRounded).toBe(90);
+    expect(planeIconSpec(92.4).hdgRounded).toBe(90);
+    for (const hdg of [undefined, null, 0]) expect(planeIconSpec(hdg).hdgRounded).toBe(0);
   });
 
-  it('carries the drop-shadow glow in the fill colour', () => {
-    expect(planeIconSpec(0, { longhaul: true }).svg).toContain('style="filter:drop-shadow(0 0 2px #fbbf24)"');
-  });
-
-  it('contains no rotation — the caller applies the heading transform (edge case)', () => {
-    // src/app/map/LiveMap.tsx wraps this in L.divIcon with transform:rotate(Ndeg); the SVG itself
-    // always points north so the cache can be keyed independently of that wrapper.
-    const spec = planeIconSpec(135, {});
-    expect(spec.svg).not.toContain('rotate');
-    expect(spec.svg).not.toContain('transform');
-  });
-
-  it('returns no Leaflet object — only plain data', () => {
-    expect(Object.keys(planeIconSpec(0, {})).sort()).toEqual(['fill', 'hdgRounded', 'key', 'size', 'svg']);
+  it('shares appearances across phases and isolates every visible difference', () => {
+    const base = planeIconSpec(87, { acType: 'B738', phase: 'Cruise' });
+    expect(planeIconSpec(86, { acType: 'B39M', phase: 'Climb' }).key).toBe(base.key);
+    expect(planeIconSpec(90).key).not.toBe(base.key);
+    expect(planeIconSpec(90).src).toBe(base.src);
+    expect(planeIconSpec(87, { acType: 'A320' }).key).not.toBe(base.key);
+    expect(planeIconSpec(87, { express: true }).key).not.toBe(base.key);
+    expect(planeIconSpec(87, { starlink: true }).key).not.toBe(base.key);
+    const violet = planeIconSpec(87, { starlink: true, longhaul: true });
+    expect(violet.key).not.toBe(planeIconSpec(87, { starlink: true }).key);
+    expect(violet.src).toBe(planeIconSpec(87, { starlink: true }).src);
   });
 });
 
@@ -173,6 +152,7 @@ describe('PLANE_LEGEND — the map key cannot drift from the markers', () => {
       const spec = planeIconSpec(0, row.flags);
       expect(row.fill, row.id).toBe(spec.fill);
       expect(row.size, row.id).toBe(spec.size);
+      expect(row.src, row.id).toBe(spec.src);
     }
   });
 
@@ -185,10 +165,6 @@ describe('PLANE_LEGEND — the map key cannot drift from the markers', () => {
   it('labels every row in words (colour is never the only signal)', () => {
     for (const row of PLANE_LEGEND) expect(row.label.trim().length).toBeGreaterThan(3);
     expect(PLANE_LEGEND.find((row) => row.id === 'longhaul').label).toMatch(/2,500 nm/);
-  });
-
-  it('shares the marker silhouette', () => {
-    expect(planeIconSpec(0, {}).svg).toContain(`d="${PLANE_PATH}"`);
   });
 });
 
