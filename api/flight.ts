@@ -29,7 +29,7 @@
 //      board key across all flight numbers, with at most one read per key per minute, whatever
 //      visitors ask for; a leg that names no hub, or a day no kept board covers, reads none;
 //   3. the reg_sightings cache (awaitRegSightings, the read-only overlay /api/irops uses);
-//   4. the Starlink roster from the stored tracker snapshot (starlink_snapshot, one JSON path), or
+//   4. the Starlink roster from the stored tracker snapshot (starlink_snapshot, including upcoming flights), or
 //      the committed public/data/starlink.json; and public/data/fleet.json from the bundle.
 // It never imports api/schedule.ts, _schedule-aerodatabox.ts, _cost-state.ts, flight-times.ts,
 // _official-fr24.ts or the live-feed modules, never calls fetch, never writes. The tests in
@@ -42,6 +42,8 @@
 // a leg outside the days the page can show reads nothing more, and board reads have the ceiling
 // above. A leg is canonical before it is a key (parseLegPin: `ord` and `ORD` are one leg).
 
+import { flightRoster, loadFleet, resetPlansForTests } from './_aircraft-plans.js';
+import { aircraftPlan } from '../src/lib/united-aircraft.js';
 import { createRequire } from 'node:module';
 import type { VercelRequest, VercelResponse } from './_types.js';
 import { getQuery } from './_query.js';
@@ -79,7 +81,6 @@ export const UNAVAILABLE_CACHE_CONTROL = 'public, s-maxage=30';
 
 export const PAYLOAD_MEMO_MS = 60_000;
 export const SNAPSHOT_MEMO_MS = 5 * 60_000;
-export const ROSTER_MEMO_MS = 60 * 60_000;
 /** How long a cold instance waits for the sightings cache before answering without it. */
 export const SIGHTINGS_WAIT_MS = 1500;
 /** At most this many distinct flights' payloads are memoized per instance. */
@@ -111,8 +112,6 @@ export function boardKeysKept(nowSec: number): Set<string> {
   return keys;
 }
 const snapshotInFlight = new Map<string, Promise<PersistedScheduleSnapshot | null>>();
-let rosterMemo: { at: number; map: Map<string, any> } | null = null;
-let fleetCache: any[] | null = null;
 let staticRosterCache: any[] | null = null;
 
 /** Test seam: the module-level memos would otherwise leak across cases. */
@@ -122,25 +121,12 @@ export function __resetFlightForTests(): void {
   historyMemo.clear();
   snapshotMemo.clear();
   snapshotInFlight.clear();
-  rosterMemo = null;
+  resetPlansForTests();
 }
 
 // Loaded lazily via createRequire, never a bare JSON import (api/starlink-data.ts explains why), in
 // the exact shape that file uses (a const-bound require, a literal path) so @vercel/nft traces it;
 // vercel.json `includeFiles` names both files as well, so a missed trace cannot drop them.
-function loadFleet(): any[] {
-  if (fleetCache) return fleetCache;
-  try {
-    const requireJson = createRequire(import.meta.url);
-    const data = requireJson('../public/data/fleet.json');
-    fleetCache = Array.isArray(data) ? data : [];
-  } catch (err: any) {
-    console.error('flight: fleet data unavailable:', err?.message || err);
-    fleetCache = [];
-  }
-  return fleetCache;
-}
-
 function loadStaticRoster(): any[] {
   if (staticRosterCache) return staticRosterCache;
   try {
@@ -151,26 +137,6 @@ function loadStaticRoster(): any[] {
     staticRosterCache = [];
   }
   return staticRosterCache;
-}
-
-/** The Starlink roster the dashboard uses: the stored tracker snapshot's aircraft, else the committed list. */
-async function loadRoster(supabase: any, nowMs: number): Promise<Map<string, any>> {
-  if (rosterMemo && nowMs - rosterMemo.at < ROSTER_MEMO_MS) return rosterMemo.map;
-  let list: any[] | null = null;
-  try {
-    const { data, error } = await supabase
-      .from('starlink_snapshot')
-      .select('aircraft:payload->aircraft')
-      .eq('key', 'current')
-      .limit(1);
-    const aircraft = !error && Array.isArray(data) ? data[0]?.aircraft : null;
-    if (Array.isArray(aircraft) && aircraft.length) list = aircraft;
-  } catch {
-    /* fall back to the committed roster */
-  }
-  const map = indexStarlinkRoster(applyVerifiedStarlinkOverrides(list || loadStaticRoster()));
-  rosterMemo = { at: nowMs, map };
-  return map;
 }
 
 async function readSnapshot(key: string, nowMs: number, ttl: number): Promise<PersistedScheduleSnapshot | null> {
@@ -393,18 +359,27 @@ async function buildBody(ident: string, nowMs: number, pin: LegPin | null): Prom
   }
 
   // 3. The aircraft and its recent legs.
-  const reg = legRegistration(row, current?.history);
-  const roster = await loadRoster(supabase, nowMs);
-  const aircraft = aircraftFacts(reg, {
-    fleet: loadFleet(),
-    starlink: roster,
-    modelCode: row?.aircraft?.model?.code || current?.history?.aircraft_code || '',
-    modelText: row?.aircraft?.model?.text || '',
-    operator: current?.history?.operator || '',
+  const known = legRegistration(row, current?.history);
+  const { aircraft: list, plans } = await flightRoster(nowMs);
+  const roster = indexStarlinkRoster(applyVerifiedStarlinkOverrides(list || loadStaticRoster()));
+  const fleet = loadFleet();
+  const modelCode = row.aircraft?.model?.code || current?.history?.aircraft_code || '';
+  const modelText = row.aircraft?.model?.text || '';
+  const plan = !known && !row.time?.real?.departure && !row.time?.real?.arrival &&
+    !row._source?.scheduleTimeDerivedFromActual?.departure && !row.live &&
+    !/cancel|divert|depart|landed|arrived/i.test([row.status?.text, row.status?.generic?.type, row.status?.generic?.status?.text].join(' '))
+    ? aircraftPlan(plans, fleet, {
+      flight: ident, from: route.origin, to: route.dest, dep: row.time?.scheduled?.departure,
+      model: modelCode, text: modelText, now: nowSec,
+    }) : null;
+  const reg = known || plan?.reg || '';
+  const facts = aircraftFacts(reg, {
+    fleet, starlink: roster, modelCode, modelText, operator: current?.history?.operator || '',
   });
+  const aircraft = plan && facts ? { ...facts, plannedAt: plan.syncedAt } : facts;
 
   let tail = null;
-  if (reg) {
+  if (known) {
     const { data: tailData, error: tailError } = await supabase
       .from('flight_history')
       .select(TAIL_COLUMNS.join(','))

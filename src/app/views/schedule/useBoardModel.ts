@@ -27,6 +27,7 @@ import { HUB_COORDINATES, HUB_RISK_PROFILES, computeDelayRiskModel, riskTimesFor
 import { getTypicalFleetStats } from '@/lib/equipment-swaps.js';
 import { faaContextText } from '@/lib/faa-context.js';
 import { HUB_TZ } from '@/lib/hubTz.js';
+import { airportTz } from '@/lib/time-format.js';
 import { withFleetType } from '@/lib/aircraft-type.js';
 import { applySightingsToBoard, sightingsFromLiveFeed } from '@/lib/reg-overlay.js';
 import { matchesScheduleFilters } from '@/lib/schedule-board-filters.js';
@@ -419,7 +420,7 @@ export function useBoardModel(input: BoardModelInput): BoardModel {
         originWeather: weatherOpsByHub[depHub],
         destinationWeather: weatherOpsByHub[arrHub],
         originOtp: hubOtp[depHub],
-        timeZone: (HUB_TZ as Record<string, string>)[depHub] || 'America/Chicago',
+        timeZone: airportTz(depHub) || 'UTC',
         originCoordinates: (HUB_COORDINATES as Record<string, unknown>)[depHub],
         hubProfile: (HUB_RISK_PROFILES as Record<string, unknown>)[depHub],
         originIrops: iropsHubRates[depHub],

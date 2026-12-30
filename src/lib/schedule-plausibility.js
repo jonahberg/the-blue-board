@@ -90,3 +90,11 @@ export function isImplausibleLegSpan(flight) {
   const arr = realArr || Number(t.scheduled?.arrival) || 0;
   return dep > 0 && arr > 0 && arr - dep > MAX_PLAUSIBLE_BLOCK_SECONDS;
 }
+
+// An estimate equal to the scheduled departure is often a placeholder.
+// A material arrival delay is stronger evidence than that echo. All inputs
+// are epoch seconds. Never compare an arrival with the departure clock.
+export function useArrivalDelay(sd, ed, sa, ea) {
+  return Boolean(sa > 0 && ea >= sa + 15 * 60 && (!sd || !ed || sd === ed) &&
+    isPlausibleDelta(ea, sa, { estimate: true }));
+}

@@ -13,7 +13,7 @@
 
 import { getScheduleRiskContext } from './delay-explain-context.js';
 import { HUB_COORDINATES, HUB_RISK_PROFILES, computeDelayRiskModel, riskTimesForRow } from './delay-risk.js';
-import { HUB_TZ } from './hubTz.js';
+import { airportTz } from './time-format.js';
 import { classifySchedStatus } from './schedule-status.js';
 
 /**
@@ -59,7 +59,7 @@ export function computeScheduleRowRisk(row, hub, dir, nowSec, deps) {
     originWeather: weatherOpsByHub[depHub],
     destinationWeather: weatherOpsByHub[arrHub],
     originOtp: hubOtp[depHub],
-    timeZone: HUB_TZ[depHub] || 'America/Chicago',
+    timeZone: airportTz(depHub) || 'UTC',
     originCoordinates: HUB_COORDINATES[depHub],
     hubProfile: HUB_RISK_PROFILES[depHub],
     originIrops: iropsHubRates[depHub],

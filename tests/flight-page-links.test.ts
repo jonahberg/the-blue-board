@@ -150,22 +150,14 @@ describe.skipIf(!hasDist)('flight page: hubs, tail, type and Starlink are links'
     document.body.innerHTML = '';
   });
 
-  it('looks up a United number only on request without claiming an assignment', async () => {
-    const seats = { F: 16, 'E+': 54, Y: 96 };
-    mountWith({ aircraft: { type: 'B738', preview: { types: ['737-800'], seats, total: 166 } } });
+  it('shows an automatic plan with its source and no manual lookup', async () => {
+    mountWith({ aircraft: { ...ua929Aircraft, plannedAt: D - 3600 } });
     await load();
-    expect(card().textContent).toContain('Typical layout');
-    const ship = card().querySelector<HTMLDetailsElement>('[data-f="ship"]')!;
-    expect(ship.hidden).toBe(false);
+    expect(card().textContent).toContain('Planned aircraft');
+    expect(card().textContent).toContain('United Starlink Tracker');
+    expect(card().querySelector('input')).toBeNull();
+    expect(card().querySelector('[data-f="seat-maps"] a')?.getAttribute('href')).toBe('/fleet/767-300er?tail=N686UA#seat-map');
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
-    vi.mocked(fetch).mockResolvedValueOnce(Response.json([{ r: 'N76515', a: '3515', t: '737-800', seats, tot: 166 }]));
-    ship.querySelector('input')!.value = '#3515';
-    ship.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-    await vi.waitFor(() => expect(ship.textContent).toContain('N76515'));
-    expect(ship.querySelector('[role="status"] a')?.getAttribute('href')).toBe('/fleet/737-800?tail=N76515#seat-map');
-    expect(card().querySelector('[data-f="reg"]')!.textContent).toBe('');
-    ship.querySelector('input')!.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(ship.textContent).not.toContain('N76515');
   });
 
   it('a mainline tail: hub ends, tail and type link; this page and LHR stay text; no link holds another', async () => {

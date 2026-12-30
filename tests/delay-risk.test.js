@@ -263,7 +263,7 @@ describe('computeDelayRiskModel', () => {
     });
 
     expect(componentPoints(result, 'inbound-turn')).toBe(28);
-    expect(result.factors.some((f) => f.includes('cannot make turnaround'))).toBe(true);
+    expect(result.factors.some((f) => f.includes('Tight inbound turn'))).toBe(true);
   });
 
   it('requires more buffer for a widebody than a narrowbody on identical geometry', () => {

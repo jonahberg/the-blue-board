@@ -99,6 +99,23 @@ describe('/api/flight-times ?from= origin hint (D2)', () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it('presents a matching plan to Watch separately from confirmed registrations', async () => {
+    const { resetPlansForTests } = await import('../api/_aircraft-plans.js');
+    resetPlansForTests();
+    const leg = structuredClone(UA786_ORD_LGA);
+    leg.aircraft = { model: { text: 'Boeing 737-800', code: 'B738' }, registration: '' };
+    serveBoards({ [key('ORD', 'departures')]: board(leg) });
+    const stored = { aircraft: [{ tail: 'N76515' }], syncedAt: new Date(NOW).toISOString(),
+      flightsByTail: { N76515: [{ flight_number: 'UAL786', origin: 'ORD', destination: 'LGA', departure_ts: leg.time.scheduled.departure }] } };
+    const builder = { select: () => builder, eq: () => builder, limit: async () => ({ data: [stored] }) };
+    snapshotMocks.getSupabaseAdmin.mockResolvedValueOnce({ from: () => builder });
+    const res = createRes();
+    await handler(createReq('UA786', { from:'ORD' }), res);
+    expect(res.body.registration).toBe('');
+    expect(res.body.plannedAircraft?.reg).toBe('N76515');
+    resetPlansForTests();
+  });
+
   it('without a hint, the airborne ICT→ORD leg is "the" UA786 (unchanged behaviour)', async () => {
     const res = createRes();
     await handler(createReq('UA786'), res);

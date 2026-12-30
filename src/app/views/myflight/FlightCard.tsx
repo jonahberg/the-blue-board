@@ -26,8 +26,10 @@ import {
   myFlightPendingChip,
   myFlightStatusChip,
   myFlightTimes,
+  watchTiming,
   seatConfigString,
 } from '@/lib/my-flights.js';
+import { myFlightOtherLeg } from '@/lib/delay-explain-inputs.js';
 import { routeEndLabel } from '@/lib/name-links.js';
 import { STARLINK_TAB_HREF } from '@/lib/starlink-link.js';
 import type { FleetAircraft, Flight, FlightTimes, WatchedFlight } from '../../data/types';
@@ -145,8 +147,10 @@ export function FlightCard({
   } = model;
 
   const hasPayload = Boolean(td && td.success !== false);
+  const preflight = !myFlightOtherLeg(origCode, destCode, td) && (resolvedStatus === 'scheduled' || resolvedStatus === 'delayed');
+  const timing = hasPayload && preflight ? watchTiming(td, now) : null;
   const chip = hasPayload
-    ? (myFlightStatusChip(resolvedStatus) as { text: string; tone: string })
+    ? (myFlightStatusChip(timing?.arrivalOnly ? 'delayed' : resolvedStatus) as { text: string; tone: string })
     : (myFlightPendingChip(failures) as { text: string; tone: string; terminal: boolean });
   const terminalFailure = !hasPayload && (chip as { terminal?: boolean }).terminal === true;
 
@@ -193,7 +197,7 @@ export function FlightCard({
           <p className="order-last -mt-2 basis-full text-[11px] text-muted-foreground">{otherLegNote}</p>
         ) : null}
         <div className="text-right">
-          {countdown.text ? (
+          {countdown.text && !timing?.stale ? (
             <div
               className={`font-mono text-sm tabular-nums ${COUNTDOWN_TONE[countdown.tone] ?? COUNTDOWN_TONE['']}`}
             >
@@ -212,7 +216,7 @@ export function FlightCard({
               variant="outline"
               className={`text-[9px] font-semibold ${MY_FLIGHT_STATUS_TONE[chip.tone] ?? MY_FLIGHT_STATUS_TONE.unavailable}`}
             >
-              {chip.text}
+              {timing?.arrivalOnly ? 'ARRIVAL DELAY' : chip.text}
             </Badge>
             {showRisk && risk && explainContext ? (
               // The chip stays 9 px, but the TARGET does not: the button itself carries
@@ -236,7 +240,7 @@ export function FlightCard({
                     borderColor: `${risk.color}66`,
                   }}
                 >
-                  {risk.label} RISK
+                  {timing?.arrivalOnly ? 'DELAY FACTORS' : `${risk.label} RISK`}
                 </span>
                 {riskFaaMark ? (
                   <>
@@ -266,6 +270,7 @@ export function FlightCard({
       </div>
 
       <div className="space-y-3 px-3 py-3">
+        {timing?.message ? <p className="text-xs leading-relaxed">{timing.message}</p> : null}
         {terminalFailure ? (
           <p className="text-[11px] text-muted-foreground">
             Live status is unavailable right now — check{' '}
@@ -337,6 +342,9 @@ export function FlightCard({
           </div>
         ) : null}
 
+        {reg && reg === td?.plannedAircraft?.reg && !liveFlight?.reg ? (
+          <p className="text-xs text-muted-foreground">Planned aircraft via United Starlink Tracker. Aircraft can change.</p>
+        ) : null}
         {hasPayload && td?.source?.startsWith('schedule-cache') ? (
           // The two-tier fallback behind /api/flight-times (schedule snapshot, then FR24) is
           // otherwise invisible: a snapshot-sourced card would look exactly as authoritative as a
