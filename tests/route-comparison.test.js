@@ -75,14 +75,18 @@ describe('before-booking route comparison', () => {
     expect(compare(tomorrow).options.map((o) => o.flight)).toEqual(['UA2']);
   });
 
-  it('counts only later same-day backups at least 90 minutes away, allowing for a current slip or early departure', () => {
-    const options = compare([
-      flight(1, 8, 0, { dep_basis: 'estimate', dep_at: now + 135 }),
-      flight(2, 9), flight(3, 9.75), flight(4, 10, 0, { dep_basis: 'estimate', dep_at: now + 224 }),
-      flight(5, 12, 0, { outcome: 'canceled' }), flight(6, 8, 1),
-    ]).options;
-    expect(options.find((o) => o.flight === 'UA1')).toMatchObject({ laterCount: 1, delayMin: 15 });
-    expect(options.find((o) => o.flight === 'UA6').laterCount).toBe(0);
+  it('breaks reliability ties by earlier arrival even when a slower flight has more backups', () => {
+    const slower = flight(1, 8);
+    slower.sched_arr += 45;
+    const rows = [slower, flight(2, 8.5), flight(3, 9.5)];
+    const sparse = compare(rows);
+    expect(sparse.options.map(o => o.flight)).toEqual(['UA2', 'UA1', 'UA3']);
+    expect(sparse.recommendation).toContain('scheduled arrival');
+    for (let i = 1; i <= 7; i++) rows.push(past(1, -i), past(2, -i));
+    const tied = compare(rows);
+    expect(tied.options.map(o => o.flight)).toEqual(['UA2', 'UA1', 'UA3']);
+    expect(tied.options[0]).not.toHaveProperty('laterCount');
+    expect(tied.recommendation).not.toMatch(/backup|later flight/i);
   });
 
   it('uses the hub walk and excludes runway arrivals, estimates and diversions from the layover replay', () => {

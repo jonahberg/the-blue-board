@@ -11,7 +11,7 @@ import { withBrand } from '../../lib/page-seo.js';
 import { SITE_URL } from '../../lib/site.js';
 
 const title = 'Compare United flights by route';
-const description = 'Compare United departures, aircraft, delays and later nonstops. Try two connecting itineraries or see which departure times worked best on popular routes.';
+const description = 'Compare United flights by schedule, aircraft and departure reliability. See which departure times worked best on popular routes over 28 days.';
 const airports = Object.entries({ ...IATA_CITIES, COS: 'Colorado Springs' }).sort(([a], [b]) => a.localeCompare(b));
 const hubs = Object.keys(HUB_TZ);
 const routes = ROUTE_EVIDENCE;
@@ -28,7 +28,7 @@ const schema = {
     <Breadcrumbs items={[{label:'Compare flights'}]} />
     <h1 class="mt-4 text-balance text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
     <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-      Which departure leaves you the most options? Check today and tomorrow against the past 28 days of United flights.
+      Compare arrival times for today and tomorrow. See how often each flight left on time over the past 28 days.
     </p>
     <section id="route-search" role="search" aria-label="Compare flights" class="mt-5 rounded-lg border bg-card p-4 sm:p-5">
       <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2 sm:grid-cols-[1fr_auto_1fr_auto] sm:gap-3">
@@ -73,7 +73,7 @@ const schema = {
     <section class="mt-8" aria-labelledby="guide-list">
       <h2 class="text-xl font-semibold tracking-tight" id="guide-list">When to fly</h2>
       <p class="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-        Explore {routes.length} routes by departure airport. Each guide compares the share of flights leaving within 30 minutes of schedule with the number of later nonstops.
+        Explore {routes.length} routes by departure airport. Each guide shows how often flights left within 30 minutes of schedule at different times of day.
       </p>
       <p class="mt-2 text-xs text-muted-foreground">Observed {rangeLabel(routes[0])} · Airport local time</p>
       <div class="mt-4 divide-y rounded-lg border">
