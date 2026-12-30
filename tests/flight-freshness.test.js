@@ -37,6 +37,13 @@ describe('UA2462 — agree across the headline, tab, timeline and shared card', 
     expect(status(flight(now))).not.toContain('Last arrival estimate');
     expect(view.unitedHref).toBe('https://www.united.com/en/us/flightstatus/details/2462/2026-12-30/RSW/ORD/UA');
   });
+  it('keeps the last arrival estimate when departure passes without a sighting', () => {
+    const data = flight(D - 365, D, A + 27 * 60);
+    const view = flightPageView(data, D + 60);
+    expect(view.state).toBe('overdue');
+    expect(view.verdict.text).toMatch(/Departure unconfirmed.*5:27 PM CST.*27 minutes late/);
+    expect(flightCardModel(data, D + 60).line).toMatch(/5:27 PM CST.*27 minutes late/);
+  });
   it('updates both estimates when the 43-minute revision comes in', () => {
     const data = flight(now, D + 43 * 60, A + 43 * 60);
     const view = flightPageView(data, now);

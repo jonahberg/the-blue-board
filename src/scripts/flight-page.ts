@@ -503,7 +503,7 @@ if (root) {
   /** Recheck an overdue leg against the same shared feed as the map. */
   const loadLive = async () => {
     const view = currentView;
-    if (!view || view.status !== 'ok' || !['in-air', 'arrival-unconfirmed', 'gate-return'].includes(view.state ?? '') || !view.trip) {
+    if (!view || view.status !== 'ok' || !['in-air', 'overdue', 'arrival-unconfirmed', 'gate-return'].includes(view.state ?? '') || !view.trip) {
       live = null;
       return;
     }

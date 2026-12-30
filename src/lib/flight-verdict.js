@@ -355,6 +355,14 @@ export function flightVerdict(row, nowSec, { ident = 'This flight', stableDays =
       return finish('in-air', lead, status, line);
     }
     case 'overdue': {
+      if (arrMinutes > ACTUAL_LINE_THRESHOLD_MINUTES && arrEv.basis === 'estimate' && arrEv.actualTimeSec > nowSec) {
+        const late = minutesPhrase(arrMinutes);
+        return finish('overdue', [
+          { text: 'Departure unconfirmed.', tone: 'warn' },
+          { text: ` The scheduled departure from ${origin} was ${depAt(schedDep)}. The last arrival estimate for ${dest} was ${arrAt(arrEv.actualTimeSec)}, ${late} late.` },
+        ], [{ text: 'Departure unconfirmed', tone: 'warn' }],
+        `Last arrival estimate ${arrAt(arrEv.actualTimeSec)} · ${late} late`);
+      }
       // The provider having no word on the flight ("No update" on the board) is neutral, not a warning.
       const tone = leg.dep.key === 'unknown' ? null : 'warn';
       return finish('overdue', [
