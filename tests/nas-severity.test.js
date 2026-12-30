@@ -105,6 +105,7 @@ describe('tierNasEventsRaw', () => {
     expect(active).toEqual([]);
     expect(monitoring).toEqual([]);
     expect(critical).toEqual([{
+      source: 'program',
       tier: 'critical',
       sevType: 'GS',
       title: 'EWR Ground Stop',
@@ -156,6 +157,7 @@ describe('tierNasEventsRaw', () => {
     const out = tierNasEventsRaw(nas, HUBS);
     expect(out.critical).toEqual([]);
     expect(out.active).toEqual([{
+      source: 'terminal',
       tier: 'active', sevType: 'GS', title: 'BOS GROUND STOP/DELAY PROGRAM EXPECTED',
       detailParts: [{ kind: 'text', text: 'planned' }, { kind: 'text', text: 'after 1500Z' }], hubs: [],
     }]);
@@ -198,6 +200,15 @@ describe('tierNasEventsRaw', () => {
     const { active } = tierNasEventsRaw({ active: [{ name: 'GDP', affectedFacilities: [] }] }, HUBS);
     expect(active[0].title).toBe('GDP');
     expect(active[0].hubs).toEqual([]);
+  });
+
+  it('keeps program names, units, unparsed times and zoned program windows accurate', () => {
+    const { active } = tierNasEventsRaw({ active: [
+      {name: 'EWR-AFP', startTime: '2026-12-30T22:30:00-08:00', endTime: 'TBD'},
+      {name: 'MINIT-ZOB'}, {name: 'MIT-ZOB'},
+    ] }, HUBS);
+    expect(active.map(e => e.title)).toEqual(['EWR-AFP', 'ZOB Minutes-in-Trail', 'ZOB Miles-in-Trail']);
+    expect(active[0].detailParts.map(p => p.text)).toEqual(['starts 06:30Z', 'ends TBD']);
   });
 
   it('renders a bare endTime verbatim when it carries no date part (edge case)', () => {
