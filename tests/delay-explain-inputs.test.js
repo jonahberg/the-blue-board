@@ -4,7 +4,7 @@ import { computeScheduleRowRisk } from '../src/lib/board-risk.js';
 import { renderDelayExplainSheet } from '../src/lib/delay-explain-facts.js';
 import { myFlightExplainFacts, scheduleRowExplainFacts, myFlightOtherLeg, myFlightRiskTimes } from '../src/lib/delay-explain-inputs.js';
 import { computeDelayRiskModel } from '../src/lib/delay-risk.js';
-import { buildFlightRead } from '../src/lib/flight-page-read.js';
+import { buildFlightRead, riskLine } from '../src/lib/flight-page-read.js';
 
 // 10:00 in Chicago, Sun Sep 13 2026. Date is pinned here because the risk engine reads Date.now().
 const NOW_MS = Date.parse('2026-09-13T15:00:00Z');
@@ -391,6 +391,19 @@ describe('buildFlightRead (the flight page’s "The read")', () => {
   };
   const faa = [{ airportCode: 'ORD', groundDelay: true, avgDelay: 55, maxDelay: 120, programs: [{ type: 'ground_delay', reason: 'weather', avgDelay: 55, maxDelay: 120 }] }];
   const nas = { planned: [{ type: 'terminal', event: 'AFTER 2300 -DEN GROUND STOP POSSIBLE', affectedAirports: ['DEN'] }] };
+
+  it('shows the reported delay for the right phase, but retains predictions below 15 minutes', () => {
+    const read = (departure, arrival) => {
+      const { scheduled } = row.time;
+      const estimated = { departure: scheduled.departure + departure * 60, arrival: scheduled.arrival + arrival * 60 };
+      const { risk, body } = buildFlightRead({ ...row, time: { ...row.time, estimated } },
+        { hub: 'ORD', dir: 'departures', ident: 'UA328', nowMs: NOW_MS, bodies: { faa, nas } });
+      return riskLine(risk, body);
+    };
+    expect(read(0, 21)).toBe('Last arrival estimate · 21 min late');
+    expect(read(43, 28)).toBe('Last departure estimate · 43 min late');
+    expect(read(0, 14)).toMatch(/^Board risk:/);
+  });
 
   it('sends `facts` built from the row’s times and the same inputs the score was computed from', () => {
     const { risk, body } = buildFlightRead(row, { hub: 'ORD', dir: 'departures', ident: 'UA328', nowMs: NOW_MS, bodies: { faa, nas } });

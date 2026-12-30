@@ -163,7 +163,7 @@ describe('My Flights: a card says when its status is another leg\'s', () => {
     const route = screen.getByRole('heading', { name: 'UA1872' }).nextElementSibling as HTMLElement;
     expect(route.textContent).toMatch(/\(IAH\) → .*\(MSP\)/);
     expect(route.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    for (const after of [screen.getByText('DELAYED'), screen.getByText('Origin Gate'), screen.getByText(/RISK$/)]) {
+    for (const after of [screen.getByText('DELAYED'), screen.getByText('Origin Gate'), screen.getByText('DELAY FACTORS')]) {
       expect(line.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
   });
@@ -221,7 +221,7 @@ describe('words only: the card is the same with and without the line', () => {
     await view(watched, answer);
     const html = card().outerHTML;
     const header = (screen.getByRole('heading', { name: 'UA1872' }).nextElementSibling as HTMLElement).outerHTML;
-    const badge = screen.getByText(/RISK$/).outerHTML;
+    const badge = screen.getByText('DELAY FACTORS').outerHTML;
     await act(async () => {
       screen.getByRole('button', { name: 'Explain Delay Risk' }).click();
     });

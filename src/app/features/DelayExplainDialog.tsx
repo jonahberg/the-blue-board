@@ -43,6 +43,7 @@ import {
   hubLocalTime,
   riskLabelColor,
 } from '@/lib/delay-explain-request.js';
+import { delayHeading } from '@/lib/delay-explain-facts.js';
 import { airportTz } from '@/lib/time-format.js';
 import { routeEnds } from '@/lib/name-links.js';
 import { postDelayExplain } from '../data/api';
@@ -74,6 +75,7 @@ export default function DelayExplainDialog() {
     () => asFactors((context?.factors ?? context?.riskFactors) as string[] | string | null) as string[],
     [context],
   );
+  const reported = delayHeading(context?.facts, context?.status);
   const riskColor = riskLabelColor(riskLabel);
 
   useEffect(() => {
@@ -121,15 +123,19 @@ export default function DelayExplainDialog() {
           <DialogTitle className="flex flex-wrap items-center gap-2">
             {/* A link to the flight's page when it has one, body text when not. */}
             <FlightLink ident={flight} className="font-mono text-lg font-bold" />
-            {/* The colour comes from `RISK_BANDS` so it agrees with the badge that was
-                clicked; the LABEL is always spelled out beside it. */}
-            <Badge
-              variant="outline"
-              className="text-[10px] font-bold"
-              style={{ backgroundColor: `${riskColor}20`, color: riskColor, borderColor: `${riskColor}66` }}
-            >
-              {riskLabel} RISK
-            </Badge>
+            {reported ? (
+              <Badge variant="outline" className="border-bb-warn/40 bg-bb-warn/15 text-[10px] font-bold text-bb-warn">
+                {reported}
+              </Badge>
+            ) : (
+              <Badge
+                variant="outline"
+                className="text-[10px] font-bold"
+                style={{ backgroundColor: `${riskColor}20`, color: riskColor, borderColor: `${riskColor}66` }}
+              >
+                {riskLabel} RISK
+              </Badge>
+            )}
           </DialogTitle>
           {/* On touch each hub link is 44 px tall itself (`hit="inline"`) rather than a centred
               44 px box, which reached up over the title's flight number (a tap on the lower half of
@@ -145,7 +151,7 @@ export default function DelayExplainDialog() {
             ) : (
               route
             )}{' '}
-            · Score {Number.isFinite(riskScore) ? riskScore : 0}/100
+            {!reported && `· Score ${Number.isFinite(riskScore) ? riskScore : 0}/100`}
           </DialogDescription>
         </DialogHeader>
 

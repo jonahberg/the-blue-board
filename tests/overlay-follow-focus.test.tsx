@@ -456,6 +456,18 @@ describe('the FR24 lookup', () => {
 });
 
 describe('the delay explanation', () => {
+  it('leads with the posted arrival delay instead of a low prediction', async () => {
+    mountAt('/#myflight');
+    act(() => seen.ui!.openDelayExplain({
+      flight: 'UA2462', route: 'RSW→ORD', status: 'scheduled', riskLabel: 'LOW', riskScore: 17,
+      facts: { times: { schedArr: 1800000000, estArr: 1800001260 } },
+    }));
+    await settle();
+    const text = screen.getByRole('dialog').textContent;
+    expect(text).toContain('Last arrival estimate · 21 min late');
+    expect(text).not.toMatch(/LOW RISK|Score 17/);
+  });
+
   it("splits the route, links its hub ends, and a hub link lands on that hub's board", async () => {
     mountAt('/#myflight');
     act(() => seen.ui!.openDelayExplain({ flight: 'UA1234', route: 'ORD→EUG', riskLabel: 'MOD', riskScore: 42, hub: 'ORD' }));

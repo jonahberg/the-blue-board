@@ -624,7 +624,7 @@ if (root) {
         answer.hidden = false;
         return;
       }
-      riskEl.textContent = riskLine(risk);
+      riskEl.textContent = riskLine(risk, body);
       riskEl.hidden = false;
       const res = await fetch('/api/delay-explain', {
         method: 'POST',
