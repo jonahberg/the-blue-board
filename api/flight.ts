@@ -25,8 +25,8 @@
 //   2. schedule snapshot rows (hub boards), through the same loadScheduleSnapshot() /api/hub-board
 //      uses: only boards this function keeps — each hub's departures for yesterday through
 //      tomorrow and its arrivals for yesterday through the day after (BOARD_KEYS_MAX = 63) — each
-//      memoized for 5 minutes in a memo that holds all of them. So an instance reads at most 63
-//      boards in any 5 minutes (plus, at a hub's midnight, that hub's two new days), whatever
+//      memoized for 5 minutes, or one minute for imminent departures. The memo is shared by
+//      board key across all flight numbers, with at most one read per key per minute, whatever
 //      visitors ask for; a leg that names no hub, or a day no kept board covers, reads none;
 //   3. the reg_sightings cache (awaitRegSightings, the read-only overlay /api/irops uses);
 //   4. the Starlink roster from the stored tracker snapshot (starlink_snapshot, one JSON path), or
@@ -73,7 +73,7 @@ import {
 
 const isRateLimited = createRateLimiter('flight', 30);
 
-export const OK_CACHE_CONTROL = 'public, s-maxage=60, stale-while-revalidate=300';
+export const OK_CACHE_CONTROL = 'public, s-maxage=60, stale-while-revalidate=30';
 export const NOT_FOUND_CACHE_CONTROL = 'public, s-maxage=120, stale-while-revalidate=300';
 export const UNAVAILABLE_CACHE_CONTROL = 'public, s-maxage=30';
 
@@ -173,9 +173,9 @@ async function loadRoster(supabase: any, nowMs: number): Promise<Map<string, any
   return map;
 }
 
-async function readSnapshot(key: string, nowMs: number): Promise<PersistedScheduleSnapshot | null> {
+async function readSnapshot(key: string, nowMs: number, ttl: number): Promise<PersistedScheduleSnapshot | null> {
   const hit = snapshotMemo.get(key);
-  if (hit && nowMs - hit.at < SNAPSHOT_MEMO_MS) return hit.value;
+  if (hit && nowMs - hit.at < ttl) return hit.value;
   const pending = snapshotInFlight.get(key);
   if (pending) return pending;
   const read = loadScheduleSnapshot(key)
@@ -191,12 +191,14 @@ async function readSnapshot(key: string, nowMs: number): Promise<PersistedSchedu
   return read;
 }
 
-async function readBoards(keys: { key: string; hub: string; dir: 'departures' | 'arrivals' }[], nowMs: number) {
+async function readBoards(keys: { key: string; hub: string; dir: 'departures' | 'arrivals' }[], nowMs: number, scheduledDepMs = 0) {
+  const until = scheduledDepMs - nowMs;
+  const imminent = until >= -60 * 60_000 && until <= 180 * 60_000;
   // Never a board outside the kept set: no request can widen what is read.
   const kept = boardKeysKept(Math.floor(nowMs / 1000));
   const boards = await Promise.all(
     keys.filter((k) => kept.has(k.key)).map(async (k) => {
-      const snap = await readSnapshot(k.key, nowMs);
+      const snap = await readSnapshot(k.key, nowMs, imminent ? PAYLOAD_MEMO_MS : SNAPSHOT_MEMO_MS);
       return snap ? { dir: k.dir, hub: k.hub, data: snap.data, refreshedAt: snap.refreshedAt } : null;
     }),
   );
@@ -337,7 +339,7 @@ async function buildBody(ident: string, nowMs: number, pin: LegPin | null): Prom
       schedDepSec: (Number(h.sched_dep) || Number(h.dep_at) || 0) * 60,
       schedArrSec: (Number(h.sched_arr) || Number(h.arr_at) || 0) * 60,
     });
-    boards = await readBoards(keys, nowMs);
+    boards = await readBoards(keys, nowMs, Number(h.sched_dep) * 60_000);
     boardLeg = boardRowForLeg(boards, { ident, origin: h.origin, dest: h.dest, schedDepSec: (Number(h.sched_dep) || Number(h.dep_at) || 0) * 60 }, nowSec, sightings);
   } else if (!current && (!pin || pinOnBoards)) {
     const keys = pin && pinOnBoards
@@ -431,7 +433,7 @@ async function buildBody(ident: string, nowMs: number, pin: LegPin | null): Prom
       dir: boardLeg?.dir || boardHub?.dir || 'departures',
       hub: boardLeg?.hub || boardHub?.hub || null,
       serviceDate,
-      boardAt: boardLeg?.boardAtSec || (Number(current?.history?.last_seen) || 0) * 60 || null,
+      boardAt: boardLeg ? boardLeg.boardAtSec || null : (Number(current?.history?.last_seen) || 0) * 60 || null,
     },
     aircraft,
     history,

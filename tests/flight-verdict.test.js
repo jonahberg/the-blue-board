@@ -19,7 +19,7 @@ import {
 import { dayPhrase, flightLegState, flightVerdict, formatLocalTime, minutesPhrase } from '../src/lib/flight-verdict.js';
 
 const MIN = 60;
-const verdict = ({ row, nowSec }) => flightVerdict(row, nowSec, { ident: 'UA929' });
+const verdict = ({ row, nowSec }) => flightVerdict(row, nowSec, { ident: 'UA929', boardAt: nowSec });
 
 describe('flightVerdict — one sentence per state', () => {
   it('scheduled, with no estimate: "no delay reported", never a promise of on time', () => {
@@ -32,7 +32,7 @@ describe('flightVerdict — one sentence per state', () => {
   it('scheduled with an on-time estimate says "about" for every estimated time', () => {
     const { row, nowSec } = scheduledCase();
     row.time.estimated = { departure: D + 2 * MIN, arrival: A - 4 * MIN };
-    const v = flightVerdict(row, nowSec, { ident: 'UA929' });
+    const v = flightVerdict(row, nowSec, { ident: 'UA929', boardAt: nowSec });
     expect(v.text).toBe("On time. Expected to leave Chicago O'Hare about 3:47 PM CST, and arrive at London Heathrow about 5:51 AM GMT tomorrow.");
     expect(v.parts[0]).toEqual({ text: 'On time.', tone: 'ok' });
   });
