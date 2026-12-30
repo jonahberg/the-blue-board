@@ -198,7 +198,7 @@ export function FlightCard({
           <p className="order-last -mt-2 basis-full text-[11px] text-muted-foreground">{otherLegNote}</p>
         ) : null}
         <div className="text-right">
-          {countdown.text && !timing?.stale ? (
+          {countdown.text && !timing?.stale && !timing?.arrivalOnly ? (
             <div
               className={`font-mono text-sm tabular-nums ${COUNTDOWN_TONE[countdown.tone] ?? COUNTDOWN_TONE['']}`}
             >

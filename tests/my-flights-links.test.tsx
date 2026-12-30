@@ -78,6 +78,17 @@ function card(overrides: Partial<MyFlightCardModel> = {}) {
   );
 }
 
+it('does not count down to a scheduled departure when only arrival was revised', () => {
+  const iso = (minutes: number) => new Date(minutes * 60_000).toISOString();
+  card({ td: {
+    success: true, origin: { iata: 'ORD' }, destination: { iata: 'EUG' },
+    departure: { gate: { scheduled: iso(5), estimated: iso(5) } },
+    arrival: { gate: { scheduled: iso(205), estimated: iso(232) } },
+  } as MyFlightCardModel['td'] });
+  expect(screen.getByText(/Last arrival estimate was 27 min late/)).toBeTruthy();
+  expect(screen.queryByText(/5m to departure/)).toBeNull();
+});
+
 /** A Starlink badge rendered as a link keeps its own colour on hover, never a Badge variant's. */
 function expectStarlinkHover(badge: HTMLElement) {
   const classes = badge.className.split(/\s+/);

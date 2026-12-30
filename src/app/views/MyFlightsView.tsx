@@ -36,6 +36,7 @@ import {
   connectionContextStr,
   findWatchedConnections,
 } from '@/lib/connection-pairing.js';
+import { onFlightInteraction, requestViewedBoard } from '@/lib/viewed-flight-board';
 import { connectionPin } from '@/lib/connection-watch.js';
 import { formatDelayExplainFAAStatus } from '@/lib/delay-explain-context.js';
 import { myFlightExplainFacts, myFlightRiskTimes } from '@/lib/delay-explain-inputs.js';
@@ -404,6 +405,21 @@ export default function MyFlightsView() {
     nowSec,
     connectionIndex,
   ]);
+
+  const minute = Math.floor(now / 60_000);
+  const interacted = useRef(false);
+  useEffect(() => {
+    if (!active) return;
+    const check = () => requestViewedBoard(cards.flatMap(({ td, origCode, destCode, otherLegNote, resolvedStatus }) =>
+      td?.success && !otherLegNote ? [{
+        from: origCode, to: destCode, state: resolvedStatus,
+        dep: Date.parse(td.departure?.gate?.scheduled ?? ''),
+        arr: Date.parse(td.arrival?.gate?.scheduled ?? ''),
+        observed: td.gateUpdatedAt?.departure ?? td.boardUpdatedAt ?? 0,
+      }] : []), interacted.current);
+    check();
+    if (!interacted.current) return onFlightInteraction(() => { interacted.current = true; check(); });
+  }, [active, cards, minute]);
 
   // A route learned from the feed is written back to storage HERE, not during the render
   // that discovered it.

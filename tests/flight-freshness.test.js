@@ -32,6 +32,9 @@ describe('UA2462 — agree across the headline, tab, timeline and shared card', 
     expect(view.trip.steps.some(s => s.label === 'Scheduled arrival')).toBe(true);
     expect(status(data)).toMatch(/arrival.*21 minutes late/i);
     expect(view.stamp).toContain('times may have moved');
+    expect(status(data)).toContain('Last arrival estimate');
+    expect(flightCardModel(data, now).line).toContain('Check United');
+    expect(status(flight(now))).not.toContain('Last arrival estimate');
     expect(view.unitedHref).toBe('https://www.united.com/en/us/flightstatus/details/2462/2026-12-30/RSW/ORD/UA');
   });
   it('updates both estimates when the 43-minute revision comes in', () => {
