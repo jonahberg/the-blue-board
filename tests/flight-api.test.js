@@ -29,7 +29,7 @@ vi.mock('@supabase/supabase-js', () => ({
             return Promise.resolve({ data: row ? [row] : [], error: null });
           }
           if (table === 'starlink_snapshot') {
-            return Promise.resolve({ data: supa.roster ? [{ aircraft: supa.roster }] : [], error: null });
+            return Promise.resolve({ data: supa.roster ? [{ aircraft: supa.roster, ...supa.tracker }] : [], error: null });
           }
           if (table === 'flight_history') {
             const f = call.filters;
@@ -104,6 +104,7 @@ beforeEach(() => {
   supa.snapshots.clear();
   supa.history = [];
   supa.roster = null;
+  supa.tracker = null;
   supa.calls.length = 0;
   supa.errors = {};
   sightings.map = new Map();
@@ -170,6 +171,25 @@ describe('GET /api/flight — stored data only', () => {
     expect(reads('flight_history')).toHaveLength(1);
     expect(reads('schedule_snapshots')).toEqual([]);
     expect(sightings.calls).toBe(0);
+  });
+
+  it('fills a missing tail from a matching plan and keeps stronger evidence on a swap', async () => {
+    vi.setSystemTime((D - 600) * 1000);
+    supa.history = todayHistory().map(r => ({ ...r, registration: null }));
+    const row = ua929Row();
+    supa.snapshots.set(ORD_DEP_KEY, snapshotRow([row], D - 800));
+    supa.roster = [{ tail: 'N686UA', fleet: 'Mainline', type: '767-300ER' }];
+    supa.tracker = { syncedAt: new Date((D - 800) * 1000).toISOString(), flightsByTail: {
+      N686UA: [{ flight_number: 'UAL929', origin: 'ORD', destination: 'LHR', departure_ts: D }],
+    } };
+    const res = await call(makeReq());
+    expect(res.body.aircraft).toMatchObject({ reg: 'N686UA', plannedAt: D - 800 });
+    expect(res.body.leg.row.aircraft.registration).toBeFalsy();
+    row.aircraft.registration = 'N123UA';
+    __resetFlightForTests();
+    const changed = await call(makeReq());
+    expect(changed.body.aircraft.reg).toBe('N123UA');
+    expect(changed.body.aircraft.plannedAt).toBeUndefined();
   });
 
   it('lists a later nonstop from the same board without another read', async () => {

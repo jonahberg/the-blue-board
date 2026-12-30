@@ -12,6 +12,7 @@ import { GATE_READING_MAX_AGE_MS, gateObservation } from './connection-pairing.j
 import { AIRPORT_COORDS } from './airports.js';
 import { haversineNm } from './geo.js';
 import { liveFlightIsLeg } from './flight-leg.js';
+import { useArrivalDelay, isPlausibleDelta } from './schedule-plausibility.js';
 import { isOnGround } from './flight-phase.js';
 import { getUnitedTerminal } from './hub-terminals.js';
 
@@ -28,9 +29,6 @@ export const MY_FLIGHTS_PLACEHOLDERS = [
   'Try a tail number (N37502)',
 ];
 
-/** Boarding opens 30 minutes before the gate-departure time the card counts down to. */
-export const BOARDING_LEAD_MS = 30 * 60000;
-
 /**
  * "2h 14m" / "37m" / "0m" — the coarse countdown the card shows.
  * @param {number} ms
@@ -38,6 +36,7 @@ export const BOARDING_LEAD_MS = 30 * 60000;
  */
 export function formatCountdown(ms) {
   if (ms <= 0) return '0m';
+  if (ms < 60000) return '<1m';
   const h = Math.floor(ms / 3600000);
   const m = Math.floor((ms % 3600000) / 60000);
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
@@ -107,7 +106,7 @@ export function myFlightRiskFaaMark(faaUnknownSince) {
 /**
  * What the countdown line reads at `now`.
  *
- * Scheduled/delayed flights count to BOARDING first and then to departure; airborne
+ * Boarding is not in the feed. Count to the gate departure only. Airborne
  * ones count to arrival. Cancelled and diverted flights get no clock at all — a
  * countdown to a departure that will not happen is worse than silence.
  *
@@ -131,15 +130,7 @@ export function myFlightCountdown(input) {
   const diff = new Date(depISO).getTime() - now;
   if (!Number.isFinite(diff)) return { text: '', tone: '' };
 
-  if (status === 'delayed') {
-    return { text: diff > 0 ? `${formatCountdown(diff)} to departure` : 'Expected to depart', tone: '' };
-  }
-  if (diff <= 0) return { text: 'Expected to depart', tone: '' };
-  const boarding = diff - BOARDING_LEAD_MS;
-  return {
-    text: boarding > 0 ? `${formatCountdown(boarding)} to boarding` : `${formatCountdown(diff)} to departure`,
-    tone: '',
-  };
+  return { text: diff > 0 ? `${formatCountdown(diff)} to departure` : 'Departure unconfirmed', tone: '' };
 }
 
 /**
@@ -531,7 +522,7 @@ export function findInboundAircraft(flights, reg, flightNumber, origCode, ownFli
         f.reg.replace('-', '') === reg &&
         f.flightIATA !== flightNumber &&
         f.dest === origCode &&
-        !f.onGround,
+        !f.onGround && !f.positionEstimated && (!f.positionAt || livePositionAt(f, Date.now())),
     ) || null
   );
 }
@@ -570,4 +561,28 @@ export function buildInboundRiskContext(input) {
     originFaaGroundStop: Boolean(faa?.groundStop),
     originFaaGroundDelay: Boolean(faa?.groundDelay),
   };
+}
+
+// A late arrival estimate can coexist with a departure still at its scheduled time.
+export function watchTiming(td, now) {
+  const dep = td?.departure?.gate || {};
+  const arr = td?.arrival?.gate || {};
+  const sd = Date.parse(dep.scheduled) / 1000;
+  const ed = Date.parse(dep.estimated) / 1000;
+  const sa = Date.parse(arr.scheduled) / 1000;
+  const ea = Date.parse(arr.estimated) / 1000;
+  const arrivalOnly = useArrivalDelay(sd, ed, sa, ea);
+  const observed = gateObservation(td, 'departure');
+  const stale = observed !== undefined && (!(observed > 0) || observed > now ||
+    now - observed >= (sd > now / 1000 + 10800 ? 60 : 15) * 60000);
+  let message = '';
+  if (arrivalOnly) message = `Last arrival estimate was ${Math.round((ea - sa) / 60)} min late. No revised departure time yet.`;
+  else if (ed >= sd + 900 && isPlausibleDelta(ed, sd, { estimate: true })) {
+    message = `Last departure estimate was ${Math.round((ed - sd) / 60)} min late.`;
+  }
+  if (stale) {
+    const age = observed > 0 && observed <= now ? formatCountdown(now - observed) : '';
+    message += age ? ` Schedule updated ${age} ago. Check United for current times.` : ' Check United for current times.';
+  }
+  return { arrivalOnly, stale, message: message.trim() };
 }

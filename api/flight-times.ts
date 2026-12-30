@@ -25,6 +25,8 @@
 // Only when every tier fails does the endpoint return success:false with a reason.
 
 import type { VercelRequest, VercelResponse } from './_types.js';
+import { flightRoster, loadFleet } from './_aircraft-plans.js';
+import { aircraftPlan } from '../src/lib/united-aircraft.js';
 import { getQuery } from './_query.js';
 import { storedOnly } from './_lookup-traffic.js';
 import { measured, sharePaid } from './_share-paid.js';
@@ -625,6 +627,22 @@ async function respondFromChain(res: VercelResponse, flight: string, cacheKey: s
   // landed. Only ever an upgrade (src/lib/watch-leg.js applyLegEvidence).
   const flightKey = normalizeFlightNum(flight) || flight.replace('UAL', 'UA');
   result = applyLegEvidence(result, sightings.get(flightKey), Date.now());
+  // Supplemental display only. Never generate a swap alert, paid journey
+  // lookup or a tracking observation from a scheduled aircraft.
+  if (result && !result.registration && !result.cancelled && !result.diverted &&
+      !result.departure?.gate?.actual && !result.departure?.takeoff?.actual && !result.arrival?.gate?.actual &&
+      !/depart|landed|arrived|airborne|en.route/i.test(result.status || '')) {
+    const now = Date.now();
+    const dep = Date.parse(result.departure?.gate?.scheduled) / 1000;
+    if (dep > now / 1000 && dep <= now / 1000 + 48 * 3600 && result.aircraft) {
+      const { plans } = await flightRoster(now);
+      const plan = aircraftPlan(plans, loadFleet(), {
+        flight: flightKey, from: result.origin?.iata, to: result.destination?.iata,
+        dep, model: result.aircraft, text: result.aircraft, now: now / 1000,
+      });
+      if (plan) result = { ...result, plannedAircraft: plan };
+    }
+  }
   // A request-specific downgrade must never fill either shared cache, even
   // with a negative answer. Preserve a board timeout as a retryable failure.
   if (stored && result) return res.status(200).json(result);

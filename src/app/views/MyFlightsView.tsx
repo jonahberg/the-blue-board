@@ -45,7 +45,8 @@ import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { HUB_COORDINATES, HUB_RISK_PROFILES, computeDelayRiskModel } from '@/lib/delay-risk.js';
 import { resolveFlightStatus } from '@/lib/flight-status-resolve.js';
 import { HUB_ORDER } from '@/lib/hub-health.js';
-import { HUB_TZ } from '@/lib/hubTz.js';
+import { airportTz } from '@/lib/time-format.js';
+import { AIRPORT_COORDS } from '@/lib/airports.js';
 import { buildJourneyContextStr, landedInboundLeg, resolveJourneyStatuses, shapeJourney } from '@/lib/journey.js';
 import {
   buildInboundRiskContext,
@@ -221,10 +222,15 @@ export default function MyFlightsView() {
         destCode: string;
       };
       const resolvedStatus = td ? (resolveFlightStatus(td, liveFlight) as string) : '';
-      const reg = liveFlight?.reg?.replace('-', '') || (td?.registration || '').replace('-', '');
+      const observedReg = liveFlight?.reg?.replace('-', '') || (td?.registration || '').replace('-', '');
+      const reg = observedReg || (td?.origin?.iata === origCode && td?.destination?.iata === destCode
+        ? td?.plannedAircraft?.reg || '' : '');
+      // A provisional tail helps with seats. Don't attach another flight's
+      // delay or journey to it before an independent assignment arrives.
+      const inboundReg = observedReg;
       const ownFlightAirborne = Boolean(liveFlight && !liveFlight.onGround);
-      const segments = reg
-        ? (resolveJourneyStatuses(journeys[reg] ?? null, boardRows, Date.now()) as typeof journeys[string])
+      const segments = observedReg
+        ? (resolveJourneyStatuses(journeys[observedReg] ?? null, boardRows, Date.now()) as typeof journeys[string])
         : null;
 
       // A journey summary is richer AI context than a bare "inbound is airborne" line,
@@ -235,7 +241,7 @@ export default function MyFlightsView() {
       const journeyContext = shapedJourney ? (buildJourneyContextStr(reg, shapedJourney) as string) : '';
       const inbound = findInboundAircraft(
         flights,
-        reg,
+        inboundReg,
         entry.flight,
         origCode,
         ownFlightAirborne,
@@ -266,6 +272,7 @@ export default function MyFlightsView() {
           nowMs,
           scheduledTime: times.scheduledTime,
           comparisonTime: times.comparisonTime,
+          delayBaseTime: times.delayBaseTime,
           scheduledArrivalTime: times.scheduledArrivalTime,
           delayBasis: times.delayBasis,
           timesDescribeOtherLeg: times.timesDescribeOtherLeg,
@@ -276,8 +283,8 @@ export default function MyFlightsView() {
           originWeather: weatherOpsByHub[origCode],
           destinationWeather: weatherOpsByHub[destCode],
           originOtp: hubOtp[origCode],
-          timeZone: (HUB_TZ as Record<string, string>)[origCode] || 'America/Chicago',
-          originCoordinates: (HUB_COORDINATES as Record<string, unknown>)[origCode],
+          timeZone: airportTz(origCode) || 'UTC',
+          originCoordinates: (HUB_COORDINATES as Record<string, unknown>)[origCode] || AIRPORT_COORDS[origCode],
           hubProfile: (HUB_RISK_PROFILES as Record<string, unknown>)[origCode],
           originIrops: hubRates[origCode],
           destinationIrops: hubRates[destCode],
@@ -286,7 +293,7 @@ export default function MyFlightsView() {
           // aircraft-journey input is gone: its per-leg delays never exist in production.)
           inboundFlight: buildInboundRiskContext({
             flights,
-            reg,
+            reg: inboundReg,
             flightNumber: entry.flight,
             origCode,
             ownFlightAirborne,

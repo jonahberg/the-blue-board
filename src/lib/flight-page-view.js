@@ -339,7 +339,7 @@ export function flightHistoryView(history) {
 export function aircraftView(aircraft, tail, current) {
   if (!aircraft) {
     const summary = 'Our schedule source has not named the aircraft for this flight yet.';
-    return { reg: '', regHref: null, summary, summaryParts: [{ text: summary, href: null }], wifi: null, cabins: [], cabinLine: '', legs: [], seatMaps: [], lookupTypes: [], note: 'Check United for the latest aircraft assignment.' };
+    return { reg: '', regHref: null, summary, summaryParts: [{ text: summary, href: null }], wifi: null, cabins: [], cabinLine: '', legs: [], seatMaps: [], note: 'Check United for the latest aircraft assignment.' };
   }
   const links = aircraftLinks(aircraft);
   const preview = aircraft.seats ? null : aircraft.preview;
@@ -351,7 +351,7 @@ export function aircraftView(aircraft, tail, current) {
     return [{ text: pinned ? 'View seat map' : code + ' seat maps', href: page.href + pinned + '#seat-map' }];
   });
   const type = aircraftTypeName(preview?.types?.[0] || aircraft.type);
-  const rest = [preview?.total ? `Typical layout · ${preview.total} seats` : aircraft.total ? `${aircraft.total} seats` : '', aircraft.express && aircraft.operator ? `United Express, flown by ${aircraft.operator}` : '']
+  const rest = [aircraft.plannedAt ? 'Planned aircraft' : '', preview?.total ? `Typical layout · ${preview.total} seats` : aircraft.total ? `${aircraft.total} seats` : '', aircraft.express && aircraft.operator ? `United Express, flown by ${aircraft.operator}` : '']
     .filter(Boolean);
   const summary = [type, ...rest].join(' · ') || 'Type not known';
   // The type is its own part so it can link to its fleet page; the seats and operator are text.
@@ -374,6 +374,7 @@ export function aircraftView(aircraft, tail, current) {
     route: { origin: airportEnd(leg.origin), dest: airportEnd(leg.dest) },
   }));
   const notes = [];
+  if (aircraft.plannedAt) notes.push('Planned aircraft via United Starlink Tracker. United may swap aircraft');
   if (preview) notes.push(aircraft.reg ? 'The exact layout for this aircraft is unverified. Check your seat map with United'
     : 'Waiting for the aircraft assignment. Your layout may differ');
   else if (cabins.length) notes.push('Seat counts show the cabin layout. Check availability with United');
@@ -382,7 +383,6 @@ export function aircraftView(aircraft, tail, current) {
   return {
     reg: aircraft.reg || '',
     seatMaps,
-    lookupTypes: !aircraft.reg && preview ? types : [],
     regHref: links.reg,
     summary,
     summaryParts,

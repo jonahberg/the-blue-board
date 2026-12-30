@@ -1,3 +1,4 @@
+import { useArrivalDelay } from './schedule-plausibility.js';
 import { programWindowRelation } from './faa-program-window.js';
 import { withoutRoutineClosures } from './ops-health.js';
 
@@ -416,7 +417,7 @@ function collectInboundSignals(state, input) {
       const etaMin = speedKmH > 0 ? (distKm / speedKmH) * 60 + 15 : null;
       if (etaMin !== null) {
         const estArrivalMs = nowMs + etaMin * 60000;
-        const isWidebody = /^(B77|B78|A35|A33|A38)/.test(inboundFlight.acType || '');
+        const isWidebody = /^(B76|B77|B78|A35|A33|A38)/.test(inboundFlight.acType || '');
         const minTurnaround = isWidebody ? 75 : 45;
         const turnaroundBuffer = (depTime - estArrivalMs) / 60000 - minTurnaround;
         if (turnaroundBuffer < 0) {
@@ -424,7 +425,7 @@ function collectInboundSignals(state, input) {
             state,
             'inbound-turn',
             28,
-            `Inbound aircraft cannot make turnaround (${Math.round(etaMin)}m to arrival, needs ${minTurnaround}m turn)`
+            `Tight inbound turn (about ${Math.round(etaMin)}m to arrival, ${minTurnaround}m assumed for turnaround)`
           );
         } else if (turnaroundBuffer < 15) {
           addPoints(state, 'inbound-turn', 20, `Inbound aircraft - very tight turnaround (${Math.round(turnaroundBuffer)}m buffer)`);
@@ -553,6 +554,10 @@ export function riskTimesForRow(flight) {
   const scheduledTime = schedDep || schedArr;
   const base = { scheduledTime, scheduledArrivalTime: schedArr };
   const dep = t.real?.departure || t.estimated?.departure || '';
+  if (!t.real?.departure && !t.real?.arrival && useArrivalDelay(toEpochSeconds(schedDep), toEpochSeconds(dep),
+      toEpochSeconds(schedArr), toEpochSeconds(t.estimated?.arrival))) {
+    return { ...base, comparisonTime: t.estimated.arrival, delayBaseTime: schedArr, delayBasis: 'arrival' };
+  }
   if (schedDep && dep) return { ...base, comparisonTime: dep, delayBaseTime: schedDep, delayBasis: 'departure' };
   const arr = t.real?.arrival || t.estimated?.arrival || '';
   if (schedArr && arr) return { ...base, comparisonTime: arr, delayBaseTime: schedArr, delayBasis: 'arrival' };

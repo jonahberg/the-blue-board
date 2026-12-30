@@ -43,7 +43,7 @@ import {
   hubLocalTime,
   riskLabelColor,
 } from '@/lib/delay-explain-request.js';
-import { HUB_TZ } from '@/lib/hubTz.js';
+import { airportTz } from '@/lib/time-format.js';
 import { routeEnds } from '@/lib/name-links.js';
 import { postDelayExplain } from '../data/api';
 import { useUi } from '../state/ui';
@@ -85,7 +85,7 @@ export default function DelayExplainDialog() {
     const hub = typeof context.hub === 'string' ? context.hub : '';
     const body = buildDelayExplainBody({
       ...context,
-      hubTime: hubLocalTime((HUB_TZ as Record<string, string>)[hub]),
+      hubTime: hubLocalTime(airportTz(hub)),
     });
 
     let cancelled = false;

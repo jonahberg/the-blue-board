@@ -18,7 +18,7 @@ import { computeScheduleRowRisk } from './board-risk.js';
 import { buildPredictionContext, hubMetarStations } from './delay-prediction.js';
 import { getScheduleRiskContext } from './delay-explain-context.js';
 import { buildDelayExplainBody, hubLocalTime } from './delay-explain-request.js';
-import { HUB_TZ } from './hubTz.js';
+import { airportTz } from './time-format.js';
 import { delayExplainContext } from './schedule-row-model.js';
 import { displayScheduleStatus } from './status-display.js';
 import { classifySchedStatus } from './schedule-status.js';
@@ -78,7 +78,7 @@ export function buildFlightRead(row, { hub, dir, ident, nowMs, bodies }) {
   const body = buildDelayExplainBody({
     ...context,
     nowMs,
-    hubTime: hubLocalTime(HUB_TZ[context.hub] || ''),
+    hubTime: hubLocalTime(airportTz(context.hub)),
   });
   return { risk, body };
 }

@@ -255,17 +255,19 @@ describe('myFlightExplainFacts (My Flights)', () => {
     expect(myFlightExplainFacts({ origCode: 'ORD', destCode: 'DEN', td: landed, status: 'landed', risk: RISK, nowMs: NOW_MS, ...INPUTS }).times.estArr).toBe(NOW - 120);
   });
 
-  it('only a later arrival estimate: no posted delay in the sheet, as there is none in the score', () => {
+  it('a later arrival alone counts once against scheduled arrival, including a repeated departure time', () => {
     const arrivalOnly = {
       success: true,
       departure: { gate: { scheduled: iso(NOW + 2 * HOUR), estimated: '', actual: '' } },
       arrival: { gate: { scheduled: iso(NOW + 4.5 * HOUR), estimated: iso(NOW + 4.5 * HOUR + 50 * 60), actual: '' } },
     };
-    expect(ownScore(arrivalOnly).components.some((c) => c.id === 'actual-delay')).toBe(false);
-    const sheet = sheetFor(arrivalOnly);
-    expect(sheet).toContain('No delay is posted for this flight.');
-    expect(sheet).not.toMatch(/POSTED DELAY/);
-    expect(sheet).toContain('Scheduled to land at DEN at 1:30 PM Denver time.');
+    for (const estimated of ['', arrivalOnly.departure.gate.scheduled]) {
+      arrivalOnly.departure.gate.estimated = estimated;
+      expect(ownScore(arrivalOnly).components.filter((c) => c.id === 'actual-delay')).toMatchObject([
+        { points: 30, factor: 'Arrival estimate 50min late' },
+      ]);
+      expect(sheetFor(arrivalOnly)).toMatch(/POSTED DELAY: the arrival estimate .*50 min later than scheduled/);
+    }
   });
 
   it('leaves inbound and connection out when there are none', () => {

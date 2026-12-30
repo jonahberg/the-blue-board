@@ -6,10 +6,11 @@
 // planned FAA actions, the same times, and the same answer to "do today's conditions apply to this
 // flight?" (delay-risk.js liveConditionsApply, called with the engine's own arguments).
 
-import { buildDelayExplainFacts, flightHasGone } from './delay-explain-facts.js';
+import { useArrivalDelay } from './schedule-plausibility.js';
+import { buildDelayExplainFacts, flightHasGone, toEpochSec } from './delay-explain-facts.js';
 import { getScheduleRiskContext } from './delay-explain-context.js';
 import { liveConditionsApply } from './delay-risk.js';
-import { HUB_TZ } from './hubTz.js';
+import { airportTz } from './time-format.js';
 
 /**
  * The facts for one schedule row, from the inputs board-risk.js computeScheduleRowRisk (and the
@@ -19,7 +20,7 @@ import { HUB_TZ } from './hubTz.js';
  * @param {Object} input
  * @param {{origCode?: string, destCode?: string, depHub?: string, arrHub?: string}} input.riskContext
  *   delay-explain-context.js getScheduleRiskContext().
- * @param {{scheduled?: {departure?: any, arrival?: any}, estimated?: {departure?: any, arrival?: any}}} [input.rowTime]
+ * @param {{real?: {departure?: any, arrival?: any}, scheduled?: {departure?: any, arrival?: any}, estimated?: {departure?: any, arrival?: any}}} [input.rowTime]
  *   the row's `time` (epoch seconds or ISO strings).
  * @param {any} input.risk  the risk model the score came from (label, score, components).
  * @param {number|string} [input.scheduledTime]  the time the engine was given as `scheduledTime`;
@@ -61,11 +62,14 @@ export function scheduleRowExplainFacts({
     times: {
       schedDep: scheduled.departure,
       schedArr: scheduled.arrival,
-      estDep: estimated.departure,
+      // Ignore timetable echoes when the only delay signal is the arrival.
+      estDep: !rowTime?.real?.departure && !rowTime?.real?.arrival &&
+        useArrivalDelay(toEpochSec(scheduled.departure), toEpochSec(estimated.departure),
+          toEpochSec(scheduled.arrival), toEpochSec(estimated.arrival)) ? undefined : estimated.departure,
       estArr: estimated.arrival,
     },
     risk,
-    liveApplies: liveConditionsApply(engineScheduled, nowMs, HUB_TZ[depHub] || 'America/Chicago'),
+    liveApplies: liveConditionsApply(engineScheduled, nowMs, airportTz(depHub) || 'UTC'),
     // Only a feed that has loaded and is current: with it, an airport with nothing listed reads
     // "nothing listed right now"; without it the sheet says the status could not be read.
     faaAvailable: faaAvailable === true,
@@ -109,8 +113,8 @@ export function myFlightOtherLeg(origCode, destCode, td) {
  * The time inputs a My Flights card's own score gives the engine (MyFlightsView.tsx
  * computeDelayRiskModel), from the /api/flight-times payload `td`:
  *  - `scheduledTime`: the scheduled gate departure, else its estimate;
- *  - `comparisonTime`: the gate departure's estimate, else its actual time. The posted delay is the
- *    departure against the scheduled departure (`delayBasis: 'departure'`) and never the arrival;
+ *  - `comparisonTime`: the actual gate departure, else its estimate. The posted delay is the
+ *    departure against scheduled departure, or an arrival-only delay against scheduled arrival;
  *  - `scheduledArrivalTime`: the scheduled gate arrival, which a destination ground delay program's
  *    scheduled end is read against;
  *  - `timesDescribeOtherLeg`: true when the payload names other airports than the card (one flight
@@ -121,18 +125,24 @@ export function myFlightOtherLeg(origCode, destCode, td) {
  * @param {string} destCode  the card's destination.
  * @param {any} td  the flight-times payload.
  * @returns {{scheduledTime: string, comparisonTime: string, scheduledArrivalTime: string,
- *   delayBasis: 'departure'|'', timesDescribeOtherLeg: boolean}}
+ *   delayBaseTime?: string, delayBasis: 'departure'|'arrival'|'', timesDescribeOtherLeg: boolean}}
  */
 export function myFlightRiskTimes(origCode, destCode, td) {
   const dep = td?.departure?.gate || {};
   const arr = td?.arrival?.gate || {};
-  const comparisonTime = dep.estimated || dep.actual || '';
+  const comparisonTime = dep.actual || dep.estimated || '';
+  const otherLeg = myFlightOtherLeg(origCode, destCode, td) !== null;
+  if (!otherLeg && !dep.actual && !arr.actual && dep.scheduled &&
+      useArrivalDelay(toEpochSec(dep.scheduled), toEpochSec(dep.estimated), toEpochSec(arr.scheduled), toEpochSec(arr.estimated))) {
+    return { scheduledTime: dep.scheduled, scheduledArrivalTime: arr.scheduled, comparisonTime: arr.estimated,
+      delayBaseTime: arr.scheduled, delayBasis: 'arrival', timesDescribeOtherLeg: false };
+  }
   return {
     scheduledTime: dep.scheduled || dep.estimated || '',
     comparisonTime,
     scheduledArrivalTime: arr.scheduled || '',
     delayBasis: dep.scheduled && comparisonTime ? 'departure' : '',
-    timesDescribeOtherLeg: myFlightOtherLeg(origCode, destCode, td) !== null,
+    timesDescribeOtherLeg: otherLeg,
   };
 }
 
@@ -140,7 +150,7 @@ export function myFlightRiskTimes(origCode, destCode, td) {
  * The facts for a My Flights card. Its risk comes from one of two places (MyFlightsView.tsx), and
  * the facts follow the one that scored it:
  *  - its own score (computeDelayRiskModel on the /api/flight-times payload `td`): the card's route,
- *    the gate times in `td` as that engine call compares them (departure only), and its own
+ *    the gate times in `td` as that engine call compares them, and its own
  *    `scheduledTime` (scheduled gate departure, else the estimated one) in the origin's zone;
  *  - a board's score for the same flight number (board-risk.js findBoardRiskEntryForFlight, used when
  *    `td` has no departure time): that board row's facts, as the Schedule board builds them.
@@ -229,18 +239,11 @@ export function myFlightExplainFacts({
   }
   const dep = td?.departure?.gate || {};
   const arr = td?.arrival?.gate || {};
-  // A flight that has not gone: the engine's own comparison, the gate departure's estimate (else its
-  // actual time) against the scheduled gate departure, and never the arrival. The sheet works its
-  // posted delay out from these times (postedDelay), so it states the delay the score counted and no
-  // other: with no departure to compare, the arrival estimate is left out, as the score leaves it out.
-  //
-  // A flight that has gone (the card's "Explain" button stays after departure): the score no longer
-  // describes it and the sheet says so, so the times are what happened. The actual gate times come
-  // first, and the arrival is sent whether or not a departure time is on record.
+  // Give the explanation exactly the comparison the model saw.
   const gone = flightHasGone(status);
-  const comparedDep = gone ? dep.actual || dep.estimated : dep.estimated || dep.actual;
-  const compared = Boolean(dep.scheduled && comparedDep);
-  const arrival = gone ? arr.actual || arr.estimated : compared ? arr.estimated : undefined;
+  const times = myFlightRiskTimes(origCode, destCode, td);
+  const comparedDep = gone ? dep.actual || dep.estimated : times.delayBasis === 'arrival' ? undefined : times.comparisonTime;
+  const arrival = gone ? arr.actual || arr.estimated : times.delayBasis ? arr.estimated : undefined;
   return scheduleRowExplainFacts({
     ...shared,
     riskContext: { origCode, destCode, depHub: origCode, arrHub: destCode },

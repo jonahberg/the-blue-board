@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
 import {
-  BOARDING_LEAD_MS,
   MY_FLIGHTS_FAIL_TERMINAL,
   MY_FLIGHTS_PLACEHOLDERS,
   buildInboundRiskContext,
@@ -13,6 +12,7 @@ import {
   myFlightPendingChip,
   myFlightStatusChip,
   myFlightTimes,
+  watchTiming,
   myFlightRiskFaaMark,
   parseQuickAdd,
   resolveMyFlightRoute,
@@ -22,6 +22,20 @@ import { computeDelayRiskModel } from '../src/lib/delay-risk.js';
 
 const NOW = Date.parse('2026-09-13T18:00:00Z');
 const iso = (minutesFromNow) => new Date(NOW + minutesFromNow * 60000).toISOString();
+
+it('separates an arrival delay from an unconfirmed departure and marks old boards', () => {
+  const td = {
+    departure: { gate: { scheduled: iso(31), estimated: iso(31) } },
+    arrival: { gate: { scheduled: iso(210), estimated: iso(231) } },
+    boardUpdatedAt: NOW - 61 * 60000,
+  };
+  expect(watchTiming(td, NOW)).toMatchObject({ stale: true, arrivalOnly: true });
+  expect(watchTiming(td, NOW).message).toContain('21 min late');
+  td.boardUpdatedAt = NOW;
+  td.departure.gate.estimated = iso(74);
+  expect(watchTiming(td, NOW)).toMatchObject({ stale: false, arrivalOnly: false });
+  expect(watchTiming(td, NOW).message).toContain('43 min late');
+});
 
 describe('formatCountdown', () => {
   it('clamps a past time to 0m rather than counting negatively', () => {
@@ -100,30 +114,14 @@ describe('myFlightCountdown', () => {
     );
   });
 
-  it('counts a scheduled flight to BOARDING first', () => {
-    // 90 minutes out, boarding opens 30 before: 60 minutes to boarding.
-    expect(myFlightCountdown({ status: 'scheduled', depISO: iso(90), now: NOW }).text).toBe(
-      '1h 0m to boarding',
-    );
-  });
-
-  it('switches to "to departure" once boarding has opened', () => {
-    expect(myFlightCountdown({ status: 'scheduled', depISO: iso(20), now: NOW }).text).toBe(
-      '20m to departure',
-    );
-  });
-
-  it('exposes the boarding lead it uses', () => {
-    expect(BOARDING_LEAD_MS).toBe(30 * 60000);
-  });
-
-  it('says "Expected to depart" once the departure time has passed', () => {
-    expect(myFlightCountdown({ status: 'scheduled', depISO: iso(-3), now: NOW }).text).toBe(
-      'Expected to depart',
-    );
-    expect(myFlightCountdown({ status: 'delayed', depISO: iso(-3), now: NOW }).text).toBe(
-      'Expected to depart',
-    );
+  it('never invents boarding or rounds positive seconds to zero', () => {
+    for (const status of ['scheduled', 'delayed']) {
+      const label = min => myFlightCountdown({ status, depISO: iso(min), now: NOW }).text;
+      expect(label(90)).toBe('1h 30m to departure');
+      expect(label(30.5)).toBe('30m to departure');
+      expect(label(0.5)).toBe('<1m to departure');
+      expect(label(-3)).toBe('Departure unconfirmed');
+    }
   });
 
   it('never offers a delayed flight a boarding countdown', () => {
@@ -430,7 +428,7 @@ describe('buildInboundRiskContext', () => {
       inboundFlight: buildInboundRiskContext(base),
     });
     expect(risk.components.some((c) => c.id === 'inbound-turn')).toBe(true);
-    expect(risk.factors.join(' ')).toMatch(/cannot make turnaround/);
+    expect(risk.factors.join(' ')).toMatch(/Tight inbound turn/);
     expect(risk.factors).toContain('Inbound from DEN (warning weather)');
   });
 });
