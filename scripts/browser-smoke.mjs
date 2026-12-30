@@ -168,6 +168,28 @@ async function journeys(browser, viewport) {
     await modal.waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log(viewport.width,'dialog layering and keyboard dismissal passed');
+
+    await page.route('**/api/nas', route => route.fulfill({json:{active:[],planned:[
+      {type:'terminal',event:'AFTER 1500 -SFO GROUND STOP EXPECTED',affectedAirports:['SFO']},
+      {type:'enroute',event:'AFTER 1100 -CAPPING/TUNNELING PROBABLE'},
+      {type:'enroute',event:'AFTER 0200 -GA TO MIA AND SATS VIA MOGAE ROUTES EXPECTED'},
+    ]}}));
+    await go('/?tab=weather&section=nas');
+    const nas = page.locator('#nas-section');
+    const term = nas.getByRole('button',{name:/^tunneling$/i});
+    await term.waitFor();
+    assert.match(await nas.innerText(), /outlook/i);
+    assert.doesNotMatch(await nas.innerText(), /in effect/i);
+    assert.ok(await nas.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (phone) await term.tap();
+    else await term.hover();
+    const definition = phone ? page.getByRole('dialog',{name:/^tunneling$/i}) : page.getByRole('tooltip');
+    await definition.waitFor();
+    assert.match(await definition.textContent(), /descend earlier/i);
+    await page.keyboard.press('Escape');
+    await definition.waitFor({state:'hidden'});
+    assert.deepEqual(errors,[]);
+    console.log(viewport.width,'NAS glossary and planned ground stop passed');
   } catch (error) {
     console.error(page.url(),errors,(await page.locator('body').innerText()).slice(0,1200));
     throw error;

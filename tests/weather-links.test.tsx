@@ -107,9 +107,11 @@ describe('NasPanel: each hub tag goes to that hub\'s card on this tab', () => {
     expect(screen.queryByRole('link', { name: 'BWI' })).toBeNull();
   });
 
-  it('leaves each title as text, and nothing plain in link colour', () => {
+  it('keeps the title and glossary separate from hub links, and nothing plain in link colour', () => {
     mount(<NasPanel nas={NAS} />);
-    expect(screen.getByText(/^EWR ground stop$/i)).toBeTruthy();
+    const definition = screen.getByRole('button', { name: /^ground stop$/i });
+    expect(definition.closest('p')?.textContent).toMatch(/^EWR ground stop/i);
+    expect(definition.closest('a')).toBeNull();
     for (const li of document.querySelectorAll('li')) {
       // Only the tags (and no title words) sit inside a link.
       for (const a of li.querySelectorAll('a')) expect(a.textContent).toMatch(/^[A-Z]{3}$/);

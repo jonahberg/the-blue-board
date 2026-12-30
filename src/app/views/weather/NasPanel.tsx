@@ -1,200 +1,162 @@
-/**
- * NAS STATUS — the FAA's National Airspace System programs and planned initiatives.
- *
- * A three-tier priority stack (CRITICAL / ACTIVE · LIKELY / MONITORING) rather than a flat
- * list, because a ground stop somewhere in the system and a miles-in-trail restriction are
- * not the same news. Classification, tiering and hub tagging all come from
- * `src/lib/nas-severity.js`; this renders what it decided.
- *
- * The panel hides itself entirely when both feeds are empty — a header over nothing reads
- * as a broken panel, and "no NAS programs" is the normal state on a good day.
- *
- * It is also where an OLD FAA picture is said out loud (Nov 2026, src/lib/faa-freshness.js):
- * once the held FAA or NAS answer is past its age limit the panel shows, with or without NAS
- * items, one plain line — "FAA status as of HH:MMZ: …" — and a stale NAS answer's tiers are not
- * drawn, so nothing here reads as a confirmed live disruption. The stale airport programs are
- * already out of `faaIndex` (state/weather.tsx), so the hub cards and the strip agree.
- *
- * Each hub tag on an item links to that hub's card on this tab, in place (links everywhere, part
- * 2): the tag is a hub printed with its FAA status, so it goes where the dashboard shows that hub's
- * status, not to its board. The panel is not a live region, so its links are not re-read on a poll.
- */
+/** The airport feed and NAS plan age independently. Only a current program
+ * can say "In effect". A forecast keeps its own wording and time window. */
+import { ArrowRightLeft, History } from 'lucide-react';
+import { useMemo, useState } from 'react';
 
-import { History } from 'lucide-react';
-
-import { Badge } from '@/components/ui/badge';
 import { faaStatusAsOfLine } from '@/lib/faa-freshness.js';
-import {
-  nasCountLine,
-  nasDisplayTitle,
-  nasPanelEmpty,
-  sevBadgeClass,
-  tierNasEventsRaw,
-} from '@/lib/nas-severity.js';
-import { WX_HUBS } from '@/lib/weather-cards.js';
+import { HUB_TZ } from '@/lib/hubTz.js';
+import { buildNasBulletin, bulletinStamp, bulletinTime } from '@/lib/nas-bulletin.js';
+import { HUB_NAMES, WX_HUBS } from '@/lib/weather-cards.js';
 import { cn } from '@/lib/utils';
 import type { NasData } from '../../data/types';
 import { HubStatusLink } from '../../features/EntityLinks';
 import { useWeatherOptional } from '../../state/weather';
+import { NasText } from './NasTerm';
 
-type DetailPart = { kind: 'text' | 'delay'; text: string };
-type NasItem = {
-  tier: string;
-  sevType: string;
-  title: string;
-  detailParts: DetailPart[];
-  hubs: string[];
-};
-type Tiers = { critical: NasItem[]; active: NasItem[]; monitoring: NasItem[] };
+type Bulletin = ReturnType<typeof buildNasBulletin>;
+type Hub = Bulletin['hubs'][number];
+type Row = Bulletin['airports'][number];
+type Stamp = number | null;
 
-/** The badge classes `sevBadgeClass()` returns, mapped onto the theme's tokens. */
-const BADGE_TONE: Record<string, string> = {
-  'sev-gs': 'border-destructive/40 bg-destructive/15 text-destructive',
-  'sev-gdp': 'border-bb-warn/40 bg-bb-warn/15 text-bb-warn',
-  'sev-afp': 'border-bb-warn/40 bg-bb-warn/15 text-bb-warn',
-  'sev-mit': 'border-bb-info/40 bg-bb-info/15 text-bb-info',
-  'sev-cdr': 'border-border bg-muted text-muted-foreground',
-  'sev-other': 'border-border bg-muted text-muted-foreground',
-};
+const TAG_ROW = '-ml-3 flex flex-wrap gap-x-1.5 pointer-fine:md:ml-1 pointer-fine:md:inline-flex';
+const HUB_TAG = 'inline-flex min-h-11 min-w-11 items-center justify-center font-mono pointer-fine:md:min-h-0 pointer-fine:md:min-w-0';
 
-/**
- * A monitoring-tier GS/GDP/AFP is an outlook ("… POSSIBLE"), not a program in effect: its
- * badge stays muted so it never reads as a red ground stop.
- */
-function badgeTone(item: NasItem): string {
-  const cls = sevBadgeClass(item.sevType) as string;
-  const alarming = cls === 'sev-gs' || cls === 'sev-gdp' || cls === 'sev-afp';
-  if (item.tier === 'monitoring' && alarming) return BADGE_TONE['sev-other'];
-  return BADGE_TONE[cls] ?? BADGE_TONE['sev-other'];
+function HubEvent({ parts, time, zone, asOf, kind, reason, delayLabel }: {
+  parts: { text: string; explanation?: string }[];
+  time: string; zone: string; asOf: Stamp; kind?: 'GS' | 'GDP'; reason?: string; delayLabel?: string;
+}) {
+  const clock = bulletinTime(time, zone, asOf);
+  const tone = !kind ? 'text-muted-foreground' : kind === 'GS' ? 'text-destructive' : 'text-bb-warn';
+  return (
+    <li className="relative min-w-0 pb-3 pl-5 last:pb-0 not-last:after:absolute not-last:after:top-3 not-last:after:-bottom-1 not-last:after:left-1 not-last:after:border-l not-last:after:border-dashed">
+      <span aria-hidden="true" className={cn('absolute top-1 left-0 size-2 rounded-full border border-current', tone, kind && 'bg-current')} />
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+        <span className={cn('min-w-16 text-[11px] font-semibold tracking-wider uppercase', tone)}>{kind ? 'In effect' : 'Outlook'}</span>
+        {time && <span>{clock?.prefix || (kind ? 'Until' : '')} <span className="font-mono font-medium text-foreground">{clock?.zulu || time}</span></span>}
+        {clock?.local && <span className="border-l pl-3">{clock.local}</span>}
+      </div>
+      <p className="mt-0.5 text-sm leading-snug wrap-anywhere">
+        <NasText parts={parts} />
+        {reason && <> · {reason}</>}
+        {delayLabel && <> · <span className={cn('font-semibold tabular-nums', tone)}>{delayLabel}</span></>}
+      </p>
+    </li>
+  );
 }
 
-/**
- * An item's hub tags: their own link row after the title, so the title (the FAA's free text) and
- * the tags are separate rows for the runtime link guard. Each tag goes to the hub's card on this
- * tab (`HubStatusLink kind="weather"`): a quiet link, body colour with the muted underline, and no
- * pill, so it reads as a link rather than a badge.
- *
- * Wherever the touch floor applies (every pointer below `md`, a coarse one at any width) the row
- * sits on its own line under the title and each tag is itself a 44 × 44 px box with no `after:`
- * box, so however the tags wrap, two tags' targets never overlap: element boxes in a wrapping row
- * only meet at their edges. The row starts 12 px left so the first code lines up with the title.
- * A mouse at `md`+ gets the tight tags inline after the title, as before.
- */
-const TAG_ROW = '-ml-3 flex flex-wrap gap-x-1.5 pointer-fine:md:ml-1 pointer-fine:md:inline-flex';
-const HUB_TAG =
-  'inline-flex min-h-11 min-w-11 items-center justify-center font-mono text-[10px] pointer-fine:md:min-h-0 pointer-fine:md:min-w-0';
-
-function Tier({ label, items }: { label: string; items: NasItem[] }) {
-  if (!items.length) return null;
+function HubThread({ group, faaAt, nasAt }: { group: Hub; faaAt: Stamp; nasAt: Stamp }) {
+  const zone = HUB_TZ[group.hub as keyof typeof HUB_TZ];
   return (
-    <section className="mt-3 first:mt-0">
-      <div className="flex items-center gap-2">
-        <h4 className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
-          {label}
-        </h4>
-        <div className="h-px flex-1 bg-border" />
-      </div>
-      <ul className="mt-1.5 space-y-1.5">
-        {items.map((item, i) => (
-          <li key={`${item.sevType}-${item.title}-${i}`} className="flex gap-2">
-            <Badge
-              variant="outline"
-              // One width for GS, CDR and OTHER, so every title in a tier starts on the same line.
-              className={cn(
-                'mt-0.5 h-fit w-11 shrink-0 justify-center px-1 py-0 font-mono text-[9px]',
-                badgeTone(item),
-              )}
-            >
-              {item.sevType}
-            </Badge>
-            <div className="min-w-0">
-              <p className="text-[11px]">
-                {/* Sentence case for reading; codes and acronyms stay as the FAA sent them. The
-                    title is the FAA's own words and stays text, a facility code in it too: the
-                    hub tags after it are where a hub links. */}
-                {nasDisplayTitle(item.title) as string}
-                {item.hubs.length ? (
-                  <span data-link-row="" className={TAG_ROW}>
-                    {item.hubs.map((hub) => (
-                      <HubStatusLink key={hub} code={hub} kind="weather" hit="none" className={HUB_TAG} />
-                    ))}
-                  </span>
-                ) : null}
-              </p>
-              {item.detailParts.length ? (
-                <p className="text-[10px] text-muted-foreground">
-                  {item.detailParts.map((part, index) => (
-                    <span key={index}>
-                      {index > 0 ? ' · ' : ''}
-                      {part.kind === 'delay' ? (
-                        <>
-                          avg <span className="font-mono text-bb-warn">{part.text}</span>
-                        </>
-                      ) : (
-                        part.text
-                      )}
-                    </span>
-                  ))}
-                </p>
-              ) : null}
-            </div>
-          </li>
-        ))}
+    <section className="grid gap-x-3 border-b px-3 py-2 @lg:grid-cols-[7rem_minmax(0,1fr)] @lg:py-4">
+      <h4 className="flex items-baseline gap-x-2 @lg:block">
+        <HubStatusLink code={group.hub} kind="weather" hit="none" className={cn(HUB_TAG, 'text-lg font-bold @lg:text-xl')} />
+        <span className="text-xs text-muted-foreground @lg:block">{HUB_NAMES[group.hub]}</span>
+      </h4>
+      <ul className="min-w-0">
+        {group.current.map(p => <HubEvent key={p.kind} {...p} zone={zone} time={p.endTime} asOf={faaAt} />)}
+        {group.plans.map((p, i) => <HubEvent key={i} {...p} zone={zone} asOf={nasAt} />)}
       </ul>
     </section>
   );
 }
 
+function Notice({ row, zone, asOf }: { row: Row; zone: string; asOf: Stamp }) {
+  const clock = bulletinTime(row.time, zone, asOf);
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 px-3 py-1.5 text-xs leading-relaxed odd:bg-card">
+      <div className="min-w-0 wrap-anywhere">
+        {row.tier === 'critical' && <strong className="text-destructive">Critical</strong>}
+        <p>
+          <NasText parts={row.parts} />
+          {row.hubs.length > 0 && (
+            <span data-link-row="" className={TAG_ROW}>
+              {row.hubs.map(hub => <HubStatusLink key={hub} code={hub} kind="weather" hit="none" className={HUB_TAG} />)}
+            </span>
+          )}
+        </p>
+        {row.source === 'program' && row.detailParts.length > 0 && (
+          <p className="text-muted-foreground">
+            {row.detailParts.map((part, index) => (
+              <span key={index}>
+                {index > 0 && ' · '}
+                {part.kind === 'delay' ? <span className="font-mono text-bb-warn">avg {part.text}</span> : part.text}
+              </span>
+            ))}
+          </p>
+        )}
+      </div>
+      {row.time && (
+        <span className="max-w-28 self-center text-right text-[11px] wrap-anywhere text-muted-foreground">
+          {clock?.prefix && <span className="block @sm:inline">{clock.prefix} </span>}
+          <span className="font-mono text-xs">{clock?.shortLocal || clock?.zulu || row.time}</span>
+        </span>
+      )}
+    </li>
+  );
+}
+
 export function NasPanel({ nas }: { nas: NasData | null }) {
-  // Outside the provider (the panel's own tests) there is no freshness to report.
   const weather = useWeatherOptional();
-  const asOfLine = weather
-    ? (faaStatusAsOfLine({
-        faaAsOf: weather.faaAsOf,
-        faaStale: weather.faaStale,
-        nasAsOf: weather.nasAsOf,
-        nasStale: weather.nasStale,
-      }) as string | null)
-    : null;
-  // `NasData` types the two feeds as `unknown[]` because nothing in the app reads a NAS
-  // entry's fields directly — every one of them goes through the classifier, which is where
-  // the real shape is documented.
-  const payload = nas as { active?: object[]; planned?: object[]; advisoryUrl?: string } | null;
-  const showTiers = !nasPanelEmpty(payload) && !weather?.nasStale;
-  if (!showTiers && !asOfLine) return null;
-  const tiers = (showTiers ? tierNasEventsRaw(payload, WX_HUBS) : { critical: [], active: [], monitoring: [] }) as Tiers;
-  const count = showTiers ? (nasCountLine(payload, tiers) as string) : '';
+  const [local, setLocal] = useState(false);
+  const localZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
+  const payload = weather?.nasStale ? null : nas;
+  const airports = weather?.faaStale ? null : weather?.faaIndex ?? null;
+  const faaAt = weather?.faaAsOf ?? null;
+  const nasAt = weather?.nasAsOf ?? null;
+  const bulletin = useMemo(() => buildNasBulletin(
+    payload as { active: object[]; planned: object[] } | null, airports, WX_HUBS,
+  ), [payload, airports]);
+  const asOfLine = weather ? faaStatusAsOfLine({
+    faaAsOf: faaAt, faaStale: weather.faaStale, nasAsOf: nasAt, nasStale: weather.nasStale,
+  }) : null;
+  const { hubs, active, airports: terminal, enroute } = bulletin;
+  if (!hubs.length && !active.length && !terminal.length && !enroute.length && !asOfLine) return null;
+  const stamp = bulletinStamp(payload && nasAt != null ? nasAt : airports ? faaAt : null);
+  const firstTimed = [terminal, enroute].find(rows =>
+    rows.some(row => bulletinTime(row.time, localZone, nasAt)?.shortLocal));
+  const sections = [
+    { label: 'En route programs', rows: active },
+    { label: hubs.length ? 'Other airports' : 'Airports', rows: terminal },
+    { label: 'En route', rows: enroute },
+  ];
 
   return (
-    <section id="nas-section" aria-labelledby="nas-status-label" className="scroll-mt-4 rounded-lg border bg-card/40 p-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3
-          id="nas-status-label"
-          className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
-        >
-          NAS Status
-        </h3>
-        {count ? <span className="font-mono text-[10px] text-muted-foreground">{count}</span> : null}
-      </div>
-      {asOfLine ? (
-        <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-bb-warn">
-          <History aria-hidden="true" className="mt-px size-3 shrink-0" />
-          <span>{asOfLine}</span>
-        </p>
-      ) : null}
-      <Tier label="Critical" items={tiers.critical} />
-      <Tier label="Active / Likely" items={tiers.active} />
-      <Tier label="Monitoring" items={tiers.monitoring} />
-      {nas?.advisoryUrl ? (
-        <a
-          href={nas.advisoryUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-3 inline-block text-[10px] text-primary underline"
-        >
-          View full ATCSCC advisory →
-        </a>
-      ) : null}
+    <section id="nas-section" aria-labelledby="nas-status-label" className="@container scroll-mt-4 overflow-hidden rounded-lg border bg-card/40">
+      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b px-3 py-2.5">
+        <h3 id="nas-status-label" className="text-xs font-semibold tracking-wider uppercase">NAS Status</h3>
+        {stamp && <span className="text-[11px] text-muted-foreground">Checked <span className="font-mono">{stamp}</span></span>}
+      </header>
+      {asOfLine && <p className="flex items-start gap-1.5 px-3 py-2 text-xs text-bb-warn">
+        <History aria-hidden="true" className="mt-px size-3 shrink-0" />{asOfLine}
+      </p>}
+      {hubs.map(group => <HubThread key={group.hub} group={group} faaAt={faaAt} nasAt={nasAt} />)}
+      {sections.map(({ label, rows }) => rows.length > 0 && (
+        <section key={label}>
+          <div className="flex min-h-9 flex-wrap items-center gap-x-2 px-3">
+            <h4 className="text-[11px] font-semibold tracking-wider uppercase">
+              {label}{rows !== active && <span className="font-medium text-muted-foreground"> · Planned</span>}
+            </h4>
+            <div className="h-px flex-1 bg-border" />
+            {rows === firstTimed && (
+              <button type="button" onClick={() => setLocal(v => !v)}
+                aria-label={local ? 'Show planned times in Zulu' : 'Show planned times in my time zone'}
+                className="inline-flex min-h-11 min-w-11 items-center gap-1.5 text-xs font-medium text-primary hover:underline pointer-fine:md:min-h-7">
+                <ArrowRightLeft aria-hidden="true" className="size-3.5" />{local ? 'My time' : 'Zulu'}
+              </button>
+            )}
+          </div>
+          <ul>{rows.map((row, i) => <Notice key={row.title + i} row={row} zone={firstTimed && local ? localZone : ''} asOf={nasAt} />)}</ul>
+        </section>
+      ))}
+      {nas?.advisoryUrl && (
+        <footer className="flex flex-wrap items-center justify-between gap-x-2 border-t px-3 text-xs text-muted-foreground">
+          <a href={nas.advisoryUrl} target="_blank" rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center text-primary underline underline-offset-4">
+            View full ATCSCC advisory →
+          </a>
+          <span className="py-1">{firstTimed && local ? localZone.replaceAll('_', ' ') : 'Z = UTC'}</span>
+        </footer>
+      )}
     </section>
   );
 }

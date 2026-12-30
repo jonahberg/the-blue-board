@@ -1,7 +1,7 @@
 // ═══ NAS STATUS: SEVERITY CLASSIFICATION AND TIERING ═══
 // The FAA's National Airspace System feed reports en-route programs and planned
 // traffic-management initiatives as free text. This classifies them, tags the United
-// hubs each touches, and sorts them into the panel's three-tier priority stack.
+// hubs each touches, and preserves the source and sequence of each notice.
 //
 // Extracted from src/dashboard/main.js (:3629-3785, classifiers + item building).
 // Everything comes back RAW; NasPanel.tsx renders it as JSX text, so React does the escaping.
@@ -11,6 +11,8 @@
 // POSSIBLE/PROBABLE is "monitoring" — the ATCSCC operations plan lists a dozen such
 // outlooks on a normal afternoon, and tiering them as critical put eight red GS badges
 // on screen while /api/nas reported nothing active.
+
+import { programEndMs, zuluClock } from './faa-freshness.js';
 
 /** Traffic-management initiative codes, spelled out. */
 /** @type {Record<string, string>} */
@@ -61,6 +63,7 @@ export function sevBadgeClass(sevType) {
 
 /**
  * @typedef {Object} NasItemRaw
+ * @property {'program'|'terminal'|'enroute'} source  Only a program can be in effect.
  * @property {'critical'|'active'|'monitoring'} tier
  * @property {string} sevType
  * @property {string} title  RAW
@@ -80,35 +83,38 @@ export function sevBadgeClass(sevType) {
  *
  * @param {{active?: Array<Object>, planned?: Array<Object>}|null|undefined} nas
  * @param {Iterable<string>|Set<string>} hubCodes  the United hubs worth tagging.
- * @returns {{critical: NasItemRaw[], active: NasItemRaw[], monitoring: NasItemRaw[]}}
+ * @returns {NasItemRaw[]}
  */
-export function tierNasEventsRaw(nas, hubCodes) {
+export function nasEventsRaw(nas, hubCodes) {
   const hubSet = hubCodes instanceof Set ? hubCodes : new Set(hubCodes || []);
   /** @type {NasItemRaw[]} */
   const items = [];
-  if (!nas) return { critical: [], active: [], monitoring: [] };
+  if (!nas) return items;
 
   // Active en-route programs
   for (const prog of (nas.active || [])) {
     const sevType = detectSevType(prog.name);
-    const nameParts = prog.name.split('-');
-    const typeCode = nameParts[0] || '';
-    const facility = nameParts.length > 1 && /^[A-Z]{3}$/.test(nameParts[1]) ? nameParts[1] : '';
-    const typeName = SEV_LABELS[sevType] || typeCode;
+    // Expand only a complete CODE-FAC identifier. EWR-AFP, for example, is a
+    // program name in its own right. MINIT and MIT use different units.
+    const identifier = prog.name.match(/^([A-Z]+)-([A-Z]{3})$/);
+    const title = identifier && Object.hasOwn(SEV_LABELS, identifier[1])
+      ? identifier[2] + ' ' + SEV_LABELS[identifier[1]] : prog.name;
     const hubs = [...new Set((prog.affectedFacilities || []).filter(a => hubSet.has(a)))];
 
     const detailParts = [];
     if (prog.reason) detailParts.push({ kind: 'text', text: prog.reason });
-    if (prog.avgDelay) detailParts.push({ kind: 'delay', text: String(prog.avgDelay) + 'm' });
-    if (prog.endTime) {
-      const endZ = prog.endTime.includes('T') ? prog.endTime.split('T')[1].slice(0, 5) + 'Z' : prog.endTime;
-      detailParts.push({ kind: 'text', text: 'ends ' + endZ });
+    if (Number.isFinite(prog.avgDelay)) detailParts.push({ kind: 'delay', text: String(prog.avgDelay) + 'm' });
+    for (const [label, value] of [['starts', prog.startTime], ['ends', prog.endTime]]) {
+      if (!value) continue;
+      const ms = programEndMs(value);
+      detailParts.push({ kind: 'text', text: label + ' ' + (ms === null ? value : zuluClock(ms)) });
     }
 
     items.push({
+      source: 'program',
       tier: sevType === 'GS' ? 'critical' : 'active',
       sevType,
-      title: facility ? facility + ' ' + typeName : prog.name,
+      title,
       detailParts,
       hubs,
     });
@@ -117,10 +123,10 @@ export function tierNasEventsRaw(nas, hubCodes) {
   // Planned TMIs
   for (const tmi of (nas.planned || [])) {
     const sevType = detectSevType(tmi.event);
-    const hubs = (tmi.affectedAirports || []).filter(a => hubSet.has(a));
+    const hubs = [...new Set((tmi.affectedAirports || []).filter(a => hubSet.has(a)))];
 
     const text = String(tmi.decoded || tmi.event || '');
-    const tentative = /\b(POSSIBLE|PROBABLE)\b/i.test(text);
+    const tentative = /\b(POSS|POSSIBLE|PROB|PROBABLE)\b/i.test(text);
     let tier;
     if (tentative) tier = 'monitoring';
     else if (sevType === 'GS' || sevType === 'GDP' || sevType === 'AFP') tier = 'active';
@@ -143,6 +149,7 @@ export function tierNasEventsRaw(nas, hubCodes) {
     else if (after) detailParts.push({ kind: 'text', text: `${after[1].toLowerCase()} ${after[2]}Z` });
 
     items.push({
+      source: tmi.type === 'enroute' ? 'enroute' : 'terminal',
       tier,
       sevType,
       title: after ? text.slice(after[0].length) : text,
@@ -151,6 +158,11 @@ export function tierNasEventsRaw(nas, hubCodes) {
     });
   }
 
+  return items;
+}
+
+export function tierNasEventsRaw(nas, hubCodes) {
+  const items = nasEventsRaw(nas, hubCodes);
   return {
     critical: items.filter(i => i.tier === 'critical'),
     active: items.filter(i => i.tier === 'active'),
