@@ -10,6 +10,7 @@ import { isPlausibleDelta } from './schedule-plausibility.js';
 import { airportTz } from './time-format.js';
 
 const disruption = new Set(['canceled', 'delayed', 'gate-return', 'overdue']);
+const beforeDeparture = new Set([...disruption, 'scheduled', 'boarding']);
 const recent = (at, now) => at > 0 && at <= now && dataAgeSeverity(now - at) === 'recent';
 
 function ticket(row) {
@@ -26,7 +27,7 @@ function ticket(row) {
 export function laterDepartures(boards, row, ident, nowSec) {
   const current = ticket(row);
   if (!current || current.dep < nowSec - 86400 || row.time.real?.departure || row.time.real?.arrival) return [];
-  if (!disruption.has(flightLegState(row, nowSec).state)) return [];
+  if (!beforeDeparture.has(flightLegState(row, nowSec).state)) return [];
   const choices = new Map();
   for (const board of boards) {
     const at = Number(board.data?.meta?.generatedAt);
@@ -55,7 +56,7 @@ export function laterDepartures(boards, row, ident, nowSec) {
 }
 
 export function backupView(payload, state, nowSec) {
-  if (!disruption.has(state)) return null;
+  if (!beforeDeparture.has(state)) return null;
   const current = ticket(payload.leg.row);
   if (!current || current.date < legDay(current.from, nowSec) || (payload.asked && !legIs(current, payload.asked))) return null;
   const { from, to, date, dep } = current;
@@ -68,9 +69,10 @@ export function backupView(payload, state, nowSec) {
       href: flightLegPath(alt.ident, current),
     });
   }
+  if (!flights.length && !disruption.has(state)) return null;
   return {
     flights,
-    title: flights.length ? `Later nonstops from ${from} to ${to} · ${shortDate(date)}` : `Other flights from ${from} to ${to}`,
+    title: flights.length ? `Later nonstops from ${from} to ${to} · ${shortDate(date)}` : `Later nonstops from ${from} to ${to}`,
     note: flights.length
       ? 'Scheduled departure times. Check flight status, seats and rebooking with United.'
       : 'We can’t verify a later nonstop for this date. Check other departures and confirm seats with United.',

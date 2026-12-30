@@ -4,7 +4,7 @@ import { personalCountLine } from './usage-count.js';
 export const SUGGESTED_DONATION_USD = 17;
 export const MONTHLY_COST_USD = 500;
 const COST = `$${SUGGESTED_DONATION_USD}`;
-export const ASK_LINE = 'No ads, no paywall, just me. Please donate.';
+export const ASK_LINE = 'Your support pays for live flight data and keeps The Blue Board free.';
 export const SUGGESTED_DONATION_LABEL = `Donate ${COST}`;
 export const DONATE_LABEL = 'Donate';
 export const SUPPORT_SHEET_TITLE = DONATE_LABEL;

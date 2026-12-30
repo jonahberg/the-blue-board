@@ -19,6 +19,7 @@
 import { boardRowFromHistory } from './delay-prediction.js';
 import { expressCabinFor, normalizeExpressType } from './express-fleet.js';
 import { UNITED_OPERATORS } from './express-operators.js';
+import { cabinPreview } from './flight-cabin.js';
 import { fleetTypeCodeForTail } from './fleet-type-link.js';
 import { localDate } from './flight-history.js';
 import { normalizeWifi } from './fleet-utils.js';
@@ -175,6 +176,13 @@ export function boardRowForLeg(boards, leg, nowSec, sightings = new Map()) {
   // either board first. Never date an older fallback estimate with a newer stamp.
   let boardAtSec = Math.max(dep?.at || 0, arr?.at || 0);
   if (dep && arr) {
+    // A swap can reach either end first. Keep a matched sighting, otherwise
+    // use the newest assignment and don't carry a tail across a type change.
+    const [newer, older] = arr.at > dep.at ? [arr.row.aircraft, dep.row.aircraft] : [dep.row.aircraft, arr.row.aircraft];
+    const changed = newer?.model?.code && older?.model?.code && newer.model.code !== older.model.code;
+    const seen = [newer, older].find(a => a?.regSource === 'live_feed' && a.registration);
+    const assigned = seen || (newer?.registration || changed ? newer : older);
+    row.aircraft = { ...assigned, model: assigned?.model || newer?.model || older?.model };
     for (const side of ['departure', 'arrival']) {
       if (row.time.real?.[side] > 0) continue;
       const primary = side === 'departure' ? dep : arr;
@@ -246,7 +254,11 @@ export function trimBoardRow(row) {
  */
 export function legRegistration(row, historyRow) {
   const clean = (r) => String(r || '').trim().toUpperCase().replace(/-/g, '');
-  return clean(row?.aircraft?.registration) || clean(historyRow?.registration) || '';
+  const reg = clean(row?.aircraft?.registration);
+  if (reg) return reg;
+  const code = row?.aircraft?.model?.code;
+  if (code && historyRow?.aircraft_code && code !== historyRow.aircraft_code) return '';
+  return clean(historyRow?.registration);
 }
 
 /**
@@ -323,10 +335,13 @@ export function aircraftFacts(reg, { fleet = [], starlink = new Map(), modelCode
   const cabin = typed.key && opCode ? expressCabinFor(typed.key, opCode) : null;
   const type = typed.label || String(roster?.type || modelText || modelCode || '');
   if (!reg && !type) return null;
+  const preview = !typed.key && !express && roster?.fleet !== 'Express'
+    ? cabinPreview(fleet, modelCode, modelText || roster?.type) : null;
   return {
     reg: reg || null,
     type: type || null,
     typeCode: null,
+    ...(preview ? { preview } : {}),
     config: cabin?.config || '',
     seats: cabin?.seats || null,
     total: cabin?.tot || null,

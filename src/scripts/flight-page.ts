@@ -27,7 +27,8 @@ import { checkerHref, connectionLeg } from '../lib/connection-seed';
 import { watchLinkHref } from '../lib/watch-link.js';
 import { parseFlightIdent, flightPagePath } from '../lib/flight-page.js';
 import { flightLegPath, legQuery, liveFlightIsLeg, parseLegPin } from '../lib/flight-leg.js';
-import { flightPageView, STEP_CLASSES, TONE_TEXT } from '../lib/flight-page-view.js';
+import { findUnitedAircraft } from '../lib/united-aircraft.js';
+import { aircraftView, flightPageView, STEP_CLASSES, TONE_TEXT } from '../lib/flight-page-view.js';
 import { applySightingsToBoard, sightingsFromLiveFeed } from '../lib/reg-overlay.js';
 import { findLiveFlight } from '../lib/my-flights.js';
 import { parseFr24Feed } from '../lib/feed-health.js';
@@ -341,6 +342,48 @@ if (root) {
     historyCard.hidden = false;
   };
 
+  const ship = aircraftCard?.querySelector<HTMLDetailsElement>('[data-f="ship"]');
+  let lookupKey = '';
+  let lookupId = 0;
+  let fleet: unknown;
+  const mapLink = (map: { text: string; href: string }) =>
+    linkOrText(map.text, map.href, 'inline-flex min-h-11 items-center text-primary underline underline-offset-4');
+  const clearShip = () => {
+    lookupId++;
+    ship?.querySelector('[role="status"]')?.replaceChildren();
+  };
+  ship?.addEventListener('input', clearShip);
+  ship?.querySelector('input')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing) ship.querySelector('button')?.click();
+  });
+  ship?.querySelector('button')?.addEventListener('click', async () => {
+    const types = currentView?.aircraft?.lookupTypes;
+    if (!types?.length || ship.hidden) return;
+    const id = ++lookupId;
+    const entry = ship.querySelector('input')!.value;
+    const result = ship.querySelector<HTMLElement>('[role="status"]')!;
+    result.textContent = 'Checking the fleet…';
+    try {
+      fleet ??= await getJson('/data/fleet.json');
+      if (lookupId !== id) return;
+      const row = findUnitedAircraft(fleet, entry, types);
+      if (!row) {
+        result.textContent = 'No unique match for this aircraft type. Check the aircraft number and flight date with United.';
+        return;
+      }
+      const match = aircraftView({
+        reg: row.r, type: row.t, typeCode: row.t, seats: row.seats, total: row.tot, source: 'fleet',
+      }, null, { ident, origin: '', dest: '', schedDepMin: 0 });
+      result.replaceChildren(
+        el('p', 'font-medium', `Your entry · #${row.a} · ${row.r} · ${match.summary}`),
+        el('p', '', match.cabinLine), ...match.seatMaps.map(mapLink),
+        el('p', 'text-xs text-muted-foreground', 'Aircraft can change. Confirm your seat with United.'),
+      );
+    } catch {
+      if (lookupId === id) result.textContent = 'Couldn’t load the fleet. Please try again.';
+    }
+  });
+
   const paintAircraft = (view: View) => {
     if (!aircraftCard) return;
     const a = view.aircraft;
@@ -353,6 +396,18 @@ if (root) {
     // its fleet page; Starlink the dashboard's Starlink tab. What links is the view's decision.
     replaceChildrenKeepingFocus(f('reg')!, [linkOrText(a.reg, a.regHref, `${IDENTITY} ${HIT_BOX}`)]);
     replaceChildrenKeepingFocus(f('summary')!, a.summaryParts.map((part) => linkOrText(part.text, part.href, `${QUIET} ${HIT_LINE}`)));
+    replaceChildrenKeepingFocus(f('seat-maps')!, a.seatMaps.map(mapLink));
+    if (ship) {
+      const key = JSON.stringify([view.unitedHref, a.lookupTypes, a.reg]);
+      if (key !== lookupKey) {
+        lookupKey = key;
+        clearShip();
+        ship.open = false;
+        ship.querySelector('input')!.value = '';
+      }
+      ship.hidden = !view.unitedHref || !a.lookupTypes.length;
+      if (view.unitedHref) ship.querySelector<HTMLAnchorElement>('[data-f="ship-link"]')!.href = view.unitedHref;
+    }
     const wifi = f('wifi')!;
     if (a.wifi) {
       replaceChildrenKeepingFocus(f('wifi-text')!, [linkOrText(a.wifi.text, a.wifi.href, `${QUIET} ${HIT_LINE}`)]);
