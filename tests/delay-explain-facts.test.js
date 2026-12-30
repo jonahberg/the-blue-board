@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
+  arrivalOnlyExplanation,
   buildDelayExplainFacts,
   DELAY_EXPLAIN_FACTS_VERSION,
   flightHasGone,
@@ -183,6 +184,18 @@ describe('renderDelayExplainSheet: the browser is not trusted', () => {
 });
 
 describe('renderDelayExplainSheet: the posted delay', () => {
+  it('uses the destination clock without predicting a departure from an arrival slip', () => {
+    const t = facts().times;
+    const f = facts({ times: { ...t, estArr: t.schedArr + 21 * MIN } });
+    expect(arrivalOnlyExplanation(f, 'scheduled', NOW_MS)).toBe(
+      'The last arrival estimate was 7:55 PM Chicago time. No revised departure time has been reported. Check United for boarding and gate updates.',
+    );
+    expect(arrivalOnlyExplanation(f, 'departed', NOW_MS)).toBe('');
+    expect(arrivalOnlyExplanation({ ...f, otherLeg: { origin: 'EWR' } }, 'scheduled', NOW_MS)).toBe('');
+    f.times.estDep = t.schedDep + 40 * MIN;
+    expect(arrivalOnlyExplanation(f, 'delayed', NOW_MS)).toBe('');
+  });
+
   it('an arrival-only estimate says no new departure time is posted', () => {
     const t = facts().times;
     // The score's part for it (Dec 2026: "Arrival estimate 40min late", capped at 30) is named

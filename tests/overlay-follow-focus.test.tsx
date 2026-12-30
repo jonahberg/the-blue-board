@@ -465,7 +465,8 @@ describe('the delay explanation', () => {
     await settle();
     const text = screen.getByRole('dialog').textContent;
     expect(text).toContain('Last arrival estimate · 21 min late');
-    expect(text).not.toMatch(/LOW RISK|Score 17/);
+    expect(text).not.toMatch(/LOW RISK|Score 17|Powered by Claude/);
+    expect(text).toContain('No revised departure time has been reported.');
   });
 
   it("splits the route, links its hub ends, and a hub link lands on that hub's board", async () => {
