@@ -72,6 +72,9 @@ describe.skipIf(!hasDist)('flight page: flight numbers are links', () => {
     await vi.waitFor(() => expect(root.dataset.state).toBe('live'));
     const block = root.querySelector<HTMLElement>('[data-f="backup"]')!;
     expect(block.hidden).toBe(false);
+    const connection = root.querySelector('[data-fp-connection]')!.closest('details')!;
+    expect(connection.open).toBe(false);
+    expect(block.compareDocumentPosition(connection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(block.querySelector('[data-f="backup-list"] a')?.getAttribute('href')).toBe('/flight/UA933?from=ORD&to=LHR&date=2026-11-11');
     expect(block.querySelector('[data-f="backup-link"]')?.getAttribute('href')).toBe('/routes?from=ORD&to=LHR');
     expect(root.querySelector('[data-f="connection-note"]')?.textContent).toContain('40 minutes less');
@@ -145,6 +148,24 @@ describe.skipIf(!hasDist)('flight page: hubs, tail, type and Starlink are links'
     vi.useRealTimers();
     vi.unstubAllGlobals();
     document.body.innerHTML = '';
+  });
+
+  it('looks up a United number only on request without claiming an assignment', async () => {
+    const seats = { F: 16, 'E+': 54, Y: 96 };
+    mountWith({ aircraft: { type: 'B738', preview: { types: ['737-800'], seats, total: 166 } } });
+    await load();
+    expect(card().textContent).toContain('Typical layout');
+    const ship = card().querySelector<HTMLDetailsElement>('[data-f="ship"]')!;
+    expect(ship.hidden).toBe(false);
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json([{ r: 'N76515', a: '3515', t: '737-800', seats, tot: 166 }]));
+    ship.querySelector('input')!.value = '#3515';
+    ship.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await vi.waitFor(() => expect(ship.textContent).toContain('N76515'));
+    expect(ship.querySelector('[role="status"] a')?.getAttribute('href')).toBe('/fleet/737-800?tail=N76515#seat-map');
+    expect(card().querySelector('[data-f="reg"]')!.textContent).toBe('');
+    ship.querySelector('input')!.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(ship.textContent).not.toContain('N76515');
   });
 
   it('a mainline tail: hub ends, tail and type link; this page and LHR stay text; no link holds another', async () => {

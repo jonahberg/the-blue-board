@@ -48,7 +48,7 @@ const {
 
 describe('the words', () => {
   it('are one constant each', () => {
-    expect(words.ASK_LINE).toBe('No ads, no paywall, just me. Please donate.');
+    expect(words.ASK_LINE).toBe('Your support pays for live flight data and keeps The Blue Board free.');
     expect(words.SUGGESTED_DONATION_LABEL).toBe('Donate $17');
     expect(words.DONATE_LABEL).toBe('Donate');
     expect(words.SUPPORT_SHEET_TITLE).toBe('Donate');
@@ -59,7 +59,7 @@ describe('the words', () => {
 
   it('build the donation button\'s price from the suggested amount, and keep the lines the brief keeps around the sentence', () => {
     expect(SUGGESTED_DONATION_LABEL).toBe(`${DONATE_LABEL} $${SUGGESTED_DONATION_USD}`);
-    expect(ASK_LINE).toHaveLength(43);
+    expect(ASK_LINE.length).toBeLessThanOrEqual(70);
     expect(words.LANDED_TOAST_LINE).toBe(`Glad you landed ✈️ ${ASK_LINE}`);
     expect(words.ABOUT_INTRO_LINE).toBe(`${ASK_LINE} It costs about $500 a month to run.`);
     // /about keeps what the money pays for: the sentence, then the full cost sentence, as /thanks

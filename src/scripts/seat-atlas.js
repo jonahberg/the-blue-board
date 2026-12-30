@@ -86,6 +86,12 @@ export function installAtlas(root) {
     }
     paint(el);
   }
+  const requested = new URLSearchParams(root.ownerDocument.location?.search).get('tail');
+  if (requested && Object.hasOwn(tails, requested)) {
+    s.tail = requested;
+    layout(tails[requested]);
+    paint({ dataset: { do: 'tail' } });
+  }
   panel.addEventListener('click',e=>{
     const btn=e.target.closest('button[data-do]');
     if (btn && !btn.disabled) handle(btn);

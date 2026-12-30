@@ -27,7 +27,12 @@ describe('later nonstops from the same stored schedule', () => {
     expect(backup.note).toContain('seats and rebooking with United');
     expect(backupView(data, 'in-air', now)).toBeNull();
     expect(backupView(data, 'diverted', now)).toBeNull();
-    expect(backupView(data, 'scheduled', now)).toBeNull();
+    const scheduled = laterDepartures([board(flights)], ua929Row(), 'UA929', now);
+    expect(scheduled).toEqual(options);
+    for (const state of ['scheduled', 'boarding']) {
+      expect(backupView(data, state, now).flights).toEqual(backup.flights);
+      expect(backupView({ ...data, later: [] }, state, now)).toBeNull();
+    }
     expect(backupView({ ...data, asked: {from:'ORD',to:'LHR',date:'2026-11-12'} }, 'delayed', now)).toBeNull();
     expect(backupView(data, 'canceled', now + 3600).flights).toEqual([]);
   });

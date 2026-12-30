@@ -339,11 +339,19 @@ export function flightHistoryView(history) {
 export function aircraftView(aircraft, tail, current) {
   if (!aircraft) {
     const summary = 'Our schedule source has not named the aircraft for this flight yet.';
-    return { reg: '', regHref: null, summary, summaryParts: [{ text: summary, href: null }], wifi: null, cabins: [], cabinLine: '', legs: [], note: 'Tails are usually assigned a day or two out; the live feed adds one once the aircraft is seen.' };
+    return { reg: '', regHref: null, summary, summaryParts: [{ text: summary, href: null }], wifi: null, cabins: [], cabinLine: '', legs: [], seatMaps: [], lookupTypes: [], note: 'Check United for the latest aircraft assignment.' };
   }
   const links = aircraftLinks(aircraft);
-  const type = aircraftTypeName(aircraft.type);
-  const rest = [aircraft.total ? `${aircraft.total} seats` : '', aircraft.express && aircraft.operator ? `United Express, flown by ${aircraft.operator}` : '']
+  const preview = aircraft.seats ? null : aircraft.preview;
+  const types = aircraft.typeCode ? [aircraft.typeCode] : (preview?.types || []);
+  const seatMaps = types.flatMap((code) => {
+    const page = fleetTypeLink(code, 'site');
+    if (!page) return [];
+    const pinned = aircraft.typeCode && aircraft.reg ? '?tail=' + encodeURIComponent(aircraft.reg) : '';
+    return [{ text: pinned ? 'View seat map' : code + ' seat maps', href: page.href + pinned + '#seat-map' }];
+  });
+  const type = aircraftTypeName(preview?.types?.[0] || aircraft.type);
+  const rest = [preview?.total ? `Typical layout · ${preview.total} seats` : aircraft.total ? `${aircraft.total} seats` : '', aircraft.express && aircraft.operator ? `United Express, flown by ${aircraft.operator}` : '']
     .filter(Boolean);
   const summary = [type, ...rest].join(' · ') || 'Type not known';
   // The type is its own part so it can link to its fleet page; the seats and operator are text.
@@ -354,7 +362,7 @@ export function aircraftView(aircraft, tail, current) {
   if (aircraft.starlink) wifi = { text: 'Starlink Wi-Fi', starlink: true, href: links.wifi };
   else if (aircraft.wifi === 'NO' || aircraft.wifi === 'No') wifi = { text: 'No Wi-Fi', starlink: false, href: null };
   else if (aircraft.wifi) wifi = { text: `${aircraft.wifi} Wi-Fi, not Starlink`, starlink: false, href: null };
-  const seats = aircraft.seats && typeof aircraft.seats === 'object' ? aircraft.seats : {};
+  const seats = aircraft.seats && typeof aircraft.seats === 'object' ? aircraft.seats : preview?.seats || {};
   const cabins = Object.entries(seats)
     .filter(([, n]) => Number(n) > 0)
     .map(([code, n]) => ({ code, count: Number(n), label: CABIN_LABELS[code] || code, color: SEAT_BAR_COLORS[code] || 'rgba(100,116,139,.5)' }));
@@ -366,11 +374,15 @@ export function aircraftView(aircraft, tail, current) {
     route: { origin: airportEnd(leg.origin), dest: airportEnd(leg.dest) },
   }));
   const notes = [];
-  if (cabins.length) notes.push('Seat counts show the cabin layout. Check availability with United');
+  if (preview) notes.push(aircraft.reg ? 'The exact layout for this aircraft is unverified. Check your seat map with United'
+    : 'Waiting for the aircraft assignment. Your layout may differ');
+  else if (cabins.length) notes.push('Seat counts show the cabin layout. Check availability with United');
   if (aircraft.delivered) notes.push(`Delivered ${aircraft.delivered}`);
   if (aircraft.ife) notes.push(`seatback: ${aircraft.ife}`);
   return {
     reg: aircraft.reg || '',
+    seatMaps,
+    lookupTypes: !aircraft.reg && preview ? types : [],
     regHref: links.reg,
     summary,
     summaryParts,
@@ -378,7 +390,7 @@ export function aircraftView(aircraft, tail, current) {
     cabins,
     cabinLine: cabins.map((c) => `${c.count} ${c.label}`).join(' · '),
     legs,
-    note: notes.length ? `${notes.join(' · ')}.` : 'Cabin details are unavailable for this aircraft.',
+    note: notes.length ? `${notes.join(' · ')}.` : aircraft.reg ? 'Check United for the seat map for this aircraft.' : 'Waiting for an aircraft assignment. Check United for the latest seat map.',
   };
 }
 

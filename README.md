@@ -250,7 +250,7 @@ asset prefix.
 
 ## Donate
 
-No ads, no paywall, just me. Please donate.
+Your support pays for live flight data and keeps The Blue Board free.
 
 ### **[→ Donate](https://buy.stripe.com/cNidR80z90krbKi4gggEg05?utm_source=theblueboard&utm_medium=github&utm_content=readme-end&client_reference_id=readme-end)** · **[→ Become a member](https://buymeacoffee.com/notjbg/membership)**
 
