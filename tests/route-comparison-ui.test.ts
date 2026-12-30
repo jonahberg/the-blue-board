@@ -62,29 +62,43 @@ afterEach(() => {
 });
 
 describe('departure comparison', () => {
-  it('loads a static route once and reorders locally with dated links, sample sizes and same-day alternatives', async () => {
+  it('compares reliability with earliest arrival and reorders locally with dated links and sample sizes', async () => {
     mount();
     expect(get('status').textContent).toContain('Checking ORD to DEN');
     await flush();
     expect(fetchMock.mock.calls[0][0]).toBe('/api/route?from=ORD&to=DEN');
     expect(flights()).toEqual(['UA2', 'UA1']);
     expect(get('flight').getAttribute('href')).toBe('/flight/UA2?from=ORD&to=DEN&date=2026-12-20');
-    expect(get('sample').textContent).toContain('7 of 8 timed');
+    expect(get('sample').textContent).toContain('7 of 8 departures');
+    expect(get('later')).toBeNull();
+    expect(get('results').textContent).not.toMatch(/backup|later that day|later nonstops/i);
+    expect(get('takeaway').textContent).toMatch(/UA2.*7 of 8.*UA1.*1 hr 40 min earlier/);
     expect(get('aircraft').textContent).toBe('B738');
     expect(get('departure').textContent).toMatch(/ORD .+ CST/);
     expect(get('arrival').textContent).toMatch(/DEN .+ MST/);
     expect(get('windows').textContent).toContain('on time');
     change('sort', 'arrival');
     expect(flights()).toEqual(['UA1', 'UA2']);
-    expect(get('later').textContent).toBe('1 nonstop');
     expect(get('takeaway').textContent).toMatch(/UA1.*earliest/);
     get('tomorrow').click();
     expect(get('tomorrow').getAttribute('aria-pressed')).toBe('true');
     expect(flights()).toEqual(['UA3']);
+    expect(get('takeaway').textContent).toMatch(/^UA3 is scheduled to arrive/);
     expect(get('flight').getAttribute('href')).toContain('date=2026-12-21');
     expect(get('sample').textContent).toBe('No recent record');
     expect(get('bar').hidden).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('qualifies an earlier scheduled arrival when that departure is delayed', async () => {
+    const answer = payload();
+    const first = answer.rows[0];
+    fetchMock.mockResolvedValueOnce(Response.json({ ...answer, rows: [
+      { ...first, dep_basis: 'estimate', dep_at: first.sched_dep + 45 }, ...answer.rows.slice(1),
+    ] }));
+    mount();
+    await flush();
+    expect(get('takeaway').textContent).toMatch(/UA1.*1 hr 40 min earlier.*45 min departure delay/);
   });
 
   it('changes the historical gate comparison and rejects invalid layovers without a request', async () => {

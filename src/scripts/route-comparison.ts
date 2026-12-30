@@ -15,7 +15,7 @@ type RecordStats = {
 };
 type Departure = {
   flight: string; date: string; depMs: number; arrMs: number; aircraft: string; asOfMs: number;
-  delayMin: number | null; stats: RecordStats; laterCount: number; evidence: string;
+  delayMin: number | null; stats: RecordStats;
   connection: { targetMin: number; met: number; total: number; thin: boolean } | null;
 };
 type Comparison = Route & {
@@ -50,7 +50,7 @@ function record(stats: RecordStats) {
 function sample(stats: RecordStats) {
   if (!stats?.observed) return 'No recent record';
   const parts = [];
-  if (stats.timed) parts.push(stats.thin ? 'Small sample' : `${stats.onTime} of ${stats.timed} timed`);
+  if (stats.timed) parts.push(stats.thin ? 'Small sample' : `${stats.onTime} of ${stats.timed} departures`);
   if (stats.runway) parts.push(stats.runway + (stats.runway === 1 ? ' runway time' : ' runway times'));
   if (stats.canceled) parts.push(stats.canceled + ' canceled');
   if (stats.diverted) parts.push(stats.diverted + ' diverted');
@@ -78,7 +78,6 @@ function departureRow(template: HTMLTemplateElement, flight: Departure, route: R
     bar.value = flight.stats.onTimePct;
     bar.hidden = false;
   }
-  field(row, 'later').textContent = flight.laterCount === 1 ? '1 nonstop' : `${flight.laterCount} nonstops`;
   const impact = flight.connection;
   if (impact) {
     field(row, 'impact').textContent = impact.total
@@ -93,14 +92,25 @@ function takeaway(data: Comparison, byArrival: boolean) {
   const first = data.options[0];
   if (!first) return data.reason || 'No upcoming departures listed for this day.';
   const arrival = clock(first.arrMs, data.to, first.date);
-  if (byArrival) return `${first.flight} has the earliest scheduled arrival at ${arrival}.`;
+  const scheduled = `${first.flight} is scheduled to arrive at ${arrival}.`;
+  const earliest = `${first.flight} has the earliest scheduled arrival at ${arrival}.`;
+  if (byArrival) return data.options.length > 1 ? earliest : scheduled;
   if (first.connection?.total && !first.connection.thin) {
     const { met, total, targetMin } = first.connection;
     return `${first.flight} would have left ${targetMin}+ min to connect on ${met} of ${total} measured arrivals.`;
   }
-  return `${first.flight} is scheduled to arrive at ${arrival}. ` +
-    (first.laterCount === 0 ? 'No later backups listed.'
-      : first.laterCount === 1 ? 'One later backup is listed.' : `${first.laterCount} later backups are listed.`);
+  if (data.options.length === 1) return scheduled;
+  const fastest = data.options.reduce((a, b) => a.arrMs <= b.arrMs ? a : b);
+  if (first.arrMs === fastest.arrMs) return earliest;
+  const minutes = Math.round((first.arrMs - fastest.arrMs) / 60000);
+  const gap = [minutes >= 60 && Math.floor(minutes / 60) + ' hr', minutes % 60 && minutes % 60 + ' min']
+    .filter(Boolean).join(' ');
+  const tradeoff = fastest.delayMin != null && fastest.delayMin >= 30
+    ? `${fastest.flight} is scheduled to arrive ${gap} earlier but has an estimated ${fastest.delayMin} min departure delay.`
+    : `${fastest.flight} is scheduled to arrive ${gap} earlier.`;
+  const { onTime, timed, thin } = first.stats;
+  const lead = thin ? scheduled : `${first.flight} left on time for ${onTime} of ${timed} recorded departures.`;
+  return `${lead} ${tradeoff}`;
 }
 
 const unavailable = 'The route record is temporarily unavailable. Check the schedule with United or try again.';
@@ -169,8 +179,7 @@ export function initRouteComparison(root: HTMLElement) {
     const age = Number.isFinite(stampMs) ? Math.max(0, Math.floor((nowMs - stampMs) / 60000)) : null;
     const stamp = age === null || !data.options.length ? '' : age ? `Oldest update ${age} min ago. ` : 'Updated just now. ';
     get('stamp').textContent = stamp + 'Aircraft can change. ' +
-      'Later flights leave at least 90 minutes after this departure, on the same day. Check seats with United. ' +
-      `On time means departing no more than 30 min late, ${shortDate(data.start)}–${shortDate(data.end)}.`;
+      `Departure records cover ${shortDate(data.start)}–${shortDate(data.end)}.`;
 
     // The timestamp can change without any departure changing. Leave the rest of
     // the DOM, the focused field and the live announcement alone in that case.
@@ -190,7 +199,7 @@ export function initRouteComparison(root: HTMLElement) {
     get('takeaway').textContent = summary;
     const first = data.options[0];
     get('context').textContent = first
-      ? `Scheduled times in each airport’s time zone. ${data.from} departures at least 30 min away.`
+      ? `Local times. ${data.from} departures at least 30 min away. On time means departing no more than 30 min late.`
       : day ? 'Check the full schedule with United.' : 'Try Tomorrow or check the full schedule with United.';
     get('method').hidden = byArrival || !data.recommendation;
     get('recommendation').textContent = data.recommendation || '';

@@ -85,7 +85,7 @@ function upcoming(row, context, day) {
   };
 }
 
-function describe({ stats, connection, laterCount, delayMin }) {
+function describe({ stats, connection, delayMin }) {
   const parts = [];
   if (delayMin > 0) parts.push('Departure estimated ' + delayMin + ' min late.');
   if (connection && !connection.thin) {
@@ -96,8 +96,6 @@ function describe({ stats, connection, laterCount, delayMin }) {
     parts.push('Too few timed departures to compare reliably.');
   }
   if (stats.canceled) parts.push(stats.canceled + ' canceled.');
-  parts.push(laterCount ? laterCount + ' later ' + (laterCount === 1 ? 'nonstop' : 'nonstops') + ' listed.'
-    : 'No later backup listed.');
   return parts.join(' ');
 }
 
@@ -117,14 +115,14 @@ function rank(options, sort) {
     return (byConnection ? connection.met : stats.onTime) / (n + stats.canceled + stats.diverted);
   }
   options.sort((a, b) => Number(a.delayMin >= 30) - Number(b.delayMin >= 30) ||
-    record(b) - record(a) || b.laterCount - a.laterCount || arrival(a, b));
+    record(b) - record(a) || arrival(a, b));
   const delayed = options.some((o) => o.delayMin >= 30) ? ' Departures estimated 30 min late or more rank last.' : '';
   if (!byConnection && options.every((o) => o.stats.thin)) {
-    return 'No choice has seven timed departures. More later flights come first, then earlier arrival.' + delayed;
+    return 'No flight has seven recorded departure times. We use scheduled arrival time instead.' + delayed;
   }
   const metric = byConnection ? 'arrivals leaving the target time' : 'on-time departures';
   return 'We favor ' + metric + ' with at least seven measured flights. Cancellations and diversions count against a flight. ' +
-    'Ties favor more backup flights, then earlier arrival.' + delayed;
+    'Earlier scheduled arrivals break ties.' + delayed;
 }
 
 /**
@@ -190,10 +188,7 @@ export function compareDepartures(payload, { nowMs = Date.now(), connectionMin =
     const connection = targetMin === null ? null : {
       targetMin, marginMin, met: stats.met, total: stats.arrivals, thin: stats.arrivals < MIN_SAMPLE,
     };
-    const after = choice.depMs + (90 + Math.max(0, choice.delayMin)) * MINUTE;
-    const laterCount = choices.filter((other) => other.day === choice.day &&
-      other.depMs + Math.min(0, other.delayMin) * MINUTE >= after).length;
-    const option = { ...choice, stats, laterCount, connection };
+    const option = { ...choice, stats, connection };
     return { ...option, evidence: describe(option) };
   });
   const recommendation = rank(options, sort);

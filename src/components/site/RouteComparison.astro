@@ -38,7 +38,7 @@ const { from = '', to = '' } = Astro.props;
       <label class="flex min-w-0 items-center justify-between gap-3 text-sm">
         <span class="font-medium">Sort by</span>
         <select data-rc="sort" class="min-h-11 min-w-0 rounded-md border border-input bg-background px-2 text-base text-foreground md:text-sm">
-          <option value="resilience">Resilience</option>
+          <option value="resilience">Reliability</option>
           <option value="arrival">Earliest arrival</option>
         </select>
       </label>
@@ -74,7 +74,7 @@ const { from = '', to = '' } = Astro.props;
       <ol data-rc="flights" class="divide-y" aria-label="Departures"></ol>
       <p class="border-t py-3 text-xs leading-relaxed text-muted-foreground" data-rc="stamp"></p>
       <details data-rc="method" class="border-t text-sm" hidden>
-        <summary class="cursor-pointer py-3 font-medium">How we compare resilience</summary>
+        <summary class="cursor-pointer py-3 font-medium">How we rank flights</summary>
         <p class="pb-3 text-xs leading-relaxed text-muted-foreground" data-rc="recommendation"></p>
       </details>
       <details data-rc="history" class="border-t text-sm" hidden>
@@ -85,7 +85,7 @@ const { from = '', to = '' } = Astro.props;
   </div>
 
   <template data-rc="row">
-    <li class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 py-3 md:grid-cols-[minmax(6rem,1fr)_minmax(10rem,1.5fr)_minmax(10rem,1.6fr)_minmax(6rem,1fr)] md:gap-x-4">
+    <li class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 py-3 md:grid-cols-[minmax(6rem,1fr)_minmax(13rem,1.55fr)_minmax(12rem,1.9fr)] md:gap-x-4">
       <div class="min-w-0">
         <a data-rc="flight" class="-my-2 inline-flex min-h-11 items-center font-mono text-base font-semibold text-primary hover:underline"></a>
         <p class="mt-1 text-xs break-words text-muted-foreground" data-rc="aircraft"></p>
@@ -95,15 +95,11 @@ const { from = '', to = '' } = Astro.props;
         <p data-rc="arrival"></p>
         <p data-rc="delay" class="text-bb-warn empty:hidden"></p>
       </div>
-      <div>
+      <div class="col-span-full min-w-0 md:col-span-1">
         <p class="text-sm font-medium tabular-nums" data-rc="record"></p>
         <progress hidden aria-hidden="true" data-rc="bar" max="100"
           class="mt-1 block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted accent-primary [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"></progress>
         <p class="mt-1 text-xs leading-relaxed text-muted-foreground" data-rc="sample"></p>
-      </div>
-      <div class="text-right">
-        <p data-rc="later" class="text-sm font-medium tabular-nums"></p>
-        <p class="mt-1 text-xs text-muted-foreground">Later that day</p>
       </div>
       <p data-rc="impact" class="col-span-full text-xs leading-relaxed text-muted-foreground empty:hidden"></p>
     </li>
