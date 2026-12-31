@@ -4,7 +4,7 @@ Run one private five-minute sample. It checks whether a TFMS subscription delive
 
 ## Setup
 
-Use an interactive Terminal, Bash, a Java 21 JDK, Node 24, curl, shasum and tar. Install the locked project dependencies with `bun install --frozen-lockfile`. On Apple Silicon, the launcher can fetch temporary copies of missing Java and Node runtimes. It verifies pinned SHA-256 digests for those archives and for the [SWIFT JumpStart distribution](https://files.swim.faa.gov/jumpstart/jumpstart-latest.tar.gz). A changed release stops the launcher until it has been reviewed. No system installation is required.
+Use an interactive Terminal, Bash, a Java 21 JDK, Node 24, curl, shasum and tar. Install the locked project dependencies with `bun install --frozen-lockfile`. On Apple Silicon, the launcher can fetch temporary copies of missing Java and Node runtimes. It verifies pinned SHA-256 digests for those archives and for the [SWIFT JumpStart distribution](https://files.swim.faa.gov/jumpstart/jumpstart-latest.tar.gz). A changed release stops the launcher until it has been reviewed. No system installation is required. Optionally set `SWIM_DOWNLOAD_CACHE` to a dedicated private directory to reuse verified public archives. Each run rechecks their digests before extraction.
 
 ```sh
 bash scripts/swim/sample.sh --check
@@ -28,7 +28,7 @@ chmod 600 "$HOME/private/subscription.properties"
 bash scripts/swim/sample.sh "$HOME/private/subscription.properties"
 ```
 
-Enter the **connection password** only at the hidden prompt. Keep it out of the file, command line, environment, tickets, screenshots and chat. The receiver allows only the TFMS message VPN and matching SWIFT broker names, uses TLS certificate and hostname checks, and requests level 1 transport compression. It uses the JNDI connection factory and queue provided for the subscription. The client must be able to reach outbound TCP port 55443. A lookup failure can also mean a wrong connection password.
+The live run verifies the TCP connection and TLS certificate before asking for a password. At the first prompt press Return to discard any keystrokes buffered during startup. Enter the **connection password** only at the second, hidden prompt. Keep it out of the file, command line, environment, tickets, screenshots and chat. The receiver allows only the TFMS message VPN and matching SWIFT broker names, uses TLS certificate and hostname checks, and requests level 1 transport compression. It uses the JNDI connection factory and queue provided for the subscription. The client must be able to reach outbound TCP port 55443. If the test fails, use the fixed `TFMS [code]` line to distinguish a network, certificate, authentication or queue issue. A login rejection can also reflect account permissions. Do not share the settings file or any raw logs.
 
 The receiver prints numeric diagnostics and fixed messages. An optional `SWIM_REPORT_DIR` pointing to an existing private directory writes the final numeric JSON there with mode 0600. It never writes XML or per-flight records. Ctrl+C interrupts the sample. A broken pipe, connection failure or 30 seconds of silence stops the run. Do not treat a partial run as a complete sample. Automatic acknowledgment means a crash can lose data. There is no historical backfill or automatic restart.
 

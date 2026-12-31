@@ -20,13 +20,30 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 
+digest_matches() {
+    local digest
+    digest="$(shasum -a 256 "$1")" || return 1
+    [[ "${digest%% *}" == "$2" ]]
+}
+
 fetch() {
+    # Optional private cache holds only public archives. Check the exact copy to be extracted.
+    local cache="${SWIM_DOWNLOAD_CACHE:-}"
+    if [[ -n "$cache" && -f "$cache/$3" ]] && cp "$cache/$3" "$work/$1" &&
+        digest_matches "$work/$1" "$3"; then
+        echo "Verified cached $1"
+        return
+    fi
     echo "Downloading and verifying $1"
     curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 300 \
         --retry 2 -o "$work/$1" "$2" || fail "Download failed for $1."
-    local digest
-    digest="$(shasum -a 256 "$work/$1")"
-    [[ "${digest%% *}" == "$3" ]] || fail "Unexpected checksum for $1. Review the new release before running."
+    digest_matches "$work/$1" "$3" || fail "Unexpected checksum for $1. Review the new release before running."
+    if [[ -n "$cache" ]] && mkdir -p "$cache"; then
+        local tmp
+        if tmp="$(mktemp "$cache/archive.XXXXXXXX")"; then
+            cp "$work/$1" "$tmp" && mv -f "$tmp" "$cache/$3" || rm -f "$tmp"
+        fi
+    fi
 }
 
 # Prefer local runtimes. On Apple Silicon, missing runtimes are temporary downloads only.
@@ -47,7 +64,7 @@ if [[ "$mac" == true ]]; then
 fi
 [[ -x "$java_bin" ]] || fail 'Install a Java 21 JDK for this platform.'
 node_bin="$(command -v node || true)"
-if [[ ! -x "$node_bin" || "$("$node_bin" -v)" != v24.* ]]; then
+if [[ ! -x "$node_bin" || "$("$node_bin" --version 2>/dev/null || true)" != v24.* ]]; then
     [[ "$mac" == true ]] || fail 'Install Node 24 for this platform.'
     fetch node.tar.gz 'https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz' \
         a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14
@@ -61,7 +78,7 @@ fetch jumpstart.tar.gz 'https://files.swim.faa.gov/jumpstart/jumpstart-latest.ta
 tar -xzf "$work/jumpstart.tar.gz" -C "$work" lib/jumpstart-jar-with-dependencies.jar
 cp "$base/quiet.properties" "$work/quiet.properties"
 run_receiver() {
-    "$java_bin" -Xmx384m -Dlog4j2.configurationFile="$work/quiet.properties" \
+    "$java_bin" -Xmx384m -Djava.util.logging.config.file=/dev/null -Dlog4j2.configurationFile="$work/quiet.properties" \
         -cp "$work/lib/jumpstart-jar-with-dependencies.jar" \
         "$base/Receiver.java" "$node_bin" "$base/meter.mjs" "$1"
 }
