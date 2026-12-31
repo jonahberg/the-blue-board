@@ -24,6 +24,7 @@ import { onFlightInteraction, requestViewedBoard } from '../lib/viewed-flight-bo
 import { trackFeature } from '../lib/feature-events';
 import { LINK_TONE } from '../app/features/link-style';
 import { readWatched } from '../lib/watch-utils.js';
+import { routeLink } from '../lib/route-link.js';
 import { checkerHref, connectionLeg } from '../lib/connection-seed';
 import { watchLinkHref } from '../lib/watch-link.js';
 import { parseFlightIdent, flightPagePath } from '../lib/flight-page.js';
@@ -277,6 +278,15 @@ if (root) {
         line.textContent = text;
         line.hidden = !text;
       }
+    }
+    const comparison = f('route-link');
+    if (comparison) {
+      const route = !t.backup && routeLink(t.origin.code, t.dest.code);
+      comparison.hidden = !route;
+      if (route) {
+        comparison.setAttribute('href', route.href);
+        comparison.textContent = `Compare ${route.from} → ${route.to} flights`;
+      } else comparison.removeAttribute('href');
     }
     const backup = f('backup');
     if (backup) {

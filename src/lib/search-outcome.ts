@@ -75,7 +75,7 @@ export function rankedScheduleMatches(
       const key = from && to && dep ? `${flight}-${from}-${to}-${dep}` : `${hub}-${dir}-${day}-${flight}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const entry = { key, hub, dir, day, flight, exact, label: match.label, stale: board.stale,
+      const entry = { key, hub, dir, day, flight, exact, from, label: match.label, stale: board.stale,
         dep: dep && Number.isSafeInteger(dep) && dep > 0 ? dep : undefined };
       if (exact) exactRows.push(entry);
       else otherRows.push(entry);

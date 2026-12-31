@@ -41,6 +41,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { fleetTypeCodeFor } from '@/lib/fleet-type-link.js';
 import { trackSignal } from '@/lib/feature-events';
+import { DepartureChoices } from './DepartureChoices';
 import { flightLink } from '@/lib/flight-link.js';
 import { normalizeWifi } from '@/lib/fleet-utils.js';
 import { tailLink } from '@/lib/tail-link.js';
@@ -255,7 +256,7 @@ export default function Fr24LookupDialog() {
         // The title's flight number is a link now; Radix would land on it and Enter would leave
         // the dialog. Focus the dialog itself; the first Tab reaches the link (AircraftDetailDialog).
         onOpenAutoFocus={focusContentOnOpen}
-          className="max-w-[min(420px,calc(100vw-2rem))]"
+          className="max-h-[90dvh] max-w-[min(420px,calc(100vw-2rem))] overflow-y-auto"
         >
           <DialogHeader>
             <DialogTitle className="flex flex-wrap items-center gap-2 font-mono">
@@ -314,7 +315,7 @@ export default function Fr24LookupDialog() {
               </div>
 
               {previousLegDate !== null ? (
-                <p className="rounded-r border-l-[3px] border-bb-warn bg-bb-warn/10 px-2.5 py-1.5 text-[9px] leading-relaxed text-muted-foreground">
+                <p className="rounded-r border-l-[3px] border-bb-warn bg-bb-warn/10 px-2.5 py-1.5 text-xs leading-relaxed text-muted-foreground">
                   <span className="font-semibold text-bb-warn">
                     Last operated{previousLegDate ? ` ${previousLegDate}` : ''}
                   </span>
@@ -327,6 +328,10 @@ export default function Fr24LookupDialog() {
                   )}
                 </p>
               ) : null}
+
+              {previousLegDate !== null && flightLink(query) && (
+                <DepartureChoices key={query} ident={flightLink(query)!.ident} />
+              )}
 
               {disclaimer.show ? (
                 <p className="rounded-r border-l-[3px] border-bb-warn bg-bb-warn/10 px-2.5 py-1.5 text-[9px] leading-relaxed text-muted-foreground">

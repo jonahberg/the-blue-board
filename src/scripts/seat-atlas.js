@@ -1,4 +1,5 @@
-import { expandPlan, suggestions } from '../lib/seat-atlas.js';
+import { track } from '../lib/track.js';
+import { cabinNames, expandPlan, suggestions } from '../lib/seat-atlas.js';
 import { atlasView } from '../lib/seat-atlas-view.js';
 
 export function installAtlas(root) {
@@ -8,6 +9,16 @@ export function installAtlas(root) {
   const s = { slug, maps, tails, map: maps[0], id: maps[0].rows[0].ids[0], tail:'',
     mode:'Explore', goal:'Window', choices:null, other:0 };
 
+  // No seat IDs, registrations or query values. Count an explicit seat
+  // choice, not the default selection or a repaint on layout changes.
+  const report = action => {
+    const code = s.tail && tails[s.tail] < 0 ? null : s.map.seats.get(s.id)?.code;
+    const cabin = Object.hasOwn(cabinNames, code) ? cabinNames[code] : 'unknown';
+    const mode = s.mode === 'Seat Finder' ? 'finder' : s.mode === 'Swap Check' ? 'swap' : 'explore';
+    track('seat_map', { action, mode, cabin });
+  };
+  const actions = { seat:'select', pick:'recommendation', cabin:'cabin', row:'row', prev:'row', next:'row',
+    goal:'preference', mode:'mode', layout:'layout', compare:'compare', tail:'tail_layout', clear:'clear' };
   function paint(control) {
     // Only compiled configuration data is displayed. No URL, form string, or
     // external feed becomes markup. Preserve focus as controls are replaced.
@@ -84,6 +95,7 @@ export function installAtlas(root) {
       case 'cabin': s.id=[...s.map.seats.values()].find(item=>item.code===value).id; break;
       default: return;
     }
+    report(actions[el.dataset.do]);
     paint(el);
   }
   const requested = new URLSearchParams(root.ownerDocument.location?.search).get('tail');
@@ -97,6 +109,7 @@ export function installAtlas(root) {
     if (btn && !btn.disabled) handle(btn);
     else if (e.target.dataset.row) {
       jump(s.map.rows.find(r => r.n===Number(e.target.dataset.row)));
+      report('row');
       paint(e.target);
     }
   });

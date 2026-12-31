@@ -1,5 +1,7 @@
 // An archive-backed, dated HTML summary alongside the live browser view.
 // No network requests or inline scripts. Only validated routes can name a page.
+import { hubLink } from './hub-link.js';
+import { ROUTE_EVIDENCE } from '../data/route-evidence.js';
 import { flightRecord } from './flight-record.js';
 import { DESCRIPTION_MAX, SHARE_TITLE_MAX, TITLE_MAX } from './page-seo.js';
 import { legQuery } from './flight-leg.js';
@@ -119,6 +121,23 @@ export function renderFlightShell(html, ident, leg = null, rows = [], today = ''
       escapeHtml(href) + '">' + escapeHtml(label) + '</a>';
     const links = record.others.map(id => anchor('/flight/' + id, id));
     if (record.compare) links.unshift(anchor(record.compare, 'Compare ' + record.origin + ' to ' + record.dest));
+    const guide = ROUTE_EVIDENCE.find(g => g.from === record.origin && g.to === record.dest);
+    const planning = [];
+    if (guide) planning.push(anchor('/routes/' + guide.slug, 'When to fly ' + record.origin + ' to ' + record.dest));
+    for (const code of [record.origin, record.dest]) {
+      const hub = hubLink(code, 'site');
+      if (hub) planning.push(anchor(hub.href, code + ' airport guide'));
+    }
+    if (hubLink(record.dest, 'site')) planning.push(anchor('/connections?hub=' + record.dest, 'Test a layover at ' + record.dest));
+    // Semantic, visible navigation. The last item is the canonical number,
+    // never a URL with a traveller's date or a claimed current assignment.
+    const crumbs = [['/', 'Home'], ['/flight', 'United flight status'], ['/flight/' + ident, ident]]
+      .map(([path,name],i) => '<span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">' +
+        '<a itemprop="item" href="' + escapeHtml(path) + '"' + (i === 2 ? ' aria-current="page"' : '') +
+        '><span itemprop="name">' + escapeHtml(name) + '</span></a><meta itemprop="position" content="' + (i+1) + '"></span>');
+    out = out.replace(/<p[^>]*>Flight status<\/p>/, () =>
+      '<nav aria-label="Flight navigation" class="text-xs text-muted-foreground" itemscope itemtype="https://schema.org/BreadcrumbList">' +
+      crumbs.join(' / ') + '</nav>');
     const aircraft = record.aircraft
       ? '<p class="mt-2 text-sm">United flew the ' + escapeHtml(record.aircraft.typeCode) +
         ' on this route in our Dec 11–24, 2026 sample. Aircraft can change. ' +
@@ -132,6 +151,7 @@ export function renderFlightShell(html, ident, leg = null, rows = [], today = ''
       '</ul></div>' + aircraft + (links.length ? '<nav aria-label="Other flights on this route" class="flex flex-wrap gap-x-5">' +
       links.join('') + '</nav>' : '') +
       (record.others.length ? '<p class="text-xs text-muted-foreground">Other flight numbers flew this route Dec 11–24, 2026. Check the current schedule before changing plans.</p>' : '') +
+      (planning.length ? '<nav aria-label="Airport and route guides" class="flex flex-wrap gap-x-5">' + planning.join('') + '</nav>' : '') +
       '</section>';
     out = out.replace(/<div data-fp-record><\/div>/, () => summary);
   }

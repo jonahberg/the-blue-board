@@ -2,7 +2,7 @@ import { track } from './track.js';
 
 // One chain per palette opening. Nothing about the query is retained, even in memory.
 type Miss = 'no_match' | 'partial_coverage' | 'no_coverage' | 'early_lookup';
-type Result = 'started' | 'live_selected' | 'schedule_selected' | 'history_link' | 'other_choice'
+type Result = 'started' | 'departure_selected' | 'live_selected' | 'schedule_selected' | 'history_link' | 'other_choice'
   | 'lookup_success' | 'lookup_previous' | 'lookup_empty' | 'lookup_paused' | 'lookup_error'
   | 'closed' | 'lookup_cancelled' | 'page_exit';
 
@@ -40,6 +40,7 @@ export function createSearchResolution(send = track) {
         start('early_lookup');
         lookingUp = true;
       } else if (action === 'choose_live') report('live_selected');
+      else if (action === 'departure_selected') report('departure_selected');
       else if (action === 'choose_schedule') report('schedule_selected');
       else if (action === 'flight_page') report('history_link');
       else report('other_choice');

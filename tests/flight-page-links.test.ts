@@ -72,8 +72,9 @@ describe.skipIf(!hasDist)('flight page: flight numbers are links', () => {
     await vi.waitFor(() => expect(root.dataset.state).toBe('live'));
     const block = root.querySelector<HTMLElement>('[data-f="backup"]')!;
     expect(block.hidden).toBe(false);
-    const connection = root.querySelector('[data-fp-connection]')!.closest('details')!;
-    expect(connection.open).toBe(false);
+    const connection = root.querySelector('[data-fp-connection]')!;
+    expect(connection.closest('details, [hidden]')).toBeNull();
+    expect(root.querySelector<HTMLElement>('[data-f="route-link"]')!.hidden).toBe(true);
     expect(block.compareDocumentPosition(connection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(block.querySelector('[data-f="backup-list"] a')?.getAttribute('href')).toBe('/flight/UA933?from=ORD&to=LHR&date=2026-11-11');
     expect(block.querySelector('[data-f="backup-link"]')?.getAttribute('href')).toBe('/routes?from=ORD&to=LHR');

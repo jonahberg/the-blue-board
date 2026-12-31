@@ -266,3 +266,18 @@ The search tracker keeps only status flags in memory.
 On a fleet guide, `feature_used` with `fleet_guide / registry_live` and
 `surface=fleet_guide` counts clicks from the registry to the live list. Use
 `airborne_loaded` separately to check whether a populated list appeared.
+
+### Departure choices and seat maps
+
+- `departure_picker` reports the source (`search` or `previous`) and the action
+  (`open`, `available`, `empty`, `error`, `select`). An open is a deliberate
+  request for stored flights. A selection from a search miss can also end
+  `search_resolution` with `departure_selected`. Do not sum both events.
+- `seat_map` records explicit choices by action, mode and cabin. Group
+  `select` separately from `recommendation`, cabin jumps, navigation and
+  layout changes. The default selection and deep-linked layout do not count.
+  Compare seat-map visitors with type-guide visitors by path and device.
+  These events omit seat numbers, tail numbers, flight numbers and dates.
+- Flight page route comparisons, guide links and connection checks are
+  separate `feature_used` actions. A tap opens a tool and does not establish
+  that the reader submitted a check.
