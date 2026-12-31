@@ -14,3 +14,7 @@ audit-output
 .gstack/
 .playwright-mcp/
 package-lock.json
+
+# Private SWIFT connection settings and sample output
+subscription.properties
+TFMS-summary-*.json

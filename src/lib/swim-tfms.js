@@ -1,6 +1,6 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
-// Offline TFMS R14 replay only. The archive can batch unrelated flights in a
+// Private TFMS R14 replay and receiver. A delivery can batch unrelated flights in a
 // single message. Keep only the fields needed for United mainline comparisons.
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -124,7 +124,7 @@ function readFlight(message, receivedAt) {
   return event;
 }
 
-/** Parse one delivery using the archive receipt clock. All times are epoch ms. */
+/** Parse one delivery using the local or archived receipt clock. All times are epoch ms. */
 export function parseTfms(xml, receivedAt) {
   if (!Number.isSafeInteger(receivedAt) || receivedAt <= 0 || typeof xml !== 'string'
     || xml.length > 2_097_152 || !xml.includes('fltdMessage') || !/\sacid\s*=\s*["']UAL\d/.test(xml)

@@ -47,6 +47,8 @@ Match the operating number and both airports with initial gate departure within 
 
 ## Before a public release
 
+Use the [private subscription check](swim-sample.md) to measure cold-start delivery and route availability separately from the historical replay.
+
 1. Use an authorized [SWIFT subscription](https://portal.swim.faa.gov/) and a long-running compressed consumer. Verify the available public fields, receipt lag and behavior after an outage. Follow [SCDS usage and outage notices](https://www.faa.gov/sites/faa.gov/files/air_traffic/technology/swim/governance/SCDS-Guideline-Document_v1.1_09.11.2024) and enforce the [current LADD list](https://www.faa.gov/pilots/ladd) server-side before any display. This experiment is not a redistribution service.
 2. Compare a selected flight's planned line and actual track separately. Use a clearly labeled fallback on missing, stale, conflicting or incomplete plans. No public map changes are wired here.
 3. Validate arrivals across more days and weather conditions. Audit by airport, resolve gate-time disagreements and count changes that reverse within minutes. Keep forecasts separate from official gate times, boarding timers and notification triggers.
