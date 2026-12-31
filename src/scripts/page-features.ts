@@ -47,8 +47,9 @@ export function installPageFeatures(doc: Document) {
       trackFeature('flight_detail', 'watch', 'flight_page');
     } else if (link.closest('[data-flight-page]')) {
       const href = link.getAttribute('href');
-      if (href === '/routes') trackFeature('route_compare', 'open', 'flight_page');
-      if (href === '/connections') trackFeature('layover_planner', 'open', 'flight_page');
+      if (href === '/routes' || href?.startsWith('/routes?from=')) trackFeature('route_compare', 'open', 'flight_page');
+      if (href?.startsWith('/routes/')) trackFeature('route_guide', 'open', 'flight_page');
+      if (href === '/connections' || href?.startsWith('/connections?hub=')) trackFeature('layover_planner', 'open', 'flight_page');
       if (href === CHECK_CONNECTION_HREF || link.hasAttribute('data-fp-connection')) trackFeature('connection', 'open', 'flight_page');
     } else if (link.getAttribute('href') === CHECK_CONNECTION_HREF && doc.getElementById('planner')) {
       trackFeature('connection', 'open', 'connections_page');

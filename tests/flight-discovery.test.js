@@ -25,6 +25,13 @@ describe('searchable archive', () => {
     expect(html).toContain('Dec 11–24, 2026 sample');
     expect(html).toContain('2026-12-24 · 40 min after schedule');
     expect(html).toContain('Compare DEN to BUF');
+    expect(html).toContain('https://schema.org/BreadcrumbList');
+    expect(html).toContain('href="/hubs/den"');
+    expect(html).not.toContain('href="/hubs/buf"');
+    const example = renderFlightShell(shell,'UA310',null,rows.map(r => ({...r, dest:'LAX'})),today).html;
+    expect(example).toContain('href="/routes/den-lax"');
+    expect(example).toContain('href="/connections?hub=LAX"');
+    expect(example).toContain('href="/flight/UA310" aria-current="page"');
     expect(html).not.toContain('id="flight-directory"');
     expect(renderFlightShell(shell,'UA310',{from:'DEN',to:'BUF',date:today},rows,today).html)
       .not.toContain('data-fp-archive');

@@ -67,13 +67,13 @@ import { CHECK_CONNECTION_HREF } from '../../lib/tab-links.js';
     <a data-f="backup-link" class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" href="/routes">Compare flights on this route</a>
   </section>
 
-  <details class="mt-1 text-sm">
-    <summary class="cursor-pointer py-3 text-muted-foreground hover:text-foreground">Catching a connecting flight?</summary>
-    <p data-f="connection-note" class="leading-relaxed" hidden></p>
+  <p data-f="connection-note" class="mt-3 text-sm leading-relaxed" hidden></p>
+  <nav class="mt-1 flex flex-wrap items-center gap-x-5 text-sm" aria-label="Plan around this flight">
     <a data-fp-connection href={CHECK_CONNECTION_HREF} class="inline-flex min-h-11 items-center text-primary underline underline-offset-4">
       Check my connection
     </a>
-  </details>
+    <a data-f="route-link" class="inline-flex min-h-11 items-center text-primary underline underline-offset-4" hidden>Compare departures</a>
+  </nav>
 
   <template data-fp-step>
     <li class="relative flex min-w-0 flex-col gap-0.5 border-t-2 border-border pt-3 before:absolute before:-top-1.5 before:left-0 before:size-2.5 before:rounded-full before:border-2 before:border-inherit before:bg-background">

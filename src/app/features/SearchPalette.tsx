@@ -29,6 +29,8 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command';
+import { DepartureChoices } from './DepartureChoices';
+import { departureLabel } from '@/lib/departure-choices';
 import { connectionLeg } from '@/lib/connection-seed';
 import { trackFeature, trackSignal } from '@/lib/feature-events';
 import { flightSearchOutcome, rankedScheduleMatches } from '@/lib/search-outcome';
@@ -278,25 +280,31 @@ export function SearchPalette() {
   );
   const scheduledRows = (rows: typeof scheduleMatches, heading = 'On a loaded board') => rows.length > 0 && (
     <CommandGroup heading={heading}>
-      {rows.map(match => (
-        <CommandItem
-          key={match.key}
-          value={match.key}
-          className="min-h-11"
-          onSelect={() => {
-            trackFeature('search', 'choose_schedule', 'search_palette');
-            goto({ hub: match.hub, dir: match.dir, day: match.day, flight: match.flight, dep: match.dep });
-            openTab('schedule');
-          }}
-        >
-          <span className="font-mono">{match.label}</span>
-          <span className="ml-auto text-right text-xs text-muted-foreground">
-            {match.dir === 'arrivals' && 'Arrival · '}
-            {match.day === 0 ? 'Today' : match.day > 0 ? 'Tomorrow' : 'Yesterday'}
-            {match.stale && ' · Older board'}
-          </span>
-        </CommandItem>
-      ))}
+      {rows.map(match => {
+        const departure = match.exact && match.from && match.dep ? departureLabel(match.from, match.dep) : '';
+        return (
+          <CommandItem
+            key={match.key}
+            value={match.key}
+            className="min-h-11"
+            onSelect={() => {
+              trackFeature('search', 'choose_schedule', 'search_palette');
+              goto({ hub: match.hub, dir: match.dir, day: match.day, flight: match.flight, dep: match.dep });
+              openTab('schedule');
+            }}
+          >
+            <span className="font-mono">{match.label}</span>
+            <span className="ml-auto text-right text-xs text-muted-foreground">
+              {(match.dir === 'arrivals' || !departure) && <>
+                {match.dir === 'arrivals' && 'Arrival · '}
+                {match.day === 0 ? 'Today' : match.day > 0 ? 'Tomorrow' : 'Yesterday'}
+              </>}
+              {departure && <span className="block">Departs {match.from} · {departure}</span>}
+              {match.stale && ' · Older board'}
+            </span>
+          </CommandItem>
+        );
+      })}
     </CommandGroup>
   );
   const flightShortcuts = actions && (
@@ -453,6 +461,7 @@ export function SearchPalette() {
               <p role="presentation" className="px-3 pt-3 pb-1 text-xs text-muted-foreground">{emptyMessage}</p>
               <CommandGroup>
                 {lookup}
+                <DepartureChoices key={lookupIdent} ident={lookupIdent} palette />
                 <CommandItem value="flight-history" className="min-h-11" onSelect={() => {
                   trackFeature('search', 'flight_page', 'search_palette');
                   window.location.assign(flightPagePath(lookupIdent));
