@@ -117,7 +117,18 @@ describe('Content-Security-Policy configuration', () => {
     // the same visible outcome as the guarded Leaflet-CSS incident.
     const imgSrc = directive('img-src');
     expect(imgSrc).toContain('https://*.basemaps.cartocdn.com');
-    expect(imgSrc).toContain('https://mesonet.agron.iastate.edu');
+    expect(imgSrc.split(/\s+/)).toContain('https://iem.weather.im');
+  });
+
+  it('requests NEXRAD directly from the permitted IEM host on both maps', () => {
+    // The campus host redirects to iem.weather.im. Browsers check img-src again
+    // after a redirect, so permitting only the original URL left both maps blank.
+    const origin = 'https://iem.weather.im';
+    const read = (path) => readFileSync(resolve(__dirname, '..', path), 'utf8');
+    expect(read('src/app/map/basemap.ts')).toContain(
+      `${origin}/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png`,
+    );
+    expect(read('src/pages/index.astro')).toContain(`rel="dns-prefetch" href="${origin}"`);
   });
 
   it('does not allow OpenStreetMap tile servers (tiles come only from CARTO and IEM — see basemap.ts)', () => {

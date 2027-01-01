@@ -24,7 +24,7 @@ export const CARTO_DARK_TILES: string = cartoBasemapUrl(import.meta.env.VITE_CAR
 
 /** NEXRAD composite radar, Iowa Environmental Mesonet. */
 export const NEXRAD_TILES =
-  'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png';
+  'https://iem.weather.im/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png';
 
 export const OSM_CARTO_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>'

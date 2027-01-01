@@ -79,6 +79,7 @@ describe('privacy page', () => {
   it('names the services your browser loads map and radar tiles from directly', () => {
     expect(text).toContain('CARTO');
     expect(text).toContain('Iowa Environmental Mesonet at Iowa State University');
+    expect(text).toContain('Cloudflare');
     expect(text).toMatch(/directly from your browser[^.]*IP address/);
   });
 
@@ -108,7 +109,7 @@ describe('privacy page', () => {
 
   it('says when it was last updated, beside when it took effect', () => {
     expect(text).toContain('Effective November 10, 2026');
-    expect(text).toContain('Last updated December 26, 2026');
+    expect(text).toContain('Last updated December 31, 2026');
   });
 
   it('says a donor display name reaches the owner by email', () => {
@@ -220,10 +221,10 @@ describe('privacy page: the code it describes', () => {
     const csp = vercel.headers.flatMap((rule) => rule.headers).find((h) => h.key === 'Content-Security-Policy').value;
     const outside = [...new Set(csp.match(/https:\/\/[^\s;]+/g))].filter((h) => h !== 'https://theblueboard.co').sort();
     // If this list changes, the page's "directly from your browser" paragraph has to change with it.
-    expect(outside).toEqual(['https://*.basemaps.cartocdn.com', 'https://mesonet.agron.iastate.edu', 'https://va.vercel-scripts.com']);
+    expect(outside).toEqual(['https://*.basemaps.cartocdn.com', 'https://iem.weather.im', 'https://va.vercel-scripts.com']);
     // The map code is what loads the two tile services the page names.
     expect(read('src/lib/basemap.js')).toContain('https://{s}.basemaps.cartocdn.com/');
-    expect(read('src/app/map/basemap.ts')).toContain('https://mesonet.agron.iastate.edu/');
+    expect(read('src/app/map/basemap.ts')).toContain('https://iem.weather.im/');
     // The analytics script is Vercel's (already named on the page), served from the site itself.
     expect(read('src/components/VercelAnalytics.astro')).toContain('src="/_vercel/insights/script.js"');
   });
